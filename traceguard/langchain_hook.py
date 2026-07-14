@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from inspect import Parameter, signature
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -90,17 +91,22 @@ class TraceGuardLangChainTool(BaseTool):
         self._evaluate_input(tool_input, tool_call_id)
         return self.delegate.run(
             tool_input,
-            verbose,
-            start_color,
-            color,
-            callbacks,
-            tags=tags,
-            metadata=metadata,
-            run_name=run_name,
-            run_id=run_id,
-            config=config,
-            tool_call_id=tool_call_id,
-            **kwargs,
+            **self._supported_kwargs(
+                self.delegate.run,
+                {
+                    "verbose": verbose,
+                    "start_color": start_color,
+                    "color": color,
+                    "callbacks": callbacks,
+                    "tags": tags,
+                    "metadata": metadata,
+                    "run_name": run_name,
+                    "run_id": run_id,
+                    "config": config,
+                    "tool_call_id": tool_call_id,
+                    **kwargs,
+                },
+            ),
         )
 
     async def arun(
@@ -122,33 +128,38 @@ class TraceGuardLangChainTool(BaseTool):
         self._evaluate_input(tool_input, tool_call_id)
         return await self.delegate.arun(
             tool_input,
-            verbose,
-            start_color,
-            color,
-            callbacks,
-            tags=tags,
-            metadata=metadata,
-            run_name=run_name,
-            run_id=run_id,
-            config=config,
-            tool_call_id=tool_call_id,
-            **kwargs,
+            **self._supported_kwargs(
+                self.delegate.arun,
+                {
+                    "verbose": verbose,
+                    "start_color": start_color,
+                    "color": color,
+                    "callbacks": callbacks,
+                    "tags": tags,
+                    "metadata": metadata,
+                    "run_name": run_name,
+                    "run_id": run_id,
+                    "config": config,
+                    "tool_call_id": tool_call_id,
+                    **kwargs,
+                },
+            ),
         )
 
     def _run(self, *args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("TraceGuardLangChainTool execution must use its public methods")
 
-    def _evaluate_input(self, value: str | dict[str, Any], tool_call_id: str | None = None) -> None:
-        tool_input: str | dict[str, Any] = value
+    def _evaluate_input(self, value: str | dict[str, Any], _tool_call_id: str | None = None) -> None:
         if isinstance(value, dict) and value.get("type") == "tool_call":
-            tool_input = value["args"]
-            tool_call_id = value["id"]
-        parsed = self.delegate._parse_input(tool_input, tool_call_id)
-        if isinstance(parsed, str):
-            field_names = tuple(self.delegate.args)
-            arguments = {field_names[0]: parsed}
-        elif isinstance(parsed, Mapping):
-            arguments = dict(parsed)
+            raw_arguments = value["args"]
+            arguments = dict(raw_arguments) if isinstance(raw_arguments, Mapping) else {}
+        elif isinstance(value, str):
+            input_schema = self.delegate.get_input_schema()
+            model_fields = getattr(input_schema, "model_fields", {})
+            field_names = tuple(model_fields) or tuple(self.delegate.args)
+            arguments = {field_names[0]: value}
+        elif isinstance(value, Mapping):
+            arguments = dict(value)
         else:
             raise TypeError("LangChain tool arguments must be a string or mapping")
         self.guard.evaluate(
@@ -157,3 +168,15 @@ class TraceGuardLangChainTool(BaseTool):
             arguments=arguments,
             context=self.context_provider(),
         )
+
+    @staticmethod
+    def _supported_kwargs(method: Callable[..., Any], values: Mapping[str, Any]) -> dict[str, Any]:
+        parameters = signature(method).parameters
+        accepts_kwargs = any(parameter.kind is Parameter.VAR_KEYWORD for parameter in parameters.values())
+        if accepts_kwargs:
+            return dict(values)
+        return {
+            name: value
+            for name, value in values.items()
+            if name in parameters and parameters[name].kind is not Parameter.POSITIONAL_ONLY
+        }

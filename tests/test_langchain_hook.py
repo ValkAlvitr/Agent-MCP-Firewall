@@ -124,6 +124,71 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped.invoke({"path": "b"}), delegate.invoke({"path": "b"}))
         self.assertEqual(guard.calls[1]["arguments"], {"path": "b"})
 
+    def test_handled_validation_error_matches_direct_invocation(self) -> None:
+        def read_count(count: int) -> str:
+            """Read a number of items."""
+            return str(count)
+
+        direct_delegate = StructuredTool.from_function(read_count, name="items.read")
+        direct_delegate.handle_validation_error = "bad input"
+        wrapped_delegate = StructuredTool.from_function(read_count, name="items.read")
+        wrapped_delegate.handle_validation_error = "bad input"
+        wrapped = TraceGuardLangChainTool.wrap(wrapped_delegate, RecordingGuard(), lambda: self.context)
+
+        direct = direct_delegate.invoke({"count": "not-an-integer"})
+        actual = wrapped.invoke({"count": "not-an-integer"})
+
+        self.assertEqual(actual, direct)
+        self.assertEqual(actual, "bad input")
+
+    def test_sync_run_override_with_narrow_signature_is_preserved(self) -> None:
+        public_calls: list[dict[str, Any]] = []
+
+        class NarrowRunTool(BaseTool):
+            def _run(self, path: str) -> str:
+                return f"read:{path}"
+
+            def run(self, tool_input: str | dict[str, Any], **kwargs: Any) -> Any:
+                public_calls.append(dict(kwargs))
+                return super().run(tool_input, **kwargs)
+
+        delegate = NarrowRunTool(name="fs.narrow_run", description="Read a local path.")
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        result = wrapped.run({"path": "README.md"}, tags=["run-tag"], metadata={"request": "sync"})
+
+        self.assertEqual(result, "read:README.md")
+        self.assertEqual(len(public_calls), 1)
+        self.assertEqual(public_calls[0]["tags"], ["run-tag"])
+        self.assertEqual(public_calls[0]["metadata"], {"request": "sync"})
+
+    def test_tool_call_guard_normalization_does_not_mutate_caller_input(self) -> None:
+        class MutatingGuard(RecordingGuard):
+            def evaluate(self, **kwargs: Any) -> None:
+                super().evaluate(**kwargs)
+                kwargs["arguments"]["path"] = "mutated-by-guard"
+
+        def read_file(path: str) -> str:
+            """Read a local file."""
+            return path
+
+        tool_call = {
+            "name": "fs.read",
+            "args": {"path": "README.md"},
+            "id": "mutation-parity",
+            "type": "tool_call",
+        }
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"),
+            MutatingGuard(),
+            lambda: self.context,
+        )
+
+        result = wrapped.invoke(tool_call)
+
+        self.assertEqual(result.content, "README.md")
+        self.assertEqual(tool_call["args"], {"path": "README.md"})
+
     def test_callback_lifecycle_matches_direct_invocation(self) -> None:
         def read_file(path: str) -> str:
             """Read a local file."""
@@ -267,7 +332,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(len(guard.calls), 1)
         self.assertEqual(guard.calls[0]["framework"], "langchain")
         self.assertEqual(guard.calls[0]["tool_name"], "fs.read")
-        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "limit": 2})
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "limit": "2"})
         self.assertIs(guard.calls[0]["context"], self.context)
         observed_config = observed_configs[0]
         self.assertEqual(observed_config["metadata"]["request_id"], "req-1")  # type: ignore[index]
@@ -425,6 +490,38 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_arun_override_with_narrow_signature_is_preserved(self) -> None:
+        public_calls: list[dict[str, Any]] = []
+
+        class NarrowAsyncRunTool(BaseTool):
+            def _run(self, path: str) -> str:
+                raise NotImplementedError
+
+            async def _arun(self, path: str) -> str:
+                return f"read:{path}"
+
+            async def arun(self, tool_input: str | dict[str, Any], **kwargs: Any) -> Any:
+                public_calls.append(dict(kwargs))
+                return await super().arun(tool_input, **kwargs)
+
+        delegate = NarrowAsyncRunTool(name="fs.narrow_arun", description="Read a local path asynchronously.")
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            RecordingGuard(),
+            lambda: AgentSDKContext(user_intent="Read the README."),
+        )
+
+        result = await wrapped.arun(
+            {"path": "README.md"},
+            tags=["arun-tag"],
+            metadata={"request": "async"},
+        )
+
+        self.assertEqual(result, "read:README.md")
+        self.assertEqual(len(public_calls), 1)
+        self.assertEqual(public_calls[0]["tags"], ["arun-tag"])
+        self.assertEqual(public_calls[0]["metadata"], {"request": "async"})
+
     async def test_async_invoke_evaluates_then_delegates_once(self) -> None:
         execution_count = 0
         guard = RecordingGuard()
@@ -468,7 +565,7 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "README.md:3")
         self.assertEqual(execution_count, 1)
-        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "count": 3})
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "count": "3"})
         observed_config = observed_configs[0]
         self.assertEqual(observed_config["tags"], ["async-tag"])  # type: ignore[index]
         self.assertEqual(observed_config["metadata"]["request_id"], "async-req")  # type: ignore[index]
