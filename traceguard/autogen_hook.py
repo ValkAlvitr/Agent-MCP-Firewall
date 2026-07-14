@@ -33,8 +33,8 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
     ) -> None:
         compatibility = self._autogen_compatibility(delegate)
         super().__init__(
-            args_type=compatibility["_args_type"],
-            return_type=compatibility["_return_type"],
+            args_type=compatibility["args_type"],
+            return_type=compatibility["return_type"],
             name=compatibility["name"],
             description=compatibility["description"],
             strict=compatibility["_strict"],
@@ -69,6 +69,14 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
     def description(self) -> str:
         delegate = getattr(self, "delegate", None)
         return delegate.description if delegate is not None else self._description
+
+    def args_type(self) -> type[BaseModel]:
+        delegate = getattr(self, "delegate", None)
+        return delegate.args_type() if delegate is not None else self._args_type
+
+    def return_type(self) -> type[Any]:
+        delegate = getattr(self, "delegate", None)
+        return delegate.return_type() if delegate is not None else self._return_type
 
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
         context = self.context_provider()
@@ -143,20 +151,29 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         try:
             name = delegate.name
             description = delegate.description
+            args_type = delegate.args_type()
+            return_type = delegate.return_type()
         except Exception:
             raise RuntimeError(
                 "AutoGen 0.7.x BaseTool compatibility check failed: "
-                "delegate public name and description must be accessible."
+                "delegate public metadata and type APIs must be accessible."
             ) from None
         if not isinstance(name, str) or not isinstance(description, str):
             raise RuntimeError(
                 "AutoGen 0.7.x BaseTool compatibility check failed: "
                 "delegate public name and description must be strings."
             )
+        if not isinstance(args_type, type) or not issubclass(args_type, BaseModel):
+            raise RuntimeError(
+                "AutoGen 0.7.x BaseTool compatibility check failed: "
+                "delegate public args_type must be a Pydantic BaseModel type."
+            )
         return {
             **{attribute: getattr(delegate, attribute) for attribute in cls._COMPATIBILITY_ATTRIBUTES},
             "name": name,
             "description": description,
+            "args_type": args_type,
+            "return_type": return_type,
         }
 
 

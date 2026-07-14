@@ -192,6 +192,57 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(wrapped.schema, delegate.schema)
 
+    async def test_public_argument_and_return_type_overrides_drive_execution(self) -> None:
+        class PrivateArgs(BaseModel):
+            count: int
+
+        class PublicArgs(BaseModel):
+            path: str
+
+        executed: list[PublicArgs] = []
+
+        class PublicTypesTool(BaseTool[PrivateArgs, int]):
+            def __init__(self) -> None:
+                super().__init__(PrivateArgs, int, "public.types", "Use public tool types.")
+                self.public_schema: ToolSchema = {
+                    "name": "public.types",
+                    "description": "Use public tool types.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"path": {"type": "string"}},
+                        "required": ["path"],
+                        "additionalProperties": False,
+                    },
+                    "strict": False,
+                }
+
+            def args_type(self) -> type[BaseModel]:
+                return PublicArgs
+
+            def return_type(self) -> type[Any]:
+                return str
+
+            @property
+            def schema(self) -> ToolSchema:
+                return self.public_schema
+
+            async def run(self, args: Any, cancellation_token: CancellationToken) -> Any:
+                executed.append(args)
+                return args.path.upper()
+
+        delegate = PublicTypesTool()
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: self.context)
+
+        result = await wrapped.run_json({"path": "README.md"}, CancellationToken())
+
+        self.assertEqual(result, "README.MD")
+        self.assertIsInstance(executed[0], PublicArgs)
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md"})
+        self.assertIs(wrapped.args_type(), delegate.args_type())
+        self.assertIs(wrapped.return_type(), delegate.return_type())
+        self.assertIs(wrapped.schema, delegate.schema)
+
     async def test_public_metadata_overrides_are_preserved_everywhere(self) -> None:
         class ToolArgs(BaseModel):
             value: str
