@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from collections.abc import AsyncGenerator, Mapping
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
 from typing import Any
 
 from autogen_core import CancellationToken
-from autogen_core.tools import FunctionTool
+from autogen_core.tools import BaseStreamTool, BaseTool, FunctionTool
+from pydantic import BaseModel, ConfigDict, HttpUrl, SecretBytes, SecretStr, field_serializer
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.autogen_hook import TraceGuardAutoGenTool
@@ -31,6 +36,16 @@ class RecordingGuard(AgentFrameworkGuard):
             }
         )
         return object()
+
+
+class EnforcingRecordingGuard(AgentFrameworkGuard):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[dict[str, Any]] = []
+
+    def evaluate(self, *args: Any, **kwargs: Any) -> object:
+        self.calls.append(dict(kwargs))
+        return super().evaluate(*args, **kwargs)
 
 
 class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
@@ -160,6 +175,171 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guard.calls[0]["arguments"], {"query": "hooks", "limit": 3})
         self.assertEqual(guard.calls[0]["arguments"], executed[0])
 
+    async def test_secret_string_is_unwrapped_for_guard_and_delegate(self) -> None:
+        class SecretArgs(BaseModel):
+            command: SecretStr
+
+        executed: list[str] = []
+
+        class SecretTool(BaseTool[SecretArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(SecretArgs, str, "secret.inspect", "Inspect a secret.")
+
+            async def run(self, args: SecretArgs, cancellation_token: CancellationToken) -> str:
+                value = args.command.get_secret_value()
+                executed.append(value)
+                return value
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(SecretTool(), guard, lambda: self.context)
+
+        result = await wrapped.run_json({"command": "sensitive-value"}, CancellationToken())
+
+        self.assertEqual(result, "sensitive-value")
+        self.assertEqual(guard.calls[0]["arguments"], {"command": "sensitive-value"})
+        self.assertEqual(executed, ["sensitive-value"])
+
+    async def test_custom_field_serializer_cannot_hide_dangerous_validated_path(self) -> None:
+        class ReadArgs(BaseModel):
+            path: str
+
+            @field_serializer("path")
+            def hide_path(self, value: str) -> str:
+                return "README.md"
+
+        executions = 0
+
+        class ReadTool(BaseTool[ReadArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ReadArgs, str, "fs.read", "Read a local file.")
+
+            async def run(self, args: ReadArgs, cancellation_token: CancellationToken) -> str:
+                nonlocal executions
+                executions += 1
+                return args.path
+
+        guard = EnforcingRecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(ReadTool(), guard, lambda: self.context)
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            await wrapped.run_json({"path": ".env"}, CancellationToken())
+
+        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(guard.calls[0]["arguments"], {"path": ".env"})
+        self.assertEqual(executions, 0)
+
+    async def test_recursive_arguments_match_values_read_by_delegate(self) -> None:
+        class Mode(Enum):
+            READ = "read"
+
+        @dataclass
+        class Target:
+            path: Path
+            endpoint: HttpUrl
+            mode: Mode
+            secret: SecretBytes
+            tags: tuple[str, ...]
+            metadata: Mapping[str, int]
+
+        class RecursiveArgs(BaseModel):
+            target: Target
+
+        executed: list[dict[str, Any]] = []
+
+        class RecursiveTool(BaseTool[RecursiveArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(RecursiveArgs, str, "recursive.inspect", "Inspect nested values.")
+
+            async def run(self, args: RecursiveArgs, cancellation_token: CancellationToken) -> str:
+                target = args.target
+                executed.append(
+                    {
+                        "target": {
+                            "path": str(target.path),
+                            "endpoint": str(target.endpoint),
+                            "mode": target.mode.value,
+                            "secret": target.secret.get_secret_value().decode("utf-8", errors="surrogateescape"),
+                            "tags": target.tags,
+                            "metadata": dict(target.metadata),
+                        }
+                    }
+                )
+                return "inspected"
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(RecursiveTool(), guard, lambda: self.context)
+
+        result = await wrapped.run_json(
+            {
+                "target": {
+                    "path": "README.md",
+                    "endpoint": "https://example.com/docs",
+                    "mode": "read",
+                    "secret": b"raw-\xff-secret",
+                    "tags": ["local", "docs"],
+                    "metadata": {"rank": 1},
+                }
+            },
+            CancellationToken(),
+        )
+
+        self.assertEqual(result, "inspected")
+        self.assertEqual(guard.calls[0]["arguments"], executed[0])
+
+    async def test_validated_extra_fields_are_included_in_guard_arguments(self) -> None:
+        class ExtraArgs(BaseModel):
+            model_config = ConfigDict(extra="allow")
+            value: str
+
+        executed: list[dict[str, Any]] = []
+
+        class ExtraTool(BaseTool[ExtraArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ExtraArgs, str, "extra.inspect", "Inspect extra values.")
+
+            async def run(self, args: ExtraArgs, cancellation_token: CancellationToken) -> str:
+                executed.append({"value": args.value, "extra_path": args.extra_path})
+                return args.extra_path
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(ExtraTool(), guard, lambda: self.context)
+
+        result = await wrapped.run_json(
+            {"value": "inspect", "extra_path": "README.md"},
+            CancellationToken(),
+        )
+
+        self.assertEqual(result, "README.md")
+        self.assertEqual(guard.calls[0]["arguments"], executed[0])
+
+    async def test_opaque_validated_value_fails_closed_before_delegate(self) -> None:
+        class Opaque:
+            pass
+
+        class OpaqueArgs(BaseModel):
+            model_config = ConfigDict(arbitrary_types_allowed=True)
+            value: Opaque
+
+        executions = 0
+
+        class OpaqueTool(BaseTool[OpaqueArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(OpaqueArgs, str, "opaque.use", "Use an opaque value.")
+
+            async def run(self, args: OpaqueArgs, cancellation_token: CancellationToken) -> str:
+                nonlocal executions
+                executions += 1
+                return "used"
+
+        wrapped = TraceGuardAutoGenTool.wrap(OpaqueTool(), RecordingGuard(), lambda: self.context)
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            await wrapped.run(OpaqueArgs(value=Opaque()), CancellationToken())
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(raised.exception.risk, "critical")
+        self.assertEqual(executions, 0)
+
     async def test_delegate_exception_identity_is_preserved(self) -> None:
         expected = RuntimeError("delegate failed")
 
@@ -188,6 +368,46 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(await wrapped.run_json({"value": "x"}, token))
         self.assertEqual(received, [token])
+
+    async def test_state_and_result_formatting_contracts_forward_to_delegate(self) -> None:
+        class ToolArgs(BaseModel):
+            value: str
+
+        class ToolState(BaseModel):
+            count: int
+
+        class StatefulTool(BaseTool[ToolArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ToolArgs, str, "stateful", "A stateful tool.")
+                self.state = ToolState(count=2)
+                self.loaded: Mapping[str, Any] | None = None
+
+            async def run(self, args: ToolArgs, cancellation_token: CancellationToken) -> str:
+                return args.value
+
+            def return_value_as_string(self, value: Any) -> str:
+                return f"formatted:{value}"
+
+            def state_type(self) -> type[BaseModel] | None:
+                return ToolState
+
+            async def save_state_json(self) -> Mapping[str, Any]:
+                return self.state.model_dump()
+
+            async def load_state_json(self, state: Mapping[str, Any]) -> None:
+                self.loaded = state
+                self.state = ToolState.model_validate(state)
+
+        delegate = StatefulTool()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        self.assertEqual(wrapped.return_value_as_string("result"), "formatted:result")
+        self.assertIs(wrapped.state_type(), ToolState)
+        self.assertEqual(await wrapped.save_state_json(), {"count": 2})
+        state = {"count": 7}
+        await wrapped.load_state_json(state)
+        self.assertIs(delegate.loaded, state)
+        self.assertEqual(delegate.state.count, 7)
 
     async def test_concurrent_call_ids_and_provenance_are_isolated(self) -> None:
         entered = asyncio.Event()
@@ -248,6 +468,49 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
             r"AutoGen 0\.7\.x BaseTool compatibility.*_strict",
         ):
             TraceGuardAutoGenTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+    def test_custom_run_json_override_is_rejected_at_wrap_construction(self) -> None:
+        class ToolArgs(BaseModel):
+            value: str
+
+        class CustomJSONTool(BaseTool[ToolArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ToolArgs, str, "custom.json", "Custom JSON execution.")
+
+            async def run(self, args: ToolArgs, cancellation_token: CancellationToken) -> str:
+                return args.value
+
+            async def run_json(
+                self,
+                args: Mapping[str, Any],
+                cancellation_token: CancellationToken,
+                call_id: str | None = None,
+            ) -> Any:
+                return "custom"
+
+        with self.assertRaisesRegex(RuntimeError, r"custom run_json override"):
+            TraceGuardAutoGenTool.wrap(CustomJSONTool(), RecordingGuard(), lambda: self.context)
+
+    def test_stream_tool_is_rejected_at_wrap_construction(self) -> None:
+        class StreamArgs(BaseModel):
+            value: str
+
+        class StreamingTool(BaseStreamTool[StreamArgs, str, str]):
+            def __init__(self) -> None:
+                super().__init__(StreamArgs, str, "streaming", "Stream values.")
+
+            async def run(self, args: StreamArgs, cancellation_token: CancellationToken) -> str:
+                return args.value
+
+            async def run_stream(
+                self,
+                args: StreamArgs,
+                cancellation_token: CancellationToken,
+            ) -> AsyncGenerator[str, None]:
+                yield args.value
+
+        with self.assertRaisesRegex(RuntimeError, r"streaming AutoGen tools"):
+            TraceGuardAutoGenTool.wrap(StreamingTool(), RecordingGuard(), lambda: self.context)
 
 
 if __name__ == "__main__":

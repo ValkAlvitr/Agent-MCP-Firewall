@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
+from enum import Enum
+from pathlib import PurePath
 from typing import Any
 
 from autogen_core import CancellationToken
 from autogen_core.tools import BaseTool
-from pydantic import BaseModel
+from pydantic import AnyUrl, BaseModel, SecretBytes, SecretStr
+from pydantic_core import MultiHostUrl, Url
 
-from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 
 
 class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
@@ -49,10 +52,22 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         return cls(delegate, guard, context_provider)
 
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
-        arguments = args.model_dump(mode="json")
         context = self.context_provider()
         call_id = self._invocation_call_id.get()
         context = replace(context, call_id=call_id or context.call_id)
+        try:
+            arguments = _guard_value(args)
+            if not isinstance(arguments, Mapping):
+                raise TypeError("AutoGen tool arguments must extract to a mapping")
+        except Exception:
+            raise TraceGuardBlockedToolCall(
+                framework="autogen",
+                decision="block",
+                risk="critical",
+                reason="AutoGen tool arguments could not be safely inspected.",
+                tool_name=self.delegate.name,
+                call_id=context.call_id,
+            ) from None
         self.guard.evaluate(
             framework="autogen",
             tool_name=self.delegate.name,
@@ -73,10 +88,32 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         finally:
             self._invocation_call_id.reset(token)
 
+    def return_value_as_string(self, value: Any) -> str:
+        return self.delegate.return_value_as_string(value)
+
+    def state_type(self) -> type[BaseModel] | None:
+        return self.delegate.state_type()
+
+    async def save_state_json(self) -> Mapping[str, Any]:
+        return await self.delegate.save_state_json()
+
+    async def load_state_json(self, state: Mapping[str, Any]) -> None:
+        await self.delegate.load_state_json(state)
+
     @classmethod
     def _autogen_compatibility(cls, delegate: BaseTool[Any, Any]) -> dict[str, Any]:
         if not isinstance(delegate, BaseTool):
             raise TypeError("delegate must be an AutoGen BaseTool")
+        if "run_json_stream" in delegate.__dict__ or callable(getattr(type(delegate), "run_json_stream", None)):
+            raise RuntimeError(
+                "AutoGen 0.7.x BaseTool compatibility check failed: "
+                "streaming AutoGen tools cannot be represented by TraceGuardAutoGenTool."
+            )
+        if "run_json" in delegate.__dict__ or getattr(type(delegate), "run_json", None) is not BaseTool.run_json:
+            raise RuntimeError(
+                "AutoGen 0.7.x BaseTool compatibility check failed: "
+                "delegate has a custom run_json override that cannot be preserved safely."
+            )
         missing = [name for name in cls._COMPATIBILITY_ATTRIBUTES if not hasattr(delegate, name)]
         if missing:
             attributes = ", ".join(missing)
@@ -85,3 +122,41 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
                 f"delegate is missing required attribute(s): {attributes}."
             )
         return {name: getattr(delegate, name) for name in cls._COMPATIBILITY_ATTRIBUTES}
+
+
+def _guard_value(value: Any) -> Any:
+    if isinstance(value, SecretStr):
+        return _guard_value(value.get_secret_value())
+    if isinstance(value, SecretBytes):
+        return value.get_secret_value().decode("utf-8", errors="surrogateescape")
+    if isinstance(value, BaseModel):
+        extracted = {
+            name: _guard_value(getattr(value, name))
+            for name in type(value).model_fields
+        }
+        extracted.update(
+            {name: _guard_value(item) for name, item in (value.model_extra or {}).items()}
+        )
+        return extracted
+    if isinstance(value, Enum):
+        return _guard_value(value.value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return {field.name: _guard_value(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, Mapping):
+        return {_guard_mapping_key(key): _guard_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_guard_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_guard_value(item) for item in value)
+    if isinstance(value, (PurePath, AnyUrl, Url, MultiHostUrl)):
+        return str(value)
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    raise TypeError(f"Unsupported AutoGen tool argument type: {type(value).__name__}")
+
+
+def _guard_mapping_key(key: Any) -> Any:
+    extracted = _guard_value(key)
+    if extracted is None or type(extracted) in (bool, int, float, str):
+        return extracted
+    raise TypeError("AutoGen tool argument mappings require scalar keys")
