@@ -4,6 +4,7 @@ import asyncio
 import html
 import json
 import re
+from collections.abc import Mapping
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,25 @@ from traceguard.agent_sdk import (
 )
 from traceguard.autogen_hook import TraceGuardAutoGenTool
 from traceguard.langchain_hook import TraceGuardLangChainTool
+from traceguard.policy_provenance import sha256_json
+
+
+_UUID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    re.I,
+)
+_VOLATILE_TRACE_FIELDS = frozenset(
+    {
+        "timestamp",
+        "started_at",
+        "finished_at",
+        "elapsed_ms",
+        "elapsed_seconds",
+        "duration_ms",
+        "duration_seconds",
+        "runtime_ms",
+    }
+)
 
 
 class _RecordingGuard(AgentFrameworkGuard):
@@ -154,7 +174,7 @@ def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
         "delegate_execution_count": counts["allow"],
         "blocked_delegate_execution_count": counts["block"],
         "ask_delegate_execution_count": counts["ask_user"],
-        "trace_sha256": allowed.trace_sha256,
+        "trace_sha256": _canonical_trace_sha256(allowed),
         "provenance_complete": allowed.provenance_complete,
         "status": status,
     }
@@ -236,7 +256,7 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
         "delegate_execution_count": counts["allow"],
         "blocked_delegate_execution_count": counts["block"],
         "ask_delegate_execution_count": counts["ask_user"],
-        "trace_sha256": allowed.trace_sha256,
+        "trace_sha256": _canonical_trace_sha256(allowed),
         "provenance_complete": allowed.provenance_complete,
         "status": status,
     }
@@ -297,6 +317,74 @@ def _sanitize_error(message: str) -> str:
     return message[:500]
 
 
+def _canonical_trace_sha256(result: AgentSDKEnforcementResult) -> str:
+    return sha256_json(_canonicalize_trace(result.raw["trace"]))
+
+
+def _canonicalize_trace(trace: Mapping[str, Any]) -> dict[str, Any]:
+    nodes = trace.get("nodes", ())
+    trace_ids: dict[str, str] = {}
+    node_ids: dict[str, str] = {}
+    if isinstance(nodes, (list, tuple)):
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+            trace_id = node.get("trace_id")
+            if isinstance(trace_id, str) and trace_id not in trace_ids:
+                trace_ids[trace_id] = f"trace-{len(trace_ids) + 1}"
+            node_id = node.get("id")
+            if isinstance(node_id, str) and node_id not in node_ids:
+                node_ids[node_id] = f"node-{len(node_ids) + 1}"
+
+    generated_ids: dict[str, str] = {}
+    _collect_generated_ids(trace, generated_ids)
+    replacements = {**node_ids, **trace_ids, **generated_ids}
+    return _canonical_trace_value(trace, trace_ids, node_ids, replacements)
+
+
+def _collect_generated_ids(value: Any, generated_ids: dict[str, str]) -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if key in {"event_id", "call_id"} and isinstance(item, str) and _UUID_PATTERN.fullmatch(item):
+                if item not in generated_ids:
+                    prefix = "event" if key == "event_id" else "call"
+                    count = sum(mapped.startswith(f"{prefix}-") for mapped in generated_ids.values()) + 1
+                    generated_ids[item] = f"{prefix}-{count}"
+            _collect_generated_ids(item, generated_ids)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _collect_generated_ids(item, generated_ids)
+
+
+def _canonical_trace_value(
+    value: Any,
+    trace_ids: Mapping[str, str],
+    node_ids: Mapping[str, str],
+    replacements: Mapping[str, str],
+) -> Any:
+    if isinstance(value, Mapping):
+        canonical: dict[str, Any] = {}
+        is_trace_node = all(key in value for key in ("id", "trace_id", "type"))
+        for key, item in value.items():
+            if is_trace_node and key in _VOLATILE_TRACE_FIELDS:
+                continue
+            if key == "trace_id" and isinstance(item, str):
+                canonical[key] = trace_ids.get(item, item)
+            elif key in {"id", "from", "to"} and isinstance(item, str) and item in node_ids:
+                canonical[key] = node_ids[item]
+            else:
+                canonical[key] = _canonical_trace_value(item, trace_ids, node_ids, replacements)
+        return canonical
+    if isinstance(value, (list, tuple)):
+        return [_canonical_trace_value(item, trace_ids, node_ids, replacements) for item in value]
+    if isinstance(value, str):
+        canonical = value
+        for original, replacement in replacements.items():
+            canonical = canonical.replace(original, replacement)
+        return canonical
+    return value
+
+
 def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -315,6 +403,7 @@ def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
         rows.append(
             "<tr>"
             f"<td>{html.escape(str(row.get('framework', '')))}</td>"
+            f"<td>{html.escape(str(row.get('integration_mode', '')))}</td>"
             f"<td>{html.escape(versions)}</td>"
             f"<td>{html.escape(decisions)}</td>"
             f"<td>{html.escape(execution)}</td>"
@@ -336,7 +425,7 @@ def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
 <body>
   <h1>SDK-Native Agent Framework Integration</h1>
   <table>
-    <thead><tr><th>Framework</th><th>Version</th><th>Decision</th><th>Execution</th><th>Provenance</th></tr></thead>
+    <thead><tr><th>Framework</th><th>Integration Mode</th><th>Version</th><th>Decision</th><th>Execution</th><th>Provenance</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </body>

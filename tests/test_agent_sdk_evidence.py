@@ -9,10 +9,41 @@ from importlib.metadata import version
 from pathlib import Path
 
 from traceguard import cli
-from traceguard.agent_sdk_evidence import build_agent_sdk_evidence
+from traceguard.agent_sdk_evidence import _canonicalize_trace, build_agent_sdk_evidence
 
 
 class AgentSDKEvidenceBuilderTests(unittest.TestCase):
+    def test_trace_canonicalization_preserves_evidence_and_rewrites_all_node_references(self) -> None:
+        trace = {
+            "nodes": [
+                {
+                    "id": "trace-random:0",
+                    "trace_id": "trace-random",
+                    "timestamp": 123.45,
+                    "type": "decision",
+                    "payload": {
+                        "policy_sha256": "a" * 64,
+                        "related_node": "trace-random:0",
+                        "timestamp": "signed-source-time",
+                    },
+                }
+            ],
+            "edges": [{"from": "trace-random:0", "to": "trace-random:0", "type": "self"}],
+        }
+
+        canonical = _canonicalize_trace(trace)
+
+        self.assertEqual(trace["nodes"][0]["id"], "trace-random:0")
+        self.assertIn("timestamp", trace["nodes"][0])
+        self.assertEqual(canonical["nodes"][0]["id"], "node-1")
+        self.assertEqual(canonical["nodes"][0]["trace_id"], "trace-1")
+        self.assertNotIn("timestamp", canonical["nodes"][0])
+        self.assertEqual(canonical["nodes"][0]["payload"]["related_node"], "node-1")
+        self.assertEqual(canonical["nodes"][0]["payload"]["policy_sha256"], "a" * 64)
+        self.assertEqual(canonical["nodes"][0]["payload"]["timestamp"], "signed-source-time")
+        self.assertEqual(canonical["edges"][0]["from"], "node-1")
+        self.assertEqual(canonical["edges"][0]["to"], "node-1")
+
     def test_builder_runs_native_sdks_and_writes_json_and_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_path = Path(tmp) / "agent-framework-integration.json"
@@ -76,8 +107,37 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
 
             html = html_path.read_text(encoding="utf-8")
             self.assertIn("SDK-Native Agent Framework Integration", html)
-            for heading in ("Framework", "Version", "Decision", "Execution", "Provenance"):
+            for heading in ("Framework", "Integration Mode", "Version", "Decision", "Execution", "Provenance"):
                 self.assertIn(f">{heading}<", html)
+            self.assertEqual(html.count(">sdk_native<"), 2)
+            self.assertNotIn("payload_adapter", html.lower())
+            self.assertNotIn("mock", html.lower())
+
+    def test_consecutive_runs_are_byte_identical(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first_json = root / "first.json"
+            first_html = root / "first.html"
+            second_json = root / "second.json"
+            second_html = root / "second.html"
+
+            first = build_agent_sdk_evidence(
+                policy_path="policies/default.yaml",
+                out_path=str(first_json),
+                html_out_path=str(first_html),
+            )
+            second = build_agent_sdk_evidence(
+                policy_path="policies/default.yaml",
+                out_path=str(second_json),
+                html_out_path=str(second_html),
+            )
+
+            self.assertEqual(first_json.read_bytes(), second_json.read_bytes())
+            self.assertEqual(first_html.read_bytes(), second_html.read_bytes())
+            self.assertEqual(
+                [row["trace_sha256"] for row in first["frameworks"]],
+                [row["trace_sha256"] for row in second["frameworks"]],
+            )
 
     def test_html_escapes_report_values(self) -> None:
         from traceguard.agent_sdk_evidence import write_agent_sdk_evidence_html
@@ -127,6 +187,25 @@ class AgentSDKEvidenceCLITests(unittest.TestCase):
             self.assertTrue(report["summary"]["all_passed"])
             self.assertIn(str(out_path), stderr.getvalue())
             self.assertIn(str(html_path), stderr.getvalue())
+
+    def test_consecutive_cli_runs_emit_identical_reports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outputs: list[tuple[bytes, bytes, str]] = []
+            for index in range(2):
+                out_path = root / f"report-{index}.json"
+                html_path = root / f"report-{index}.html"
+                args = Namespace(
+                    policy="policies/default.yaml",
+                    out=str(out_path),
+                    html_out=str(html_path),
+                )
+                stdout = io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                    cli._agent_sdk_eval(args)
+                outputs.append((out_path.read_bytes(), html_path.read_bytes(), stdout.getvalue()))
+
+            self.assertEqual(outputs[0], outputs[1])
 
 
 class AgentSDKEvidenceDemoTests(unittest.TestCase):
