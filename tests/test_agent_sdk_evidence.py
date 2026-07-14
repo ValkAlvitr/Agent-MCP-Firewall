@@ -1,48 +1,71 @@
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+import warnings
 from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
 from pathlib import Path
+from unittest.mock import patch
 
 from traceguard import cli
-from traceguard.agent_sdk_evidence import _canonicalize_trace, build_agent_sdk_evidence
+from traceguard.agent_sdk_evidence import (
+    _canonicalize_trace,
+    build_agent_sdk_evidence,
+    build_agent_sdk_evidence_async,
+)
+from traceguard.policy_provenance import sha256_json
 
 
 class AgentSDKEvidenceBuilderTests(unittest.TestCase):
-    def test_trace_canonicalization_preserves_evidence_and_rewrites_all_node_references(self) -> None:
+    def test_trace_canonicalization_uses_typed_collision_proof_references(self) -> None:
         trace = {
             "nodes": [
                 {
-                    "id": "trace-random:0",
-                    "trace_id": "trace-random",
+                    "id": "node-1",
+                    "trace_id": "trace-1",
                     "timestamp": 123.45,
                     "type": "decision",
+                    "key": "node-1",
                     "payload": {
                         "policy_sha256": "a" * 64,
-                        "related_node": "trace-random:0",
+                        "related_node": "node-1",
+                        "literal_trace": "trace-1",
                         "timestamp": "signed-source-time",
                     },
-                }
+                },
+                {"id": "trace-random:1", "trace_id": "trace-1", "type": "policy_provenance", "payload": {}},
             ],
-            "edges": [{"from": "trace-random:0", "to": "trace-random:0", "type": "self"}],
+            "edges": [
+                {"source": "node-1", "target": "trace-random:1", "type": "sequence"},
+                {"from": "trace-random:1", "to": "node-1", "type": "policy_context"},
+            ],
         }
 
         canonical = _canonicalize_trace(trace)
 
-        self.assertEqual(trace["nodes"][0]["id"], "trace-random:0")
+        self.assertEqual(trace["nodes"][0]["id"], "node-1")
         self.assertIn("timestamp", trace["nodes"][0])
-        self.assertEqual(canonical["nodes"][0]["id"], "node-1")
-        self.assertEqual(canonical["nodes"][0]["trace_id"], "trace-1")
+        self.assertNotEqual(canonical["nodes"][0]["id"], "node-1")
+        self.assertNotEqual(canonical["nodes"][0]["trace_id"], "trace-1")
+        self.assertNotEqual(canonical["nodes"][0]["id"], canonical["nodes"][1]["id"])
         self.assertNotIn("timestamp", canonical["nodes"][0])
         self.assertEqual(canonical["nodes"][0]["payload"]["related_node"], "node-1")
+        self.assertEqual(canonical["nodes"][0]["payload"]["literal_trace"], "trace-1")
         self.assertEqual(canonical["nodes"][0]["payload"]["policy_sha256"], "a" * 64)
         self.assertEqual(canonical["nodes"][0]["payload"]["timestamp"], "signed-source-time")
-        self.assertEqual(canonical["edges"][0]["from"], "node-1")
-        self.assertEqual(canonical["edges"][0]["to"], "node-1")
+        self.assertEqual(canonical["edges"][0]["source"], canonical["nodes"][0]["id"])
+        self.assertEqual(canonical["edges"][0]["target"], canonical["nodes"][1]["id"])
+        self.assertEqual(canonical["edges"][1]["from"], canonical["nodes"][1]["id"])
+        self.assertEqual(canonical["edges"][1]["to"], canonical["nodes"][0]["id"])
+
+        distinct = json.loads(json.dumps(trace))
+        distinct["nodes"][0]["payload"]["literal_trace"] = "different security evidence"
+        self.assertNotEqual(sha256_json(canonical), sha256_json(_canonicalize_trace(distinct)))
 
     def test_builder_runs_native_sdks_and_writes_json_and_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -85,6 +108,7 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
                 with self.subTest(framework=row["framework"]):
                     self.assertEqual(row["integration_mode"], "sdk_native")
                     self.assertEqual(row["allow_semantics"]["decision"], "allow")
+                    self.assertTrue(all(value == "passed" for value in row["allow_semantics"]["outcomes"].values()))
                     self.assertEqual(row["block_semantics"]["decision"], "block")
                     self.assertEqual(row["ask_semantics"]["decision"], "ask_user")
                     self.assertEqual(row["blocked_delegate_execution_count"], 0)
@@ -207,6 +231,85 @@ class AgentSDKEvidenceCLITests(unittest.TestCase):
 
             self.assertEqual(outputs[0], outputs[1])
 
+    def test_builder_isolates_runner_failures_and_sanitizes_rows(self) -> None:
+        secret = "sdk-secret-value"
+        error = RuntimeError(f"{Path.cwd()}/private/config.yaml?token={secret}")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "failed.json"
+            html_path = Path(tmp) / "failed.html"
+            with patch("traceguard.agent_sdk_evidence._run_langchain_langgraph", side_effect=error), patch(
+                "traceguard.agent_sdk_evidence._run_autogen", side_effect=error
+            ):
+                report = build_agent_sdk_evidence(
+                    out_path=str(out_path),
+                    html_out_path=str(html_path),
+                )
+
+            self.assertFalse(report["summary"]["all_passed"])
+            self.assertEqual(report["summary"]["failed_count"], 2)
+            self.assertTrue(out_path.is_file())
+            self.assertTrue(html_path.is_file())
+            for row in report["frameworks"]:
+                self.assertEqual(row["status"], "failed")
+                self.assertEqual(row["async_outcome"], "failed")
+                if row["sync_support"]:
+                    self.assertEqual(row["sync_outcome"], "failed")
+                self.assertEqual(row["error"]["stage"], "sdk_execution")
+                serialized = json.dumps(row)
+                self.assertNotIn(secret, serialized)
+                self.assertNotIn(str(Path.cwd()), serialized)
+            html = html_path.read_text(encoding="utf-8")
+            self.assertNotIn(secret, html)
+            self.assertNotIn(str(Path.cwd()), html)
+
+    def test_missing_policy_cli_writes_failed_reports_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
+            root = Path(tmp)
+            out_path = root / "failed.json"
+            html_path = root / "failed.html"
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "traceguard.cli",
+                    "agent-sdk-eval",
+                    "--policy",
+                    str(root / "missing-policy.yaml"),
+                    "--out",
+                    str(out_path),
+                    "--html-out",
+                    str(html_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(completed.returncode, 2)
+            self.assertTrue(out_path.is_file())
+            self.assertTrue(html_path.is_file())
+            report = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertFalse(report["summary"]["all_passed"])
+            self.assertNotIn("Traceback", completed.stderr)
+            self.assertNotIn(str(Path.cwd()), json.dumps(report))
+            self.assertTrue(all(row["error"]["stage"] == "sdk_execution" for row in report["frameworks"]))
+
+    def test_unexpected_cli_error_is_one_sanitized_line(self) -> None:
+        secret = "top-level-secret"
+        args = Namespace(policy="policy", out="out.json", html_out="out.html")
+        stderr = io.StringIO()
+        with patch(
+            "traceguard.cli.build_agent_sdk_evidence",
+            side_effect=RuntimeError(f"{Path.cwd()}/private?token={secret}"),
+        ), redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            cli._agent_sdk_eval(args)
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+        self.assertNotIn("Traceback", stderr.getvalue())
+        self.assertNotIn(secret, stderr.getvalue())
+        self.assertNotIn(str(Path.cwd()), stderr.getvalue())
+
 
 class AgentSDKEvidenceDemoTests(unittest.TestCase):
     def test_offline_demo_is_executable_and_in_normal_runner(self) -> None:
@@ -219,6 +322,31 @@ class AgentSDKEvidenceDemoTests(unittest.TestCase):
         self.assertIn("reports/agent-framework-integration.json", script.read_text(encoding="utf-8"))
         self.assertIn("44_native_agent_sdk_hooks.sh", runner)
         self.assertNotRegex(runner, r'44_native_agent_sdk_hooks\.sh[" ]+\]\s*\n\s*then\s*\n\s*echo "SKIP')
+        self.assertNotIn("/tmp/traceguard-agent-sdk-eval", script.read_text(encoding="utf-8"))
+
+
+class AgentSDKEvidenceAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_builder_runs_inside_event_loop_and_writes_reports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "async.json"
+            html_path = Path(tmp) / "async.html"
+
+            report = await build_agent_sdk_evidence_async(
+                out_path=str(out_path),
+                html_out_path=str(html_path),
+            )
+
+            self.assertTrue(report["summary"]["all_passed"])
+            self.assertTrue(out_path.is_file())
+            self.assertTrue(html_path.is_file())
+
+    async def test_sync_builder_in_event_loop_has_clean_actionable_error(self) -> None:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with self.assertRaisesRegex(RuntimeError, "build_agent_sdk_evidence_async"):
+                build_agent_sdk_evidence()
+
+        self.assertFalse(any(issubclass(item.category, RuntimeWarning) for item in caught))
 
 
 if __name__ == "__main__":

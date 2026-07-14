@@ -9,7 +9,7 @@ from time import perf_counter
 
 from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
 from traceguard.agent_frameworks import SUPPORTED_FRAMEWORKS, evaluate_agent_framework_hook
-from traceguard.agent_sdk_evidence import build_agent_sdk_evidence
+from traceguard.agent_sdk_evidence import build_agent_sdk_evidence, safe_agent_sdk_error
 from traceguard.alignment import (
     DEFAULT_ALIGNMENT_PROVIDER,
     alignment_provider_from_env,
@@ -579,11 +579,19 @@ def _agent_framework_hook(args: argparse.Namespace) -> None:
 
 
 def _agent_sdk_eval(args: argparse.Namespace) -> None:
-    report = build_agent_sdk_evidence(
-        policy_path=args.policy,
-        out_path=args.out,
-        html_out_path=args.html_out,
-    )
+    try:
+        report = build_agent_sdk_evidence(
+            policy_path=args.policy,
+            out_path=args.out,
+            html_out_path=args.html_out,
+        )
+    except Exception as exc:
+        error = safe_agent_sdk_error("report_generation", exc)
+        print(
+            f"agent SDK integration evidence failed: {error['type']}: {error['message']}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"agent SDK integration evidence written: {args.out}", file=sys.stderr)
     print(f"agent SDK integration evidence html written: {args.html_out}", file=sys.stderr)

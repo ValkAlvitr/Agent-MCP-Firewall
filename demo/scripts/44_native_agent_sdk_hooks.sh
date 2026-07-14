@@ -7,7 +7,7 @@ html_out="reports/agent-framework-integration.html"
 python -m traceguard.cli agent-sdk-eval \
   --policy policies/default.yaml \
   --out "${out}" \
-  --html-out "${html_out}" >/tmp/traceguard-agent-sdk-eval.stdout
+  --html-out "${html_out}" >/dev/null
 
 jq '{schema_version, framework_count, summary}' "${out}"
 

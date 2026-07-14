@@ -21,7 +21,11 @@
       },
       "allow_semantics": {
         "decision": "allow",
-        "control_action": "allow"
+        "control_action": "allow",
+        "outcomes": {
+          "sync": "passed",
+          "async": "passed"
+        }
       },
       "block_semantics": {
         "decision": "block",
@@ -54,7 +58,7 @@
       "delegate_execution_count": 2,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "0b3a950cbd771e550c78780b47a08693fefb09eb6579558a527964bb619837cf",
+      "trace_sha256": "743998ee19482bb9c70e6783c46a779cd3afd3cf8a149f544f9b925660584ba1",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -70,7 +74,10 @@
       },
       "allow_semantics": {
         "decision": "allow",
-        "control_action": "allow"
+        "control_action": "allow",
+        "outcomes": {
+          "async": "passed"
+        }
       },
       "block_semantics": {
         "decision": "block",
@@ -101,7 +108,7 @@
       "delegate_execution_count": 1,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "9e5ed6e8a390367c32e39130acbb05d1440e6bbaec6ecbfc7618c3e194deac18",
+      "trace_sha256": "dcdfdad8f6f40c56a4be5547cadf883f3900a31786529211bb13f76dfe4c0817",
       "provenance_complete": true,
       "status": "passed"
     }
