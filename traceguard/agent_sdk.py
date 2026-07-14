@@ -41,9 +41,9 @@ class TraceGuardBlockedToolCall(RuntimeError):
         risk: str,
         reason: str,
         tool_name: str,
-        call_id: str,
-        trace_id: str,
-        approval_id: str,
+        call_id: str = "",
+        trace_id: str = "",
+        approval_id: str = "",
     ) -> None:
         self.framework = framework
         self.decision = decision

@@ -10,6 +10,19 @@ from traceguard.policy_provenance import sha256_json
 
 
 class AgentFrameworkGuardTests(unittest.TestCase):
+    def test_blocked_tool_call_defaults_optional_identifiers(self) -> None:
+        error = TraceGuardBlockedToolCall(
+            framework="langchain",
+            decision="block",
+            risk="critical",
+            reason="Denied by policy.",
+            tool_name="exec",
+        )
+
+        self.assertEqual(error.call_id, "")
+        self.assertEqual(error.trace_id, "")
+        self.assertEqual(error.approval_id, "")
+
     def test_safe_read_is_allowed_with_complete_provenance(self) -> None:
         guard = AgentFrameworkGuard()
         context = AgentSDKContext(
