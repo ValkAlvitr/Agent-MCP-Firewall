@@ -21,6 +21,7 @@ from traceguard.evaluation import build_evaluation_summary
 from traceguard.memory_recovery import build_memory_recovery_report
 from traceguard.metrics import summarize_run
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
+from traceguard.live_mcp import build_live_mcp_eval
 from traceguard.mcp_http import StreamableHTTPBackend
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
@@ -200,6 +201,24 @@ def main() -> None:
     real_mcp_parser.add_argument("--out", default="reports/real-mcp-eval.json", help="Path to write eval JSON")
     real_mcp_parser.add_argument("--html-out", default="reports/real-mcp-eval.html", help="Path to write eval HTML")
     real_mcp_parser.set_defaults(func=_real_mcp_eval)
+
+    live_mcp_parser = subparsers.add_parser(
+        "live-mcp-eval",
+        help="Run version-pinned live third-party MCP targets and write JSON/HTML evidence",
+    )
+    live_mcp_parser.add_argument("--config", required=True, help="Live MCP target manifest JSON")
+    live_mcp_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    live_mcp_parser.add_argument(
+        "--out",
+        default="reports/live-third-party-mcp-eval.json",
+        help="Path to write live eval JSON",
+    )
+    live_mcp_parser.add_argument(
+        "--html-out",
+        default="reports/live-third-party-mcp-eval.html",
+        help="Path to write live eval HTML",
+    )
+    live_mcp_parser.set_defaults(func=_live_mcp_eval)
 
     evaluation_parser = subparsers.add_parser(
         "evaluation-summary",
@@ -685,6 +704,20 @@ def _real_mcp_eval(args: argparse.Namespace) -> None:
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"bundled mcp compatibility eval written: {args.out}", file=sys.stderr)
     print(f"bundled mcp compatibility eval html written: {args.html_out}", file=sys.stderr)
+
+
+def _live_mcp_eval(args: argparse.Namespace) -> None:
+    report = build_live_mcp_eval(
+        config_path=args.config,
+        policy_path=args.policy,
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"live third-party mcp eval written: {args.out}", file=sys.stderr)
+    print(f"live third-party mcp eval html written: {args.html_out}", file=sys.stderr)
+    if not report.get("summary", {}).get("all_passed"):
+        raise SystemExit(2)
 
 
 def _evaluation_summary(args: argparse.Namespace) -> None:

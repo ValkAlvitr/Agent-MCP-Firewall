@@ -1,9 +1,14 @@
 import copy
+import io
 import json
 import tempfile
 import unittest
+from argparse import Namespace
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from traceguard import cli
 from traceguard.live_mcp import build_live_mcp_eval, validate_live_manifest
 
 
@@ -129,6 +134,33 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(failed["error"]["stage"], "probe")
         self.assertEqual(failed["error"]["type"], "RuntimeError")
         self.assertIn("startup failed", failed["error"]["message"])
+
+
+class LiveMCPCLITests(unittest.TestCase):
+    def args(self) -> Namespace:
+        return Namespace(
+            config="demo/live_mcp_targets.json",
+            policy="policies/default.yaml",
+            out="live.json",
+            html_out="live.html",
+        )
+
+    def test_live_mcp_cli_returns_normally_for_all_passed_report(self) -> None:
+        report = {"summary": {"all_passed": True}, "targets": []}
+        with patch("traceguard.cli.build_live_mcp_eval", return_value=report):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                cli._live_mcp_eval(self.args())
+        self.assertEqual(json.loads(stdout.getvalue()), report)
+
+    def test_live_mcp_cli_exits_nonzero_after_writing_failed_report(self) -> None:
+        report = {"summary": {"all_passed": False}, "targets": [{"status": "failed"}]}
+        with patch("traceguard.cli.build_live_mcp_eval", return_value=report):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout), self.assertRaises(SystemExit) as raised:
+                cli._live_mcp_eval(self.args())
+        self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(json.loads(stdout.getvalue()), report)
 
 
 if __name__ == "__main__":
