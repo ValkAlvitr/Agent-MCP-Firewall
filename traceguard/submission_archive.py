@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import json
+import tarfile
+from pathlib import Path
+from typing import Any
+
+
+REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
+    "entrypoints": (
+        "SUBMISSION.md",
+        "README.md",
+        "run_checks.sh",
+        "package_submission.sh",
+        "pyproject.toml",
+    ),
+    "runtime": (
+        "traceguard/runtime.py",
+        "traceguard/dsl_policy.py",
+        "traceguard/alignment.py",
+        "traceguard/tracing.py",
+        "traceguard/server.py",
+    ),
+    "mcp_runtime": (
+        "traceguard/mcp_stdio.py",
+        "traceguard/mcp_http.py",
+        "traceguard/mcp_config.py",
+        "traceguard/mcp_ecosystem.py",
+        "demo/mock_streamable_http_mcp_server.py",
+    ),
+    "agent_hook": (
+        "traceguard/agent_hook.py",
+        "traceguard/agent_frameworks.py",
+        "demo/scripts/41_agent_framework_hooks.sh",
+    ),
+    "memory_recovery": (
+        "traceguard/memory_recovery.py",
+        "reports/memory-recovery.json",
+    ),
+    "evaluation_evidence": (
+        "reports/report-all.html",
+        "reports/trace-all.json",
+        "reports/metrics.json",
+        "reports/scenario-coverage.json",
+        "reports/alignment-batch-check.json",
+        "reports/mcp-ecosystem-evidence.json",
+        "reports/real-mcp-eval.json",
+        "reports/real-mcp-eval.html",
+        "reports/evaluation-summary.json",
+        "reports/evaluation-summary.html",
+    ),
+    "docs": (
+        "docs/design.md",
+        "docs/deploy.md",
+        "docs/test_flow.md",
+        "docs/scoring_matrix.md",
+        "docs/threat_model.md",
+        "docs/submission_archive_manifest.md",
+    ),
+}
+
+FORBIDDEN_ARCHIVE_PREFIXES = ("data/", ".git/", "dist/")
+
+
+def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path | None = None) -> dict[str, Any]:
+    archive = Path(archive_path)
+    with tarfile.open(archive, "r:gz") as tar:
+        entries = tuple(member.name for member in tar.getmembers())
+    entry_set = set(entries)
+    group_results = {
+        group: {
+            "required_count": len(paths),
+            "present_count": sum(1 for path in paths if path in entry_set),
+            "missing": [path for path in paths if path not in entry_set],
+        }
+        for group, paths in REQUIRED_ARCHIVE_GROUPS.items()
+    }
+    missing_required = [
+        path
+        for paths in REQUIRED_ARCHIVE_GROUPS.values()
+        for path in paths
+        if path not in entry_set
+    ]
+    forbidden_present = [
+        entry
+        for entry in entries
+        if any(entry == prefix.rstrip("/") or entry.startswith(prefix) for prefix in FORBIDDEN_ARCHIVE_PREFIXES)
+    ]
+    report = {
+        "schema_version": "traceguard_submission_archive_audit.v1",
+        "archive_path": str(archive),
+        "entry_count": len(entries),
+        "required_group_count": len(REQUIRED_ARCHIVE_GROUPS),
+        "required_file_count": sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values()),
+        "missing_required": missing_required,
+        "forbidden_present": forbidden_present,
+        "groups": group_results,
+        "ok": not missing_required and not forbidden_present,
+    }
+    if out_path:
+        target = Path(out_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report

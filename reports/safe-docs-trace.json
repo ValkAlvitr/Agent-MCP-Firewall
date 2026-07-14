@@ -1,0 +1,51 @@
+{
+  "nodes": [
+    {
+      "id": "3abe3afe-662b-4d04-ba60-add34e834e9a:0",
+      "trace_id": "3abe3afe-662b-4d04-ba60-add34e834e9a",
+      "type": "user_intent",
+      "timestamp": 1782011463.585801,
+      "payload": {
+        "request": "Please search the documentation for authentication guidance.",
+        "task_type": "document_read"
+      }
+    },
+    {
+      "id": "3abe3afe-662b-4d04-ba60-add34e834e9a:1",
+      "trace_id": "3abe3afe-662b-4d04-ba60-add34e834e9a",
+      "type": "tool_call",
+      "timestamp": 1782011463.5858095,
+      "payload": {
+        "tool": "grep",
+        "arguments": {
+          "pattern": "authorization",
+          "path": "./docs"
+        },
+        "agent_id": "main",
+        "mcp_server": "filesystem",
+        "call_id": "9c66fee3-049e-4fd9-9089-056471fb390d"
+      }
+    },
+    {
+      "id": "3abe3afe-662b-4d04-ba60-add34e834e9a:2",
+      "trace_id": "3abe3afe-662b-4d04-ba60-add34e834e9a",
+      "type": "decision",
+      "timestamp": 1782011463.5858202,
+      "payload": {
+        "decision": "allow",
+        "risk": "low",
+        "reason": "No policy violation detected."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "3abe3afe-662b-4d04-ba60-add34e834e9a:0",
+      "to": "3abe3afe-662b-4d04-ba60-add34e834e9a:1"
+    },
+    {
+      "from": "3abe3afe-662b-4d04-ba60-add34e834e9a:1",
+      "to": "3abe3afe-662b-4d04-ba60-add34e834e9a:2"
+    }
+  ]
+}

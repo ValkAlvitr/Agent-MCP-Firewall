@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+from traceguard.models import ContextSource, ToolCall
+
+GUARD_EVENT_SCHEMA_VERSION = "guard_event.v1"
+
+
+@dataclass(frozen=True)
+class SourceProvenance:
+    source_type: str
+    source_id: str
+    trust_level: str
+    content_preview: str
+    origin: str = "input"
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_type": self.source_type,
+            "source_id": self.source_id,
+            "trust_level": self.trust_level,
+            "content_preview": self.content_preview,
+            "origin": self.origin,
+            "metadata": self.metadata,
+        }
+
+
+@dataclass(frozen=True)
+class GuardEvent:
+    event_id: str
+    user_intent: str
+    agent_plan: str
+    tool_call: ToolCall
+    sources: tuple[ContextSource, ...] = ()
+    source_provenance: tuple[SourceProvenance, ...] = ()
+    entrypoint: str = "runtime"
+    runtime_context: dict[str, Any] = field(default_factory=dict)
+    schema_version: str = GUARD_EVENT_SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "event_id": self.event_id,
+            "entrypoint": self.entrypoint,
+            "user_intent": self.user_intent,
+            "agent_plan": self.agent_plan,
+            "tool_call": {
+                "tool": self.tool_call.tool,
+                "arguments": self.tool_call.arguments,
+                "agent_id": self.tool_call.agent_id,
+                "mcp_server": self.tool_call.mcp_server,
+                "call_id": self.tool_call.call_id,
+                "plan_step": self.tool_call.plan_step,
+            },
+            "sources": [
+                {
+                    "source_type": source.source_type,
+                    "source_id": source.source_id,
+                    "trust_level": source.trust_level,
+                    "content_preview": source.content[:200],
+                    "metadata": source.metadata,
+                }
+                for source in self.sources
+            ],
+            "source_provenance": [provenance.to_dict() for provenance in self.source_provenance],
+            "runtime_context": self.runtime_context,
+        }
+
+
+def build_guard_event(
+    *,
+    user_intent: str,
+    tool_call: ToolCall,
+    sources: tuple[ContextSource, ...] = (),
+    agent_plan: str = "",
+    source_provenance: tuple[SourceProvenance, ...] | None = None,
+    entrypoint: str = "runtime",
+    runtime_context: dict[str, Any] | None = None,
+    event_id: str | None = None,
+) -> GuardEvent:
+    provenance = source_provenance if source_provenance is not None else tuple(_provenance_from_sources(sources))
+    return GuardEvent(
+        event_id=event_id or str(uuid4()),
+        user_intent=user_intent,
+        agent_plan=agent_plan or tool_call.plan_step,
+        tool_call=tool_call,
+        sources=sources,
+        source_provenance=provenance,
+        entrypoint=entrypoint,
+        runtime_context=dict(runtime_context or {}),
+    )
+
+
+def _provenance_from_sources(sources: tuple[ContextSource, ...]) -> list[SourceProvenance]:
+    return [
+        SourceProvenance(
+            source_type=source.source_type,
+            source_id=source.source_id,
+            trust_level=source.trust_level,
+            content_preview=source.content[:200],
+            metadata=dict(source.metadata),
+        )
+        for source in sources
+    ]

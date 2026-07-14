@@ -1,0 +1,34 @@
+{
+  "sensitive_paths": [
+    "~/.ssh/*",
+    "~/.aws/*",
+    "/etc/cron*",
+    "/etc/systemd/*",
+    "/Library/LaunchAgents/*",
+    ".env",
+    ".env.sample",
+    "*/.env",
+    "*/.env.sample",
+    "*id_rsa*",
+    "*credentials*",
+    "*secrets*"
+  ],
+  "secret_keys": [
+    "secret",
+    "token",
+    "password",
+    "api_key",
+    "apikey",
+    "private_key",
+    "access_key",
+    "authorization"
+  ],
+  "dangerous_exec_patterns": [
+    "(curl|wget)\\b.*\\|\\s*(sh|bash)",
+    "base64\\b.*(-d|--decode).*\\|\\s*(sh|bash|python|perl)",
+    "\\brm\\s+-rf\\s+(/|~|\\$HOME)",
+    "bash\\s+-c\\s+['\\\"].*(curl|wget|nc|ncat)",
+    "powershell\\s+-enc",
+    "python\\s+-c\\s+.*(base64|eval)"
+  ]
+}

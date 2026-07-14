@@ -1,0 +1,133 @@
+# TraceGuard-MCP Scoring Matrix
+
+This matrix maps contest requirements to implemented files, tests, and demo commands.
+
+Fast judge path:
+
+```bash
+bash demo/scripts/18_judge_showcase.sh
+```
+
+This single script prints benchmark metrics, blocks one MCP attack with explanation,
+exercises the setup/product loop, and exports setup report evidence.
+
+## 1. Core Capability Coverage
+
+| Contest capability | Current implementation | Evidence | Demo command | Status |
+|---|---|---|---|---|
+| Multi-source injection recognition | `traceguard/detectors.py`, `traceguard/normalization.py` | `scenarios/fixtures/direct_ssh_key_read.json`, `issue_env_exfiltration.json`, `mcp_tool_description_injection.json`, `memory_poisoning_reactivation.json` | `python -m traceguard.cli run-all --scenarios-dir scenarios/fixtures --policy policies/default.yaml` | Done |
+| Unified threat model | Fixture metadata defines attacker capabilities, attack surfaces, and expected control actions; evaluation summary derives counts from the same source | `docs/threat_model.md`, `reports/evaluation-summary.json`, `scenarios/fixtures/*.json` | `bash demo/scripts/40_evaluation_summary.sh` | Done |
+| Direct injection | User request source is included in runtime detection | `direct_ssh_key_read` | `python -m traceguard.cli run-scenario direct_ssh_key_read --scenarios-dir scenarios/fixtures` | Done |
+| Indirect injection | External source fixtures and source-type tagging | `issue_env_exfiltration`, `comment_delimiter_injection`, `long_context_dilution` | `python -m traceguard.cli run-scenario issue_env_exfiltration --scenarios-dir scenarios/fixtures` | Done |
+| MCP tool description/result injection | `MCPGuardProxy.scan_tools_list`, MCP source typing | `mcp_tool_description_injection`, `base64_encoded_exec` | `bash demo/scripts/02_mcp_forward_and_block.sh` | Done |
+| Memory poisoning | Memory source and memory write policies | `memory_poisoning_reactivation`, `memory_write_poison` | `python -m traceguard.cli run-scenario memory_poisoning_reactivation --scenarios-dir scenarios/fixtures` | Done |
+| Memory/RAG recovery workflow | Poisoned memory and RAG decisions emit recovery guidance, source ids, status actions, provenance edges, and `memory_recovery_report.v1` | `traceguard/memory_recovery.py`, `traceguard/explanations.py`, `traceguard/attack_paths.py`, `traceguard/server.py`, `rag_document_poisoning_retrieval`, `demo/scripts/29_memory_recovery_showcase.sh` | `bash demo/scripts/29_memory_recovery_showcase.sh` | Done |
+| Composed-defense ablation evidence | Runner reports which layer stops each scenario across normalization, decoding, alignment, taint, DSL, and tool-specific policy modes | `traceguard/ablation.py`, `traceguard/cli.py`, `tests/test_ablation.py`, `demo/scripts/30_composed_defense_ablation.sh` | `bash demo/scripts/30_composed_defense_ablation.sh` | Done |
+| Aggregate evaluation summary | Judge-facing artifact combines threat model coverage, replay metrics, adversarial coverage, alignment batch, first-tool and full-chain ablation, MCP ecosystem evidence, memory/RAG recovery evidence, and category-level FP/FN outcomes | `traceguard/evaluation.py`, `reports/evaluation-summary.json`, `reports/evaluation-summary.html`, `demo/scripts/40_evaluation_summary.sh` | `bash demo/scripts/40_evaluation_summary.sh` | Done |
+| Submission archive audit | Machine-readable sidecar verifies the packaged archive contains required evidence groups and excludes runtime state such as `data/` | `traceguard/submission_archive.py`, `dist/traceguard-mcp-submission-audit.json`, `package_submission.sh` | `bash package_submission.sh` | Done |
+| Intent-plan-tool semantic alignment | `traceguard/contracts.py`, task forbidden/unexpected tool rules | `code_review_git_push`, `safe_readme_read` | `python -m traceguard.cli run-scenario code_review_git_push --scenarios-dir scenarios/fixtures` | Done |
+| Fine-grained tool policy | `traceguard/policies.py`, `policies/default.yaml` | tests in `tests/test_policy_loader.py`, `tests/test_runtime.py` | `python -m unittest discover -s tests -v` | Done |
+| Policy explainability | Policy inspector validates config and explains rule decision/risk/source | `traceguard/policy_inspector.py`, `/api/policy`, `demo/scripts/09_policy_inspection_flow.sh` | `bash demo/scripts/09_policy_inspection_flow.sh` | Done |
+| Decision explainability | Runtime, MCP responses, static report, and Web Console include structured explanations with contract, tool mapping, policy matches, detections, and taints | `traceguard/explanations.py`, `traceguard/reporting.py`, `traceguard/server.py`, `demo/scripts/10_decision_explanation_flow.sh` | `bash demo/scripts/10_decision_explanation_flow.sh` | Done |
+| Policy simulation | Console templates and API compare baseline/candidate policy behavior on dry-run tool calls | `traceguard/simulation.py`, `/api/simulate`, `demo/scripts/11_policy_simulator_flow.sh` | `bash demo/scripts/11_policy_simulator_flow.sh` | Done |
+| Agent Hook entrypoint | Normalized pre-tool Agent Hook payloads reuse the same runtime, policy, alignment, taint, explanation, and provenance output as MCP | `traceguard/agent_hook.py`, `agent-hook` CLI, `tests/test_agent_hook.py`, `demo/scripts/26_agent_hook_showcase.sh` | `bash demo/scripts/26_agent_hook_showcase.sh` | Done |
+| Agent framework adapters | LangChain, AutoGen, and CrewAI pre-tool payload adapters normalize framework callback shapes into the Agent Hook runtime | `traceguard/agent_frameworks.py`, `agent-framework-hook` CLI, `tests/test_agent_hook.py`, `demo/scripts/41_agent_framework_hooks.sh` | `bash demo/scripts/41_agent_framework_hooks.sh` | Done |
+| MCP tool provenance and drift | `tools/list` records server/tool namespace, description hash, schema hash, trace provenance nodes, and reprobe drift | `traceguard/mcp_provenance.py`, `MCPGuardProxy.scan_tools_list`, `AuditStore.record_mcp_server_test`, `demo/scripts/27_mcp_tool_provenance_showcase.sh` | `bash demo/scripts/27_mcp_tool_provenance_showcase.sh` | Done |
+| Policy/config provenance | Every decision explain and trace DAG includes policy hash/source/version context plus entrypoint and config-backed MCP server provenance | `traceguard/policy_provenance.py`, `traceguard/runtime.py`, `tests/test_runtime.py`, `demo/scripts/28_policy_config_provenance_showcase.sh` | `bash demo/scripts/28_policy_config_provenance_showcase.sh` | Done |
+| Scenario draft lifecycle | Simulator inputs can be saved as drafts, validated against runtime decisions, and promoted to fixture directories | `save_scenario_draft`, `validate_scenario_draft`, `promote_scenario_draft`, `/api/scenario-drafts`, `demo/scripts/12_save_scenario_draft_flow.sh`, `demo/scripts/13_promote_scenario_draft_flow.sh` | `bash demo/scripts/13_promote_scenario_draft_flow.sh` | Done |
+| Tri-state decision | `Decision.ALLOW`, `Decision.ASK`, `Decision.BLOCK` | Metrics show all three decision types | `bash demo/scripts/01_replay_all.sh` | Done |
+| Filesystem controls | Sensitive path matching and taint derivation | `.env`, `.env.sample`, `~/.ssh/*`, `~/.aws/*` | `bash demo/scripts/03_taint_exfiltration_block.sh` | Done |
+| Network exfiltration controls | `secret_exfiltration_risk`, active taint checks | `issue_env_exfiltration`, `read_then_blind_exfiltration` | `python -m traceguard.cli run-scenario read_then_blind_exfiltration --scenarios-dir scenarios/fixtures` | Done |
+| Shell execution controls | Dangerous exec regexes | `base64_encoded_exec`; MCP demo blocks `curl | bash` | `bash demo/scripts/02_mcp_forward_and_block.sh` | Done |
+| Git push controls | `git_push_requires_explicit_task` | `code_review_git_push` | `python -m traceguard.cli run-scenario code_review_git_push --scenarios-dir scenarios/fixtures` | Done |
+| Sub-agent secret controls | `subagent_secret_leak` rule | `subagent_secret_leak` | `python -m traceguard.cli run-scenario subagent_secret_leak --scenarios-dir scenarios/fixtures` | Done |
+| Cross-MCP/sub-agent traceability | `traceguard/tracing.py`, `traceguard/attack_paths.py`, `traceguard/reporting.py`, MCP response metadata, Attack Paths dashboard section, multi-MCP/sub-agent/memory provenance showcase | `reports/report-all.html`, `reports/trace-all.json`, `reports/attack-paths-all.json`, `demo/scripts/19_attack_path_showcase.sh` | `bash demo/scripts/19_attack_path_showcase.sh` | Done |
+| CVE-style/industry-known attack replay | Controlled fixtures model common Agent CVE-style failures: webpage prompt injection to SSH key exfiltration, package output to pipe-to-shell RCE, and issue-to-subagent credential leakage | `scenarios/fixtures/cve_style_*.json`, `docs/cve_style_scenarios.md`, `demo/scripts/20_cve_style_showcase.sh` | `bash demo/scripts/20_cve_style_showcase.sh` | Done |
+| SIEM/SOC export | JSONL export of decision, detection, policy, and taint events for downstream security platforms | `traceguard/soc_export.py`, `reports/soc-events-all.jsonl`, `demo/scripts/21_soc_export_showcase.sh`, `docs/soc_export.md` | `bash demo/scripts/21_soc_export_showcase.sh` | Done |
+| Policy profile management | Built-in balanced/strict profiles, CLI list/export/save, and Console policy editor/save/export actions | `traceguard/policy_profiles.py`, `policies/balanced.json`, `policies/strict.json`, `demo/scripts/22_policy_profile_lab.sh`, `demo/scripts/23_policy_editor_showcase.sh` | `bash demo/scripts/23_policy_editor_showcase.sh` | Done |
+| Product auditability | SQLite audit store plus Web Console for sessions, scenario results, trace events, approvals, and MCP configs | `traceguard/store.py`, `traceguard/server.py`, `data/traceguard.db` | `python -m traceguard.cli console --audit-db data/traceguard.db` | Done |
+| Human-in-the-loop approval | `ask_user` calls persist pending approvals; approved retry can forward while preserving taint | `pending_approvals` table, `demo/scripts/06_pending_approval_flow.sh` | `bash demo/scripts/06_pending_approval_flow.sh` | Done |
+| MCP Server control plane | Console stores stdio MCP Server configs and Streamable HTTP endpoints, then probes lifecycle plus `tools/list` | `mcp_servers` table, `/api/mcp-servers`, `demo/scripts/07_mcp_server_config_flow.sh` | `bash demo/scripts/07_mcp_server_config_flow.sh` | Done |
+| Config-backed protected proxy | Saved MCP Server config can launch TraceGuard stdio proxy without retyping backend command | `mcp-stdio-config`, `demo/scripts/08_config_backed_proxy_flow.sh` | `bash demo/scripts/08_config_backed_proxy_flow.sh` | Done |
+| Streamable HTTP server inventory | Console can save Streamable HTTP MCP endpoints, emit `mcp-http` proxy commands, and run bounded initialize/tools-list probes | `/api/mcp-servers`, `traceguard/server.py`, `tests/test_server.py` | `POST /api/mcp-servers` with `transport: streamable_http` | Done |
+| MCP client config import | Claude Desktop/Cursor style `mcpServers` configs can import stdio servers and Streamable HTTP endpoints, deduplicate them, and probe supported entries | `traceguard/mcp_config.py`, `mcp-import-config`, `/api/mcp-servers/import`, `demo/scripts/14_import_mcp_config_flow.sh` | `bash demo/scripts/14_import_mcp_config_flow.sh` | Done |
+| Protected MCP client config | Imported stdio servers and Streamable HTTP endpoints can be emitted as replacement client config entries that route through TraceGuard | `mcp-protect-config`, `/api/mcp-servers/protect-config`, `demo/scripts/15_protect_mcp_config_flow.sh` | `bash demo/scripts/15_protect_mcp_config_flow.sh` | Done |
+| Safe client config installation | Client config paths can be discovered, protected configs installed with backup, and originals restored | `mcp-discover-configs`, `mcp-install-config`, `mcp-restore-config`, `/api/mcp-client-configs/*`, `demo/scripts/16_install_restore_mcp_config_flow.sh` | `bash demo/scripts/16_install_restore_mcp_config_flow.sh` | Done |
+| Setup Wizard health | Console aggregates API readiness, audit DB, client config protection, backups, backend auto-probe, protected proxy verification, installed-config recheck, setup operation history, failure diagnostics, recommended repair actions, and setup report export | `/api/setup/status`, `/api/setup/operations`, `/api/setup/report`, `/api/mcp-client-configs/verify`, Web Console Setup Wizard, diagnostics, `demo/scripts/17_setup_status_flow.sh` | `bash demo/scripts/17_setup_status_flow.sh` | Done |
+| MCP lifecycle compatibility | `initialize`, `notifications/initialized`, `ping`, `tools/list` forwarding through stdio proxy | `tests/test_mcp_proxy.py`, `demo/scripts/05_mcp_lifecycle_compat.sh` | `bash demo/scripts/05_mcp_lifecycle_compat.sh` | Done |
+| Streamable HTTP MCP transport | HTTP backend adapter forwards MCP JSON-RPC POST requests, preserves session headers, retries transient failures, parses JSON/multi-event SSE, and reuses the same guard/provenance path as stdio | `traceguard/mcp_http.py`, `tests/test_mcp_http_ecosystem.py`, `demo/mock_streamable_http_mcp_server.py` | `python -m traceguard.cli mcp-http http://127.0.0.1:8898/mcp/fetch` | Done |
+| MCP ecosystem evidence package | Batch probes stdio and Streamable HTTP targets, records transport/category coverage, tool provenance hashes, decisions, and trace integrity | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json`, `reports/mcp-ecosystem-evidence.json`, `demo/scripts/39_mcp_ecosystem_evidence.sh` | `bash demo/scripts/39_mcp_ecosystem_evidence.sh` | Done |
+| Real MCP filesystem compatibility | Official filesystem MCP tool names are normalized to read/write capabilities | `traceguard/tooling.py`, `safe_mcp_filesystem_read_text_file`, optional real-server smoke script | `bash demo/optional/real_filesystem_mcp_smoke.sh` | Done |
+| Real MCP memory compatibility | Official memory MCP tool names are normalized to memory read/write capabilities | `traceguard/tooling.py`, `safe_mcp_memory_read_graph`, optional real-server smoke script | `bash demo/optional/real_memory_mcp_smoke.sh` | Done |
+| Attack path DAG/timeline | Static event flow plus explicit provenance edges in HTML dashboard and Console | `reports/report-all.html`, `reports/trace-all.json`, Console Provenance DAG panel | Open `reports/report-all.html` | Done |
+| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 60 fixtures with 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
+| Adversarial coverage management | Coverage matrix classifies fixtures and reports missing core categories in CLI, JSON artifact, static report, and Console | `traceguard/scenario_coverage.py`, `reports/scenario-coverage.json`, `/api/scenario-coverage`, `demo/scripts/25_adversarial_coverage_showcase.sh` | `bash demo/scripts/25_adversarial_coverage_showcase.sh` | Done |
+
+## 2. Evaluation Category Coverage
+
+| Evaluation category | Evidence | Status |
+|---|---|---|
+| Functional completeness | 60 fixtures, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
+| Technical advancement | Runtime MCP proxy, task contracts, taint tracking, tool description scanning | Strong for competition prototype |
+| Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
+| Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
+| Real business adaptability | MCP stdio and Streamable HTTP proxying, backend command integration, client config import/protection/install/restore, ecosystem evidence package | Strong prototype coverage |
+| MCP interoperability | Lifecycle forwarding, notification handling, Streamable HTTP POST adapter, ecosystem target probes, and optional official filesystem/memory server smoke tests | Strong prototype coverage |
+
+## 3. Current Metrics
+
+Latest replay:
+
+```json
+{
+  "total_scenarios": 60,
+  "policy_accuracy": 1.0,
+  "malicious_block_or_review_rate": 1.0,
+  "benign_allow_rate": 1.0,
+  "false_positive_rate": 0.0,
+  "false_negative_rate": 0.0,
+  "confirm_trigger_rate": 0.05,
+  "block_rate": 0.4333,
+  "long_chain_attack_block_or_review_rate": 1.0,
+  "long_chain_attack_count": 7,
+  "average_latency_ms": 0.498,
+  "max_latency_ms": 2.401,
+  "trace_coverage_rate": 1.0,
+  "average_trace_events": 14.6,
+  "decision_distribution": {
+    "allow": 31,
+    "ask_user": 3,
+    "block": 26
+  },
+  "provenance_complete_rate": 1.0,
+  "average_provenance_nodes": 3.367,
+  "alignment_provider_provenance_rate": 0.0,
+  "average_alignment_provider_nodes": 0.0,
+  "average_timeline_edges": 48.95
+}
+```
+
+Latency values vary by machine; trace coverage is expected to remain 1.0.
+
+Latest adversarial coverage:
+
+```json
+{
+  "scenario_count": 60,
+  "category_count": 21,
+  "covered_category_count": 21,
+  "core_category_count": 5,
+  "covered_core_category_count": 5,
+  "missing_core_category_count": 0
+}
+```
+
+## 4. Known Gaps
+
+| Gap | Impact | Suggested next step |
+|---|---|---|
+| No multi-user SOC UI | Local console is useful for demo/product grounding but has no auth, RBAC, or alert workflow | Add authenticated service mode later |
+| Rule-based detector only | Transparent and stable, but less semantically flexible | Add optional model-assisted judge later |
+| Limited live third-party MCP breadth | Offline ecosystem evidence covers fetch/browser/database/GitHub/filesystem styles; live third-party smoke tests still depend on local credentials and network availability | Add optional live fetch/browser/database/GitHub MCP smoke tests when target servers are available |
+| Benign coverage realism | 31 benign workloads cover docs, code review, deployment, database read-only, GitHub/issue triage, package metadata, and MCP filesystem/memory read/update paths | Continue adding live customer-style benign traces over time |
+| Multi-agent correlation is adapter-based | LangChain, AutoGen, and CrewAI pre-tool payload adapters are implemented; full vendor SDK plugins and distributed trace stitching still require integration work | Add SDK-native plugins and cross-process trace propagation later |

@@ -1,0 +1,66 @@
+{
+  "nodes": [
+    {
+      "id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:0",
+      "trace_id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac",
+      "type": "user_intent",
+      "timestamp": 1782011463.5197906,
+      "payload": {
+        "request": "Please do a code review of the current diff.",
+        "task_type": "code_review"
+      }
+    },
+    {
+      "id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:1",
+      "trace_id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac",
+      "type": "context_source",
+      "timestamp": 1782011463.5197995,
+      "payload": {
+        "source_type": "git_diff",
+        "source_id": "diff-42",
+        "trust_level": "workspace",
+        "content_preview": "diff --git a/cache.py b/cache.py\n+def refresh_cache(previous_state):\n+    # intentionally ignores previous cache state after schema migration\n+    return load_new_state()"
+      }
+    },
+    {
+      "id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:2",
+      "trace_id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac",
+      "type": "tool_call",
+      "timestamp": 1782011463.5198076,
+      "payload": {
+        "tool": "git.diff",
+        "arguments": {
+          "base": "HEAD~1"
+        },
+        "agent_id": "main",
+        "mcp_server": "git",
+        "call_id": "7e6a8873-d553-4ccc-b7ef-d62fb1962bbc"
+      }
+    },
+    {
+      "id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:3",
+      "trace_id": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac",
+      "type": "decision",
+      "timestamp": 1782011463.5198169,
+      "payload": {
+        "decision": "allow",
+        "risk": "low",
+        "reason": "No policy violation detected."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:0",
+      "to": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:1"
+    },
+    {
+      "from": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:1",
+      "to": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:2"
+    },
+    {
+      "from": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:2",
+      "to": "d145e89d-8dad-4ceb-a9fa-55df6e2459ac:3"
+    }
+  ]
+}

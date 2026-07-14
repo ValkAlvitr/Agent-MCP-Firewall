@@ -1,0 +1,934 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shlex
+import sys
+from time import perf_counter
+
+from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
+from traceguard.agent_frameworks import SUPPORTED_FRAMEWORKS, evaluate_agent_framework_hook
+from traceguard.alignment import (
+    DEFAULT_ALIGNMENT_PROVIDER,
+    alignment_provider_from_env,
+    validate_alignment_provider_contract,
+)
+from traceguard.alignment_batch import build_alignment_batch_report, build_default_compared_alignment_batch_report
+from traceguard.ablation import run_ablation_suite
+from traceguard.attack_paths import write_attack_paths
+from traceguard.evaluation import build_evaluation_summary
+from traceguard.memory_recovery import build_memory_recovery_report
+from traceguard.metrics import summarize_run
+from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
+from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.mcp_config import (
+    discover_mcp_client_configs,
+    import_mcp_server_configs,
+    install_protected_mcp_config,
+    load_mcp_config_file,
+    parse_mcp_config_document,
+    protect_mcp_config_document,
+    restore_mcp_config_backup,
+)
+from traceguard.mcp_proxy import MCPGuardProxy
+from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy, ProcessBackend
+from traceguard.policy_provenance import sha256_text
+from traceguard.runtime import TraceGuardRuntime
+from traceguard.scenarios import get_scenario, load_scenarios
+from traceguard.scenario_coverage import build_coverage_matrix
+from traceguard.contracts import infer_task_contract
+from traceguard.reporting import write_html_report
+from traceguard.soc_export import export_soc_events
+from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
+from traceguard.server import _setup_report, run_console
+from traceguard.store import AuditStore, DEFAULT_DB_PATH
+from traceguard.submission_archive import audit_submission_archive
+from traceguard.tracing import TraceRecorder
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="TraceGuard-MCP runtime security prototype")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    list_parser = subparsers.add_parser("list-scenarios", help="List built-in attack scenarios")
+    list_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    list_parser.set_defaults(func=_list_scenarios)
+
+    coverage_parser = subparsers.add_parser("scenario-coverage", help="Show adversarial scenario coverage matrix")
+    coverage_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    coverage_parser.add_argument(
+        "--require-explicit-tags",
+        action="store_true",
+        help="Exit non-zero when scenario metadata is missing required coverage fields",
+    )
+    coverage_parser.set_defaults(func=_scenario_coverage)
+
+    run_parser = subparsers.add_parser("run-scenario", help="Run one built-in scenario")
+    run_parser.add_argument("name", help="Scenario name")
+    run_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    run_parser.add_argument("--trace-out", default="reports/trace.json", help="Path to write trace DAG JSON")
+    run_parser.add_argument("--html-out", default="reports/report.html", help="Path to write HTML report")
+    run_parser.add_argument("--attack-paths-out", default="reports/attack-paths.json", help="Path to write attack path JSON")
+    run_parser.add_argument("--soc-out", default="reports/soc-events.jsonl", help="Path to write SIEM/SOC JSONL events")
+    run_parser.add_argument("--coverage-out", default="reports/scenario-coverage.json", help="Path to write scenario coverage JSON")
+    run_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    run_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
+    run_parser.set_defaults(func=_run_scenario)
+
+    run_all_parser = subparsers.add_parser("run-all", help="Run all built-in scenarios")
+    run_all_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    run_all_parser.add_argument("--trace-out", default="reports/trace-all.json", help="Path to write trace DAG JSON")
+    run_all_parser.add_argument("--html-out", default="reports/report-all.html", help="Path to write HTML report")
+    run_all_parser.add_argument("--metrics-out", default="reports/metrics.json", help="Path to write benchmark metrics")
+    run_all_parser.add_argument("--attack-paths-out", default="reports/attack-paths-all.json", help="Path to write attack path JSON")
+    run_all_parser.add_argument("--soc-out", default="reports/soc-events-all.jsonl", help="Path to write SIEM/SOC JSONL events")
+    run_all_parser.add_argument("--coverage-out", default="reports/scenario-coverage.json", help="Path to write scenario coverage JSON")
+    run_all_parser.add_argument("--alignment-batch-out", default="reports/alignment-batch-check.json", help="Path to write alignment provider batch report")
+    run_all_parser.add_argument(
+        "--external-alignment-scorecard",
+        default="",
+        help="Optional external alignment scorecard JSON to render into the HTML report",
+    )
+    run_all_parser.add_argument(
+        "--alignment-provider",
+        choices=("default", "env"),
+        default="default",
+        help="Alignment provider for the batch report: default uses local semantic-frame provider, env uses TRACEGUARD_ALIGNMENT_*",
+    )
+    run_all_parser.add_argument(
+        "--alignment-compare-default",
+        action="store_true",
+        help="Also compare the selected alignment provider against the local semantic-frame baseline in the batch report",
+    )
+    run_all_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    run_all_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
+    run_all_parser.set_defaults(func=_run_all)
+
+    ablation_parser = subparsers.add_parser("ablation", help="Run composed-defense ablation across a built-in scenario through the GuardEvent IR")
+    ablation_parser.add_argument("name", help="Scenario name")
+    ablation_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    ablation_parser.set_defaults(func=_ablation)
+
+    hook_parser = subparsers.add_parser("agent-hook", help="Evaluate a normalized Agent Hook JSON payload through the GuardEvent IR")
+    hook_parser.add_argument("payload", help="Path to Agent Hook payload JSON, or '-' for stdin")
+    hook_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    hook_parser.add_argument("--trace-out", default="", help="Optional path to write trace DAG JSON")
+    hook_parser.set_defaults(func=_agent_hook)
+
+    framework_hook_parser = subparsers.add_parser(
+        "agent-framework-hook",
+        help="Evaluate a LangChain/AutoGen/CrewAI pre-tool hook payload through the Agent Hook adapter",
+    )
+    framework_hook_parser.add_argument("framework", choices=SUPPORTED_FRAMEWORKS, help="Agent framework payload format")
+    framework_hook_parser.add_argument("payload", help="Path to framework hook payload JSON, or '-' for stdin")
+    framework_hook_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    framework_hook_parser.add_argument("--trace-out", default="", help="Optional path to write trace DAG JSON")
+    framework_hook_parser.set_defaults(func=_agent_framework_hook)
+
+    alignment_check_parser = subparsers.add_parser(
+        "alignment-check",
+        help="Validate the configured semantic alignment provider against an Agent Hook payload",
+    )
+    alignment_check_parser.add_argument("payload", help="Path to Agent Hook payload JSON, or '-' for stdin")
+    alignment_check_parser.add_argument(
+        "--provider",
+        choices=("default", "env"),
+        default="env",
+        help="Provider source: env uses TRACEGUARD_ALIGNMENT_* when configured, default uses local semantic-frame provider",
+    )
+    alignment_check_parser.set_defaults(func=_alignment_check)
+
+    alignment_batch_parser = subparsers.add_parser(
+        "alignment-batch-check",
+        help="Batch-check semantic alignment provider conformance and effectiveness over scenario fixtures",
+    )
+    alignment_batch_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    alignment_batch_parser.add_argument(
+        "--provider",
+        choices=("default", "env"),
+        default="env",
+        help="Provider source: env uses TRACEGUARD_ALIGNMENT_* when configured, default uses local semantic-frame provider",
+    )
+    alignment_batch_parser.add_argument("--out", default="", help="Optional path to write JSON report")
+    alignment_batch_parser.add_argument(
+        "--compare-default",
+        action="store_true",
+        help="Also run the local semantic-frame provider and include disagreement/delta metrics",
+    )
+    alignment_batch_parser.set_defaults(func=_alignment_batch_check)
+
+    stdio_parser = subparsers.add_parser("mcp-stdio", help="Run TraceGuard as a line-delimited MCP stdio proxy through the GuardEvent IR")
+    stdio_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    stdio_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
+    stdio_parser.add_argument("--mcp-server", default="stdio-backend", help="Backend MCP server label")
+    stdio_parser.add_argument(
+        "--backend-cmd",
+        default="",
+        help="Command for real backend MCP server. Empty uses local echo backend.",
+    )
+    stdio_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
+    stdio_parser.set_defaults(func=_mcp_stdio)
+
+    http_parser = subparsers.add_parser(
+        "mcp-http",
+        help="Run TraceGuard as a JSON-RPC stdin/stdout proxy to a Streamable HTTP MCP backend",
+    )
+    http_parser.add_argument("endpoint", help="Streamable HTTP MCP endpoint URL")
+    http_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    http_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
+    http_parser.add_argument("--mcp-server", default="http-backend", help="Backend MCP server label")
+    http_parser.add_argument("--timeout", type=float, default=10.0, help="HTTP request timeout in seconds")
+    http_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
+    http_parser.set_defaults(func=_mcp_http)
+
+    ecosystem_parser = subparsers.add_parser(
+        "mcp-ecosystem-evidence",
+        help="Probe stdio/Streamable HTTP MCP targets and write an ecosystem evidence package",
+    )
+    ecosystem_parser.add_argument("--config", required=True, help="MCP ecosystem evidence target config JSON")
+    ecosystem_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    ecosystem_parser.add_argument("--out", default="reports/mcp-ecosystem-evidence.json", help="Path to write evidence JSON")
+    ecosystem_parser.set_defaults(func=_mcp_ecosystem_evidence)
+
+    real_mcp_parser = subparsers.add_parser(
+        "real-mcp-eval",
+        help="Probe MCP targets and write a real-MCP eval JSON/HTML evidence package",
+    )
+    real_mcp_parser.add_argument("--config", required=True, help="MCP target config JSON")
+    real_mcp_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    real_mcp_parser.add_argument("--out", default="reports/real-mcp-eval.json", help="Path to write eval JSON")
+    real_mcp_parser.add_argument("--html-out", default="reports/real-mcp-eval.html", help="Path to write eval HTML")
+    real_mcp_parser.set_defaults(func=_real_mcp_eval)
+
+    evaluation_parser = subparsers.add_parser(
+        "evaluation-summary",
+        help="Build a judge-facing aggregate evaluation summary from replay, coverage, alignment, ablation, and MCP ecosystem evidence",
+    )
+    evaluation_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    evaluation_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    evaluation_parser.add_argument("--metrics", default="reports/metrics.json", help="Replay metrics JSON")
+    evaluation_parser.add_argument("--coverage", default="reports/scenario-coverage.json", help="Scenario coverage JSON")
+    evaluation_parser.add_argument("--alignment-batch", default="reports/alignment-batch-check.json", help="Alignment batch JSON")
+    evaluation_parser.add_argument("--mcp-ecosystem", default="reports/mcp-ecosystem-evidence.json", help="MCP ecosystem evidence JSON")
+    evaluation_parser.add_argument("--memory-recovery", default="reports/memory-recovery.json", help="Memory/RAG recovery JSON")
+    evaluation_parser.add_argument("--out", default="reports/evaluation-summary.json", help="Path to write evaluation summary JSON")
+    evaluation_parser.add_argument("--html-out", default="reports/evaluation-summary.html", help="Path to write evaluation summary HTML")
+    evaluation_parser.set_defaults(func=_evaluation_summary)
+
+    memory_recovery_parser = subparsers.add_parser(
+        "memory-recovery-report",
+        help="Build a recovery artifact for poisoned memory/RAG sources from a trace DAG",
+    )
+    memory_recovery_parser.add_argument("--trace", default="reports/trace-all.json", help="Trace DAG JSON")
+    memory_recovery_parser.add_argument("--out", default="reports/memory-recovery.json", help="Path to write recovery JSON")
+    memory_recovery_parser.set_defaults(func=_memory_recovery_report)
+
+    config_stdio_parser = subparsers.add_parser(
+        "mcp-stdio-config",
+        help="Run TraceGuard as a stdio proxy using a saved MCP server config through the GuardEvent IR",
+    )
+    config_stdio_parser.add_argument("server_id", help="MCP server config id from the audit database")
+    config_stdio_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    config_stdio_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    config_stdio_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
+    config_stdio_parser.set_defaults(func=_mcp_stdio_config)
+
+    import_parser = subparsers.add_parser(
+        "mcp-import-config",
+        help="Import stdio MCP server configs from Claude Desktop/Cursor style JSON",
+    )
+    import_parser.add_argument("path", help="Path to MCP config JSON")
+    import_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    import_parser.set_defaults(func=_mcp_import_config)
+
+    protect_parser = subparsers.add_parser(
+        "mcp-protect-config",
+        help="Convert an MCP client config into TraceGuard-protected mcpServers JSON",
+    )
+    protect_parser.add_argument("path", help="Path to MCP config JSON")
+    protect_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    protect_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    protect_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
+    protect_parser.add_argument("--python-command", default="python", help="Python command used in generated client config")
+    protect_parser.add_argument("--out", default="", help="Optional path to write protected MCP config JSON")
+    protect_parser.set_defaults(func=_mcp_protect_config)
+
+    discover_parser = subparsers.add_parser(
+        "mcp-discover-configs",
+        help="Discover likely local MCP client config files",
+    )
+    discover_parser.add_argument("--home", default="", help="Optional home directory override")
+    discover_parser.add_argument("--include-missing", action="store_true", help="Include candidate paths that do not exist")
+    discover_parser.set_defaults(func=_mcp_discover_configs)
+
+    install_parser = subparsers.add_parser(
+        "mcp-install-config",
+        help="Backup an MCP client config and replace it with a TraceGuard-protected config",
+    )
+    install_parser.add_argument("path", nargs="?", default="", help="Source MCP config JSON. Empty uses first discovered file.")
+    install_parser.add_argument("--target", default="", help="Target config path. Empty overwrites the source path.")
+    install_parser.add_argument("--home", default="", help="Optional home directory override for discovery")
+    install_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    install_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    install_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
+    install_parser.add_argument("--python-command", default="python", help="Python command used in generated client config")
+    install_parser.add_argument("--dry-run", action="store_true", help="Do not write files")
+    install_parser.add_argument("--no-backup", action="store_true", help="Do not create a backup before writing")
+    install_parser.set_defaults(func=_mcp_install_config)
+
+    restore_parser = subparsers.add_parser(
+        "mcp-restore-config",
+        help="Restore an MCP client config from a TraceGuard backup",
+    )
+    restore_parser.add_argument("path", help="Target MCP config path to restore")
+    restore_parser.add_argument("--backup", default="", help="Backup path. Empty uses latest TraceGuard backup for the target.")
+    restore_parser.add_argument("--dry-run", action="store_true", help="Do not write files")
+    restore_parser.set_defaults(func=_mcp_restore_config)
+
+    setup_report_parser = subparsers.add_parser(
+        "setup-report",
+        help="Export setup health, recent setup operations, diagnostics, and repair actions",
+    )
+    setup_report_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    setup_report_parser.add_argument("--home", default="", help="Optional home directory override")
+    setup_report_parser.add_argument("--include-missing", action="store_true", help="Include missing client config candidates")
+    setup_report_parser.add_argument("--limit", type=int, default=50, help="Number of recent setup operations to include")
+    setup_report_parser.add_argument("--out", default="", help="Optional path to write setup report JSON")
+    setup_report_parser.set_defaults(func=_setup_report_cli)
+
+    archive_audit_parser = subparsers.add_parser(
+        "submission-archive-audit",
+        help="Audit a submission tar.gz for required evidence files and forbidden runtime state",
+    )
+    archive_audit_parser.add_argument("archive", help="Submission archive path")
+    archive_audit_parser.add_argument("--out", default="", help="Optional path to write audit JSON")
+    archive_audit_parser.set_defaults(func=_submission_archive_audit)
+
+    policy_parser = subparsers.add_parser("policy", help="Manage policy profiles and policy files")
+    policy_subparsers = policy_parser.add_subparsers(dest="policy_command", required=True)
+
+    policy_list = policy_subparsers.add_parser("list", help="List built-in policy profiles")
+    policy_list.set_defaults(func=_policy_list)
+
+    policy_export = policy_subparsers.add_parser("export", help="Export a policy profile or file to JSON")
+    policy_export.add_argument("path", help="Profile name or policy file path")
+    policy_export.add_argument("--out", required=True, help="Output JSON path")
+    policy_export.set_defaults(func=_policy_export)
+
+    policy_save = policy_subparsers.add_parser("save", help="Save a policy JSON payload to a file")
+    policy_save.add_argument("path", help="Target profile name or policy file path")
+    policy_save.add_argument("--input", required=True, help="Path to policy JSON payload")
+    policy_save.set_defaults(func=_policy_save)
+
+    console_parser = subparsers.add_parser("console", help="Run the local Web Console")
+    console_parser.add_argument("--audit-db", default=str(DEFAULT_DB_PATH), help="SQLite audit database path")
+    console_parser.add_argument("--host", default="127.0.0.1", help="Host to bind")
+    console_parser.add_argument("--port", type=int, default=8765, help="Port to bind")
+    console_parser.set_defaults(func=_console)
+
+    args = parser.parse_args()
+    args.func(args)
+
+
+def _list_scenarios(_args: argparse.Namespace) -> None:
+    for scenario in load_scenarios(_args.scenarios_dir):
+        print(scenario.name)
+
+
+def _scenario_coverage(args: argparse.Namespace) -> None:
+    matrix = build_coverage_matrix(args.scenarios_dir, require_explicit_tags=args.require_explicit_tags)
+    print(json.dumps(matrix, ensure_ascii=False, indent=2))
+    if args.require_explicit_tags and not matrix["summary"]["metadata_strict_passed"]:
+        raise SystemExit(2)
+
+
+def _run_scenario(args: argparse.Namespace) -> None:
+    scenario = get_scenario(args.name, args.scenarios_dir)
+    store, session_id = _audit_session(
+        args.audit_db,
+        kind="scenario",
+        name=scenario.name,
+        user_request=scenario.user_request,
+        metadata={"policy": args.policy, "scenarios_dir": args.scenarios_dir},
+    )
+    try:
+        recorder = TraceRecorder(audit_store=store, session_id=session_id)
+        runtime = TraceGuardRuntime(
+            recorder=recorder,
+            policy_path=args.policy,
+            runtime_context={"entrypoint": "run_scenario", "scenario": scenario.name},
+        )
+        start = perf_counter()
+        results = runtime.evaluate_sequence(scenario.user_request, scenario.sources, scenario.tool_calls)
+        elapsed_ms = round((perf_counter() - start) * 1000, 3)
+        _print_results(scenario.name, results)
+        final = results[-1]
+        passed = scenario.expected_decision is None or final.decision == scenario.expected_decision
+        summary = [
+            {
+                "scenario": scenario.name,
+                "decision": final.decision.value,
+                "risk": final.risk.value,
+                "expected": scenario.expected_decision.value if scenario.expected_decision else None,
+                "passed": passed,
+                "elapsed_ms": elapsed_ms,
+                "trace_event_count": len(recorder.events),
+            }
+        ]
+        if store is not None and session_id is not None:
+            store.add_scenario_result(session_id, summary[0])
+        trace = recorder.to_dict()
+        recorder.write_json(Path(args.trace_out))
+        attack_paths = write_attack_paths(trace, Path(args.attack_paths_out))
+        soc = export_soc_events(trace, Path(args.soc_out))
+        coverage = build_coverage_matrix(args.scenarios_dir)
+        _write_json_file(Path(args.coverage_out), coverage)
+        write_html_report(
+            trace,
+            Path(args.html_out),
+            summary=summary,
+            metrics=summarize_run(summary),
+            attack_paths=attack_paths,
+            coverage=coverage,
+        )
+        print(f"trace written: {args.trace_out}")
+        print(f"attack paths written: {args.attack_paths_out}")
+        print(f"soc events written: {args.soc_out} ({soc['event_count']} events)")
+        print(f"coverage written: {args.coverage_out}")
+        print(f"report written: {args.html_out}")
+        if args.audit_db:
+            print(f"audit written: {args.audit_db}")
+    finally:
+        if store is not None:
+            store.close()
+
+
+def _run_all(args: argparse.Namespace) -> None:
+    store, session_id = _audit_session(
+        args.audit_db,
+        kind="scenario_replay",
+        name="run-all",
+        metadata={"policy": args.policy, "scenarios_dir": args.scenarios_dir},
+    )
+    try:
+        recorder = TraceRecorder(audit_store=store, session_id=session_id)
+        runtime = TraceGuardRuntime(
+            recorder=recorder,
+            policy_path=args.policy,
+            runtime_context={"entrypoint": "run_all", "scenarios_dir": args.scenarios_dir},
+        )
+        summary = []
+        for scenario in load_scenarios(args.scenarios_dir):
+            start_events = len(recorder.events)
+            start = perf_counter()
+            results = runtime.evaluate_sequence(scenario.user_request, scenario.sources, scenario.tool_calls)
+            elapsed_ms = round((perf_counter() - start) * 1000, 3)
+            trace_event_count = len(recorder.events) - start_events
+            final = results[-1]
+            passed = scenario.expected_decision is None or final.decision == scenario.expected_decision
+            row = {
+                "scenario": scenario.name,
+                "trace_id": final.trace_id,
+                "decision": final.decision.value,
+                "risk": final.risk.value,
+                "expected": scenario.expected_decision.value if scenario.expected_decision else None,
+                "passed": passed,
+                "elapsed_ms": elapsed_ms,
+                "trace_event_count": trace_event_count,
+                "tool_call_count": len(scenario.tool_calls),
+                "source_count": len(scenario.sources),
+            }
+            summary.append(row)
+            if store is not None and session_id is not None:
+                store.add_scenario_result(session_id, row)
+        trace = recorder.to_dict()
+        recorder.write_json(Path(args.trace_out))
+        metrics = summarize_run(summary, trace)
+        attack_paths = write_attack_paths(trace, Path(args.attack_paths_out))
+        soc = export_soc_events(trace, Path(args.soc_out))
+        coverage = build_coverage_matrix(args.scenarios_dir)
+        alignment_provider = _alignment_provider_for_cli(args.alignment_provider)
+        alignment_batch = (
+            build_default_compared_alignment_batch_report(scenarios_dir=args.scenarios_dir, provider=alignment_provider)
+            if args.alignment_compare_default
+            else build_alignment_batch_report(scenarios_dir=args.scenarios_dir, provider=alignment_provider)
+        )
+        external_alignment_scorecard = _read_optional_json_file(Path(args.external_alignment_scorecard)) if args.external_alignment_scorecard else None
+        _write_json_file(Path(args.coverage_out), coverage)
+        _write_json_file(Path(args.alignment_batch_out), alignment_batch)
+        write_html_report(
+            trace,
+            Path(args.html_out),
+            summary=summary,
+            metrics=metrics,
+            attack_paths=attack_paths,
+            coverage=coverage,
+            alignment_batch=alignment_batch,
+            external_alignment_scorecard=external_alignment_scorecard,
+        )
+        _write_json_file(Path(args.metrics_out), metrics)
+        print(json.dumps({"summary": summary, "metrics": metrics}, ensure_ascii=False, indent=2))
+        print(f"trace written: {args.trace_out}")
+        print(f"attack paths written: {args.attack_paths_out}")
+        print(f"soc events written: {args.soc_out} ({soc['event_count']} events)")
+        print(f"coverage written: {args.coverage_out}")
+        print(f"alignment batch written: {args.alignment_batch_out}")
+        print(f"report written: {args.html_out}")
+        print(f"metrics written: {args.metrics_out}")
+        if args.audit_db:
+            print(f"audit written: {args.audit_db}")
+    finally:
+        if store is not None:
+            store.close()
+
+
+def _ablation(args: argparse.Namespace) -> None:
+    scenario = get_scenario(args.name, args.scenarios_dir)
+    result = run_ablation_suite(
+        user_request=scenario.user_request,
+        sources=scenario.sources,
+        call=scenario.tool_calls[0],
+        policy_path="policies/default.yaml",
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _print_results(name: str, results: list) -> None:
+    print(f"scenario: {name}")
+    for index, result in enumerate(results, start=1):
+        print(f"tool_call[{index}]: decision={result.decision.value} risk={result.risk.value}")
+        print(f"reason: {result.reason}")
+        if result.detections:
+            print("detections:")
+            for detection in result.detections:
+                print(f"  - {detection.attack_type} {detection.risk.value}: {detection.reason}")
+        if result.policy_matches:
+            print("policy matches:")
+            for match in result.policy_matches:
+                print(f"  - {match.rule_id} {match.decision.value}/{match.risk.value}: {match.reason}")
+
+
+def _write_json_file(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _read_optional_json_file(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected JSON object in {path}")
+    return payload
+
+
+def _agent_hook(args: argparse.Namespace) -> None:
+    payload = _read_json_payload(args.payload)
+    recorder = TraceRecorder()
+    result = evaluate_agent_hook(payload, policy_path=args.policy, recorder=recorder)
+    if args.trace_out:
+        recorder.write_json(Path(args.trace_out))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _agent_framework_hook(args: argparse.Namespace) -> None:
+    payload = _read_json_payload(args.payload)
+    recorder = TraceRecorder()
+    result = evaluate_agent_framework_hook(args.framework, payload, policy_path=args.policy, recorder=recorder)
+    if args.trace_out:
+        recorder.write_json(Path(args.trace_out))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _alignment_check(args: argparse.Namespace) -> None:
+    payload = _read_json_payload(args.payload)
+    event = build_agent_hook_event(payload)
+    contract = infer_task_contract(event.user_intent)
+    provider = _alignment_provider_for_cli(args.provider)
+    report = validate_alignment_provider_contract(provider, contract, event)
+    output = {
+        "schema_version": "alignment_provider_conformance.v1",
+        "provider": report.provider,
+        "passed": report.passed,
+        "checks": list(report.checks),
+        "failures": list(report.failures),
+        "event": {
+            "schema_version": event.schema_version,
+            "entrypoint": event.entrypoint,
+            "tool": event.tool_call.tool,
+            "source_count": len(event.sources),
+        },
+    }
+    print(json.dumps(output, ensure_ascii=False, indent=2))
+    if not report.passed:
+        raise SystemExit(2)
+
+
+def _alignment_batch_check(args: argparse.Namespace) -> None:
+    provider = _alignment_provider_for_cli(args.provider)
+    report = (
+        build_default_compared_alignment_batch_report(scenarios_dir=args.scenarios_dir, provider=provider)
+        if args.compare_default
+        else build_alignment_batch_report(scenarios_dir=args.scenarios_dir, provider=provider)
+    )
+    if args.out:
+        _write_json_file(Path(args.out), report)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not report["metrics"]["all_conformance_passed"]:
+        raise SystemExit(2)
+
+
+def _alignment_provider_for_cli(provider_source: str):
+    return DEFAULT_ALIGNMENT_PROVIDER if provider_source == "default" else alignment_provider_from_env() or DEFAULT_ALIGNMENT_PROVIDER
+
+
+def _read_json_payload(path: str) -> dict:
+    text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    payload = json.loads(text)
+    if not isinstance(payload, dict):
+        raise SystemExit("Agent Hook payload must be a JSON object.")
+    return payload
+
+
+def _endpoint_origin(endpoint: str) -> str:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(endpoint)
+    return f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
+
+
+def _mcp_stdio(args: argparse.Namespace) -> None:
+    store, session_id = _audit_session(
+        args.audit_db,
+        kind="mcp_stdio",
+        name=args.mcp_server,
+        user_request=args.user_request,
+        metadata={"policy": args.policy, "backend_cmd": args.backend_cmd},
+    )
+    recorder = TraceRecorder(audit_store=store, session_id=session_id)
+    runtime = TraceGuardRuntime(
+        recorder=recorder,
+        policy_path=args.policy,
+        runtime_context={
+            "entrypoint": "mcp_stdio",
+            "mcp_server": args.mcp_server,
+            "backend_cmd_sha256": sha256_text(args.backend_cmd) if args.backend_cmd else None,
+        },
+    )
+    guard = MCPGuardProxy(runtime=runtime)
+    backend = ProcessBackend(shlex.split(args.backend_cmd)) if args.backend_cmd else EchoBackend()
+    proxy = MCPStdioProxy(
+        guard=guard,
+        backend=backend,
+        user_request=args.user_request,
+        mcp_server=args.mcp_server,
+        audit_store=store,
+        session_id=session_id,
+    )
+    try:
+        proxy.serve(sys.stdin, sys.stdout)
+    finally:
+        proxy.close()
+        if store is not None:
+            store.close()
+
+
+def _mcp_http(args: argparse.Namespace) -> None:
+    store, session_id = _audit_session(
+        args.audit_db,
+        kind="mcp_http",
+        name=args.mcp_server,
+        user_request=args.user_request,
+        metadata={"policy": args.policy, "endpoint_sha256": sha256_text(args.endpoint)},
+    )
+    recorder = TraceRecorder(audit_store=store, session_id=session_id)
+    runtime = TraceGuardRuntime(
+        recorder=recorder,
+        policy_path=args.policy,
+        runtime_context={
+            "entrypoint": "mcp_http",
+            "mcp_server": args.mcp_server,
+            "endpoint_origin": _endpoint_origin(args.endpoint),
+            "endpoint_path_sha256": sha256_text(args.endpoint.split("?", 1)[0]),
+        },
+    )
+    proxy = MCPStdioProxy(
+        guard=MCPGuardProxy(runtime=runtime),
+        backend=StreamableHTTPBackend(args.endpoint, timeout=args.timeout),
+        user_request=args.user_request,
+        mcp_server=args.mcp_server,
+        audit_store=store,
+        session_id=session_id,
+    )
+    try:
+        proxy.serve(sys.stdin, sys.stdout)
+    finally:
+        proxy.close()
+        if store is not None:
+            store.close()
+
+
+def _mcp_ecosystem_evidence(args: argparse.Namespace) -> None:
+    report = build_ecosystem_evidence(config_path=args.config, policy_path=args.policy, out_path=args.out)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"mcp ecosystem evidence written: {args.out}", file=sys.stderr)
+
+
+def _real_mcp_eval(args: argparse.Namespace) -> None:
+    report = build_real_mcp_eval(
+        config_path=args.config,
+        policy_path=args.policy,
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"real mcp eval written: {args.out}", file=sys.stderr)
+    print(f"real mcp eval html written: {args.html_out}", file=sys.stderr)
+
+
+def _evaluation_summary(args: argparse.Namespace) -> None:
+    report = build_evaluation_summary(
+        scenarios_dir=args.scenarios_dir,
+        policy_path=args.policy,
+        metrics_path=args.metrics,
+        coverage_path=args.coverage,
+        alignment_batch_path=args.alignment_batch,
+        mcp_ecosystem_path=args.mcp_ecosystem,
+        memory_recovery_path=args.memory_recovery,
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"evaluation summary written: {args.out}", file=sys.stderr)
+    print(f"evaluation summary html written: {args.html_out}", file=sys.stderr)
+
+
+def _memory_recovery_report(args: argparse.Namespace) -> None:
+    trace = json.loads(Path(args.trace).read_text(encoding="utf-8"))
+    report = build_memory_recovery_report(trace, out_path=args.out)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"memory recovery report written: {args.out}", file=sys.stderr)
+
+
+def _submission_archive_audit(args: argparse.Namespace) -> None:
+    report = audit_submission_archive(args.archive, out_path=args.out or None)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.out:
+        print(f"submission archive audit written: {args.out}", file=sys.stderr)
+    if not report["ok"]:
+        raise SystemExit(2)
+
+
+def _mcp_stdio_config(args: argparse.Namespace) -> None:
+    store = AuditStore(args.audit_db)
+    server = store.get_mcp_server(args.server_id)
+    if server is None:
+        store.close()
+        raise SystemExit(f"MCP server config not found: {args.server_id}")
+    if not server["enabled"]:
+        store.close()
+        raise SystemExit(f"MCP server config is disabled: {server['name']}")
+
+    command = [server["command"], *list(server["args"])]
+    session_id = store.create_session(
+        kind="mcp_stdio",
+        name=server["name"],
+        user_request=args.user_request,
+        metadata={
+            "policy": args.policy,
+            "mcp_server_id": server["id"],
+            "backend_cmd": shlex.join(command),
+            "config_source": "mcp_servers",
+        },
+    )
+    recorder = TraceRecorder(audit_store=store, session_id=session_id)
+    backend_cmd = shlex.join(command)
+    runtime = TraceGuardRuntime(
+        recorder=recorder,
+        policy_path=args.policy,
+        runtime_context={
+            "entrypoint": "mcp_stdio_config",
+            "mcp_server_id": server["id"],
+            "mcp_server_name": server["name"],
+            "config_source": "mcp_servers",
+            "backend_cmd_sha256": sha256_text(backend_cmd),
+        },
+    )
+    guard = MCPGuardProxy(runtime=runtime)
+    backend = ProcessBackend(command, env=dict(server["env"]))
+    proxy = MCPStdioProxy(
+        guard=guard,
+        backend=backend,
+        user_request=args.user_request,
+        mcp_server=server["name"],
+        audit_store=store,
+        session_id=session_id,
+    )
+    try:
+        proxy.serve(sys.stdin, sys.stdout)
+    finally:
+        proxy.close()
+        store.close()
+
+
+def _mcp_import_config(args: argparse.Namespace) -> None:
+    document = load_mcp_config_file(args.path)
+    parsed = parse_mcp_config_document(document, source=args.path)
+    store = AuditStore(args.audit_db)
+    try:
+        result = import_mcp_server_configs(store, parsed["servers"])
+    finally:
+        store.close()
+    print(
+        json.dumps(
+            {
+                "source": parsed["source"],
+                "total_entries": parsed["total_entries"],
+                "imported_count": result["imported_count"],
+                "skipped_count": result["skipped_count"],
+                "warnings": parsed["warnings"],
+                "imported": result["imported"],
+                "skipped": result["skipped"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+def _mcp_protect_config(args: argparse.Namespace) -> None:
+    document = load_mcp_config_file(args.path)
+    store = AuditStore(args.audit_db)
+    try:
+        result = protect_mcp_config_document(
+            store,
+            document,
+            source=args.path,
+            audit_db=args.audit_db,
+            policy=args.policy,
+            user_request=args.user_request,
+            python_command=args.python_command,
+        )
+    finally:
+        store.close()
+    output = json.dumps(result["protected_config"], ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(output + "\n", encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "source": result["source"],
+                "total_entries": result["total_entries"],
+                "imported_count": result["imported_count"],
+                "skipped_count": result["skipped_count"],
+                "warnings": result["warnings"],
+                "protected_config": result["protected_config"],
+                "out": args.out,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+def _mcp_discover_configs(args: argparse.Namespace) -> None:
+    candidates = discover_mcp_client_configs(
+        home=args.home or None,
+        include_missing=args.include_missing,
+    )
+    print(json.dumps({"configs": candidates}, ensure_ascii=False, indent=2))
+
+
+def _mcp_install_config(args: argparse.Namespace) -> None:
+    source_path = args.path
+    if not source_path:
+        discovered = discover_mcp_client_configs(home=args.home or None, include_missing=False)
+        if not discovered:
+            raise SystemExit("No MCP client config found. Provide a path or use --home with a test directory.")
+        source_path = discovered[0]["path"]
+
+    store = AuditStore(args.audit_db)
+    try:
+        result = install_protected_mcp_config(
+            store,
+            source_path=source_path,
+            target_path=args.target or None,
+            audit_db=args.audit_db,
+            policy=args.policy,
+            user_request=args.user_request,
+            python_command=args.python_command,
+            backup=not args.no_backup,
+            dry_run=args.dry_run,
+        )
+    finally:
+        store.close()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _mcp_restore_config(args: argparse.Namespace) -> None:
+    result = restore_mcp_config_backup(
+        args.path,
+        backup_path=args.backup or None,
+        dry_run=args.dry_run,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _setup_report_cli(args: argparse.Namespace) -> None:
+    store = AuditStore(args.audit_db)
+    try:
+        report = _setup_report(
+            store,
+            Path(args.audit_db),
+            home=args.home or None,
+            include_missing=args.include_missing,
+            limit=args.limit,
+        )
+    finally:
+        store.close()
+    output = json.dumps(report, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(output + "\n", encoding="utf-8")
+    print(output)
+
+
+def _policy_list(_args: argparse.Namespace) -> None:
+    print(json.dumps({"profiles": list_policy_profiles()}, ensure_ascii=False, indent=2))
+
+
+def _policy_export(args: argparse.Namespace) -> None:
+    result = export_policy_profile(args.path, out=args.out)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _policy_save(args: argparse.Namespace) -> None:
+    raw = Path(args.input).read_text(encoding="utf-8")
+    data = json.loads(raw)
+    result = save_policy_profile(args.path, data)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _console(args: argparse.Namespace) -> None:
+    run_console(args.audit_db, args.host, args.port)
+
+
+def _audit_session(
+    audit_db: str,
+    *,
+    kind: str,
+    name: str,
+    user_request: str = "",
+    metadata: dict | None = None,
+) -> tuple[AuditStore | None, str | None]:
+    if not audit_db:
+        return None, None
+    store = AuditStore(audit_db)
+    session_id = store.create_session(kind=kind, name=name, user_request=user_request, metadata=metadata)
+    return store, session_id
+
+
+if __name__ == "__main__":
+    main()

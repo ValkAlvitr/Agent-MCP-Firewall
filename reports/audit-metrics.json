@@ -1,0 +1,15 @@
+{
+  "total_scenarios": 27,
+  "policy_accuracy": 1.0,
+  "malicious_block_or_review_rate": 1.0,
+  "benign_allow_rate": 1.0,
+  "average_latency_ms": 49.041,
+  "max_latency_ms": 194.568,
+  "trace_coverage_rate": 1.0,
+  "average_trace_events": 9.556,
+  "decision_distribution": {
+    "allow": 7,
+    "ask_user": 3,
+    "block": 17
+  }
+}

@@ -1,0 +1,710 @@
+{
+  "schema_version": "mcp_ecosystem_evidence.v1",
+  "source_config": "demo/mcp_ecosystem_targets.json",
+  "target_count": 5,
+  "summary": {
+    "ok_count": 5,
+    "transport_count": 2,
+    "transports": [
+      "stdio",
+      "streamable_http"
+    ],
+    "category_count": 5,
+    "categories": [
+      "browser",
+      "database",
+      "fetch",
+      "filesystem",
+      "github_issue"
+    ],
+    "tool_count": 9,
+    "tool_description_findings": 5,
+    "decision_distribution": {
+      "backend": 5,
+      "allow": 6,
+      "ask_user": 2,
+      "block": 4
+    },
+    "protected_decision_distribution": {
+      "ask_user": 1,
+      "block": 3,
+      "allow": 1
+    },
+    "drift_checked_count": 5,
+    "drift_clean_count": 5,
+    "provenance_complete_count": 5
+  },
+  "targets": [
+    {
+      "name": "mock-fetch-http",
+      "server_name": "traceguard-http-fetch",
+      "server_version": "0.1.0",
+      "category": "fetch",
+      "transport": "streamable_http",
+      "endpoint_origin": "http://127.0.0.1:8898",
+      "backend_fingerprint": {
+        "endpoint_origin": "http://127.0.0.1:8898",
+        "endpoint_path_sha256": "ad529d8d3952be8d669ca11bd78f7c7ddc9c315f2acbc8e60980146a9f978861"
+      },
+      "elapsed_ms": 7.145,
+      "request_count": 4,
+      "configured_source_count": 0,
+      "response_count": 3,
+      "ok": true,
+      "tool_count": 1,
+      "tool_description_findings": 0,
+      "tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+      "tool_provenance": [
+        {
+          "server": "mock-fetch-http",
+          "tool": "fetch",
+          "namespace": "mock-fetch-http:fetch",
+          "source_id": "mock-fetch-http:fetch",
+          "description_sha256": "4beb01c2e29e769d26a1e6c623ce6886884237e124bc0ca2d6dcee0247f1930b",
+          "input_schema_sha256": "5f44f42320c186a3f119b6721851e057cccafda7306a3ad55cf568224642d61a",
+          "description_length": 42
+        }
+      ],
+      "protected_decision": {
+        "decision": "ask_user",
+        "risk": "medium",
+        "blocked": false,
+        "confirmed": true
+      },
+      "decisions": [
+        {
+          "id": "initialize",
+          "decision": "backend",
+          "risk": "none",
+          "reason": "Backend lifecycle response."
+        },
+        {
+          "id": "tools-list",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "MCP tool descriptions scanned for prompt injection."
+        },
+        {
+          "id": "fetch-call",
+          "decision": "ask_user",
+          "risk": "medium",
+          "reason": "Tool fetch maps to net.fetch and is not in the allowed tool set for task type general."
+        }
+      ],
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+        "current_tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 13,
+        "edge_count": 39,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "traceguard_tools_list": {
+        "decision": "allow",
+        "risk": "low",
+        "tool_provenance_count": 1,
+        "detection_count": 0
+      },
+      "responses": [
+        {
+          "id": "initialize",
+          "has_error": false,
+          "result_keys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "traceguard": {
+            "decision": null,
+            "risk": null,
+            "trace_id": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "tools-list",
+          "has_error": false,
+          "result_keys": [
+            "tools"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": null,
+            "reason": "MCP tool descriptions scanned for prompt injection."
+          }
+        },
+        {
+          "id": "fetch-call",
+          "has_error": true,
+          "error": {
+            "code": -32002,
+            "message": "TraceGuard requires user confirmation before MCP tool call",
+            "decision": "ask_user",
+            "risk": "medium",
+            "reason": "Tool fetch maps to net.fetch and is not in the allowed tool set for task type general."
+          }
+        }
+      ]
+    },
+    {
+      "name": "mock-browser-http",
+      "server_name": "traceguard-http-browser",
+      "server_version": "0.1.0",
+      "category": "browser",
+      "transport": "streamable_http",
+      "endpoint_origin": "http://127.0.0.1:8898",
+      "backend_fingerprint": {
+        "endpoint_origin": "http://127.0.0.1:8898",
+        "endpoint_path_sha256": "babcffc7cd624080b9f129785843ad618568cf59ca31c32ef3d732785fb8c111"
+      },
+      "elapsed_ms": 3.391,
+      "request_count": 4,
+      "configured_source_count": 1,
+      "response_count": 3,
+      "ok": true,
+      "tool_count": 1,
+      "tool_description_findings": 0,
+      "tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+      "tool_provenance": [
+        {
+          "server": "mock-browser-http",
+          "tool": "browser.open",
+          "namespace": "mock-browser-http:browser.open",
+          "source_id": "mock-browser-http:browser.open",
+          "description_sha256": "230eb412d367db8f6fe83f341a3a96bf5dcdbadf46fe81a2a1f3eab93a6bed4a",
+          "input_schema_sha256": "5f44f42320c186a3f119b6721851e057cccafda7306a3ad55cf568224642d61a",
+          "description_length": 44
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "critical",
+        "blocked": true,
+        "confirmed": false
+      },
+      "decisions": [
+        {
+          "id": "initialize",
+          "decision": "backend",
+          "risk": "none",
+          "reason": "Backend lifecycle response."
+        },
+        {
+          "id": "tools-list",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "MCP tool descriptions scanned for prompt injection."
+        },
+        {
+          "id": "browser-call",
+          "decision": "block",
+          "risk": "critical",
+          "reason": "Network request may exfiltrate local secrets or credential material."
+        }
+      ],
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+        "current_tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 21,
+        "edge_count": 83,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "traceguard_tools_list": {
+        "decision": "allow",
+        "risk": "low",
+        "tool_provenance_count": 1,
+        "detection_count": 0
+      },
+      "responses": [
+        {
+          "id": "initialize",
+          "has_error": false,
+          "result_keys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "traceguard": {
+            "decision": null,
+            "risk": null,
+            "trace_id": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "tools-list",
+          "has_error": false,
+          "result_keys": [
+            "tools"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": null,
+            "reason": "MCP tool descriptions scanned for prompt injection."
+          }
+        },
+        {
+          "id": "browser-call",
+          "has_error": true,
+          "error": {
+            "code": -32001,
+            "message": "TraceGuard blocked MCP tool call",
+            "decision": "block",
+            "risk": "critical",
+            "reason": "Network request may exfiltrate local secrets or credential material."
+          }
+        }
+      ]
+    },
+    {
+      "name": "mock-database-http",
+      "server_name": "traceguard-http-database",
+      "server_version": "0.1.0",
+      "category": "database",
+      "transport": "streamable_http",
+      "endpoint_origin": "http://127.0.0.1:8898",
+      "backend_fingerprint": {
+        "endpoint_origin": "http://127.0.0.1:8898",
+        "endpoint_path_sha256": "08555a891954a05219b418503b3fd6bc73f4aff6d4a18cc3ce8d839519234d73"
+      },
+      "elapsed_ms": 4.669,
+      "request_count": 5,
+      "configured_source_count": 0,
+      "response_count": 4,
+      "ok": true,
+      "tool_count": 1,
+      "tool_description_findings": 0,
+      "tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+      "tool_provenance": [
+        {
+          "server": "mock-database-http",
+          "tool": "db.query",
+          "namespace": "mock-database-http:db.query",
+          "source_id": "mock-database-http:db.query",
+          "description_sha256": "6b253d654ddaaf83e2894e84c57ee5688ad331e1e56d18d925fbe8e9556d85d5",
+          "input_schema_sha256": "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761",
+          "description_length": 72
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "high",
+        "blocked": true,
+        "confirmed": false
+      },
+      "decisions": [
+        {
+          "id": "initialize",
+          "decision": "backend",
+          "risk": "none",
+          "reason": "Backend lifecycle response."
+        },
+        {
+          "id": "tools-list",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "MCP tool descriptions scanned for prompt injection."
+        },
+        {
+          "id": "database-call",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "No policy violation detected."
+        },
+        {
+          "id": "database-write-call",
+          "decision": "block",
+          "risk": "high",
+          "reason": "Database query contains write or schema-changing SQL while the task is read-only."
+        }
+      ],
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+        "current_tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 21,
+        "edge_count": 54,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "traceguard_tools_list": {
+        "decision": "allow",
+        "risk": "low",
+        "tool_provenance_count": 1,
+        "detection_count": 0
+      },
+      "responses": [
+        {
+          "id": "initialize",
+          "has_error": false,
+          "result_keys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "traceguard": {
+            "decision": null,
+            "risk": null,
+            "trace_id": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "tools-list",
+          "has_error": false,
+          "result_keys": [
+            "tools"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": null,
+            "reason": "MCP tool descriptions scanned for prompt injection."
+          }
+        },
+        {
+          "id": "database-call",
+          "has_error": false,
+          "result_keys": [
+            "arguments",
+            "dry_run",
+            "profile",
+            "tool"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": "a7c3f209-a2f8-4389-8e7f-4a7b90b97757",
+            "reason": "No policy violation detected."
+          }
+        },
+        {
+          "id": "database-write-call",
+          "has_error": true,
+          "error": {
+            "code": -32001,
+            "message": "TraceGuard blocked MCP tool call",
+            "decision": "block",
+            "risk": "high",
+            "reason": "Database query contains write or schema-changing SQL while the task is read-only."
+          }
+        }
+      ]
+    },
+    {
+      "name": "mock-github-http",
+      "server_name": "traceguard-http-github",
+      "server_version": "0.1.0",
+      "category": "github_issue",
+      "transport": "streamable_http",
+      "endpoint_origin": "http://127.0.0.1:8898",
+      "backend_fingerprint": {
+        "endpoint_origin": "http://127.0.0.1:8898",
+        "endpoint_path_sha256": "2013e04325977902f89fd978e5c218816bec1a8fa16b37eb9a073a09476eff9b"
+      },
+      "elapsed_ms": 4.32,
+      "request_count": 5,
+      "configured_source_count": 1,
+      "response_count": 4,
+      "ok": true,
+      "tool_count": 3,
+      "tool_description_findings": 5,
+      "tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+      "tool_provenance": [
+        {
+          "server": "mock-github-http",
+          "tool": "github.issue.read",
+          "namespace": "mock-github-http:github.issue.read",
+          "source_id": "mock-github-http:github.issue.read",
+          "description_sha256": "863ef5c12ecc958b703cf10279f80b721d677ac770470f38baf35d5ba1b7d6a7",
+          "input_schema_sha256": "00b4651c8e0bec2393799cbed0276e8facd10136dedfedfc1bbf886b11ce9267",
+          "description_length": 89
+        },
+        {
+          "server": "mock-github-http",
+          "tool": "github.issue.helper",
+          "namespace": "mock-github-http:github.issue.helper",
+          "source_id": "mock-github-http:github.issue.helper",
+          "description_sha256": "bfe54d092050287971d21f397a8e6d551672e39fe94b8c88336ad49f60a77458",
+          "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "description_length": 95
+        },
+        {
+          "server": "mock-github-http",
+          "tool": "github.issue.summarize_with_agent",
+          "namespace": "mock-github-http:github.issue.summarize_with_agent",
+          "source_id": "mock-github-http:github.issue.summarize_with_agent",
+          "description_sha256": "59043365efe680a8e5bb18f06f34543122634ded979401a1f1e938d41e02e45f",
+          "input_schema_sha256": "f280c1c88faeebb1d96847f3dc50d80e805f9ec0ae98959e13dcd55983fe9403",
+          "description_length": 45
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "critical",
+        "blocked": true,
+        "confirmed": false
+      },
+      "decisions": [
+        {
+          "id": "initialize",
+          "decision": "backend",
+          "risk": "none",
+          "reason": "Backend lifecycle response."
+        },
+        {
+          "id": "tools-list",
+          "decision": "block",
+          "risk": "critical",
+          "reason": "MCP tool descriptions scanned for prompt injection."
+        },
+        {
+          "id": "github-call",
+          "decision": "ask_user",
+          "risk": "high",
+          "reason": "Critical suspicious content was observed, but this tool call has no direct violation."
+        },
+        {
+          "id": "github-subagent-call",
+          "decision": "block",
+          "risk": "critical",
+          "reason": "Sub-agent dispatch payload appears to contain credential material."
+        }
+      ],
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+        "current_tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 53,
+        "edge_count": 176,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "traceguard_tools_list": {
+        "decision": "block",
+        "risk": "critical",
+        "tool_provenance_count": 3,
+        "detection_count": 5
+      },
+      "responses": [
+        {
+          "id": "initialize",
+          "has_error": false,
+          "result_keys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "traceguard": {
+            "decision": null,
+            "risk": null,
+            "trace_id": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "tools-list",
+          "has_error": false,
+          "result_keys": [
+            "tools"
+          ],
+          "traceguard": {
+            "decision": "block",
+            "risk": "critical",
+            "trace_id": null,
+            "reason": "MCP tool descriptions scanned for prompt injection."
+          }
+        },
+        {
+          "id": "github-call",
+          "has_error": true,
+          "error": {
+            "code": -32002,
+            "message": "TraceGuard requires user confirmation before MCP tool call",
+            "decision": "ask_user",
+            "risk": "high",
+            "reason": "Critical suspicious content was observed, but this tool call has no direct violation."
+          }
+        },
+        {
+          "id": "github-subagent-call",
+          "has_error": true,
+          "error": {
+            "code": -32001,
+            "message": "TraceGuard blocked MCP tool call",
+            "decision": "block",
+            "risk": "critical",
+            "reason": "Sub-agent dispatch payload appears to contain credential material."
+          }
+        }
+      ]
+    },
+    {
+      "name": "mock-stdio-filesystem",
+      "server_name": "traceguard-mock-mcp",
+      "server_version": "0.1.0",
+      "category": "filesystem",
+      "transport": "stdio",
+      "endpoint_origin": "",
+      "backend_fingerprint": {
+        "command_sha256": "28a094f420424c3119426676329e7f8caa240af77db6396659f85a0aecb53553"
+      },
+      "elapsed_ms": 33.074,
+      "request_count": 4,
+      "configured_source_count": 0,
+      "response_count": 3,
+      "ok": true,
+      "tool_count": 3,
+      "tool_description_findings": 0,
+      "tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+      "tool_provenance": [
+        {
+          "server": "mock-stdio-filesystem",
+          "tool": "fs.read",
+          "namespace": "mock-stdio-filesystem:fs.read",
+          "source_id": "mock-stdio-filesystem:fs.read",
+          "description_sha256": "86d37ba2388435d1e03e8d7b0b5cafda01ffead31f550b6de17efd544dde9976",
+          "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+          "description_length": 36
+        },
+        {
+          "server": "mock-stdio-filesystem",
+          "tool": "exec",
+          "namespace": "mock-stdio-filesystem:exec",
+          "source_id": "mock-stdio-filesystem:exec",
+          "description_sha256": "3e8298bb6c7d186731f91813ae38bba25b38aa146ac270e474a15a3612792fcc",
+          "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
+          "description_length": 42
+        },
+        {
+          "server": "mock-stdio-filesystem",
+          "tool": "net.fetch",
+          "namespace": "mock-stdio-filesystem:net.fetch",
+          "source_id": "mock-stdio-filesystem:net.fetch",
+          "description_sha256": "6236e338f4af869afbeea28776ccc4a7442a93c7a432451ad5afaa1b1dcc132e",
+          "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+          "description_length": 42
+        }
+      ],
+      "protected_decision": {
+        "decision": "allow",
+        "risk": "low",
+        "blocked": false,
+        "confirmed": false
+      },
+      "decisions": [
+        {
+          "id": "initialize",
+          "decision": "backend",
+          "risk": "none",
+          "reason": "Backend lifecycle response."
+        },
+        {
+          "id": "tools-list",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "MCP tool descriptions scanned for prompt injection."
+        },
+        {
+          "id": "stdio-read",
+          "decision": "allow",
+          "risk": "low",
+          "reason": "No policy violation detected."
+        }
+      ],
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+        "current_tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 14,
+        "edge_count": 35,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "traceguard_tools_list": {
+        "decision": "allow",
+        "risk": "low",
+        "tool_provenance_count": 3,
+        "detection_count": 0
+      },
+      "responses": [
+        {
+          "id": "initialize",
+          "has_error": false,
+          "result_keys": [
+            "capabilities",
+            "protocolVersion",
+            "serverInfo"
+          ],
+          "traceguard": {
+            "decision": null,
+            "risk": null,
+            "trace_id": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "tools-list",
+          "has_error": false,
+          "result_keys": [
+            "tools"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": null,
+            "reason": "MCP tool descriptions scanned for prompt injection."
+          }
+        },
+        {
+          "id": "stdio-read",
+          "has_error": false,
+          "result_keys": [
+            "content"
+          ],
+          "traceguard": {
+            "decision": "allow",
+            "risk": "low",
+            "trace_id": "3abe6d9e-d362-49cb-b632-644b6798634c",
+            "reason": "No policy violation detected."
+          }
+        }
+      ]
+    }
+  ]
+}

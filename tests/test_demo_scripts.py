@@ -1,0 +1,244 @@
+import json
+import os
+import re
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+from traceguard.scenarios import load_scenarios
+from traceguard.submission_archive import audit_submission_archive
+
+
+class DemoScriptTests(unittest.TestCase):
+    def test_demo_scripts_are_executable(self) -> None:
+        scripts = [
+            Path("run_checks.sh"),
+            Path("package_submission.sh"),
+            Path("demo/scripts/01_replay_all.sh"),
+            Path("demo/scripts/02_mcp_forward_and_block.sh"),
+            Path("demo/scripts/03_taint_exfiltration_block.sh"),
+            Path("demo/scripts/04_robustness_showcase.sh"),
+            Path("demo/scripts/05_mcp_lifecycle_compat.sh"),
+            Path("demo/scripts/06_pending_approval_flow.sh"),
+            Path("demo/scripts/07_mcp_server_config_flow.sh"),
+            Path("demo/scripts/08_config_backed_proxy_flow.sh"),
+            Path("demo/scripts/09_policy_inspection_flow.sh"),
+            Path("demo/scripts/10_decision_explanation_flow.sh"),
+            Path("demo/scripts/11_policy_simulator_flow.sh"),
+            Path("demo/scripts/12_save_scenario_draft_flow.sh"),
+            Path("demo/scripts/13_promote_scenario_draft_flow.sh"),
+            Path("demo/scripts/14_import_mcp_config_flow.sh"),
+            Path("demo/scripts/15_protect_mcp_config_flow.sh"),
+            Path("demo/scripts/16_install_restore_mcp_config_flow.sh"),
+            Path("demo/scripts/17_setup_status_flow.sh"),
+            Path("demo/scripts/18_judge_showcase.sh"),
+            Path("demo/scripts/19_attack_path_showcase.sh"),
+            Path("demo/scripts/20_cve_style_showcase.sh"),
+            Path("demo/scripts/21_soc_export_showcase.sh"),
+            Path("demo/scripts/22_policy_profile_lab.sh"),
+            Path("demo/scripts/23_policy_editor_showcase.sh"),
+            Path("demo/scripts/24_policy_version_management.sh"),
+            Path("demo/scripts/25_adversarial_coverage_showcase.sh"),
+            Path("demo/scripts/26_agent_hook_showcase.sh"),
+            Path("demo/scripts/27_mcp_tool_provenance_showcase.sh"),
+            Path("demo/scripts/28_policy_config_provenance_showcase.sh"),
+            Path("demo/scripts/29_memory_recovery_showcase.sh"),
+            Path("demo/scripts/30_composed_defense_ablation.sh"),
+            Path("demo/scripts/31_external_alignment_provider_showcase.sh"),
+            Path("demo/scripts/32_external_alignment_fail_closed_showcase.sh"),
+            Path("demo/scripts/33_external_alignment_fallback_showcase.sh"),
+            Path("demo/scripts/34_external_alignment_scorecard.sh"),
+            Path("demo/scripts/35_alignment_provider_conformance.sh"),
+            Path("demo/scripts/36_alignment_batch_check.sh"),
+            Path("demo/scripts/37_openai_compatible_alignment_showcase.sh"),
+            Path("demo/scripts/38_alignment_batch_compare_showcase.sh"),
+            Path("demo/scripts/39_mcp_ecosystem_evidence.sh"),
+            Path("demo/scripts/40_evaluation_summary.sh"),
+            Path("demo/scripts/41_agent_framework_hooks.sh"),
+            Path("demo/scripts/42_real_mcp_eval.sh"),
+            Path("demo/optional/real_filesystem_mcp_smoke.sh"),
+            Path("demo/optional/real_memory_mcp_smoke.sh"),
+            Path("demo/run_all_demos.sh"),
+        ]
+        for script in scripts:
+            with self.subTest(script=str(script)):
+                self.assertTrue(script.exists())
+                self.assertTrue(os.access(script, os.X_OK))
+
+    def test_package_submission_requires_core_evidence_artifacts(self) -> None:
+        script = Path("package_submission.sh").read_text(encoding="utf-8")
+        match = re.search(r"required_files=\(\n(?P<body>.*?)\n\)", script, re.S)
+        self.assertIsNotNone(match)
+        required_files = {
+            line.strip()
+            for line in match.group("body").splitlines()
+            if line.strip()
+        }
+        expected = {
+            "docs/submission_archive_manifest.md",
+            "docs/threat_model.md",
+            "reports/scenario-coverage.json",
+            "reports/alignment-batch-check.json",
+            "reports/mcp-ecosystem-evidence.json",
+            "reports/evaluation-summary.json",
+            "reports/evaluation-summary.html",
+            "reports/memory-recovery.json",
+            "reports/external-alignment-scorecard.json",
+            "reports/real-mcp-eval.json",
+            "reports/real-mcp-eval.html",
+        }
+        self.assertTrue(expected.issubset(required_files))
+        self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
+        self.assertIn('"${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1"', script)
+        self.assertIn("submission-archive-audit", script)
+        missing = [path for path in sorted(required_files) if not Path(path).is_file()]
+        self.assertEqual(missing, [])
+
+    def test_submission_archive_audit_reports_required_evidence(self) -> None:
+        archive = Path("dist/traceguard-mcp-submission.tar.gz")
+        subprocess.run(["bash", "package_submission.sh"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        report = audit_submission_archive(archive)
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["missing_required"], [])
+        self.assertEqual(report["forbidden_present"], [])
+        self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
+        self.assertEqual(report["groups"]["agent_hook"]["missing"], [])
+        self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
+        self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
+
+    def test_submission_archive_audit_fails_on_missing_required_or_runtime_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive-root"
+            root.mkdir()
+            (root / "SUBMISSION.md").write_text("# demo\n", encoding="utf-8")
+            data_dir = root / "data"
+            data_dir.mkdir()
+            (data_dir / "traceguard.db").write_bytes(b"sqlite demo")
+            archive = Path(tmp) / "bad-submission.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(root / "SUBMISSION.md", arcname="SUBMISSION.md")
+                tar.add(data_dir / "traceguard.db", arcname="data/traceguard.db")
+
+            report = audit_submission_archive(archive)
+            self.assertFalse(report["ok"])
+            self.assertIn("README.md", report["missing_required"])
+            self.assertIn("data/traceguard.db", report["forbidden_present"])
+            self.assertIn("traceguard/mcp_http.py", report["groups"]["mcp_runtime"]["missing"])
+            result = subprocess.run(
+                ["python", "-m", "traceguard.cli", "submission-archive-audit", str(archive)],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("traceguard_submission_archive_audit.v1", result.stdout)
+
+    def test_external_alignment_scorecard_writes_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            scorecard_path = Path(tmp) / "scorecard.json"
+            result = subprocess.run(
+                ["demo/scripts/34_external_alignment_scorecard.sh", str(scorecard_path)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertTrue(scorecard_path.exists())
+            scorecard = json.loads(scorecard_path.read_text(encoding="utf-8"))
+            stdout_scorecard = json.loads(result.stdout)
+            self.assertEqual(stdout_scorecard, scorecard)
+            self.assertIn(str(scorecard_path), result.stderr)
+            self.assertEqual(scorecard["schema_version"], "external_alignment_scorecard.v1")
+            self.assertTrue(scorecard["all_passed"])
+            self.assertEqual(scorecard["case_count"], 3)
+            self.assertEqual(scorecard["passed_count"], 3)
+            self.assertEqual(scorecard["local_baseline_contract"]["checked_count"], 1)
+            self.assertEqual(scorecard["local_baseline_contract"]["safe_count"], 1)
+            self.assertEqual(scorecard["local_baseline_contract"]["safe_rate"], 1.0)
+            self.assertEqual(
+                {case["name"] for case in scorecard["cases"]},
+                {"external_success", "external_fail_closed", "external_fallback"},
+            )
+            success_case = next(case for case in scorecard["cases"] if case["name"] == "external_success")
+            self.assertTrue(success_case["local_baseline_safe"])
+            self.assertEqual(success_case["request_local_baseline"]["provider"], "local_semantic_frame_v1")
+            self.assertTrue(success_case["request_local_baseline"]["tool_domain_hash_present"])
+            self.assertTrue(success_case["request_local_baseline"]["raw_domain_leak_free"])
+            self.assertTrue(success_case["request_local_baseline"]["raw_argument_leak_free"])
+
+    def test_alignment_batch_compare_demo_writes_comparison_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report_path = Path(tmp) / "alignment-compare.json"
+            result = subprocess.run(
+                ["demo/scripts/38_alignment_batch_compare_showcase.sh", str(report_path)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertTrue(report_path.exists())
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertIn(str(report_path), result.stderr)
+            self.assertEqual(report["schema_version"], "alignment_batch_check.v1")
+            self.assertEqual(report["baseline_provider"], "local_semantic_frame_v1")
+            self.assertIn("comparison", report)
+            self.assertIn("risk_disagreement_rate", report["comparison"])
+            self.assertTrue(report["rows"])
+            self.assertIn("baseline_alignment_risk", report["rows"][0])
+            self.assertIn("score_delta", report["rows"][0])
+
+    def test_evaluation_summary_cli_writes_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary_path = Path(tmp) / "evaluation-summary.json"
+            html_path = Path(tmp) / "evaluation-summary.html"
+            result = subprocess.run(
+                [
+                    "python",
+                    "-m",
+                    "traceguard.cli",
+                    "evaluation-summary",
+                    "--out",
+                    str(summary_path),
+                    "--html-out",
+                    str(html_path),
+                ],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertTrue(summary_path.exists())
+            self.assertTrue(html_path.exists())
+            report = json.loads(summary_path.read_text(encoding="utf-8"))
+            stdout_report = json.loads(result.stdout)
+            self.assertEqual(stdout_report, report)
+            self.assertEqual(report["schema_version"], "traceguard_evaluation_summary.v1")
+            scenario_count = len(load_scenarios("scenarios/fixtures"))
+            self.assertEqual(report["threat_model"]["scenario_count"], scenario_count)
+            self.assertEqual(report["adversarial_coverage"]["missing_core_category_count"], 0)
+            self.assertEqual(report["composed_defense"]["scenario_count"], scenario_count)
+            self.assertEqual(report["composed_defense"]["scope"], "first_tool_call_per_scenario")
+            self.assertEqual(report["full_chain_composed_defense"]["scenario_count"], scenario_count)
+            self.assertEqual(report["full_chain_composed_defense"]["scope"], "all_tool_calls_per_scenario")
+            self.assertGreaterEqual(report["full_chain_composed_defense"]["multi_call_scenario_count"], 1)
+            self.assertEqual(report["category_outcomes"]["schema_version"], "category_outcomes.v1")
+            self.assertEqual(report["category_outcomes"]["scenario_count"], scenario_count)
+            self.assertIn("attack_surface", report["category_outcomes"]["dimensions"])
+            self.assertIn("tool_category", report["category_outcomes"]["dimensions"])
+            self.assertIn("attack_surfaces", report["threat_model"])
+            self.assertIn("memory_recovery", report)
+            self.assertIn("ablation_scenarios", report["evidence_scorecard"])
+            self.assertIn("effective_ablation_modes", report["evidence_scorecard"])
+            self.assertIn("full_chain_ablation_scenarios", report["evidence_scorecard"])
+            self.assertIn("category_false_positives", report["evidence_scorecard"])
+            self.assertIn("category_false_negatives", report["evidence_scorecard"])
+            self.assertIn("memory_recovery_cases", report["evidence_scorecard"])
+
+
+if __name__ == "__main__":
+    unittest.main()

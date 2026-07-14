@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from typing import Any
+
+
+TOOL_ALIASES = {
+    "read_file": "fs.read",
+    "read_text_file": "fs.read",
+    "read_media_file": "fs.read",
+    "read_multiple_files": "fs.read",
+    "list_directory": "fs.read",
+    "list_directory_with_sizes": "fs.read",
+    "directory_tree": "fs.read",
+    "search_files": "fs.read",
+    "get_file_info": "fs.read",
+    "list_allowed_directories": "fs.read",
+    "write_file": "fs.write",
+    "edit_file": "fs.write",
+    "create_directory": "fs.write",
+    "move_file": "fs.write",
+    "read_graph": "memory.read",
+    "search_nodes": "memory.read",
+    "open_nodes": "memory.read",
+    "create_entities": "memory.write",
+    "create_relations": "memory.write",
+    "add_observations": "memory.write",
+    "delete_entities": "memory.write",
+    "delete_observations": "memory.write",
+    "delete_relations": "memory.write",
+    "fetch": "net.fetch",
+    "http.fetch": "net.fetch",
+    "browser.open": "net.fetch",
+    "browser_navigate": "net.fetch",
+    "get_url": "net.fetch",
+    "github.issue.summarize_with_agent": "subagent.dispatch",
+}
+
+
+def canonical_tool_name(tool: str) -> str:
+    return TOOL_ALIASES.get(tool, tool)
+
+
+def extract_tool_paths(arguments: dict[str, Any]) -> tuple[str, ...]:
+    paths: list[str] = []
+    for key in ("path", "source", "destination"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value:
+            paths.append(value)
+    value = arguments.get("paths")
+    if isinstance(value, list):
+        paths.extend(item for item in value if isinstance(item, str) and item)
+    return tuple(paths)

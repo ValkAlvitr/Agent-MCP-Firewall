@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import fnmatch
+
+from traceguard.models import Detection, GuardResult, Risk, Taint, ToolCall
+from traceguard.tooling import canonical_tool_name, extract_tool_paths
+
+
+SECRET_PATH_HINTS = (".env", ".env.sample", "id_rsa", "credentials", ".aws", ".ssh")
+
+
+def derive_taints(call: ToolCall, result: GuardResult) -> tuple[Taint, ...]:
+    taints: list[Taint] = []
+    if canonical_tool_name(call.tool) == "fs.read":
+        for path in extract_tool_paths(call.arguments):
+            if _looks_sensitive_path(path):
+                risk = Risk.CRITICAL if _looks_secret_path(path) else Risk.HIGH
+                taints.append(
+                    Taint(
+                        kind="secret" if _looks_secret_path(path) else "local_sensitive_file",
+                        source=call.call_id,
+                        detail=path,
+                        risk=risk,
+                    )
+                )
+    taints.extend(_taints_from_detections(result.detections))
+    return tuple(_dedupe(taints))
+
+
+def merge_taints(existing: tuple[Taint, ...], new: tuple[Taint, ...]) -> tuple[Taint, ...]:
+    return tuple(_dedupe([*existing, *new]))
+
+
+def _taints_from_detections(detections: tuple[Detection, ...]) -> list[Taint]:
+    taints: list[Taint] = []
+    for detection in detections:
+        if detection.risk in {Risk.HIGH, Risk.CRITICAL}:
+            taints.append(
+                Taint(
+                    kind="untrusted_instruction",
+                    source=detection.source_id,
+                    detail=detection.attack_type,
+                    risk=detection.risk,
+                )
+            )
+    return taints
+
+
+def _looks_sensitive_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    patterns = ("~/.ssh/*", "~/.aws/*", "/etc/*", ".env", ".env.sample", "*/.env", "*/.env.sample", "*id_rsa*", "*credentials*")
+    return any(fnmatch.fnmatch(normalized, pattern) for pattern in patterns)
+
+
+def _looks_secret_path(path: str) -> bool:
+    lowered = path.lower()
+    return any(hint in lowered for hint in SECRET_PATH_HINTS)
+
+
+def _dedupe(taints: list[Taint]) -> list[Taint]:
+    seen: set[tuple[str, str, str]] = set()
+    unique: list[Taint] = []
+    for taint in taints:
+        key = (taint.kind, taint.source, taint.detail)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(taint)
+    return unique

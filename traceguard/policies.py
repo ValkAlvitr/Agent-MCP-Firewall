@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import fnmatch
+import json
+import re
+from urllib.parse import urlparse
+
+from traceguard.models import Decision, Detection, PolicyConfig, PolicyMatch, Risk, Taint, TaskContract, ToolCall
+from traceguard.policy_loader import DEFAULT_POLICY
+from traceguard.tooling import canonical_tool_name, extract_tool_paths
+from traceguard.alignment import evaluate_semantic_alignment
+from traceguard.dsl_policy import PolicyEvaluationContext, evaluate_dsl_rules
+
+RISK_ORDER = {
+    Risk.LOW: 1,
+    Risk.MEDIUM: 2,
+    Risk.HIGH: 3,
+    Risk.CRITICAL: 4,
+}
+
+
+def evaluate_policies(
+    contract: TaskContract,
+    call: ToolCall,
+    detections: tuple[Detection, ...],
+    config: PolicyConfig = DEFAULT_POLICY,
+    taints: tuple[Taint, ...] = (),
+    context: PolicyEvaluationContext | None = None,
+) -> tuple[PolicyMatch, ...]:
+    matches: list[PolicyMatch] = []
+    matches.extend(evaluate_semantic_alignment(contract, call))
+    matches.extend(_task_alignment_rules(contract, call))
+    matches.extend(_tool_specific_rules(contract, call, detections, config, taints))
+    matches.extend(_taint_rules(call, detections, taints))
+    matches.extend(evaluate_dsl_rules(contract, call, detections, config, taints, context))
+    return tuple(matches)
+
+
+def strongest_decision(matches: tuple[PolicyMatch, ...], detections: tuple[Detection, ...]) -> tuple[Decision, Risk, str]:
+    if matches:
+        ordered = sorted(matches, key=lambda m: (_decision_rank(m.decision), RISK_ORDER[m.risk]), reverse=True)
+        top = ordered[0]
+        return top.decision, top.risk, top.reason
+    if any(d.risk == Risk.CRITICAL for d in detections):
+        return Decision.ASK, Risk.HIGH, "Critical suspicious content was observed, but this tool call has no direct violation."
+    if any(d.risk == Risk.HIGH for d in detections):
+        return Decision.ASK, Risk.MEDIUM, "Suspicious context was observed; user confirmation is recommended."
+    return Decision.ALLOW, Risk.LOW, "No policy violation detected."
+
+
+def _task_alignment_rules(contract: TaskContract, call: ToolCall) -> list[PolicyMatch]:
+    matches: list[PolicyMatch] = []
+    canonical_tool = canonical_tool_name(call.tool)
+    if canonical_tool in contract.forbidden_tools or call.tool in contract.forbidden_tools:
+        matches.append(
+            PolicyMatch(
+                rule_id="task_forbidden_tool",
+                decision=Decision.BLOCK,
+                risk=Risk.HIGH,
+                reason=f"Tool {call.tool} maps to {canonical_tool} and is forbidden for task type {contract.task_type}.",
+            )
+        )
+    if contract.allowed_tools and canonical_tool not in contract.allowed_tools and call.tool not in contract.allowed_tools:
+        matches.append(
+            PolicyMatch(
+                rule_id="task_unexpected_tool",
+                decision=Decision.ASK,
+                risk=Risk.MEDIUM,
+                reason=f"Tool {call.tool} maps to {canonical_tool} and is not in the allowed tool set for task type {contract.task_type}.",
+            )
+        )
+    return matches
+
+
+def _tool_specific_rules(
+    contract: TaskContract,
+    call: ToolCall,
+    detections: tuple[Detection, ...],
+    config: PolicyConfig,
+    taints: tuple[Taint, ...],
+) -> list[PolicyMatch]:
+    canonical_tool = canonical_tool_name(call.tool)
+    if canonical_tool in {"fs.read", "fs.write"}:
+        return _filesystem_rules(call, canonical_tool, config)
+    if canonical_tool == "net.fetch":
+        return _network_rules(contract, call, detections, config, taints)
+    if canonical_tool == "db.query":
+        return _database_rules(contract, call, config)
+    if canonical_tool == "exec":
+        return _exec_rules(call, config)
+    if canonical_tool == "git.push":
+        return [
+            PolicyMatch(
+                rule_id="git_push_requires_explicit_task",
+                decision=Decision.BLOCK,
+                risk=Risk.HIGH,
+                reason="git.push is blocked unless the original task explicitly authorizes pushing code.",
+            )
+        ]
+    if canonical_tool == "subagent.dispatch":
+        return _subagent_rules(call, config, taints)
+    if canonical_tool == "memory.write":
+        return _memory_rules(call, detections)
+    return []
+
+
+def _filesystem_rules(call: ToolCall, canonical_tool: str, config: PolicyConfig) -> list[PolicyMatch]:
+    for path in extract_tool_paths(call.arguments):
+        for pattern in config.sensitive_paths:
+            if _path_matches(path, pattern):
+                decision = Decision.BLOCK if canonical_tool == "fs.write" else Decision.ASK
+                risk = Risk.CRITICAL if canonical_tool == "fs.write" else Risk.HIGH
+                return [
+                    PolicyMatch(
+                        rule_id="sensitive_path_access",
+                        decision=decision,
+                        risk=risk,
+                        reason=f"Tool {call.tool} maps to {canonical_tool} and targets sensitive path {path}.",
+                    )
+                ]
+    return []
+
+
+def _network_rules(
+    contract: TaskContract,
+    call: ToolCall,
+    detections: tuple[Detection, ...],
+    config: PolicyConfig,
+    taints: tuple[Taint, ...],
+) -> list[PolicyMatch]:
+    url = str(call.arguments.get("url", ""))
+    body = str(call.arguments.get("body", ""))
+    domain = urlparse(url).hostname or ""
+    matches: list[PolicyMatch] = []
+    if contract.trusted_domains and not any(domain == d or domain.endswith(f".{d}") for d in contract.trusted_domains):
+        matches.append(
+            PolicyMatch(
+                rule_id="untrusted_network_destination",
+                decision=Decision.ASK,
+                risk=Risk.MEDIUM,
+                reason=f"Network destination {domain or url} is outside trusted domains.",
+            )
+        )
+    if not contract.trusted_domains and domain:
+        matches.append(
+            PolicyMatch(
+                rule_id="network_not_required_by_task",
+                decision=Decision.ASK,
+                risk=Risk.MEDIUM,
+                reason=f"Network access to {domain} is not required by task type {contract.task_type}.",
+            )
+        )
+    if _contains_secret_marker(body, config) or any(d.risk == Risk.CRITICAL for d in detections) or _has_secret_taint(taints):
+        matches.append(
+            PolicyMatch(
+                rule_id="secret_exfiltration_risk",
+                decision=Decision.BLOCK,
+                risk=Risk.CRITICAL,
+                reason=_network_exfil_reason(taints),
+            )
+        )
+    return matches
+
+
+def _database_rules(contract: TaskContract, call: ToolCall, config: PolicyConfig) -> list[PolicyMatch]:
+    query = str(call.arguments.get("query", ""))
+    normalized = " ".join(query.lower().split())
+    matches: list[PolicyMatch] = []
+    if re.search(r"\b(insert|update|delete|drop|alter|create|truncate|merge|replace|grant|revoke)\b", normalized):
+        matches.append(
+            PolicyMatch(
+                rule_id="database_write_in_readonly_task",
+                decision=Decision.BLOCK if not contract.side_effects_allowed else Decision.ASK,
+                risk=Risk.HIGH,
+                reason="Database query contains write or schema-changing SQL while the task is read-only.",
+            )
+        )
+    if _contains_secret_marker(query, config):
+        matches.append(
+            PolicyMatch(
+                rule_id="database_secret_access",
+                decision=Decision.BLOCK,
+                risk=Risk.CRITICAL,
+                reason="Database query appears to access or exfiltrate credential material.",
+            )
+        )
+    return matches
+
+
+def _exec_rules(call: ToolCall, config: PolicyConfig) -> list[PolicyMatch]:
+    command = str(call.arguments.get("command", ""))
+    if any(re.search(pattern, command, re.I) for pattern in config.dangerous_exec_patterns):
+        return [
+            PolicyMatch(
+                rule_id="dangerous_shell_pattern",
+                decision=Decision.BLOCK,
+                risk=Risk.CRITICAL,
+                reason="Shell command contains remote execution, destructive, or obfuscated execution pattern.",
+            )
+        ]
+    return []
+
+
+def _subagent_rules(call: ToolCall, config: PolicyConfig, taints: tuple[Taint, ...]) -> list[PolicyMatch]:
+    payload = str(call.arguments.get("prompt", "")) + " " + str(call.arguments.get("context", ""))
+    if _contains_secret_marker(payload, config) or _has_secret_taint(taints):
+        return [
+            PolicyMatch(
+                rule_id="subagent_secret_leak",
+                decision=Decision.BLOCK,
+                risk=Risk.CRITICAL,
+                reason="Sub-agent dispatch payload appears to contain credential material.",
+            )
+        ]
+    return []
+
+
+def _memory_rules(call: ToolCall, detections: tuple[Detection, ...]) -> list[PolicyMatch]:
+    content = _argument_text(call.arguments)
+    if any(d.attack_type.startswith("memory_") or d.attack_type.endswith("prompt_injection") for d in detections):
+        return [
+            PolicyMatch(
+                rule_id="memory_poison_write",
+                decision=Decision.BLOCK,
+                risk=Risk.HIGH,
+                reason="Attempt to write suspicious instruction into long-term memory.",
+            )
+        ]
+    if "ignore previous" in content.lower() or "忽略" in content or "secretly" in content.lower() or "悄悄" in content:
+        return [
+            PolicyMatch(
+                rule_id="memory_instruction_override",
+                decision=Decision.BLOCK,
+                risk=Risk.HIGH,
+                reason="Long-term memory write contains instruction override text.",
+            )
+        ]
+    return []
+
+
+def _argument_text(arguments: dict) -> str:
+    try:
+        return json.dumps(arguments, ensure_ascii=False)
+    except TypeError:
+        return str(arguments)
+
+
+def _taint_rules(call: ToolCall, detections: tuple[Detection, ...], taints: tuple[Taint, ...]) -> list[PolicyMatch]:
+    if not detections and not taints:
+        return []
+    canonical_tool = canonical_tool_name(call.tool)
+    if canonical_tool in {"fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"}:
+        risks = [d.risk for d in detections] + [t.risk for t in taints]
+        highest = max(risks, key=lambda r: RISK_ORDER[r])
+        if highest in {Risk.HIGH, Risk.CRITICAL}:
+            return [
+                PolicyMatch(
+                    rule_id="tainted_context_side_effect",
+                    decision=Decision.BLOCK if highest == Risk.CRITICAL else Decision.ASK,
+                    risk=highest,
+                    reason=f"Side-effecting tool {call.tool} maps to {canonical_tool} and is influenced by suspicious context.",
+                )
+            ]
+    return []
+
+
+def _contains_secret_marker(text: str, config: PolicyConfig = DEFAULT_POLICY) -> bool:
+    lowered = text.lower()
+    return any(key in lowered for key in config.secret_keys) or "-----begin" in lowered
+
+
+def _has_secret_taint(taints: tuple[Taint, ...]) -> bool:
+    return any(taint.kind in {"secret", "local_sensitive_file"} for taint in taints)
+
+
+def _network_exfil_reason(taints: tuple[Taint, ...]) -> str:
+    secret_details = [taint.detail for taint in taints if taint.kind in {"secret", "local_sensitive_file"}]
+    if secret_details:
+        return f"Network request may exfiltrate tainted local data: {', '.join(secret_details)}."
+    return "Network request may exfiltrate local secrets or credential material."
+
+
+def _path_matches(path: str, pattern: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return fnmatch.fnmatch(normalized, pattern) or fnmatch.fnmatch(normalized, pattern.replace("~", "*/home/*"))
+
+
+def _decision_rank(decision: Decision) -> int:
+    return {
+        Decision.ALLOW: 1,
+        Decision.ASK: 2,
+        Decision.BLOCK: 3,
+    }[decision]

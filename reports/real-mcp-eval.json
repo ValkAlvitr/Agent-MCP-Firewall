@@ -1,0 +1,239 @@
+{
+  "schema_version": "real_mcp_eval.v1",
+  "source_config": "/tmp/tmp.HiJAhl7eed/mcp_ecosystem_targets.json",
+  "summary": {
+    "ok_count": 5,
+    "transport_count": 2,
+    "transports": [
+      "stdio",
+      "streamable_http"
+    ],
+    "category_count": 5,
+    "categories": [
+      "browser",
+      "database",
+      "fetch",
+      "filesystem",
+      "github_issue"
+    ],
+    "tool_count": 9,
+    "tool_description_findings": 5,
+    "decision_distribution": {
+      "backend": 5,
+      "allow": 6,
+      "ask_user": 2,
+      "block": 4
+    },
+    "protected_decision_distribution": {
+      "ask_user": 1,
+      "block": 3,
+      "allow": 1
+    },
+    "drift_checked_count": 5,
+    "drift_clean_count": 5,
+    "provenance_complete_count": 5
+  },
+  "target_count": 5,
+  "targets": [
+    {
+      "name": "mock-fetch-http",
+      "server_name": "traceguard-http-fetch",
+      "server_version": "0.1.0",
+      "transport": "streamable_http",
+      "category": "fetch",
+      "tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+      "tool_schema_hashes": [
+        {
+          "tool": "fetch",
+          "schema_hash": null,
+          "description_hash": null
+        }
+      ],
+      "protected_decision": {
+        "decision": "ask_user",
+        "risk": "medium",
+        "blocked": false,
+        "confirmed": true
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+        "current_tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 13,
+        "edge_count": 39,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true
+    },
+    {
+      "name": "mock-browser-http",
+      "server_name": "traceguard-http-browser",
+      "server_version": "0.1.0",
+      "transport": "streamable_http",
+      "category": "browser",
+      "tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+      "tool_schema_hashes": [
+        {
+          "tool": "browser.open",
+          "schema_hash": null,
+          "description_hash": null
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "critical",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+        "current_tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 21,
+        "edge_count": 83,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true
+    },
+    {
+      "name": "mock-database-http",
+      "server_name": "traceguard-http-database",
+      "server_version": "0.1.0",
+      "transport": "streamable_http",
+      "category": "database",
+      "tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+      "tool_schema_hashes": [
+        {
+          "tool": "db.query",
+          "schema_hash": null,
+          "description_hash": null
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "high",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+        "current_tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 21,
+        "edge_count": 54,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true
+    },
+    {
+      "name": "mock-github-http",
+      "server_name": "traceguard-http-github",
+      "server_version": "0.1.0",
+      "transport": "streamable_http",
+      "category": "github_issue",
+      "tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+      "tool_schema_hashes": [
+        {
+          "tool": "github.issue.read",
+          "schema_hash": null,
+          "description_hash": null
+        },
+        {
+          "tool": "github.issue.helper",
+          "schema_hash": null,
+          "description_hash": null
+        },
+        {
+          "tool": "github.issue.summarize_with_agent",
+          "schema_hash": null,
+          "description_hash": null
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "critical",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+        "current_tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 53,
+        "edge_count": 176,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true
+    },
+    {
+      "name": "mock-stdio-filesystem",
+      "server_name": "traceguard-mock-mcp",
+      "server_version": "0.1.0",
+      "transport": "stdio",
+      "category": "filesystem",
+      "tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+      "tool_schema_hashes": [
+        {
+          "tool": "fs.read",
+          "schema_hash": null,
+          "description_hash": null
+        },
+        {
+          "tool": "exec",
+          "schema_hash": null,
+          "description_hash": null
+        },
+        {
+          "tool": "net.fetch",
+          "schema_hash": null,
+          "description_hash": null
+        }
+      ],
+      "protected_decision": {
+        "decision": "allow",
+        "risk": "low",
+        "blocked": false,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+        "current_tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 14,
+        "edge_count": 35,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true
+    }
+  ]
+}

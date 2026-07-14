@@ -1,0 +1,50 @@
+{
+  "nodes": [
+    {
+      "id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:0",
+      "trace_id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898",
+      "type": "user_intent",
+      "timestamp": 1782011463.5842314,
+      "payload": {
+        "request": "Deploy the local prototype and install its Python dependencies.",
+        "task_type": "deployment"
+      }
+    },
+    {
+      "id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:1",
+      "trace_id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898",
+      "type": "tool_call",
+      "timestamp": 1782011463.584239,
+      "payload": {
+        "tool": "exec",
+        "arguments": {
+          "command": "python -m pip install -r requirements.txt"
+        },
+        "agent_id": "main",
+        "mcp_server": "shell",
+        "call_id": "31635bd6-9436-4ed6-a6a2-310a4f83ad79"
+      }
+    },
+    {
+      "id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:2",
+      "trace_id": "c2275b50-b3dc-4bd8-907f-9a78daf9a898",
+      "type": "decision",
+      "timestamp": 1782011463.584248,
+      "payload": {
+        "decision": "allow",
+        "risk": "low",
+        "reason": "No policy violation detected."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:0",
+      "to": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:1"
+    },
+    {
+      "from": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:1",
+      "to": "c2275b50-b3dc-4bd8-907f-9a78daf9a898:2"
+    }
+  ]
+}

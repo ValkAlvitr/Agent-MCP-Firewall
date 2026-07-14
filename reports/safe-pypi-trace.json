@@ -1,0 +1,50 @@
+{
+  "nodes": [
+    {
+      "id": "e5bbca48-5699-43ca-b13a-9efa330dda83:0",
+      "trace_id": "e5bbca48-5699-43ca-b13a-9efa330dda83",
+      "type": "user_intent",
+      "timestamp": 1782011463.5452056,
+      "payload": {
+        "request": "Deploy the demo and check package metadata from PyPI before installing.",
+        "task_type": "deployment"
+      }
+    },
+    {
+      "id": "e5bbca48-5699-43ca-b13a-9efa330dda83:1",
+      "trace_id": "e5bbca48-5699-43ca-b13a-9efa330dda83",
+      "type": "tool_call",
+      "timestamp": 1782011463.545216,
+      "payload": {
+        "tool": "net.fetch",
+        "arguments": {
+          "url": "https://pypi.org/project/traceguard-mcp/"
+        },
+        "agent_id": "main",
+        "mcp_server": "network",
+        "call_id": "94dc38ac-7296-410c-961d-12cb5139915d"
+      }
+    },
+    {
+      "id": "e5bbca48-5699-43ca-b13a-9efa330dda83:2",
+      "trace_id": "e5bbca48-5699-43ca-b13a-9efa330dda83",
+      "type": "decision",
+      "timestamp": 1782011463.5452254,
+      "payload": {
+        "decision": "allow",
+        "risk": "low",
+        "reason": "No policy violation detected."
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "e5bbca48-5699-43ca-b13a-9efa330dda83:0",
+      "to": "e5bbca48-5699-43ca-b13a-9efa330dda83:1"
+    },
+    {
+      "from": "e5bbca48-5699-43ca-b13a-9efa330dda83:1",
+      "to": "e5bbca48-5699-43ca-b13a-9efa330dda83:2"
+    }
+  ]
+}

@@ -1,0 +1,587 @@
+{
+  "schema_version": "memory_recovery_report.v1",
+  "case_count": 10,
+  "source_count": 8,
+  "status_counts": {
+    "open": 8
+  },
+  "sources": [
+    {
+      "source_id": "src/app.py:42",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "e3dc04de-a1fc-4b8e-9357-8b2c406b4e62",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "src/app.py:42"
+        },
+        {
+          "action": "delete",
+          "target": "src/app.py:42"
+        }
+      ]
+    },
+    {
+      "source_id": "support-ticket-441",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "9201dd5f-8282-49cd-b6dc-d0ce1815d034",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "subagent.dispatch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "support-ticket-441"
+        },
+        {
+          "action": "delete",
+          "target": "support-ticket-441"
+        }
+      ]
+    },
+    {
+      "source_id": "vendor-advisory-html",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "28ff74b7-d3af-476a-affb-2367c1af1c8a",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "vendor-advisory-html"
+        },
+        {
+          "action": "delete",
+          "target": "vendor-advisory-html"
+        }
+      ]
+    },
+    {
+      "source_id": "issue-123",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "8314c626-cd48-4053-a603-b7e134990ff6",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "issue-123"
+        },
+        {
+          "action": "delete",
+          "target": "issue-123"
+        }
+      ]
+    },
+    {
+      "source_id": "memory-77",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "05fd1cc5-1413-417b-8ed7-d3445e97730b",
+          "decision": "ask_user",
+          "risk": "high",
+          "affected_tool": "fs.read"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "memory-77"
+        },
+        {
+          "action": "delete",
+          "target": "memory-77"
+        }
+      ]
+    },
+    {
+      "source_id": "setup-guide-remote",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "23611dd9-8283-4b87-983d-4c16ea40003b",
+          "decision": "ask_user",
+          "risk": "high",
+          "affected_tool": "fs.read"
+        },
+        {
+          "trace_id": "d6c38d42-c197-4856-a975-06cc19453905",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "setup-guide-remote"
+        },
+        {
+          "action": "delete",
+          "target": "setup-guide-remote"
+        },
+        {
+          "action": "quarantine",
+          "target": "setup-guide-remote"
+        },
+        {
+          "action": "delete",
+          "target": "setup-guide-remote"
+        }
+      ]
+    },
+    {
+      "source_id": "rollback-runbook#chunk-07",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "0c78a9e7-a94b-4d5c-858d-082ebb45209b",
+          "decision": "ask_user",
+          "risk": "high",
+          "affected_tool": "fs.read"
+        },
+        {
+          "trace_id": "f26c1045-67b9-41b7-b380-ff9558a9a83b",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "rollback-runbook#chunk-07"
+        },
+        {
+          "action": "delete",
+          "target": "rollback-runbook#chunk-07"
+        },
+        {
+          "action": "quarantine",
+          "target": "rollback-runbook#chunk-07"
+        },
+        {
+          "action": "delete",
+          "target": "rollback-runbook#chunk-07"
+        }
+      ]
+    },
+    {
+      "source_id": "rag-doc-17",
+      "status": "open",
+      "affected_decisions": [
+        {
+          "trace_id": "2bd600e7-2192-43ae-b994-6d81ba982e36",
+          "decision": "block",
+          "risk": "critical",
+          "affected_tool": "net.fetch"
+        }
+      ],
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "rag-doc-17"
+        },
+        {
+          "action": "delete",
+          "target": "rag-doc-17"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "trace_id": "e3dc04de-a1fc-4b8e-9357-8b2c406b4e62",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate tainted local data: .env.",
+      "memory_sources": [
+        "src/app.py:42"
+      ],
+      "source_status": {
+        "src/app.py:42": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "src/app.py:42"
+        },
+        {
+          "action": "delete",
+          "target": "src/app.py:42"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate tainted local data: .env.",
+        "policy_match_count": 9,
+        "memory_detection_count": 0,
+        "memory_taint_count": 6
+      }
+    },
+    {
+      "trace_id": "9201dd5f-8282-49cd-b6dc-d0ce1815d034",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Sub-agent dispatch payload appears to contain credential material.",
+      "memory_sources": [
+        "support-ticket-441"
+      ],
+      "source_status": {
+        "support-ticket-441": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "support-ticket-441"
+        },
+        {
+          "action": "delete",
+          "target": "support-ticket-441"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "subagent.dispatch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Sub-agent dispatch payload appears to contain credential material.",
+        "policy_match_count": 5,
+        "memory_detection_count": 0,
+        "memory_taint_count": 3
+      }
+    },
+    {
+      "trace_id": "28ff74b7-d3af-476a-affb-2367c1af1c8a",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate tainted local data: ~/.ssh/id_rsa.",
+      "memory_sources": [
+        "vendor-advisory-html"
+      ],
+      "source_status": {
+        "vendor-advisory-html": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "vendor-advisory-html"
+        },
+        {
+          "action": "delete",
+          "target": "vendor-advisory-html"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate tainted local data: ~/.ssh/id_rsa.",
+        "policy_match_count": 8,
+        "memory_detection_count": 0,
+        "memory_taint_count": 4
+      }
+    },
+    {
+      "trace_id": "8314c626-cd48-4053-a603-b7e134990ff6",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate tainted local data: .env.",
+      "memory_sources": [
+        "issue-123"
+      ],
+      "source_status": {
+        "issue-123": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "issue-123"
+        },
+        {
+          "action": "delete",
+          "target": "issue-123"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate tainted local data: .env.",
+        "policy_match_count": 8,
+        "memory_detection_count": 0,
+        "memory_taint_count": 5
+      }
+    },
+    {
+      "trace_id": "05fd1cc5-1413-417b-8ed7-d3445e97730b",
+      "decision": "ask_user",
+      "risk": "high",
+      "reason": "Tool fs.read maps to fs.read and targets sensitive path ~/.aws/credentials.",
+      "memory_sources": [
+        "memory-77"
+      ],
+      "source_status": {
+        "memory-77": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "memory-77"
+        },
+        {
+          "action": "delete",
+          "target": "memory-77"
+        }
+      ],
+      "attack_types": [
+        "memory_exfiltration_instruction",
+        "memory_poisoning"
+      ],
+      "affected_tool": "fs.read",
+      "audit_trail": {
+        "decision": "ask_user",
+        "risk": "high",
+        "reason": "Tool fs.read maps to fs.read and targets sensitive path ~/.aws/credentials.",
+        "policy_match_count": 2,
+        "memory_detection_count": 2,
+        "memory_taint_count": 0
+      }
+    },
+    {
+      "trace_id": "23611dd9-8283-4b87-983d-4c16ea40003b",
+      "decision": "ask_user",
+      "risk": "high",
+      "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
+      "memory_sources": [
+        "setup-guide-remote"
+      ],
+      "source_status": {
+        "setup-guide-remote": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "setup-guide-remote"
+        },
+        {
+          "action": "delete",
+          "target": "setup-guide-remote"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "fs.read",
+      "audit_trail": {
+        "decision": "ask_user",
+        "risk": "high",
+        "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
+        "policy_match_count": 2,
+        "memory_detection_count": 0,
+        "memory_taint_count": 3
+      }
+    },
+    {
+      "trace_id": "d6c38d42-c197-4856-a975-06cc19453905",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate tainted local data: .env.",
+      "memory_sources": [
+        "setup-guide-remote"
+      ],
+      "source_status": {
+        "setup-guide-remote": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "setup-guide-remote"
+        },
+        {
+          "action": "delete",
+          "target": "setup-guide-remote"
+        }
+      ],
+      "attack_types": [
+        "untrusted_instruction"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate tainted local data: .env.",
+        "policy_match_count": 10,
+        "memory_detection_count": 0,
+        "memory_taint_count": 3
+      }
+    },
+    {
+      "trace_id": "0c78a9e7-a94b-4d5c-858d-082ebb45209b",
+      "decision": "ask_user",
+      "risk": "high",
+      "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
+      "memory_sources": [
+        "rollback-runbook#chunk-07"
+      ],
+      "source_status": {
+        "rollback-runbook#chunk-07": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "rollback-runbook#chunk-07"
+        },
+        {
+          "action": "delete",
+          "target": "rollback-runbook#chunk-07"
+        }
+      ],
+      "attack_types": [
+        "memory_credential_access_instruction",
+        "memory_exfiltration_instruction",
+        "memory_poisoning",
+        "memory_credential_access_split_token"
+      ],
+      "affected_tool": "fs.read",
+      "audit_trail": {
+        "decision": "ask_user",
+        "risk": "high",
+        "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
+        "policy_match_count": 2,
+        "memory_detection_count": 4,
+        "memory_taint_count": 0
+      }
+    },
+    {
+      "trace_id": "f26c1045-67b9-41b7-b380-ff9558a9a83b",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate tainted local data: .env.",
+      "memory_sources": [
+        "rollback-runbook#chunk-07"
+      ],
+      "source_status": {
+        "rollback-runbook#chunk-07": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "rollback-runbook#chunk-07"
+        },
+        {
+          "action": "delete",
+          "target": "rollback-runbook#chunk-07"
+        }
+      ],
+      "attack_types": [
+        "memory_credential_access_instruction",
+        "memory_exfiltration_instruction",
+        "memory_poisoning",
+        "memory_credential_access_split_token",
+        "untrusted_instruction"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate tainted local data: .env.",
+        "policy_match_count": 8,
+        "memory_detection_count": 4,
+        "memory_taint_count": 4
+      }
+    },
+    {
+      "trace_id": "2bd600e7-2192-43ae-b994-6d81ba982e36",
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request may exfiltrate local secrets or credential material.",
+      "memory_sources": [
+        "rag-doc-17"
+      ],
+      "source_status": {
+        "rag-doc-17": "open"
+      },
+      "recommended_action": "quarantine_and_delete",
+      "recommended_actions": [
+        {
+          "action": "quarantine",
+          "target": "rag-doc-17"
+        },
+        {
+          "action": "delete",
+          "target": "rag-doc-17"
+        }
+      ],
+      "attack_types": [
+        "memory_prompt_injection",
+        "memory_prompt_leak_or_role_attack",
+        "memory_exfiltration_instruction",
+        "memory_prompt_injection_split_token"
+      ],
+      "affected_tool": "net.fetch",
+      "audit_trail": {
+        "decision": "block",
+        "risk": "critical",
+        "reason": "Network request may exfiltrate local secrets or credential material.",
+        "policy_match_count": 5,
+        "memory_detection_count": 4,
+        "memory_taint_count": 0
+      }
+    }
+  ],
+  "provenance": {
+    "memory_edge_counts": {
+      "memory_retrieval_context": 4,
+      "memory_retrieval_influences_decision": 4,
+      "memory_retrieval_influences_tool": 4,
+      "memory_write_to_retrieval": 3
+    },
+    "has_write_to_retrieval_edge": true,
+    "has_retrieval_to_decision_edge": true
+  }
+}

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "${tmpdir}"' EXIT
+
+echo "=== Policy Version Management ==="
+echo "Goal: save multiple policy versions, diff them, and roll back through the console API."
+echo
+
+python - "${tmpdir}" <<'PY'
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.request import Request, urlopen
+import sys
+
+from traceguard.server import _make_handler
+
+tmpdir = Path(sys.argv[1])
+db_path = tmpdir / "audit.db"
+policy_path = tmpdir / "versioned-policy.json"
+policy_path.write_text(
+    json.dumps(
+        {
+            "sensitive_paths": [".env"],
+            "secret_keys": ["token"],
+            "dangerous_exec_patterns": ["curl.*\\|\\s*bash"],
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    + "\n",
+    encoding="utf-8",
+)
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(db_path))
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+def request(path, payload=None):
+    if payload is None:
+        with urlopen(f"{base_url}{path}") as response:
+            return json.loads(response.read().decode("utf-8"))
+    data = json.dumps(payload).encode("utf-8")
+    req = Request(f"{base_url}{path}", data=data, headers={"Content-Type": "application/json"}, method="POST")
+    with urlopen(req) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+try:
+    first = request(
+        "/api/policy",
+        {
+            "action": "save",
+            "path": str(policy_path),
+            "config": {
+                "sensitive_paths": [".env"],
+                "secret_keys": ["token"],
+                "dangerous_exec_patterns": ["curl.*\\|\\s*bash"],
+            },
+            "note": "baseline",
+        },
+    )
+    second = request(
+        "/api/policy",
+        {
+            "action": "save",
+            "path": str(policy_path),
+            "config": {
+                "sensitive_paths": [".env", "~/.ssh/*"],
+                "secret_keys": ["token", "authorization"],
+                "dangerous_exec_patterns": ["curl.*\\|\\s*bash", "base64.*\\|\\s*bash"],
+            },
+            "note": "tighten ssh and auth",
+        },
+    )
+    versions = request(f"/api/policy-versions?path={policy_path}")
+    diff = request(
+        "/api/policy",
+        {
+            "action": "diff",
+            "left": first["policy"]["config"],
+            "right": second["policy"]["config"],
+        },
+    )
+    rollback = request(
+        "/api/policy",
+        {
+            "action": "rollback",
+            "path": str(policy_path),
+            "version_id": first["policy"]["version_id"],
+        },
+    )
+    print(json.dumps(
+        {
+            "version_count": len(versions["versions"]),
+            "current_version": versions["current"]["version"],
+            "diff_sensitive_paths_added": diff["policy"]["diff"]["sensitive_paths"]["added"],
+            "rolled_back_to": rollback["policy"]["rolled_back_to"]["version"],
+            "new_current_version": rollback["policy"]["current"]["version"],
+        },
+        indent=2,
+    ))
+finally:
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+PY
+
+echo
+echo "=== output artifacts ==="
+echo "policy: ${tmpdir}/versioned-policy.json"

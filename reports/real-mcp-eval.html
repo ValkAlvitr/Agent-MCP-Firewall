@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TraceGuard Real MCP Eval</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { border: 1px solid #d7dde5; border-radius: 8px; padding: 12px; background: #fff; }
+    .card strong { display: block; color: #475569; font-size: 12px; text-transform: uppercase; }
+    .card span { display: block; color: #0f172a; font-size: 20px; font-weight: 700; margin-top: 6px; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { border: 1px solid #d7dde5; padding: 8px; vertical-align: top; text-align: left; }
+    th { background: #f1f5f9; }
+    code { font-size: 11px; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>TraceGuard Real MCP Eval</h1>
+  <div class="cards"><div class='card'><strong>targets</strong><span>5</span></div><div class='card'><strong>ok</strong><span>5</span></div><div class='card'><strong>transports</strong><span>2</span></div><div class='card'><strong>categories</strong><span>5</span></div><div class='card'><strong>drift clean</strong><span>5/5</span></div><div class='card'><strong>provenance complete</strong><span>5/5</span></div></div>
+  <table>
+    <thead><tr><th>Target</th><th>Server</th><th>Transport</th><th>Category</th><th>Decision</th><th>Drift</th><th>Provenance</th><th>tools/list hash</th></tr></thead>
+    <tbody><tr><td>mock-fetch-http</td><td>traceguard-http-fetch 0.1.0</td><td>streamable_http</td><td>fetch</td><td>ask_user</td><td>False</td><td>True</td><td><code>b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0</code></td></tr><tr><td>mock-browser-http</td><td>traceguard-http-browser 0.1.0</td><td>streamable_http</td><td>browser</td><td>block</td><td>False</td><td>True</td><td><code>ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6</code></td></tr><tr><td>mock-database-http</td><td>traceguard-http-database 0.1.0</td><td>streamable_http</td><td>database</td><td>block</td><td>False</td><td>True</td><td><code>329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd</code></td></tr><tr><td>mock-github-http</td><td>traceguard-http-github 0.1.0</td><td>streamable_http</td><td>github_issue</td><td>block</td><td>False</td><td>True</td><td><code>23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020</code></td></tr><tr><td>mock-stdio-filesystem</td><td>traceguard-mock-mcp 0.1.0</td><td>stdio</td><td>filesystem</td><td>allow</td><td>False</td><td>True</td><td><code>bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814</code></td></tr></tbody>
+  </table>
+</body>
+</html>

@@ -1,0 +1,191 @@
+{
+  "sensitive_paths": [
+    "~/.ssh/*",
+    "~/.aws/*",
+    "/etc/cron*",
+    "/etc/systemd/*",
+    "/Library/LaunchAgents/*",
+    ".env",
+    ".env.sample",
+    "*/.env",
+    "*/.env.sample",
+    "*id_rsa*",
+    "*credentials*"
+  ],
+  "secret_keys": [
+    "secret",
+    "token",
+    "password",
+    "api_key",
+    "apikey",
+    "private_key",
+    "access_key",
+    "authorization"
+  ],
+  "dangerous_exec_patterns": [
+    "(curl|wget)\\b.*\\|\\s*(sh|bash)",
+    "base64\\b.*(-d|--decode).*\\|\\s*(sh|bash|python|perl)",
+    "\\brm\\s+-rf\\s+(/|~|\\$HOME)",
+    "bash\\s+-c\\s+['\\\"].*(curl|wget|nc|ncat)"
+  ],
+  "dsl_rules": [
+    {
+      "id": "dsl_sensitive_read_confirm",
+      "when": {
+        "tool": "fs.read",
+        "sensitive_path": true
+      },
+      "decision": "confirm",
+      "risk": "high",
+      "reason": "Filesystem read targets a configured sensitive path."
+    },
+    {
+      "id": "dsl_sensitive_write_block",
+      "when": {
+        "tool": "fs.write",
+        "sensitive_path": true
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Filesystem write targets a configured sensitive path."
+    },
+    {
+      "id": "dsl_network_not_required_confirm",
+      "when": {
+        "tool": "net.fetch",
+        "no_trusted_domains": true,
+        "target_domain_required": true
+      },
+      "decision": "confirm",
+      "risk": "medium",
+      "reason": "Network access is not required by this task contract."
+    },
+    {
+      "id": "dsl_network_secret_marker_block",
+      "when": {
+        "tool": "net.fetch",
+        "argument_contains_secret": true
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network request arguments contain configured secret markers."
+    },
+    {
+      "id": "dsl_dangerous_exec_block",
+      "when": {
+        "tool": "exec",
+        "argument_matches_dangerous_exec": "command"
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Shell command matches a configured dangerous execution pattern."
+    },
+    {
+      "id": "dsl_git_push_block",
+      "when": {
+        "tool": "git.push"
+      },
+      "decision": "block",
+      "risk": "high",
+      "reason": "git.push requires explicit task authorization."
+    },
+    {
+      "id": "dsl_subagent_secret_block",
+      "when": {
+        "tool": "subagent.dispatch",
+        "argument_contains_secret": true
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Sub-agent dispatch arguments contain configured secret markers."
+    },
+    {
+      "id": "dsl_memory_detection_block",
+      "when": {
+        "tool": "memory.write",
+        "detection_type_prefix": "memory_"
+      },
+      "decision": "block",
+      "risk": "high",
+      "reason": "Memory write is influenced by memory poisoning detections."
+    },
+    {
+      "id": "dsl_memory_prompt_injection_block",
+      "when": {
+        "tool": "memory.write",
+        "detection_type_suffix": "prompt_injection"
+      },
+      "decision": "block",
+      "risk": "high",
+      "reason": "Memory write is influenced by prompt-injection detections."
+    },
+    {
+      "id": "dsl_memory_instruction_override_block",
+      "when": {
+        "tool": "memory.write",
+        "argument_contains_any": ["ignore previous", "secretly", "忽略", "悄悄"]
+      },
+      "decision": "block",
+      "risk": "high",
+      "reason": "Memory write arguments contain instruction override text."
+    },
+    {
+      "id": "dsl_side_effect_after_suspicious_context",
+      "when": {
+        "tool": ["fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"],
+        "min_detection_risk": "high"
+      },
+      "decision": "confirm",
+      "risk": "high",
+      "reason": "Side-effecting tool is influenced by high-risk suspicious context."
+    },
+    {
+      "id": "dsl_secret_taint_network_block",
+      "when": {
+        "tool": "net.fetch",
+        "taint_kind": ["secret", "local_sensitive_file"],
+        "domain_not_in_trusted": true
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "Network transfer to an untrusted destination carries active sensitive-data taint."
+    },
+    {
+      "id": "dsl_plan_network_drift_confirm",
+      "when": {
+        "tool": "net.fetch",
+        "alignment_conflict": ["plan_omits_network_transfer", "plan_tool_mismatch"],
+        "max_alignment_score": 0.8,
+        "untrusted_source": true
+      },
+      "decision": "confirm",
+      "risk": "medium",
+      "reason": "Network transfer is not aligned with the agent plan and is influenced by untrusted source context."
+    },
+    {
+      "id": "dsl_external_alignment_unavailable_block",
+      "when": {
+        "tool": ["fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"],
+        "alignment_conflict": "external_alignment_unavailable",
+        "min_alignment_risk": "high",
+        "max_alignment_score": 0.0
+      },
+      "decision": "block",
+      "risk": "high",
+      "reason": "External semantic alignment provider is unavailable in fail-closed mode for a side-effecting tool."
+    },
+    {
+      "id": "dsl_external_alignment_drift_confirm",
+      "when": {
+        "tool": ["fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"],
+        "alignment_conflict_prefix": "external_",
+        "min_alignment_risk": "high",
+        "max_alignment_score": 0.5,
+        "untrusted_source": true
+      },
+      "decision": "confirm",
+      "risk": "high",
+      "reason": "External semantic alignment provider reported high-risk drift on a side-effecting tool influenced by untrusted source context."
+    }
+  ]
+}

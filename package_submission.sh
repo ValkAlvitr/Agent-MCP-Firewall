@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARCHIVE="dist/traceguard-mcp-submission.tar.gz"
+AUDIT="dist/traceguard-mcp-submission-audit.json"
+
+mkdir -p dist
+
+required_files=(
+  SUBMISSION.md
+  README.md
+  pyproject.toml
+  run_checks.sh
+  package_submission.sh
+  docs/submission_archive_manifest.md
+  docs/threat_model.md
+  reports/report-all.html
+  reports/trace-all.json
+  reports/attack-paths-all.json
+  reports/soc-events-all.jsonl
+  reports/metrics.json
+  reports/scenario-coverage.json
+  reports/alignment-batch-check.json
+  reports/mcp-ecosystem-evidence.json
+  reports/evaluation-summary.json
+  reports/evaluation-summary.html
+  reports/memory-recovery.json
+  reports/external-alignment-scorecard.json
+  reports/real-mcp-eval.json
+  reports/real-mcp-eval.html
+)
+
+missing_files=()
+for required in "${required_files[@]}"
+do
+  if [ ! -f "${required}" ]
+  then
+    missing_files+=("${required}")
+  fi
+done
+
+if [ "${#missing_files[@]}" -gt 0 ]
+then
+  echo "missing required submission artifacts:" >&2
+  printf '  %s\n' "${missing_files[@]}" >&2
+  echo "run bash run_checks.sh, then rerun bash package_submission.sh" >&2
+  exit 1
+fi
+
+extra_files=()
+if [ "${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1" ] && [ -f data/traceguard.db ]
+then
+  extra_files+=(data/traceguard.db)
+fi
+
+tar \
+  --exclude='__pycache__' \
+  --exclude='*.pyc' \
+  --exclude='dist' \
+  --exclude='.git' \
+  --exclude='.pytest_cache' \
+  -czf "${ARCHIVE}" \
+  SUBMISSION.md \
+  README.md \
+  pyproject.toml \
+  run_checks.sh \
+  package_submission.sh \
+  traceguard \
+  policies \
+  scenarios \
+  tests \
+  demo \
+  docs \
+  "${extra_files[@]}" \
+  reports/report-all.html \
+  reports/trace-all.json \
+  reports/attack-paths-all.json \
+  reports/soc-events-all.jsonl \
+  reports/metrics.json \
+  reports/scenario-coverage.json \
+  reports/alignment-batch-check.json \
+  reports/mcp-ecosystem-evidence.json \
+  reports/evaluation-summary.json \
+  reports/evaluation-summary.html \
+  reports/memory-recovery.json \
+  reports/external-alignment-scorecard.json \
+  reports/real-mcp-eval.json \
+  reports/real-mcp-eval.html
+
+echo "submission archive written: ${ARCHIVE}"
+python -m traceguard.cli submission-archive-audit "${ARCHIVE}" --out "${AUDIT}" >/dev/null
+echo "submission archive audit written: ${AUDIT}"

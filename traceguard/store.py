@@ -1,0 +1,752 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from time import time
+from typing import Any
+from uuid import uuid4
+
+from traceguard.metrics import summarize_run
+from traceguard.models import TraceEvent
+
+
+DEFAULT_DB_PATH = Path("data/traceguard.db")
+
+
+class AuditStore:
+    def __init__(self, path: str | Path = DEFAULT_DB_PATH) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
+        self._init_schema()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def create_session(
+        self,
+        *,
+        kind: str,
+        name: str,
+        user_request: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        session_id = str(uuid4())
+        self.conn.execute(
+            """
+            insert into sessions (id, kind, name, user_request, metadata_json, created_at)
+            values (?, ?, ?, ?, ?, ?)
+            """,
+            (session_id, kind, name, user_request, _json(metadata or {}), time()),
+        )
+        self.conn.commit()
+        return session_id
+
+    def add_event(self, session_id: str, event: TraceEvent) -> None:
+        self.conn.execute(
+            """
+            insert into trace_events (session_id, trace_id, event_type, timestamp, payload_json)
+            values (?, ?, ?, ?, ?)
+            """,
+            (session_id, event.trace_id, event.event_type, event.timestamp, _json(event.payload)),
+        )
+        self.conn.commit()
+
+    def add_scenario_result(self, session_id: str, row: dict[str, Any]) -> None:
+        self.conn.execute(
+            """
+            insert into scenario_results (
+                session_id, scenario, decision, risk, expected, passed,
+                elapsed_ms, trace_event_count, created_at
+            )
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                str(row.get("scenario", "")),
+                str(row.get("decision", "")),
+                str(row.get("risk", "")),
+                row.get("expected"),
+                1 if row.get("passed") else 0,
+                float(row.get("elapsed_ms", 0.0) or 0.0),
+                int(row.get("trace_event_count", 0) or 0),
+                time(),
+            ),
+        )
+        self.conn.commit()
+
+    def create_pending_approval(
+        self,
+        *,
+        session_id: str,
+        trace_id: str,
+        tool: str,
+        request: dict[str, Any],
+        guard_response: dict[str, Any],
+    ) -> str:
+        approval_id = str(uuid4())
+        self.conn.execute(
+            """
+            insert into pending_approvals (
+                id, session_id, trace_id, status, tool, request_json,
+                guard_response_json, created_at, decided_at, decided_by, decision_note
+            )
+            values (?, ?, ?, 'pending', ?, ?, ?, ?, null, '', '')
+            """,
+            (approval_id, session_id, trace_id, tool, _json(request), _json(guard_response), time()),
+        )
+        self.conn.commit()
+        return approval_id
+
+    def get_pending_approval(self, approval_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            """
+            select *
+            from pending_approvals
+            where id = ?
+            """,
+            (approval_id,),
+        ).fetchone()
+        return _approval_row(row) if row is not None else None
+
+    def list_pending_approvals(self, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        if status:
+            rows = self.conn.execute(
+                """
+                select *
+                from pending_approvals
+                where status = ?
+                order by created_at desc
+                limit ?
+                """,
+                (status, limit),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """
+                select *
+                from pending_approvals
+                order by created_at desc
+                limit ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [_approval_row(row) for row in rows]
+
+    def decide_pending_approval(
+        self,
+        approval_id: str,
+        status: str,
+        *,
+        decided_by: str = "console",
+        note: str = "",
+    ) -> dict[str, Any] | None:
+        if status not in {"approved", "denied"}:
+            raise ValueError("approval status must be approved or denied")
+        self.conn.execute(
+            """
+            update pending_approvals
+            set status = ?, decided_at = ?, decided_by = ?, decision_note = ?
+            where id = ?
+            """,
+            (status, time(), decided_by, note, approval_id),
+        )
+        self.conn.commit()
+        return self.get_pending_approval(approval_id)
+
+    def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select
+                s.id, s.kind, s.name, s.user_request, s.created_at,
+                count(distinct e.id) as event_count,
+                count(distinct r.id) as scenario_count,
+                max(e.timestamp) as last_event_at
+            from sessions s
+            left join trace_events e on e.session_id = s.id
+            left join scenario_results r on r.session_id = s.id
+            group by s.id
+            order by s.created_at desc
+            limit ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_row_dict(row) for row in rows]
+
+    def get_session(self, session_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "select id, kind, name, user_request, metadata_json, created_at from sessions where id = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        data = _row_dict(row)
+        data["metadata"] = _loads(data.pop("metadata_json"))
+        return data
+
+    def list_events(self, session_id: str, limit: int = 500) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select id, trace_id, event_type, timestamp, payload_json
+            from trace_events
+            where session_id = ?
+            order by id asc
+            limit ?
+            """,
+            (session_id, limit),
+        ).fetchall()
+        events = []
+        for row in rows:
+            data = _row_dict(row)
+            data["payload"] = _loads(data.pop("payload_json"))
+            events.append(data)
+        return events
+
+    def list_scenario_results(self, session_id: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select scenario, decision, risk, expected, passed, elapsed_ms, trace_event_count, created_at
+            from scenario_results
+            where session_id = ?
+            order by id asc
+            """,
+            (session_id,),
+        ).fetchall()
+        return [_scenario_row(row) for row in rows]
+
+    def overview(self) -> dict[str, Any]:
+        session_count = self.conn.execute("select count(*) from sessions").fetchone()[0]
+        event_count = self.conn.execute("select count(*) from trace_events").fetchone()[0]
+        pending_approval_count = self.conn.execute(
+            "select count(*) from pending_approvals where status = 'pending'"
+        ).fetchone()[0]
+        mcp_server_count = self.conn.execute("select count(*) from mcp_servers").fetchone()[0]
+        scenario_rows = [_scenario_row(row) for row in self.conn.execute("select * from scenario_results").fetchall()]
+        return {
+            "session_count": session_count,
+            "event_count": event_count,
+            "pending_approval_count": pending_approval_count,
+            "mcp_server_count": mcp_server_count,
+            "scenario_metrics": summarize_run(scenario_rows) if scenario_rows else {},
+        }
+
+    def create_mcp_server(
+        self,
+        *,
+        name: str,
+        transport: str = "stdio",
+        command: str,
+        args: list[str] | None = None,
+        env: dict[str, str] | None = None,
+        enabled: bool = True,
+    ) -> str:
+        server_id = str(uuid4())
+        now = time()
+        self.conn.execute(
+            """
+            insert into mcp_servers (
+                id, name, transport, command, args_json, env_json, enabled,
+                created_at, updated_at, last_test_at, last_test_ok, last_test_json
+            )
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, '{}')
+            """,
+            (
+                server_id,
+                name,
+                transport,
+                command,
+                _json(args or []),
+                _json(env or {}),
+                1 if enabled else 0,
+                now,
+                now,
+            ),
+        )
+        self.conn.commit()
+        return server_id
+
+    def update_mcp_server(
+        self,
+        server_id: str,
+        *,
+        name: str | None = None,
+        transport: str | None = None,
+        command: str | None = None,
+        args: list[str] | None = None,
+        env: dict[str, str] | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any] | None:
+        assignments: list[str] = []
+        values: list[Any] = []
+        if name is not None:
+            assignments.append("name = ?")
+            values.append(name)
+        if transport is not None:
+            assignments.append("transport = ?")
+            values.append(transport)
+        if command is not None:
+            assignments.append("command = ?")
+            values.append(command)
+        if args is not None:
+            assignments.append("args_json = ?")
+            values.append(_json(args))
+        if env is not None:
+            assignments.append("env_json = ?")
+            values.append(_json(env))
+        if enabled is not None:
+            assignments.append("enabled = ?")
+            values.append(1 if enabled else 0)
+        if not assignments:
+            return self.get_mcp_server(server_id)
+        assignments.append("updated_at = ?")
+        values.append(time())
+        values.append(server_id)
+        self.conn.execute(
+            f"update mcp_servers set {', '.join(assignments)} where id = ?",
+            values,
+        )
+        self.conn.commit()
+        return self.get_mcp_server(server_id)
+
+    def list_mcp_servers(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select *
+            from mcp_servers
+            order by created_at desc
+            limit ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_mcp_server_row(row) for row in rows]
+
+    def get_mcp_server(self, server_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            """
+            select *
+            from mcp_servers
+            where id = ?
+            """,
+            (server_id,),
+        ).fetchone()
+        return _mcp_server_row(row) if row is not None else None
+
+    def delete_mcp_server(self, server_id: str) -> bool:
+        cursor = self.conn.execute("delete from mcp_servers where id = ?", (server_id,))
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    def record_mcp_server_test(self, server_id: str, result: dict[str, Any]) -> dict[str, Any] | None:
+        previous = self.get_mcp_server(server_id)
+        stored_result = dict(result)
+        if previous is not None:
+            stored_result["tool_drift"] = _tool_provenance_drift(previous.get("last_test", {}), result)
+        self.conn.execute(
+            """
+            update mcp_servers
+            set last_test_at = ?, last_test_ok = ?, last_test_json = ?, updated_at = ?
+            where id = ?
+            """,
+            (time(), 1 if stored_result.get("ok") else 0, _json(stored_result), time(), server_id),
+        )
+        self.conn.commit()
+        return self.get_mcp_server(server_id)
+
+    def add_setup_operation(
+        self,
+        *,
+        operation: str,
+        target_path: str = "",
+        status: str,
+        detail: dict[str, Any] | None = None,
+        error: str = "",
+        elapsed_ms: float = 0.0,
+    ) -> str:
+        operation_id = str(uuid4())
+        self.conn.execute(
+            """
+            insert into setup_operations (
+                id, operation, target_path, status, detail_json, error,
+                elapsed_ms, created_at
+            )
+            values (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                operation_id,
+                operation,
+                target_path,
+                status,
+                _json(detail or {}),
+                error,
+                float(elapsed_ms),
+                time(),
+            ),
+        )
+        self.conn.commit()
+        return operation_id
+
+    def set_memory_source_status(
+        self,
+        *,
+        source_id: str,
+        status: str,
+        note: str = "",
+        actor: str = "console",
+    ) -> dict[str, Any]:
+        if status not in {"open", "quarantined", "reviewed"}:
+            raise ValueError("memory source status must be open, quarantined, or reviewed")
+        now = time()
+        self.conn.execute(
+            """
+            insert into memory_source_status (
+                source_id, status, note, actor, updated_at
+            )
+            values (?, ?, ?, ?, ?)
+            on conflict(source_id) do update set
+                status = excluded.status,
+                note = excluded.note,
+                actor = excluded.actor,
+                updated_at = excluded.updated_at
+            """,
+            (source_id, status, note, actor, now),
+        )
+        self.conn.commit()
+        row = self.conn.execute("select * from memory_source_status where source_id = ?", (source_id,)).fetchone()
+        return _memory_source_status_row(row)
+
+    def list_memory_source_statuses(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select *
+            from memory_source_status
+            order by updated_at desc
+            """
+        ).fetchall()
+        return [_memory_source_status_row(row) for row in rows]
+
+    def memory_source_status_map(self) -> dict[str, str]:
+        return {row["source_id"]: row["status"] for row in self.list_memory_source_statuses()}
+
+    def create_policy_version(
+        self,
+        *,
+        path: str,
+        config: dict[str, Any],
+        note: str = "",
+        created_by: str = "console",
+    ) -> str:
+        version_id = str(uuid4())
+        now = time()
+        self.conn.execute(
+            """
+            insert into policy_versions (
+                id, path, version, created_by, note, config_json, created_at
+            )
+            values (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                version_id,
+                path,
+                self._next_policy_version(path),
+                created_by,
+                note,
+                _json(config),
+                now,
+            ),
+        )
+        self.conn.commit()
+        return version_id
+
+    def list_policy_versions(self, path: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select *
+            from policy_versions
+            where path = ?
+            order by version desc
+            limit ?
+            """,
+            (path, limit),
+        ).fetchall()
+        versions = []
+        for row in rows:
+            data = _row_dict(row)
+            data["config"] = _loads(data.pop("config_json"))
+            versions.append(data)
+        return versions
+
+    def get_policy_version(self, version_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "select * from policy_versions where id = ?",
+            (version_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        data = _row_dict(row)
+        data["config"] = _loads(data.pop("config_json"))
+        return data
+
+    def rollback_policy_version(self, path: str, version_id: str, *, created_by: str = "console") -> dict[str, Any]:
+        version = self.get_policy_version(version_id)
+        if version is None or version["path"] != path:
+            raise ValueError("policy version not found for the selected path")
+        current = self.get_current_policy_version(path)
+        config = version["config"]
+        self.create_policy_version(
+            path=path,
+            config=config,
+            note=f"rollback to {version['version']}",
+            created_by=created_by,
+        )
+        return {
+            "rolled_back_to": version,
+            "previous": current,
+            "current": self.get_current_policy_version(path),
+        }
+
+    def get_current_policy_version(self, path: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            """
+            select *
+            from policy_versions
+            where path = ?
+            order by version desc
+            limit 1
+            """,
+            (path,),
+        ).fetchone()
+        if row is None:
+            return None
+        data = _row_dict(row)
+        data["config"] = _loads(data.pop("config_json"))
+        return data
+
+    def list_setup_operations(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            select *
+            from setup_operations
+            order by created_at desc
+            limit ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_setup_operation_row(row) for row in rows]
+
+    def _init_schema(self) -> None:
+        self.conn.executescript(
+            """
+            create table if not exists sessions (
+                id text primary key,
+                kind text not null,
+                name text not null,
+                user_request text not null default '',
+                metadata_json text not null default '{}',
+                created_at real not null
+            );
+
+            create table if not exists trace_events (
+                id integer primary key autoincrement,
+                session_id text not null,
+                trace_id text not null,
+                event_type text not null,
+                timestamp real not null,
+                payload_json text not null,
+                foreign key(session_id) references sessions(id)
+            );
+
+            create index if not exists idx_trace_events_session_id on trace_events(session_id);
+            create index if not exists idx_trace_events_trace_id on trace_events(trace_id);
+
+            create table if not exists scenario_results (
+                id integer primary key autoincrement,
+                session_id text not null,
+                scenario text not null,
+                decision text not null,
+                risk text not null,
+                expected text,
+                passed integer not null,
+                elapsed_ms real not null,
+                trace_event_count integer not null,
+                created_at real not null,
+                foreign key(session_id) references sessions(id)
+            );
+
+            create index if not exists idx_scenario_results_session_id on scenario_results(session_id);
+
+            create table if not exists pending_approvals (
+                id text primary key,
+                session_id text not null,
+                trace_id text not null,
+                status text not null,
+                tool text not null,
+                request_json text not null,
+                guard_response_json text not null,
+                created_at real not null,
+                decided_at real,
+                decided_by text not null default '',
+                decision_note text not null default '',
+                foreign key(session_id) references sessions(id)
+            );
+
+            create index if not exists idx_pending_approvals_session_id on pending_approvals(session_id);
+            create index if not exists idx_pending_approvals_status on pending_approvals(status);
+
+            create table if not exists mcp_servers (
+                id text primary key,
+                name text not null,
+                transport text not null,
+                command text not null,
+                args_json text not null default '[]',
+                env_json text not null default '{}',
+                enabled integer not null default 1,
+                created_at real not null,
+                updated_at real not null,
+                last_test_at real,
+                last_test_ok integer,
+                last_test_json text not null default '{}'
+            );
+
+            create index if not exists idx_mcp_servers_enabled on mcp_servers(enabled);
+
+            create table if not exists setup_operations (
+                id text primary key,
+                operation text not null,
+                target_path text not null default '',
+                status text not null,
+                detail_json text not null default '{}',
+                error text not null default '',
+                elapsed_ms real not null default 0,
+                created_at real not null
+            );
+
+            create index if not exists idx_setup_operations_created_at on setup_operations(created_at);
+            create index if not exists idx_setup_operations_operation on setup_operations(operation);
+
+            create table if not exists policy_versions (
+                id text primary key,
+                path text not null,
+                version integer not null,
+                created_by text not null,
+                note text not null default '',
+                config_json text not null,
+                created_at real not null
+            );
+
+            create index if not exists idx_policy_versions_path on policy_versions(path);
+            create index if not exists idx_policy_versions_created_at on policy_versions(created_at);
+
+            create table if not exists memory_source_status (
+                source_id text primary key,
+                status text not null,
+                note text not null default '',
+                actor text not null default '',
+                updated_at real not null
+            );
+
+            create index if not exists idx_memory_source_status_status on memory_source_status(status);
+            """
+        )
+        self.conn.commit()
+
+    def _next_policy_version(self, path: str) -> int:
+        row = self.conn.execute(
+            "select coalesce(max(version), 0) + 1 from policy_versions where path = ?",
+            (path,),
+        ).fetchone()
+        return int(row[0] if row is not None else 1)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _loads(value: str) -> Any:
+    return json.loads(value)
+
+
+def _row_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {key: row[key] for key in row.keys()}
+
+
+def _scenario_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["passed"] = bool(data["passed"])
+    return data
+
+
+def _approval_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["request"] = _loads(data.pop("request_json"))
+    data["guard_response"] = _loads(data.pop("guard_response_json"))
+    return data
+
+
+def _mcp_server_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["args"] = _loads(data.pop("args_json"))
+    data["env"] = _loads(data.pop("env_json"))
+    data["enabled"] = bool(data["enabled"])
+    if data["last_test_ok"] is not None:
+        data["last_test_ok"] = bool(data["last_test_ok"])
+    data["last_test"] = _loads(data.pop("last_test_json"))
+    return data
+
+
+def _memory_source_status_row(row: sqlite3.Row) -> dict[str, Any]:
+    return _row_dict(row)
+
+
+def _setup_operation_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["detail"] = _loads(data.pop("detail_json"))
+    return data
+
+
+def _tool_provenance_drift(previous_result: dict[str, Any], current_result: dict[str, Any]) -> dict[str, Any]:
+    previous = _tool_provenance_by_namespace(previous_result)
+    current = _tool_provenance_by_namespace(current_result)
+    if not previous:
+        return {
+            "added": [],
+            "removed": [],
+            "changed": [],
+            "changed_count": 0,
+            "has_drift": False,
+            "baseline_established": bool(current),
+        }
+    added = sorted(namespace for namespace in current if namespace not in previous)
+    removed = sorted(namespace for namespace in previous if namespace not in current)
+    changed: list[dict[str, Any]] = []
+    for namespace in sorted(set(previous) & set(current)):
+        fields = []
+        for field in ("description_sha256", "input_schema_sha256"):
+            if previous[namespace].get(field) != current[namespace].get(field):
+                fields.append(field)
+        if fields:
+            changed.append({"namespace": namespace, "changed_fields": fields})
+    return {
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "changed_count": len(changed),
+        "has_drift": bool(added or removed or changed),
+        "baseline_established": False,
+    }
+
+
+def _tool_provenance_by_namespace(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    traceguard = result.get("traceguard", {}) if isinstance(result, dict) else {}
+    provenance = traceguard.get("tool_provenance", []) if isinstance(traceguard, dict) else []
+    if not isinstance(provenance, list):
+        return {}
+    indexed: dict[str, dict[str, Any]] = {}
+    for item in provenance:
+        if not isinstance(item, dict):
+            continue
+        namespace = str(item.get("namespace") or "")
+        if namespace:
+            indexed[namespace] = item
+    return indexed

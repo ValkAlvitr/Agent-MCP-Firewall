@@ -1,0 +1,132 @@
+# TraceGuard-MCP 交接记录
+
+日期：2026-06-30
+
+## 项目定位
+
+目标是把比赛题目落成一个可演示、可复现、可产品化的 `Agent Runtime Security Control Plane`，入口优先采用 `MCP-in-the-middle / Agent Hook`，覆盖检测、研判、阻断、溯源、评测闭环。
+
+## 当前已完成
+
+### 核心能力
+
+- 多源注入识别：直接注入、间接注入、记忆污染。
+- 意图 - 计划 - 工具语义对齐。
+- 工具级策略控制与三态决策：`allow / ask_user / block`。
+- 跨 MCP 与子 Agent 溯源。
+- 对抗鲁棒性：多语言、Unicode、拆分、注释、长上下文、语义伪装等。
+- Provenance DAG：trace 同时输出时序边和因果边，覆盖 source、detection、tool、taint、policy、decision。
+- HTML Report 已渲染 Provenance DAG 面板，可查看边类型统计和 source-to-decision 因果链路。
+- Console session detail 已从 SQLite trace events 重建 Provenance DAG，并在界面中渲染边类型统计和 from/to 链路。
+- Adversarial Coverage：新增覆盖矩阵，核心类别包括 multilingual、Unicode、split-token、long-context、semantic-disguise。
+- Replay 现在默认写出 `reports/scenario-coverage.json`，静态报告也渲染 Adversarial Coverage 面板。
+
+### 产品化能力
+
+- SQLite 审计存储。
+- Web Console。
+- Pending Approval 流程。
+- MCP Server 配置管理。
+- MCP client config 导入 / 保护 / 安装 / 恢复。
+- Policy Simulator。
+- Scenario Draft 生命周期。
+- SOC JSONL 导出。
+- CVE-style 场景包。
+
+### 最新新增
+
+- `Policy Profiles` 策略版本管理：
+  - 版本历史查看
+  - 当前版本与选中版本 diff
+  - 回滚到选中版本
+  - 保存时支持 note
+- Console UI 已接入版本历史、diff、rollback。
+- 新增版本管理 demo：`demo/scripts/24_policy_version_management.sh`
+- 新增 intent-plan-tool 语义对齐薄层。
+- 新增 JSON-compatible 工具调用级 DSL 策略层。
+- trace 输出新增显式 provenance edges，保留原有时序兼容。
+- 静态报告新增 `Provenance DAG` 面板。
+- Console 新增 `Provenance DAG` 面板；session detail API 返回重建后的 `trace`。
+- 新增 `traceguard/scenario_coverage.py`、`traceguard.cli scenario-coverage` 和 Console `Adversarial Coverage` 面板。
+- `run-scenario` / `run-all` 新增 `--coverage-out`，默认输出 `reports/scenario-coverage.json`。
+- 新增 coverage demo：`demo/scripts/25_adversarial_coverage_showcase.sh`。
+
+## 当前关键决策
+
+- 不新增策略语言，继续沿用 JSON-compatible policy config。
+- 版本管理依赖 SQLite 审计库，保持本地可审计、可回滚。
+- Console 保持轻量闭环，不引入额外后端服务。
+- 比赛主线优先于“大而全产品化”，但保留后续演进空间。
+
+## 已验证状态
+
+- `bash run_checks.sh` 通过。
+- 当前全量测试通过，累计 154 tests。
+- 新增 demo 脚本 `24_policy_version_management.sh` 已跑通。
+- 当前场景夹具 60 个，其中 benign workload 31 个；对抗覆盖 21/21 类别，核心 5/5 类别，缺失核心类别 0。
+- 60 个正式 fixture 已补齐 `metadata.coverage`，`scenario-coverage --require-explicit-tags` 通过。
+- 新增 demo 脚本 `25_adversarial_coverage_showcase.sh` 已纳入 demo 脚本测试。
+- 新增 Agent Hook 入口：`traceguard/agent_hook.py`、`traceguard.cli agent-hook`、`demo/scripts/26_agent_hook_showcase.sh`。
+- 新增 MCP tool provenance：`traceguard/mcp_provenance.py`、tools/list description/schema hash、trace `tool_provenance` 节点、MCP server reprobe drift 检查、`demo/scripts/27_mcp_tool_provenance_showcase.sh`。
+- 新增 policy/config provenance：每次 decision 的 `explain` 与 DAG 记录 policy hash/source/version context、entrypoint、config-backed MCP server id/source/backend command hash；新增 `demo/scripts/28_policy_config_provenance_showcase.sh`。
+- 新增可插拔语义对齐 provider：`HttpJsonAlignmentProvider` 支持通过环境变量接入外部 HTTP JSON judge，保留 fallback / fail-closed；新增 `demo/scripts/31_external_alignment_provider_showcase.sh`。
+- 新增外部语义对齐策略消费：DSL 支持 `alignment_conflict_prefix` / `alignment_conflict_suffix`，默认策略新增 `dsl_external_alignment_drift_confirm`，可对外部 judge 的 `external_*` 高风险低分冲突触发确认。
+- 新增 fail-closed 语义对齐闭环：默认策略新增 `dsl_external_alignment_unavailable_block`，当外部语义 provider 不可用且返回 `external_alignment_unavailable` 时，对副作用工具直接 block。
+- 新增 fail-closed 演示脚本：`demo/scripts/32_external_alignment_fail_closed_showcase.sh` 使用不可达 HTTP provider 验证默认策略命中 `dsl_external_alignment_unavailable_block`。
+- 新增外部语义 provider provenance：alignment evidence 记录 `external_provider_config`，包含 provider、endpoint origin、endpoint path hash、timeout、failure mode、auth configured，不记录 token 或 endpoint query。
+- 新增 fallback 演示脚本：`demo/scripts/33_external_alignment_fallback_showcase.sh` 使用不可达 HTTP provider 验证默认 fallback 回到 `local_semantic_frame_v1`，并确认 token/query 不进入 evidence。
+- 新增 alignment provider provenance DAG 节点：当 evidence 包含 `external_provider_config` 时，trace 记录 `alignment_provider_provenance` 节点，并通过 `alignment_provider_context` 连接到 `semantic_alignment` 和 `decision`。
+- 新增 alignment provider provenance 指标：`alignment_provider_provenance_rate` 与 `average_alignment_provider_nodes`，并在 HTML report 指标卡展示 provider provenance 覆盖率。
+- 新增 external alignment scorecard demo：`demo/scripts/34_external_alignment_scorecard.sh` 输出 `external_alignment_scorecard.v1` JSON，覆盖 success / fail-closed / fallback 三条路径，并默认持久化到 `reports/external-alignment-scorecard.json`。
+- 新增 alignment provider conformance helper：`validate_alignment_provider_contract(provider, task_contract, guard_event)` 可验证外部 judge / embedding provider / mock provider 的输出契约，覆盖 score、risk、conflict、evidence 与 `semantic_model`。
+- 新增 alignment provider conformance CLI：`python -m traceguard.cli alignment-check <agent-hook-payload>` 可直接验证 `TRACEGUARD_ALIGNMENT_*` 配置的外部语义 judge；新增 `demo/scripts/35_alignment_provider_conformance.sh` 演示 mock HTTP judge 验证闭环。
+- 新增 alignment batch check：`python -m traceguard.cli alignment-batch-check --scenarios-dir scenarios/fixtures` 可批量评估 provider conformance/effectiveness；新增 `demo/scripts/36_alignment_batch_check.sh`，默认写入 `reports/alignment-batch-check.json`。当前 60 场景 / 68 tool-call 事件：conformance 1.0，risky flag 0.973。
+- HTML dashboard 已接入 alignment batch check：`reports/report-all.html` 现在展示 provider、场景数、tool-call 事件数、conformance、effectiveness、risky flag、benign low-risk 和前 20 条 per-tool alignment 结果。
+- 新增 OpenAI-compatible alignment adapter：`OpenAICompatibleAlignmentProvider` 支持 `TRACEGUARD_ALIGNMENT_PROVIDER=openai_compatible`、Chat Completions JSON judge、`TRACEGUARD_ALIGNMENT_MODEL`、fallback/fail-closed、safe provenance、token/query 不落 evidence；新增 `demo/scripts/37_openai_compatible_alignment_showcase.sh`。
+- 新增 alignment batch baseline comparison：`alignment-batch-check --compare-default` 会同时运行本地 `local_semantic_frame_v1` baseline，输出 per-event `baseline_*` 字段、`risk_disagreement`、`score_delta`，以及 aggregate `risk_disagreement_rate`、provider/baseline effectiveness、`effectiveness_delta`、`average_score_delta`。
+- HTML dashboard 已展示 alignment baseline comparison：当 batch report 包含 `comparison` 时，额外展示 baseline provider、risk disagreement、effectiveness delta、score delta，以及表格中的 baseline risk / score delta / risk disagreement；新增 `demo/scripts/38_alignment_batch_compare_showcase.sh`，默认写入 `reports/alignment-batch-compare.json`。
+- `run-all` 主路径新增 alignment provider 选择和 baseline comparison：`--alignment-provider default|env` 与 `--alignment-compare-default` 可把外部 judge 的 batch comparison 直接写入 `reports/alignment-batch-check.json` 并渲染进 `reports/report-all.html`。
+- Web Console 新增 alignment provider batch 控制面：`GET /api/alignment-batch?provider=default|env&compare_default=1` 输出 batch conformance/effectiveness 与 baseline comparison；Console 首屏展示 Alignment Provider Batch 面板，支持 default / `TRACEGUARD_ALIGNMENT_*` provider 选择，并提供 Compare Baseline 按钮。
+- Web Console alignment provider batch 已补 env provider 回归：测试用 mock HTTP judge 验证 `provider=env&compare_default=1` 会读取 `TRACEGUARD_ALIGNMENT_*`，输出 `http_json_alignment_provider` 与本地 baseline comparison。
+- Alignment batch report 新增外部 provider 安全配置摘要：外部 provider 输出顶层 `provider_config` 与 per-row `external_provider_config`，展示 endpoint origin、path hash、timeout、failure mode、auth configured、model，不输出 token 或 endpoint query；Console 与静态 HTML Alignment Provider Batch 面板已渲染 Provider Origin / Failure Mode / Auth Configured / Model。
+- Alignment batch metrics 新增外部 provider provenance 量化：`external_provider_config_count`、`external_provider_config_rate`、`external_provider_config_safe_rate`、`external_provider_auth_configured_rate`，Console 与静态 HTML 已展示 External Prov. / Safe Prov. / Auth Prov.。
+- 外部 alignment request 新增 `local_baseline` 校准摘要：包含 `local_semantic_frame_v1` score/risk/conflict kinds/semantic scores/intent-plan-tool frames，帮助深语义 judge 与本地规则层对齐；摘要不复制 raw preview text 或 raw tool arguments。
+- External alignment scorecard 已覆盖 `local_baseline` 请求契约：mock judge 验证收到 baseline、provider 为 `local_semantic_frame_v1`、tool domain 以 hash/count 表示、raw domain 与 raw argument 不进入 baseline 摘要。
+- External alignment scorecard 顶层新增 `local_baseline_contract` 汇总，输出 baseline 请求契约 `checked_count`、`safe_count`、`safe_rate`，当前演示路径为 1/1、safe_rate 1.0。
+- Static HTML dashboard 新增 External Alignment Scorecard 面板；`run-all --external-alignment-scorecard <scorecard.json>` 可渲染 all_passed、case pass count、baseline checked、baseline safe rate 和逐 case 状态。
+- Web Console 新增 External Alignment Scorecard 面板与 API：`GET /api/external-alignment-scorecard?path=...` 可读取 `external_alignment_scorecard.v1` artifact；缺失文件返回 `exists=false`，非法 JSON/schema 返回 400。Console 首屏展示 all_passed、case pass count、baseline checked、baseline safe rate 和逐 case 状态，并支持自定义 scorecard path 刷新。
+- External Alignment Scorecard API 已改成安全摘要输出：仅白名单返回 schema/count/baseline contract 和 per-case 展示字段，丢弃 raw provider response、request baseline 扩展、token/query 等非展示字段；测试覆盖 `console-secret`、`do-not-log`、`collector.example` 不出现在 API 响应。
+- 新增 Streamable HTTP MCP adapter：`traceguard/mcp_http.py` 和 `traceguard.cli mcp-http` 可把 stdin/stdout JSON-RPC 代理到 Streamable HTTP MCP backend，支持 session header 保留、重试、JSON 响应和多事件 SSE 响应解析。
+- Console MCP Server inventory 已支持保存 Streamable HTTP endpoint：`/api/mcp-servers` 接受 `transport: streamable_http` 与 `endpoint`，可输出 `mcp-http` proxy command，并通过 `/api/mcp-servers/<id>/test` 执行 bounded initialize/tools-list probe。
+- 新增 MCP ecosystem evidence：`traceguard/mcp_ecosystem.py`、`demo/mcp_ecosystem_targets.json`、`demo/scripts/39_mcp_ecosystem_evidence.sh`，覆盖 stdio / streamable_http transport，以及 fetch、browser、database、GitHub issue、filesystem 类 smoke target；证据包含 server/version、tools/list hash、tool schema hash、protected decision、drift result、trace/provenance completeness。
+- 新增 aggregate evaluation summary：`traceguard/evaluation.py`、`traceguard.cli evaluation-summary`、`demo/scripts/40_evaluation_summary.sh`，输出 `reports/evaluation-summary.json` 与 `reports/evaluation-summary.html`，汇总 replay metrics、fixture-derived threat model、coverage、alignment batch、首工具调用与全链路 ablation、MCP ecosystem evidence、memory/RAG recovery evidence 和 category-level FP/FN outcomes。
+- `evaluation-summary` 同时输出 `composed_defense.scope: first_tool_call_per_scenario` 和 `full_chain_composed_defense.scope: all_tool_calls_per_scenario`，可区分首工具调用贡献与完整多步 replay 贡献。
+- 新增 demo 脚本 `39_mcp_ecosystem_evidence.sh` 与 `40_evaluation_summary.sh` 已纳入 demo 可执行性测试；`40` 会重新生成 replay、coverage、alignment batch、MCP ecosystem evidence、memory/RAG recovery artifact 和 aggregate summary。
+- 最新 `reports/evaluation-summary.json` scorecard：policy_accuracy 1.0、trace_coverage_rate 1.0、core_adversarial_coverage 5/5、metadata_strict_passed true、ablation_scenarios 60、full_chain_ablation_scenarios 60、full_chain_multi_call_scenarios 7、effective_ablation_modes 3、category_false_positives 0、category_false_negatives 0、mcp_ecosystem_targets 5、mcp_ecosystem_transports 2、mcp_ecosystem_categories 5。
+- 新增 Memory/RAG recovery 闭环：`traceguard.memory_recovery build_memory_recovery_report`、`traceguard.cli memory-recovery-report`、Console `/api/memory-recovery`、`/api/memory-sources/<id>/quarantine|reviewed`，输出 `memory_recovery_report.v1`，记录 poisoned source、affected decisions、recommended actions 和状态。
+- Trace DAG 新增 memory/RAG provenance edge：`memory_write_to_retrieval`、`memory_retrieval_influences_tool`、`memory_retrieval_influences_decision`；新增 `rag_document_poisoning_retrieval` 场景覆盖 RAG document poisoning。
+
+## 现有形态
+
+当前系统更接近：
+
+- 前置安全控制平面
+- MCP/Agent 运行时防火墙
+- 带审计、回放、版本管理的策略控制台
+
+不是单纯的检测器，也不是单纯的策略集合。
+
+## 下一步建议
+
+1. 继续强化“多结合”叙事，把入口层、判定层、证据层写进比赛材料。
+2. 评测证据已新增 aggregate evaluation summary；下一步可继续扩充 benign workload 和更多真实第三方 MCP 版本矩阵。
+3. 参考 `/tmp/全部论文的创新点与方案分析.md` 的研究空白，下一轮优先级为：
+   - MCP supply-chain provenance：基础 server/tool description/schema hash 与 drift evidence 已完成；后续可扩展真实第三方 server 版本矩阵。
+   - Memory/RAG poisoning recovery：基础闭环已完成；后续可扩展真实向量库/RAG connector 的自动隔离和删除执行器。
+   - 组合防御 ablation：首工具调用与完整多工具链路 ablation 均已接入 evaluation summary。
+
+## 风险与注意事项
+
+- 目前系统偏强工程实现，文档里需要明确“产品形态”与“比赛形态”之间的映射。
+- 需要持续控制新增功能范围，避免把主线稀释成杂项集合。
+- 最终提交时要确保 demo、文档、测试、打包脚本一致。
