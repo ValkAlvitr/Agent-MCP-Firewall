@@ -6,10 +6,10 @@ from uuid import uuid4
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
+from langchain_core.tools import BaseTool, StructuredTool, Tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
-from pydantic import BaseModel, ValidationError, field_validator
+from pydantic import BaseModel, field_validator
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.langchain_hook import TraceGuardLangChainTool
@@ -230,7 +230,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped_types, [str, str])
         self.assertEqual([call["arguments"] for call in guard.calls], [{"value": "2"}, {"value": "2"}])
 
-    def test_sync_tool_python_default_still_requires_public_input(self) -> None:
+    def test_sync_tool_arity_errors_are_handled_before_execution(self) -> None:
         direct_count = 0
         wrapped_count = 0
 
@@ -246,22 +246,40 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
         direct = Tool.from_function(direct_echo, name="default.echo", description="Echo a value.")
         delegate = Tool.from_function(wrapped_echo, name="default.echo", description="Echo a value.")
-        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+        direct.handle_tool_error = "handled"
+        delegate.handle_tool_error = "handled"
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
 
-        with self.assertRaises(ToolException):
-            direct.invoke({})
-        with self.assertRaises(ValidationError):
-            wrapped.invoke({})
+        self.assertEqual(direct.invoke({}), "handled")
+        self.assertEqual(wrapped.invoke({}), "handled")
         empty_tool_call = {
             "name": "default.echo",
             "args": {},
             "id": "empty-default-sync",
             "type": "tool_call",
         }
-        with self.assertRaises(ToolException):
-            direct.invoke(empty_tool_call)
-        with self.assertRaises(ValidationError):
-            wrapped.invoke(empty_tool_call)
+        direct_empty_message = direct.invoke(empty_tool_call)
+        wrapped_empty_message = wrapped.invoke(empty_tool_call)
+        self.assertEqual(wrapped_empty_message.content, direct_empty_message.content)
+        self.assertEqual(wrapped_empty_message.status, "error")
+
+        self.assertEqual(direct.invoke({"value": "one", "extra": "two"}), "handled")
+        self.assertEqual(wrapped.invoke({"value": "one", "extra": "two"}), "handled")
+        multi_tool_call = {
+            "name": "default.echo",
+            "args": {"value": "one", "extra": "two"},
+            "id": "multi-default-sync",
+            "type": "tool_call",
+        }
+        direct_multi_message = direct.invoke(multi_tool_call)
+        wrapped_multi_message = wrapped.invoke(multi_tool_call)
+        self.assertEqual(wrapped_multi_message.content, direct_multi_message.content)
+        self.assertEqual(wrapped_multi_message.status, "error")
+
+        self.assertEqual(direct_count, 0)
+        self.assertEqual(wrapped_count, 0)
+        self.assertEqual(guard.calls, [])
 
         self.assertEqual(wrapped.invoke({"value": "supplied"}), direct.invoke({"value": "supplied"}))
         self.assertEqual(direct_count, 1)
@@ -738,7 +756,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
-    async def test_async_tool_python_default_still_requires_public_input(self) -> None:
+    async def test_async_tool_arity_errors_are_handled_before_execution(self) -> None:
         direct_count = 0
         wrapped_count = 0
 
@@ -764,26 +782,44 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
             name="default.async_echo",
             description="Echo a value asynchronously.",
         )
+        direct.handle_tool_error = "handled"
+        delegate.handle_tool_error = "handled"
+        guard = RecordingGuard()
         wrapped = TraceGuardLangChainTool.wrap(
             delegate,
-            RecordingGuard(),
+            guard,
             lambda: AgentSDKContext(user_intent="Echo a value."),
         )
 
-        with self.assertRaises(ToolException):
-            await direct.ainvoke({})
-        with self.assertRaises(ValidationError):
-            await wrapped.ainvoke({})
+        self.assertEqual(await direct.ainvoke({}), "handled")
+        self.assertEqual(await wrapped.ainvoke({}), "handled")
         empty_tool_call = {
             "name": "default.async_echo",
             "args": {},
             "id": "empty-default-async",
             "type": "tool_call",
         }
-        with self.assertRaises(ToolException):
-            await direct.ainvoke(empty_tool_call)
-        with self.assertRaises(ValidationError):
-            await wrapped.ainvoke(empty_tool_call)
+        direct_empty_message = await direct.ainvoke(empty_tool_call)
+        wrapped_empty_message = await wrapped.ainvoke(empty_tool_call)
+        self.assertEqual(wrapped_empty_message.content, direct_empty_message.content)
+        self.assertEqual(wrapped_empty_message.status, "error")
+
+        self.assertEqual(await direct.ainvoke({"value": "one", "extra": "two"}), "handled")
+        self.assertEqual(await wrapped.ainvoke({"value": "one", "extra": "two"}), "handled")
+        multi_tool_call = {
+            "name": "default.async_echo",
+            "args": {"value": "one", "extra": "two"},
+            "id": "multi-default-async",
+            "type": "tool_call",
+        }
+        direct_multi_message = await direct.ainvoke(multi_tool_call)
+        wrapped_multi_message = await wrapped.ainvoke(multi_tool_call)
+        self.assertEqual(wrapped_multi_message.content, direct_multi_message.content)
+        self.assertEqual(wrapped_multi_message.status, "error")
+
+        self.assertEqual(direct_count, 0)
+        self.assertEqual(wrapped_count, 0)
+        self.assertEqual(guard.calls, [])
 
         self.assertEqual(
             await wrapped.ainvoke({"value": "supplied"}),

@@ -8,7 +8,7 @@ from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackMan
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import Field, create_model
+from pydantic import ConfigDict, Field, create_model
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 
@@ -66,6 +66,16 @@ class TraceGuardLangChainTool(BaseTool):
         if len(all_args) != 1:
             raise ToolException(f"Too many arguments to single-input tool {self.name}. Args: {all_args}")
         return tuple(all_args), {}
+
+    def _parse_input(
+        self,
+        tool_input: str | dict[str, Any],
+        tool_call_id: str | None,
+    ) -> str | dict[str, Any]:
+        parsed = super()._parse_input(tool_input, tool_call_id)
+        if isinstance(self.delegate, Tool) and isinstance(tool_input, dict) and isinstance(parsed, dict):
+            return {key: value for key, value in parsed.items() if key in tool_input}
+        return parsed
 
     def _run(
         self,
@@ -170,4 +180,8 @@ class TraceGuardLangChainTool(BaseTool):
         if not fields or any(field != fields[0] for field in fields[1:]):
             raise RuntimeError("A schema-less LangChain Tool must have exactly one consistent public input.")
         name, _default = fields[0]
-        return create_model(f"{delegate.name}Input", **{name: (Any, ...)})
+        return create_model(
+            f"{delegate.name}Input",
+            __config__=ConfigDict(extra="allow"),
+            **{name: (Any, None)},
+        )
