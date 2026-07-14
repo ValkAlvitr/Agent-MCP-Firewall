@@ -166,6 +166,8 @@ class MCPHttpEcosystemTests(unittest.TestCase):
             self.assertTrue(out_path.exists())
             self.assertTrue(html_path.exists())
             self.assertEqual(report["schema_version"], "real_mcp_eval.v1")
+            self.assertEqual(report["source_config"], "targets.json")
+            self.assertNotIn(tmp, json.dumps(report))
             target = report["targets"][0]
             self.assertEqual(target["server_name"], "traceguard-http-fetch")
             self.assertEqual(len(target["tools_list_hash"]), 64)

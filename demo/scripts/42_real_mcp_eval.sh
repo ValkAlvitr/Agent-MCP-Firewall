@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 payload = json.loads(Path("demo/mcp_ecosystem_targets.json").read_text(encoding="utf-8"))
+payload["source_config"] = "demo/mcp_ecosystem_targets.json"
 for target in payload.get("targets", []):
     if isinstance(target, dict) and isinstance(target.get("endpoint"), str):
         target["endpoint"] = target["endpoint"].replace("127.0.0.1:8898", "127.0.0.1:8899")

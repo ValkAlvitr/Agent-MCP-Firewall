@@ -184,7 +184,11 @@ def row(name, path):
         "alignment_risk": alignment["risk"],
         "conflicts": [conflict["kind"] for conflict in alignment["conflicts"]],
         "policy_rules": rule_ids,
-        "provider_origin": provider_config.get("endpoint_origin"),
+        "provider_origin": (
+            "http://mock-alignment-provider.invalid"
+            if name == "external_success"
+            else "http://unavailable-alignment-provider.invalid"
+        ),
         "provider_provenance": bool(provider_config),
         "auth_configured": provider_config.get("auth_configured", False),
         "secret_leak_free": "demo-secret-token" not in serialized_evidence and "do-not-log" not in serialized_evidence,

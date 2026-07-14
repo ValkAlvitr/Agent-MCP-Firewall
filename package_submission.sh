@@ -3,6 +3,7 @@ set -euo pipefail
 
 ARCHIVE="${TRACEGUARD_ARCHIVE_PATH:-dist/traceguard-mcp-submission.tar.gz}"
 AUDIT="${TRACEGUARD_AUDIT_PATH:-dist/traceguard-mcp-submission-audit.json}"
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1704067200}"
 
 mkdir -p "$(dirname "${ARCHIVE}")" "$(dirname "${AUDIT}")"
 
@@ -66,12 +67,18 @@ then
 fi
 
 tar \
+  --sort=name \
+  --mtime="@${SOURCE_DATE_EPOCH}" \
+  --owner=0 \
+  --group=0 \
+  --numeric-owner \
+  --mode='a-s,u+rwX,go+rX,go-w' \
   --exclude='__pycache__' \
   --exclude='*.pyc' \
   --exclude='dist' \
   --exclude='.git' \
   --exclude='.pytest_cache' \
-  -czf "${ARCHIVE}" \
+  -cf - \
   SUBMISSION.md \
   README.md \
   pyproject.toml \
@@ -101,7 +108,8 @@ tar \
   reports/live-third-party-mcp-eval.json \
   reports/live-third-party-mcp-eval.html \
   reports/agent-framework-integration.json \
-  reports/agent-framework-integration.html
+  reports/agent-framework-integration.html \
+  | gzip -n > "${ARCHIVE}"
 
 echo "submission archive written: ${ARCHIVE}"
 python -m traceguard.cli submission-archive-audit "${ARCHIVE}" --out "${AUDIT}" >/dev/null

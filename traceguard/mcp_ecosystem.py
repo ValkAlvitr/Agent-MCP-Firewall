@@ -29,7 +29,7 @@ def build_ecosystem_evidence(
     rows = [_probe_target(target, policy_path=policy_path) for target in targets if isinstance(target, dict)]
     report = {
         "schema_version": "mcp_ecosystem_evidence.v1",
-        "source_config": str(config_path),
+        "source_config": _logical_source_config(config, config_path),
         "target_count": len(rows),
         "summary": _summarize(rows),
         "targets": rows,
@@ -51,7 +51,7 @@ def build_real_mcp_eval(
     evidence = build_ecosystem_evidence(config_path=config_path, policy_path=policy_path)
     report = {
         "schema_version": "real_mcp_eval.v1",
-        "source_config": config_path,
+        "source_config": evidence["source_config"],
         "summary": evidence["summary"],
         "target_count": evidence["target_count"],
         "targets": [
@@ -86,6 +86,14 @@ def build_real_mcp_eval(
     if html_out_path:
         write_real_mcp_eval_html(report, Path(html_out_path))
     return report
+
+
+def _logical_source_config(config: dict[str, Any], config_path: str) -> str:
+    configured = config.get("source_config")
+    if isinstance(configured, str) and configured.strip():
+        return configured.strip()
+    path = Path(config_path)
+    return path.name if path.is_absolute() else path.as_posix()
 
 
 def write_real_mcp_eval_html(report: dict[str, Any], path: Path) -> None:

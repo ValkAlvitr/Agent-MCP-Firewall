@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -13,6 +14,34 @@ from traceguard.submission_archive import REQUIRED_ARCHIVE_GROUPS, audit_submiss
 
 
 class DemoScriptTests(unittest.TestCase):
+    @staticmethod
+    def _copy_submission_tree(destination: Path) -> Path:
+        root = destination / "submission"
+        shutil.copytree(
+            Path.cwd(),
+            root,
+            ignore=shutil.ignore_patterns(".git", "dist", "__pycache__", "*.pyc", ".pytest_cache"),
+        )
+        return root
+
+    @staticmethod
+    def _package_copy(root: Path, output_dir: Path, name: str) -> Path:
+        archive = output_dir / f"{name}.tar.gz"
+        audit = output_dir / f"{name}-audit.json"
+        subprocess.run(
+            ["bash", "package_submission.sh"],
+            cwd=root,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={
+                **os.environ,
+                "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                "TRACEGUARD_AUDIT_PATH": str(audit),
+            },
+        )
+        return archive
+
     def test_networked_live_demo_is_excluded_from_offline_suite(self) -> None:
         runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
         self.assertIn("43_live_third_party_mcp_eval.sh", runner)
@@ -136,6 +165,62 @@ class DemoScriptTests(unittest.TestCase):
         missing = [path for path in sorted(required_files) if not Path(path).is_file()]
         self.assertEqual(missing, [])
 
+    def test_package_submission_declares_reproducible_tar_and_gzip_flags(self) -> None:
+        script = Path("package_submission.sh").read_text(encoding="utf-8")
+        for required in (
+            "--sort=name",
+            "--mtime=",
+            "--owner=0",
+            "--group=0",
+            "--numeric-owner",
+            "--mode=",
+            "gzip -n",
+            "SOURCE_DATE_EPOCH",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, script)
+
+    def test_submission_archive_has_normalized_headers_and_script_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            archive = self._package_copy(root, tmp_path, "headers")
+            with tarfile.open(archive, "r:gz") as tar:
+                members = {member.name.rstrip("/"): member for member in tar.getmembers()}
+
+        self.assertTrue(members)
+        for member in members.values():
+            with self.subTest(member=member.name):
+                self.assertEqual(member.uid, 0)
+                self.assertEqual(member.gid, 0)
+                self.assertEqual(member.uname, "")
+                self.assertEqual(member.gname, "")
+                self.assertEqual(member.mtime, 1704067200)
+        self.assertEqual(members["README.md"].mode & 0o777, 0o644)
+        self.assertEqual(members["traceguard"].mode & 0o777, 0o755)
+        for script in (
+            "run_checks.sh",
+            "package_submission.sh",
+            "demo/run_all_demos.sh",
+            "demo/scripts/44_native_agent_sdk_hooks.sh",
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(members[script].mode & 0o777, 0o755)
+
+    def test_submission_archive_sha_is_stable_after_source_mtime_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            first = self._package_copy(root, tmp_path, "first")
+            first_digest = hashlib.sha256(first.read_bytes()).hexdigest()
+            for path in root.rglob("*"):
+                if path.is_file():
+                    os.utime(path, (1893456000, 1893456000))
+            second = self._package_copy(root, tmp_path, "second")
+            second_digest = hashlib.sha256(second.read_bytes()).hexdigest()
+
+        self.assertEqual(second_digest, first_digest)
+
     def test_submission_archive_audit_reports_required_evidence(self) -> None:
         canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
         canonical_digest = hashlib.sha256(canonical_archive.read_bytes()).hexdigest()
@@ -224,6 +309,12 @@ class DemoScriptTests(unittest.TestCase):
             )
             success_case = next(case for case in scorecard["cases"] if case["name"] == "external_success")
             self.assertTrue(success_case["local_baseline_safe"])
+            self.assertEqual(success_case["provider_origin"], "http://mock-alignment-provider.invalid")
+            self.assertEqual(
+                {case["provider_origin"] for case in scorecard["cases"] if case["name"] != "external_success"},
+                {"http://unavailable-alignment-provider.invalid"},
+            )
+            self.assertNotRegex(json.dumps(scorecard), r"127\.0\.0\.1:\d+")
             self.assertEqual(success_case["request_local_baseline"]["provider"], "local_semantic_frame_v1")
             self.assertTrue(success_case["request_local_baseline"]["tool_domain_hash_present"])
             self.assertTrue(success_case["request_local_baseline"]["raw_domain_leak_free"])
