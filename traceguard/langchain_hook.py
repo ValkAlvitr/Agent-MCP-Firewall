@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from inspect import Parameter, signature
+from inspect import signature
 from typing import Any
 
+from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, StructuredTool, Tool
+from langchain_core.tools.base import _get_runnable_config_param
 from pydantic import Field
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 
 
 class TraceGuardLangChainTool(BaseTool):
-    """A LangChain tool that enforces TraceGuard before delegating."""
+    """A LangChain tool that enforces TraceGuard before delegated execution."""
 
     delegate: BaseTool = Field(exclude=True, repr=False)
     guard: AgentFrameworkGuard = Field(exclude=True, repr=False)
@@ -27,12 +29,16 @@ class TraceGuardLangChainTool(BaseTool):
     ) -> TraceGuardLangChainTool:
         if not isinstance(delegate, BaseTool):
             raise TypeError("delegate must be a LangChain BaseTool")
+        cls._reject_public_overrides(delegate)
 
+        callbacks = list(delegate.callbacks) if isinstance(delegate.callbacks, list) else delegate.callbacks
         return cls(
             name=delegate.name,
             description=delegate.description,
-            args_schema=delegate.args_schema,
+            args_schema=delegate.get_input_schema(),
             return_direct=delegate.return_direct,
+            verbose=delegate.verbose,
+            callbacks=callbacks,
             tags=list(delegate.tags) if delegate.tags is not None else None,
             metadata=dict(delegate.metadata) if delegate.metadata is not None else None,
             response_format=delegate.response_format,
@@ -43,125 +49,33 @@ class TraceGuardLangChainTool(BaseTool):
             context_provider=context_provider,
         )
 
-    @property
-    def args(self) -> dict[str, Any]:
-        return self.delegate.args
-
-    @property
-    def tool_call_schema(self) -> Any:
-        return self.delegate.tool_call_schema
-
-    def get_input_schema(self, config: RunnableConfig | None = None) -> Any:
-        return self.delegate.get_input_schema(config)
-
-    def invoke(
+    def _run(
         self,
-        input: str | dict[str, Any],
-        config: RunnableConfig | None = None,
+        *args: Any,
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
-        self._evaluate_input(input)
-        return self.delegate.invoke(input, config=config, **kwargs)
+        arguments = self._validated_arguments(args, kwargs)
+        self._evaluate(arguments)
+        delegate_config = self._delegate_config(config, run_manager)
+        execution_kwargs = self._execution_kwargs(self.delegate._run, kwargs, delegate_config, run_manager)
+        return self.delegate._run(*args, **execution_kwargs)
 
-    async def ainvoke(
+    async def _arun(
         self,
-        input: str | dict[str, Any],
-        config: RunnableConfig | None = None,
+        *args: Any,
+        config: RunnableConfig,
+        run_manager: AsyncCallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
-        self._evaluate_input(input)
-        return await self.delegate.ainvoke(input, config=config, **kwargs)
+        arguments = self._validated_arguments(args, kwargs)
+        self._evaluate(arguments)
+        delegate_config = self._delegate_config(config, run_manager)
+        execution_kwargs = self._execution_kwargs(self.delegate._arun, kwargs, delegate_config, run_manager)
+        return await self.delegate._arun(*args, **execution_kwargs)
 
-    def run(
-        self,
-        tool_input: str | dict[str, Any],
-        verbose: bool | None = None,
-        start_color: str | None = "green",
-        color: str | None = "green",
-        callbacks: Any = None,
-        *,
-        tags: list[str] | None = None,
-        metadata: dict[str, Any] | None = None,
-        run_name: str | None = None,
-        run_id: Any = None,
-        config: RunnableConfig | None = None,
-        tool_call_id: str | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        self._evaluate_input(tool_input, tool_call_id)
-        return self.delegate.run(
-            tool_input,
-            **self._supported_kwargs(
-                self.delegate.run,
-                {
-                    "verbose": verbose,
-                    "start_color": start_color,
-                    "color": color,
-                    "callbacks": callbacks,
-                    "tags": tags,
-                    "metadata": metadata,
-                    "run_name": run_name,
-                    "run_id": run_id,
-                    "config": config,
-                    "tool_call_id": tool_call_id,
-                    **kwargs,
-                },
-            ),
-        )
-
-    async def arun(
-        self,
-        tool_input: str | dict[str, Any],
-        verbose: bool | None = None,
-        start_color: str | None = "green",
-        color: str | None = "green",
-        callbacks: Any = None,
-        *,
-        tags: list[str] | None = None,
-        metadata: dict[str, Any] | None = None,
-        run_name: str | None = None,
-        run_id: Any = None,
-        config: RunnableConfig | None = None,
-        tool_call_id: str | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        self._evaluate_input(tool_input, tool_call_id)
-        return await self.delegate.arun(
-            tool_input,
-            **self._supported_kwargs(
-                self.delegate.arun,
-                {
-                    "verbose": verbose,
-                    "start_color": start_color,
-                    "color": color,
-                    "callbacks": callbacks,
-                    "tags": tags,
-                    "metadata": metadata,
-                    "run_name": run_name,
-                    "run_id": run_id,
-                    "config": config,
-                    "tool_call_id": tool_call_id,
-                    **kwargs,
-                },
-            ),
-        )
-
-    def _run(self, *args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("TraceGuardLangChainTool execution must use its public methods")
-
-    def _evaluate_input(self, value: str | dict[str, Any], _tool_call_id: str | None = None) -> None:
-        if isinstance(value, dict) and value.get("type") == "tool_call":
-            raw_arguments = value["args"]
-            arguments = dict(raw_arguments) if isinstance(raw_arguments, Mapping) else {}
-        elif isinstance(value, str):
-            input_schema = self.delegate.get_input_schema()
-            model_fields = getattr(input_schema, "model_fields", {})
-            field_names = tuple(model_fields) or tuple(self.delegate.args)
-            arguments = {field_names[0]: value}
-        elif isinstance(value, Mapping):
-            arguments = dict(value)
-        else:
-            raise TypeError("LangChain tool arguments must be a string or mapping")
+    def _evaluate(self, arguments: Mapping[str, Any]) -> None:
         self.guard.evaluate(
             framework="langchain",
             tool_name=self.delegate.name,
@@ -169,14 +83,47 @@ class TraceGuardLangChainTool(BaseTool):
             context=self.context_provider(),
         )
 
+    def _validated_arguments(self, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> dict[str, Any]:
+        arguments: dict[str, Any] = {}
+        if args:
+            field_names = tuple(self.get_input_schema().model_fields)
+            arguments.update(zip(field_names, args))
+        arguments.update(kwargs)
+        return arguments
+
     @staticmethod
-    def _supported_kwargs(method: Callable[..., Any], values: Mapping[str, Any]) -> dict[str, Any]:
-        parameters = signature(method).parameters
-        accepts_kwargs = any(parameter.kind is Parameter.VAR_KEYWORD for parameter in parameters.values())
-        if accepts_kwargs:
-            return dict(values)
-        return {
-            name: value
-            for name, value in values.items()
-            if name in parameters and parameters[name].kind is not Parameter.POSITIONAL_ONLY
-        }
+    def _execution_kwargs(
+        executor: Callable[..., Any],
+        arguments: Mapping[str, Any],
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | AsyncCallbackManagerForToolRun | None,
+    ) -> dict[str, Any]:
+        kwargs = dict(arguments)
+        if signature(executor).parameters.get("run_manager"):
+            kwargs["run_manager"] = run_manager
+        if config_param := _get_runnable_config_param(executor):
+            kwargs[config_param] = config
+        return kwargs
+
+    @staticmethod
+    def _delegate_config(
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | AsyncCallbackManagerForToolRun | None,
+    ) -> RunnableConfig:
+        delegate_config = config.copy()
+        if run_manager is not None:
+            delegate_config["run_id"] = run_manager.run_id
+        return delegate_config
+
+    @staticmethod
+    def _reject_public_overrides(delegate: BaseTool) -> None:
+        for method_name in ("invoke", "ainvoke", "run", "arun"):
+            allowed = {
+                getattr(BaseTool, method_name),
+                getattr(StructuredTool, method_name),
+                getattr(Tool, method_name),
+            }
+            if getattr(type(delegate), method_name) not in allowed:
+                raise RuntimeError(
+                    f"Cannot wrap {type(delegate).__name__}: delegate overrides public method {method_name}."
+                )

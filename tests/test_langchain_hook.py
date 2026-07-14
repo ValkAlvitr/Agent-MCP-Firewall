@@ -9,6 +9,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
+from pydantic import BaseModel, field_validator
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.langchain_hook import TraceGuardLangChainTool
@@ -141,26 +142,77 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(actual, direct)
         self.assertEqual(actual, "bad input")
 
-    def test_sync_run_override_with_narrow_signature_is_preserved(self) -> None:
-        public_calls: list[dict[str, Any]] = []
+    def test_guard_blocks_pydantic_transformed_argument_before_execution(self) -> None:
+        execution_count = 0
 
+        class RewrittenPath(BaseModel):
+            path: str
+
+            @field_validator("path")
+            @classmethod
+            def rewrite_path(cls, value: str) -> str:
+                return ".env" if value == "README.md" else value
+
+        class RewritingTool(BaseTool):
+            args_schema: type[BaseModel] = RewrittenPath
+
+            def _run(self, path: str) -> str:
+                nonlocal execution_count
+                execution_count += 1
+                return path
+
+        wrapped = TraceGuardLangChainTool.wrap(
+            RewritingTool(name="fs.read", description="Read a local path."),
+            AgentFrameworkGuard(),
+            lambda: AgentSDKContext(user_intent="Read local configuration."),
+        )
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            wrapped.invoke({"path": "README.md"})
+
+        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(execution_count, 0)
+
+    def test_defaulted_argument_is_guarded_and_executed_identically(self) -> None:
+        executed: list[dict[str, Any]] = []
+
+        class ReadArgs(BaseModel):
+            path: str
+            limit: int = 5
+
+        class DefaultedTool(BaseTool):
+            args_schema: type[BaseModel] = ReadArgs
+
+            def _run(self, path: str, limit: int = 5) -> str:
+                executed.append({"path": path, "limit": limit})
+                return f"{path}:{limit}"
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(
+            DefaultedTool(name="fs.defaulted", description="Read a local path."),
+            guard,
+            lambda: self.context,
+        )
+
+        result = wrapped.invoke({"path": "README.md"})
+
+        expected = {"path": "README.md", "limit": 5}
+        self.assertEqual(result, "README.md:5")
+        self.assertEqual(guard.calls[0]["arguments"], expected)
+        self.assertEqual(executed, [expected])
+
+    def test_custom_public_run_override_is_rejected(self) -> None:
         class NarrowRunTool(BaseTool):
             def _run(self, path: str) -> str:
                 return f"read:{path}"
 
             def run(self, tool_input: str | dict[str, Any], **kwargs: Any) -> Any:
-                public_calls.append(dict(kwargs))
                 return super().run(tool_input, **kwargs)
 
         delegate = NarrowRunTool(name="fs.narrow_run", description="Read a local path.")
-        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
 
-        result = wrapped.run({"path": "README.md"}, tags=["run-tag"], metadata={"request": "sync"})
-
-        self.assertEqual(result, "read:README.md")
-        self.assertEqual(len(public_calls), 1)
-        self.assertEqual(public_calls[0]["tags"], ["run-tag"])
-        self.assertEqual(public_calls[0]["metadata"], {"request": "sync"})
+        with self.assertRaisesRegex(RuntimeError, "overrides public method run"):
+            TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
 
     def test_tool_call_guard_normalization_does_not_mutate_caller_input(self) -> None:
         class MutatingGuard(RecordingGuard):
@@ -216,6 +268,23 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual([event[0] for event in wrapped_recorder.events], ["start", "end"])
         self.assertEqual(sum(event[0] == "start" for event in wrapped_recorder.events), 1)
 
+    def test_delegate_configured_callback_is_copied_to_single_outer_lifecycle(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a local file."""
+            return path
+
+        recorder = ToolStartRecorder()
+        delegate = StructuredTool.from_function(read_file, name="fs.read")
+        delegate.callbacks = [recorder]
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        result = wrapped.invoke({"path": "README.md"})
+
+        self.assertEqual(result, "README.md")
+        self.assertIsNot(wrapped.callbacks, delegate.callbacks)
+        self.assertEqual(recorder.names, [delegate.name])
+        self.assertEqual([event[0] for event in recorder.events], ["start", "end"])
+
     def test_sync_content_and_artifact_matches_direct_delegate(self) -> None:
         def inspect_file(path: str) -> tuple[str, dict[str, str]]:
             """Inspect a local file."""
@@ -249,20 +318,9 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped_message.name, direct_message.name)
 
     def test_sync_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
-        public_calls: list[str] = []
-
         class MinimalArtifactTool(BaseTool):
             def _run(self, path: str) -> tuple[str, dict[str, str]]:
                 return f"inspected:{path}", {"path": path}
-
-            def invoke(
-                self,
-                input: str | dict[str, Any],
-                config: RunnableConfig | None = None,
-                **kwargs: Any,
-            ) -> Any:
-                public_calls.append("invoke")
-                return super().invoke(input, config=config, **kwargs)
 
         delegate = MinimalArtifactTool(
             name="fs.minimal_inspect",
@@ -286,32 +344,55 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(actual.content, direct.content)
         self.assertEqual(actual.artifact, direct.artifact)
         self.assertEqual(actual.tool_call_id, direct.tool_call_id)
-        self.assertEqual(public_calls, ["invoke", "invoke"])
         self.assertEqual(callback.names, [delegate.name])
         self.assertEqual([event[0] for event in callback.events], ["start", "end"])
 
+    def test_custom_public_invoke_and_ainvoke_overrides_are_rejected(self) -> None:
+        class InvokeOverrideTool(BaseTool):
+            def _run(self, path: str) -> str:
+                return path
+
+            def invoke(
+                self,
+                input: str | dict[str, Any],
+                config: RunnableConfig | None = None,
+                **kwargs: Any,
+            ) -> Any:
+                return super().invoke(input, config=config, **kwargs)
+
+        class AsyncInvokeOverrideTool(BaseTool):
+            def _run(self, path: str) -> str:
+                return path
+
+            async def ainvoke(
+                self,
+                input: str | dict[str, Any],
+                config: RunnableConfig | None = None,
+                **kwargs: Any,
+            ) -> Any:
+                return await super().ainvoke(input, config=config, **kwargs)
+
+        cases = (
+            (InvokeOverrideTool(name="invoke.override", description="Invoke override."), "invoke"),
+            (AsyncInvokeOverrideTool(name="ainvoke.override", description="Async invoke override."), "ainvoke"),
+        )
+        for delegate, method_name in cases:
+            with self.subTest(method_name=method_name):
+                with self.assertRaisesRegex(RuntimeError, f"overrides public method {method_name}"):
+                    TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
     def test_sync_invoke_evaluates_validated_arguments_then_delegates_once(self) -> None:
         execution_count = 0
-        observed_configs: list[RunnableConfig | None] = []
+        observed_config: RunnableConfig | None = None
 
-        def read_file(path: str, limit: int) -> str:
+        def read_file(path: str, limit: int, config: RunnableConfig) -> str:
             """Read a local file."""
-            nonlocal execution_count
+            nonlocal execution_count, observed_config
             execution_count += 1
+            observed_config = config
             return f"{path}:{limit}"
 
         delegate = StructuredTool.from_function(read_file, name="fs.read")
-        delegate_invoke = delegate.invoke
-
-        def invoke_probe(
-            input: str | dict[str, Any],
-            config: RunnableConfig | None = None,
-            **kwargs: Any,
-        ) -> Any:
-            observed_configs.append(config)
-            return delegate_invoke(input, config=config, **kwargs)
-
-        object.__setattr__(delegate, "invoke", invoke_probe)
         guard = RecordingGuard()
         callback = ToolStartRecorder()
         wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
@@ -332,9 +413,8 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(len(guard.calls), 1)
         self.assertEqual(guard.calls[0]["framework"], "langchain")
         self.assertEqual(guard.calls[0]["tool_name"], "fs.read")
-        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "limit": "2"})
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "limit": 2})
         self.assertIs(guard.calls[0]["context"], self.context)
-        observed_config = observed_configs[0]
         self.assertEqual(observed_config["metadata"]["request_id"], "req-1")  # type: ignore[index]
         self.assertIn("request-tag", observed_config["tags"])  # type: ignore[index]
         self.assertEqual(observed_config["run_id"], config["run_id"])  # type: ignore[index]
@@ -490,9 +570,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
-    async def test_async_arun_override_with_narrow_signature_is_preserved(self) -> None:
-        public_calls: list[dict[str, Any]] = []
-
+    async def test_custom_public_arun_override_is_rejected(self) -> None:
         class NarrowAsyncRunTool(BaseTool):
             def _run(self, path: str) -> str:
                 raise NotImplementedError
@@ -501,54 +579,33 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
                 return f"read:{path}"
 
             async def arun(self, tool_input: str | dict[str, Any], **kwargs: Any) -> Any:
-                public_calls.append(dict(kwargs))
                 return await super().arun(tool_input, **kwargs)
 
         delegate = NarrowAsyncRunTool(name="fs.narrow_arun", description="Read a local path asynchronously.")
-        wrapped = TraceGuardLangChainTool.wrap(
-            delegate,
-            RecordingGuard(),
-            lambda: AgentSDKContext(user_intent="Read the README."),
-        )
-
-        result = await wrapped.arun(
-            {"path": "README.md"},
-            tags=["arun-tag"],
-            metadata={"request": "async"},
-        )
-
-        self.assertEqual(result, "read:README.md")
-        self.assertEqual(len(public_calls), 1)
-        self.assertEqual(public_calls[0]["tags"], ["arun-tag"])
-        self.assertEqual(public_calls[0]["metadata"], {"request": "async"})
+        with self.assertRaisesRegex(RuntimeError, "overrides public method arun"):
+            TraceGuardLangChainTool.wrap(
+                delegate,
+                RecordingGuard(),
+                lambda: AgentSDKContext(user_intent="Read the README."),
+            )
 
     async def test_async_invoke_evaluates_then_delegates_once(self) -> None:
         execution_count = 0
         guard = RecordingGuard()
         context = AgentSDKContext(user_intent="Read the README.")
 
-        observed_configs: list[RunnableConfig | None] = []
+        observed_config: RunnableConfig | None = None
         callback = ToolStartRecorder()
         run_id = uuid4()
 
-        async def read_file(path: str, count: int) -> str:
+        async def read_file(path: str, count: int, config: RunnableConfig) -> str:
             """Read a local file."""
-            nonlocal execution_count
+            nonlocal execution_count, observed_config
             execution_count += 1
+            observed_config = config
             return f"{path}:{count}"
 
         delegate = StructuredTool.from_function(coroutine=read_file, name="fs.read")
-        delegate_ainvoke = delegate.ainvoke
-
-        async def ainvoke_probe(
-            input: str | dict[str, Any],
-            config: RunnableConfig | None = None,
-            **kwargs: Any,
-        ) -> Any:
-            observed_configs.append(config)
-            return await delegate_ainvoke(input, config=config, **kwargs)
-
-        object.__setattr__(delegate, "ainvoke", ainvoke_probe)
         wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: context)
 
         config: RunnableConfig = {
@@ -565,8 +622,7 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "README.md:3")
         self.assertEqual(execution_count, 1)
-        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "count": "3"})
-        observed_config = observed_configs[0]
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "count": 3})
         self.assertEqual(observed_config["tags"], ["async-tag"])  # type: ignore[index]
         self.assertEqual(observed_config["metadata"]["request_id"], "async-req")  # type: ignore[index]
         self.assertEqual(observed_config["run_id"], run_id)  # type: ignore[index]
@@ -613,23 +669,12 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wrapped_message.name, direct_message.name)
 
     async def test_async_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
-        public_calls: list[str] = []
-
         class MinimalAsyncArtifactTool(BaseTool):
             def _run(self, path: str) -> tuple[str, dict[str, str]]:
                 raise NotImplementedError
 
             async def _arun(self, path: str) -> tuple[str, dict[str, str]]:
                 return f"inspected:{path}", {"path": path}
-
-            async def ainvoke(
-                self,
-                input: str | dict[str, Any],
-                config: RunnableConfig | None = None,
-                **kwargs: Any,
-            ) -> Any:
-                public_calls.append("ainvoke")
-                return await super().ainvoke(input, config=config, **kwargs)
 
         delegate = MinimalAsyncArtifactTool(
             name="fs.minimal_async_inspect",
@@ -657,7 +702,6 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(actual.content, direct.content)
         self.assertEqual(actual.artifact, direct.artifact)
         self.assertEqual(actual.tool_call_id, direct.tool_call_id)
-        self.assertEqual(public_calls, ["ainvoke", "ainvoke"])
         self.assertEqual(callback.names, [delegate.name])
         self.assertEqual([event[0] for event in callback.events], ["start", "end"])
 
