@@ -2,16 +2,24 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from inspect import Parameter, signature
-from typing import Annotated, Any
+from typing import Any, get_type_hints
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import patch_config
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import ConfigDict, Field, PlainSerializer, SkipValidation, create_model
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation, create_model
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+
+
+class _SchemaLessToolInput(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        kwargs.setdefault("warnings", False)
+        return super().model_dump(*args, **kwargs)
 
 
 class TraceGuardLangChainTool(BaseTool):
@@ -178,27 +186,48 @@ class TraceGuardLangChainTool(BaseTool):
 
     @staticmethod
     def _base_tool_input_schema(delegate: BaseTool) -> type[Any]:
-        config_param = _get_runnable_config_param(delegate._run)
+        executor = delegate._run
+        globalns = dict(getattr(executor, "__globals__", {}))
+        localns = dict(vars(type(delegate)))
+        localns[type(delegate).__name__] = type(delegate)
+        type_hints = TraceGuardLangChainTool._resolved_type_hints(executor, globalns, localns)
+        config_param = _get_runnable_config_param(executor)
         fields: dict[str, tuple[Any, Any]] = {}
-        for parameter in signature(delegate._run).parameters.values():
+        for parameter in signature(executor).parameters.values():
             if parameter.name in {config_param, "run_manager"}:
                 continue
             if parameter.kind in {Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD}:
                 continue
-            annotation = Any if parameter.annotation is Parameter.empty else parameter.annotation
+            annotation = type_hints.get(parameter.name, Any)
             default = ... if parameter.default is Parameter.empty else parameter.default
-            fields[parameter.name] = (
-                Annotated[
-                    SkipValidation[annotation],
-                    PlainSerializer(lambda value: value, return_type=Any),
-                ],
-                default,
-            )
-        return create_model(
+            fields[parameter.name] = (SkipValidation[annotation], default)
+        model = create_model(
             f"{delegate.name}Input",
-            __config__=ConfigDict(extra="allow"),
+            __base__=_SchemaLessToolInput,
             **fields,
         )
+        model.model_rebuild(_types_namespace={**globalns, **localns})
+        return model
+
+    @staticmethod
+    def _resolved_type_hints(
+        executor: Callable[..., Any],
+        globalns: dict[str, Any],
+        localns: dict[str, Any],
+    ) -> dict[str, Any]:
+        try:
+            return get_type_hints(executor, globalns=globalns, localns=localns, include_extras=True)
+        except (NameError, TypeError):
+            resolved: dict[str, Any] = {}
+            for name, annotation in getattr(executor, "__annotations__", {}).items():
+                holder = type("_TypeHint", (), {"__annotations__": {name: annotation}})
+                try:
+                    resolved.update(
+                        get_type_hints(holder, globalns=globalns, localns=localns, include_extras=True)
+                    )
+                except (NameError, TypeError):
+                    continue
+            return resolved
 
     @staticmethod
     def _tool_input_schema(delegate: Tool) -> type[Any]:

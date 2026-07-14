@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import unittest
 from typing import Any
@@ -13,6 +15,18 @@ from pydantic import BaseModel, field_validator
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.langchain_hook import TraceGuardLangChainTool
+
+
+class Payload(BaseModel):
+    value: str
+
+
+class ForwardAnnotatedTool(BaseTool):
+    observed: list[tuple[type[Any], type[Any]]]
+
+    def _run(self, payload: Payload | None, count: int) -> str:
+        self.observed.append((type(payload), type(count)))
+        return f"{type(payload).__name__}:{type(count).__name__}:{count}"
 
 
 class RecordingGuard(AgentFrameworkGuard):
@@ -163,6 +177,41 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(delegate.observed, [(str, False)])
         self.assertEqual(direct.observed, [(str, False)])
         self.assertEqual(guard.calls[0]["arguments"], {"count": "2", "enabled": False})
+
+    def test_schema_less_base_tool_resolves_postponed_payload_annotations(self) -> None:
+        direct = ForwardAnnotatedTool(
+            name="forward.direct",
+            description="Read a payload.",
+            observed=[],
+        )
+        delegate = ForwardAnnotatedTool(
+            name="forward.wrapped",
+            description="Read a payload.",
+            observed=[],
+        )
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            RecordingGuard(),
+            lambda: self.context,
+        )
+
+        direct_schema = direct.get_input_schema().model_json_schema()
+        wrapped_schema = wrapped.get_input_schema().model_json_schema()
+        self.assertEqual(wrapped_schema["$defs"], direct_schema["$defs"])
+        self.assertEqual(
+            wrapped_schema["properties"]["payload"]["anyOf"],
+            direct_schema["properties"]["payload"]["anyOf"],
+        )
+        self.assertEqual(
+            wrapped_schema["properties"]["count"],
+            direct_schema["properties"]["count"],
+        )
+        self.assertEqual(wrapped_schema["required"], direct_schema["required"])
+
+        arguments = {"payload": {"value": "raw"}, "count": "2"}
+        self.assertEqual(wrapped.invoke(arguments), direct.invoke(arguments))
+        self.assertEqual(delegate.observed, [(dict, str)])
+        self.assertEqual(direct.observed, [(dict, str)])
 
     def test_schema_less_base_tool_excludes_runtime_config_and_supports_async_fallback(self) -> None:
         observed_configs: list[RunnableConfig] = []
