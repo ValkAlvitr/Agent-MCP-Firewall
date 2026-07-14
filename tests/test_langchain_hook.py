@@ -37,6 +37,16 @@ class RecordingGuard(AgentFrameworkGuard):
         self.calls.append(kwargs)
 
 
+class EnforcingRecordingGuard(AgentFrameworkGuard):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[dict[str, Any]] = []
+
+    def evaluate(self, **kwargs: Any) -> None:
+        self.calls.append(kwargs)
+        super().evaluate(**kwargs)
+
+
 class ToolStartRecorder(BaseCallbackHandler):
     def __init__(self) -> None:
         self.names: list[str] = []
@@ -176,7 +186,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped.invoke({"count": "2"}), direct.invoke({"count": "2"}))
         self.assertEqual(delegate.observed, [(str, False)])
         self.assertEqual(direct.observed, [(str, False)])
-        self.assertEqual(guard.calls[0]["arguments"], {"count": "2"})
+        self.assertEqual(guard.calls[0]["arguments"], {"count": "2", "enabled": False})
 
     def test_schema_less_base_tool_resolves_postponed_payload_annotations(self) -> None:
         direct = ForwardAnnotatedTool(
@@ -232,6 +242,97 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             asyncio.run(direct.ainvoke({"path": "async"})),
         )
         self.assertEqual(len(observed_configs), 4)
+
+    def test_schema_less_base_tool_guards_sync_execution_defaults(self) -> None:
+        class SensitiveDefaultTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str = ".env") -> str:
+                self.executions += 1
+                return path
+
+        sensitive = SensitiveDefaultTool(name="fs.read_default", description="Read a path.")
+        enforcing_guard = EnforcingRecordingGuard()
+        guarded_sensitive = TraceGuardLangChainTool.wrap(
+            sensitive,
+            enforcing_guard,
+            lambda: self.context,
+        )
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            guarded_sensitive.invoke({})
+
+        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(enforcing_guard.calls[0]["arguments"], {"path": ".env"})
+        self.assertEqual(sensitive.executions, 0)
+
+        class BenignDefaultTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str = "README.md") -> str:
+                self.executions += 1
+                return path
+
+        benign = BenignDefaultTool(name="fs.read_default", description="Read a path.")
+        guard = RecordingGuard()
+        guarded_benign = TraceGuardLangChainTool.wrap(benign, guard, lambda: self.context)
+
+        self.assertEqual(guarded_benign.invoke({}), "README.md")
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md"})
+        self.assertEqual(benign.executions, 1)
+
+    def test_schema_less_base_tool_guards_async_fallback_execution_defaults(self) -> None:
+        class SensitiveDefaultTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str = ".env") -> str:
+                self.executions += 1
+                return path
+
+        sensitive = SensitiveDefaultTool(name="fs.read_default", description="Read a path.")
+        enforcing_guard = EnforcingRecordingGuard()
+        guarded_sensitive = TraceGuardLangChainTool.wrap(
+            sensitive,
+            enforcing_guard,
+            lambda: self.context,
+        )
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            asyncio.run(guarded_sensitive.ainvoke({}))
+
+        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(enforcing_guard.calls[0]["arguments"], {"path": ".env"})
+        self.assertEqual(sensitive.executions, 0)
+
+        class BenignDefaultTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str = "README.md") -> str:
+                self.executions += 1
+                return path
+
+        benign = BenignDefaultTool(name="fs.read_default", description="Read a path.")
+        guard = RecordingGuard()
+        guarded_benign = TraceGuardLangChainTool.wrap(benign, guard, lambda: self.context)
+
+        self.assertEqual(asyncio.run(guarded_benign.ainvoke({})), "README.md")
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md"})
+        self.assertEqual(benign.executions, 1)
+
+    def test_schema_less_base_tool_preserves_variadic_argument_mapping(self) -> None:
+        class VariadicTool(BaseTool):
+            def _run(self, *paths: str, **options: Any) -> str:
+                return f"{paths}:{options}"
+
+        delegate = VariadicTool(name="variadic", description="Inspect arguments.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
+
+        self.assertEqual(wrapped.invoke("README.md"), delegate.invoke("README.md"))
+        self.assertEqual(guard.calls[0]["arguments"], {"paths": ("README.md",), "options": {}})
+
+        self.assertEqual(wrapped.invoke({"mode": "safe"}), delegate.invoke({"mode": "safe"}))
+        self.assertEqual(guard.calls[1]["arguments"], {"paths": (), "options": {"mode": "safe"}})
 
     def test_schema_less_base_tool_missing_input_preserves_type_error(self) -> None:
         class RequiredInputTool(BaseTool):

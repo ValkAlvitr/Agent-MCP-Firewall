@@ -70,6 +70,8 @@ class TraceGuardLangChainTool(BaseTool):
         tool_input: str | dict[str, Any],
         tool_call_id: str | None,
     ) -> tuple[tuple[Any, ...], dict[str, Any]]:
+        if not isinstance(self.delegate, Tool) and self.delegate.args_schema is None:
+            return self.delegate._to_args_and_kwargs(tool_input, tool_call_id)
         args, kwargs = super()._to_args_and_kwargs(tool_input, tool_call_id)
         if not isinstance(self.delegate, Tool):
             return args, kwargs
@@ -106,10 +108,14 @@ class TraceGuardLangChainTool(BaseTool):
         run_manager: CallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
-        arguments = self._validated_arguments(args, kwargs)
-        self._evaluate(arguments)
         delegate_config = self._delegate_config(config, run_manager)
         execution_kwargs = self._execution_kwargs(self.delegate._run, kwargs, delegate_config, run_manager)
+        arguments = (
+            self._execution_arguments(self.delegate._run, args, execution_kwargs)
+            if self.delegate.args_schema is None and not isinstance(self.delegate, Tool)
+            else self._validated_arguments(args, kwargs)
+        )
+        self._evaluate(arguments)
         return self.delegate._run(*args, **execution_kwargs)
 
     async def _arun(
@@ -119,8 +125,6 @@ class TraceGuardLangChainTool(BaseTool):
         run_manager: AsyncCallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
-        arguments = self._validated_arguments(args, kwargs)
-        self._evaluate(arguments)
         delegate_config = self._delegate_config(config, run_manager)
         signature_source = (
             self.delegate._run
@@ -128,6 +132,12 @@ class TraceGuardLangChainTool(BaseTool):
             else self.delegate._arun
         )
         execution_kwargs = self._execution_kwargs(signature_source, kwargs, delegate_config, run_manager)
+        arguments = (
+            self._execution_arguments(signature_source, args, execution_kwargs)
+            if self.delegate.args_schema is None and not isinstance(self.delegate, Tool)
+            else self._validated_arguments(args, kwargs)
+        )
+        self._evaluate(arguments)
         return await self.delegate._arun(*args, **execution_kwargs)
 
     def _evaluate(self, arguments: Mapping[str, Any]) -> None:
@@ -145,6 +155,26 @@ class TraceGuardLangChainTool(BaseTool):
             arguments.update(zip(field_names, args))
         arguments.update(kwargs)
         return arguments
+
+    @staticmethod
+    def _execution_arguments(
+        executor: Callable[..., Any],
+        args: tuple[Any, ...],
+        kwargs: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        executor_signature = signature(executor)
+        try:
+            bound = executor_signature.bind(*args, **kwargs)
+        except TypeError as error:
+            executor(*args, **kwargs)
+            raise error
+        bound.apply_defaults()
+        config_param = _get_runnable_config_param(executor)
+        return {
+            name: value
+            for name, value in bound.arguments.items()
+            if name not in {"self", "run_manager", config_param}
+        }
 
     @staticmethod
     def _execution_kwargs(
