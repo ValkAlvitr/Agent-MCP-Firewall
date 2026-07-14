@@ -25,9 +25,14 @@ class RecordingGuard(AgentFrameworkGuard):
 class ToolStartRecorder(BaseCallbackHandler):
     def __init__(self) -> None:
         self.names: list[str] = []
+        self.events: list[tuple[str, Any, Any]] = []
 
     def on_tool_start(self, serialized: dict[str, Any], input_str: str, **kwargs: Any) -> None:
         self.names.append(serialized["name"])
+        self.events.append(("start", kwargs.get("run_id"), kwargs.get("parent_run_id")))
+
+    def on_tool_end(self, output: Any, **kwargs: Any) -> None:
+        self.events.append(("end", kwargs.get("run_id"), kwargs.get("parent_run_id")))
 
 
 class TraceGuardLangChainToolTests(unittest.TestCase):
@@ -96,6 +101,56 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertIs(wrapped.guard, guard)
         self.assertIs(wrapped.context_provider, provider)
 
+    def test_schema_less_base_tool_preserves_schema_inputs_and_guard_arguments(self) -> None:
+        class SchemaLessTool(BaseTool):
+            def _run(self, path: str) -> str:
+                return f"read:{path}"
+
+        delegate = SchemaLessTool(name="fs.schema_less", description="Read a path.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
+
+        self.assertEqual(wrapped.args, delegate.args)
+        self.assertEqual(
+            wrapped.get_input_schema().model_json_schema(),
+            delegate.get_input_schema().model_json_schema(),
+        )
+        self.assertEqual(
+            wrapped.tool_call_schema.model_json_schema(),
+            delegate.tool_call_schema.model_json_schema(),
+        )
+        self.assertEqual(wrapped.invoke("a"), delegate.invoke("a"))
+        self.assertEqual(guard.calls[0]["arguments"], {"path": "a"})
+        self.assertEqual(wrapped.invoke({"path": "b"}), delegate.invoke({"path": "b"}))
+        self.assertEqual(guard.calls[1]["arguments"], {"path": "b"})
+
+    def test_callback_lifecycle_matches_direct_invocation(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a local file."""
+            return path
+
+        delegate = StructuredTool.from_function(read_file, name="fs.read")
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+        run_id = uuid4()
+        direct_recorder = ToolStartRecorder()
+        wrapped_recorder = ToolStartRecorder()
+        common_config: RunnableConfig = {
+            "tags": ["request-tag"],
+            "metadata": {"request_id": "callback-parity"},
+            "run_id": run_id,
+            "run_name": "guarded-read",
+            "configurable": {"tenant": "tenant-1"},
+            "recursion_limit": 17,
+        }
+
+        delegate.invoke({"path": "README.md"}, config={**common_config, "callbacks": [direct_recorder]})
+        wrapped.invoke({"path": "README.md"}, config={**common_config, "callbacks": [wrapped_recorder]})
+
+        self.assertEqual(wrapped_recorder.names, direct_recorder.names)
+        self.assertEqual(wrapped_recorder.events, direct_recorder.events)
+        self.assertEqual([event[0] for event in wrapped_recorder.events], ["start", "end"])
+        self.assertEqual(sum(event[0] == "start" for event in wrapped_recorder.events), 1)
+
     def test_sync_content_and_artifact_matches_direct_delegate(self) -> None:
         def inspect_file(path: str) -> tuple[str, dict[str, str]]:
             """Inspect a local file."""
@@ -129,9 +184,20 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped_message.name, direct_message.name)
 
     def test_sync_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
+        public_calls: list[str] = []
+
         class MinimalArtifactTool(BaseTool):
             def _run(self, path: str) -> tuple[str, dict[str, str]]:
                 return f"inspected:{path}", {"path": path}
+
+            def invoke(
+                self,
+                input: str | dict[str, Any],
+                config: RunnableConfig | None = None,
+                **kwargs: Any,
+            ) -> Any:
+                public_calls.append("invoke")
+                return super().invoke(input, config=config, **kwargs)
 
         delegate = MinimalArtifactTool(
             name="fs.minimal_inspect",
@@ -139,19 +205,25 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             response_format="content_and_artifact",
         )
         wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+        callback = ToolStartRecorder()
         tool_call = {
             "name": delegate.name,
             "args": {"path": "README.md"},
             "id": "minimal-artifact-sync",
             "type": "tool_call",
         }
-        direct = delegate.invoke(tool_call)
+        direct = delegate.invoke(tool_call, config={"callbacks": [callback]})
+        callback.names.clear()
+        callback.events.clear()
 
-        actual = wrapped.invoke(tool_call)
+        actual = wrapped.invoke(tool_call, config={"callbacks": [callback]})
 
         self.assertEqual(actual.content, direct.content)
         self.assertEqual(actual.artifact, direct.artifact)
         self.assertEqual(actual.tool_call_id, direct.tool_call_id)
+        self.assertEqual(public_calls, ["invoke", "invoke"])
+        self.assertEqual(callback.names, [delegate.name])
+        self.assertEqual([event[0] for event in callback.events], ["start", "end"])
 
     def test_sync_invoke_evaluates_validated_arguments_then_delegates_once(self) -> None:
         execution_count = 0
@@ -205,7 +277,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(observed_config["configurable"], {"tenant": "tenant-1"})  # type: ignore[index]
         self.assertEqual(observed_config["recursion_limit"], 17)  # type: ignore[index]
         self.assertIs(observed_config["callbacks"][0], callback)  # type: ignore[index]
-        self.assertEqual(callback.names, ["fs.read", "fs.read"])
+        self.assertEqual(callback.names, ["fs.read"])
 
     def test_blocked_sync_call_never_executes_delegate(self) -> None:
         execution_count = 0
@@ -405,7 +477,7 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(observed_config["configurable"], {"tenant": "tenant-async"})  # type: ignore[index]
         self.assertEqual(observed_config["recursion_limit"], 19)  # type: ignore[index]
         self.assertIs(observed_config["callbacks"][0], callback)  # type: ignore[index]
-        self.assertEqual(callback.names, ["fs.read", "fs.read"])
+        self.assertEqual(callback.names, ["fs.read"])
 
     async def test_async_content_and_artifact_matches_direct_delegate(self) -> None:
         async def inspect_file(path: str) -> tuple[str, dict[str, str]]:
@@ -444,12 +516,23 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wrapped_message.name, direct_message.name)
 
     async def test_async_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
+        public_calls: list[str] = []
+
         class MinimalAsyncArtifactTool(BaseTool):
             def _run(self, path: str) -> tuple[str, dict[str, str]]:
                 raise NotImplementedError
 
             async def _arun(self, path: str) -> tuple[str, dict[str, str]]:
                 return f"inspected:{path}", {"path": path}
+
+            async def ainvoke(
+                self,
+                input: str | dict[str, Any],
+                config: RunnableConfig | None = None,
+                **kwargs: Any,
+            ) -> Any:
+                public_calls.append("ainvoke")
+                return await super().ainvoke(input, config=config, **kwargs)
 
         delegate = MinimalAsyncArtifactTool(
             name="fs.minimal_async_inspect",
@@ -461,19 +544,25 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
             RecordingGuard(),
             lambda: AgentSDKContext(user_intent="Inspect the README."),
         )
+        callback = ToolStartRecorder()
         tool_call = {
             "name": delegate.name,
             "args": {"path": "README.md"},
             "id": "minimal-artifact-async",
             "type": "tool_call",
         }
-        direct = await delegate.ainvoke(tool_call)
+        direct = await delegate.ainvoke(tool_call, config={"callbacks": [callback]})
+        callback.names.clear()
+        callback.events.clear()
 
-        actual = await wrapped.ainvoke(tool_call)
+        actual = await wrapped.ainvoke(tool_call, config={"callbacks": [callback]})
 
         self.assertEqual(actual.content, direct.content)
         self.assertEqual(actual.artifact, direct.artifact)
         self.assertEqual(actual.tool_call_id, direct.tool_call_id)
+        self.assertEqual(public_calls, ["ainvoke", "ainvoke"])
+        self.assertEqual(callback.names, [delegate.name])
+        self.assertEqual([event[0] for event in callback.events], ["start", "end"])
 
     async def test_async_cancellation_is_not_converted_to_policy_block(self) -> None:
         started = asyncio.Event()
