@@ -4,12 +4,10 @@ import asyncio
 import html
 import json
 import re
-import threading
 from collections.abc import Mapping
 from importlib.metadata import version as _metadata_version
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 from traceguard.agent_sdk import (
     AgentFrameworkGuard,
@@ -21,7 +19,6 @@ from traceguard.agent_hook import evaluate_agent_hook
 from traceguard.policy_provenance import sha256_json
 
 
-_EVIDENCE_ID_LOCK = threading.Lock()
 _VOLATILE_TRACE_FIELDS = frozenset(
     {
         "timestamp",
@@ -38,7 +35,7 @@ _VOLATILE_TRACE_FIELDS = frozenset(
 
 class _RecordingGuard(AgentFrameworkGuard):
     def __init__(self, policy_path: str) -> None:
-        self._delegate = AgentFrameworkGuard(policy_path=policy_path, evaluator=_deterministic_agent_hook_evaluator)
+        self._delegate = AgentFrameworkGuard(policy_path=policy_path, evaluator=_evidence_agent_hook_evaluator)
         self.allowed_results: list[AgentSDKEnforcementResult] = []
 
     def evaluate(self, *args: Any, **kwargs: Any) -> AgentSDKEnforcementResult:
@@ -47,22 +44,10 @@ class _RecordingGuard(AgentFrameworkGuard):
         return result
 
 
-def _deterministic_agent_hook_evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-    import traceguard.ir as ir_module
-    import traceguard.models as models_module
-
-    model_counter = iter(UUID(int=index) for index in range(1, 32))
-    event_counter = iter(UUID(int=index) for index in range(101, 132))
-    with _EVIDENCE_ID_LOCK:
-        original_model_uuid4 = models_module.uuid4
-        original_event_uuid4 = ir_module.uuid4
-        models_module.uuid4 = lambda: next(model_counter)
-        ir_module.uuid4 = lambda: next(event_counter)
-        try:
-            return evaluate_agent_hook(payload, **kwargs)
-        finally:
-            models_module.uuid4 = original_model_uuid4
-            ir_module.uuid4 = original_event_uuid4
+def _evidence_agent_hook_evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    deterministic_payload = dict(payload)
+    deterministic_payload["event_id"] = "sdk-event-" + sha256_json(payload)[:24]
+    return evaluate_agent_hook(deterministic_payload, **kwargs)
 
 
 def build_agent_sdk_evidence(
@@ -116,6 +101,10 @@ async def build_agent_sdk_evidence_async(
 
 
 async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
+    return await asyncio.to_thread(_run_langchain_langgraph_sync, policy_path)
+
+
+def _run_langchain_langgraph_sync(policy_path: str) -> dict[str, Any]:
     from langchain_core.tools import StructuredTool
     from langgraph.graph import START, MessagesState, StateGraph
     from langgraph.prebuilt import ToolNode
@@ -196,7 +185,7 @@ async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
         lambda: graph.invoke(_langgraph_input("fs.read", {"path": ".env"}, "lc-ask-sync"))
     )
     outcomes["ask_user"]["sync"] = "passed" if ask_sync.decision == "ask_user" else "failed"
-    async_results = await _run_langgraph_async(graph)
+    async_results = asyncio.run(_run_langgraph_async(graph))
     outcomes["allow"]["async"] = "passed"
     outcomes["block"]["async"] = "passed" if async_results[0].decision == "block" else "failed"
     outcomes["ask_user"]["async"] = "passed" if async_results[1].decision == "ask_user" else "failed"
@@ -217,7 +206,7 @@ async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
         "framework": "langchain",
         "integration_mode": "sdk_native",
         "sdk_objects": ["langchain_core.tools.StructuredTool", "langgraph.prebuilt.ToolNode"],
-        "package_versions": {"langchain": _safe_version("langchain"), "langgraph": _safe_version("langgraph")},
+        "package_versions": {"langchain": _required_version("langchain"), "langgraph": _required_version("langgraph")},
         "allow_semantics": {
             "decision": allowed.decision,
             "control_action": allowed.control_action,
@@ -318,8 +307,8 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
         "integration_mode": "sdk_native",
         "sdk_objects": ["autogen_core.tools.FunctionTool"],
         "package_versions": {
-            "autogen-core": _safe_version("autogen-core"),
-            "autogen-agentchat": _safe_version("autogen-agentchat"),
+            "autogen-core": _required_version("autogen-core"),
+            "autogen-agentchat": _required_version("autogen-agentchat"),
         },
         "allow_semantics": {
             "decision": allowed.decision,
@@ -415,8 +404,8 @@ def _validate_denied_delegate_count(
 def _sanitize_error(message: str) -> str:
     message = message.replace(str(Path.cwd()), "[cwd]")
     message = message.replace(str(Path.home()), "[home]")
-    message = re.sub(r"(Authorization\s*:\s*Bearer\s+)[^\s,;]+", r"\1[redacted]", message, flags=re.I)
-    sensitive = r"(?:password|token|api_key|apikey|secret|access_key)"
+    message = re.sub(r"(Authorization\s*:)[^\r\n]*", r"\1 [redacted]", message, flags=re.I)
+    sensitive = r"(?:password|api_key|apikey|access_key|(?:[a-z0-9]+_)*(?:token|secret))"
     message = re.sub(
         rf"(\b{sensitive}\b\s*(?:=|:)\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;&]+)",
         r"\1[redacted]",
@@ -443,8 +432,18 @@ def safe_agent_sdk_error(stage: str, exc: Exception) -> dict[str, str]:
 def _safe_version(package: str) -> str:
     try:
         return _metadata_version(package)
-    except BaseException as exc:
+    except Exception as exc:
         return f"unavailable:{type(exc).__name__}"
+
+
+def _required_version(package: str) -> str:
+    try:
+        resolved = _metadata_version(package)
+    except Exception as exc:
+        raise RuntimeError(f"Required SDK package version is unavailable: {package} ({type(exc).__name__}).") from None
+    if not resolved or resolved.startswith("unavailable:"):
+        raise RuntimeError(f"Required SDK package version is unavailable: {package}.")
+    return resolved
 
 
 def _failed_framework_row(framework: str, exc: Exception) -> dict[str, Any]:

@@ -81,6 +81,7 @@ def build_agent_hook_event(payload: dict[str, Any]) -> GuardEvent:
             "framework_payload_sha256": str(payload.get("framework_payload_sha256") or ""),
             "payload_sha256": sha256_json(payload),
         },
+        event_id=str(payload.get("event_id") or "") or None,
     )
 
 
@@ -111,12 +112,14 @@ def _tool_call(payload: dict[str, Any]) -> ToolCall:
     if not isinstance(arguments, dict):
         raise ValueError("tool_call.arguments must be an object.")
     plan_step = str(raw.get("plan_step") or payload.get("agent_plan") or "").strip()
+    call_id = str(raw.get("call_id") or "")
     return ToolCall(
         tool=tool,
         arguments=dict(arguments),
         agent_id=str(raw.get("agent_id") or payload.get("agent_id") or "agent-hook"),
         mcp_server=raw.get("mcp_server") or raw.get("server") or "agent-hook",
         plan_step=plan_step,
+        **({"call_id": call_id} if call_id else {}),
     )
 
 

@@ -58,7 +58,7 @@
       "delegate_execution_count": 2,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "2ab3c217c126f9f52c35a3b54307b43cbb2e8608149e0556621980375f063a4b",
+      "trace_sha256": "8ced89793927c1131ea7cfa6d5ffe61b0c6fc642515cdcdbe3400cf7ebf290df",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -108,7 +108,7 @@
       "delegate_execution_count": 1,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "50225f30bdbcac399a75d6fb418f81a4f14b0595f0ce489294a860e2c85b4d40",
+      "trace_sha256": "c5ffb97e93e5b5baa394d66ecddf21ca6cd2db8022b132c2d1b22686676fbf8a",
       "provenance_complete": true,
       "status": "passed"
     }

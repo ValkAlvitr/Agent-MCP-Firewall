@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import warnings
+import threading
 from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.metadata import version
@@ -22,6 +24,7 @@ from traceguard.agent_sdk_evidence import (
     build_agent_sdk_evidence_async,
 )
 from traceguard.policy_provenance import sha256_json
+from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 
 
 class AgentSDKEvidenceBuilderTests(unittest.TestCase):
@@ -83,9 +86,11 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
             "password='hunter2' TOKEN=UpperSecret api_key: \"quoted-key\"",
             "ApiKey: unquoted ACCESS_KEY=AKIA123 secret: value",
             "https://example.test/run?token=query-secret&safe=value",
+            "Authorization: Basic dXNlcjpwYXNz\nAuthorization: ApiKey api-key-value",
+            "client_secret='client-value' access_token: access-value refresh_token=refresh-value custom_token: custom-value signing_secret=sign-value",
         ]
         sanitized = "\n".join(_sanitize_error(value) for value in examples)
-        for secret in ("abc.DEF-123", "hunter2", "UpperSecret", "quoted-key", "unquoted", "AKIA123", "value", "query-secret"):
+        for secret in ("abc.DEF-123", "hunter2", "UpperSecret", "quoted-key", "unquoted", "AKIA123", "value", "query-secret", "dXNlcjpwYXNz", "api-key-value", "client-value", "access-value", "refresh-value", "custom-value", "sign-value"):
             self.assertNotIn(secret, sanitized)
         self.assertIn("Authorization", sanitized)
 
@@ -94,6 +99,13 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
             row = _failed_framework_row("langchain", ImportError("missing SDK"))
         self.assertEqual(row["status"], "failed")
         self.assertTrue(all(value.startswith("unavailable:RuntimeError") for value in row["package_versions"].values()))
+
+    def test_success_runner_treats_missing_version_as_compatibility_failure(self) -> None:
+        with patch("traceguard.agent_sdk_evidence._metadata_version", side_effect=RuntimeError("metadata missing")):
+            report = build_agent_sdk_evidence()
+        self.assertFalse(report["summary"]["all_passed"])
+        self.assertEqual(report["summary"]["failed_count"], 2)
+        self.assertTrue(all(row["status"] == "failed" for row in report["frameworks"]))
 
     def test_denied_delegate_counter_forces_failed_modes(self) -> None:
         outcomes, reason = _validate_denied_delegate_count({"sync": "passed", "async": "passed"}, 1, "block")
@@ -381,6 +393,55 @@ class AgentSDKEvidenceDemoTests(unittest.TestCase):
 
 
 class AgentSDKEvidenceAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_build_does_not_patch_global_uuid_sources(self) -> None:
+        import traceguard.ir as ir_module
+        import traceguard.models as models_module
+
+        model_uuid4 = models_module.uuid4
+        ir_uuid4 = ir_module.uuid4
+        unrelated_ids: list[str] = []
+
+        def unrelated_evaluation() -> None:
+            result = AgentFrameworkGuard().evaluate(
+                "langchain",
+                "fs.read",
+                {"path": "README.md"},
+                AgentSDKContext(user_intent="Read README."),
+            )
+            unrelated_ids.append(result.trace_id)
+
+        await asyncio.gather(
+            build_agent_sdk_evidence_async(),
+            asyncio.to_thread(unrelated_evaluation),
+            asyncio.to_thread(unrelated_evaluation),
+        )
+        self.assertIs(models_module.uuid4, model_uuid4)
+        self.assertIs(ir_module.uuid4, ir_uuid4)
+        self.assertEqual(len(set(unrelated_ids)), 2)
+
+    async def test_sync_langchain_work_runs_off_event_loop(self) -> None:
+        started = threading.Event()
+        release = threading.Event()
+        heartbeat = 0
+
+        def blocking_sync_runner(policy_path: str):
+            started.set()
+            release.wait(timeout=2)
+            raise RuntimeError("controlled compatibility failure")
+
+        async def beat() -> None:
+            nonlocal heartbeat
+            await asyncio.to_thread(started.wait, 2)
+            for _ in range(3):
+                heartbeat += 1
+                await asyncio.sleep(0)
+            release.set()
+
+        with patch("traceguard.agent_sdk_evidence._run_langchain_langgraph_sync", side_effect=blocking_sync_runner):
+            report, _ = await asyncio.gather(build_agent_sdk_evidence_async(), beat())
+        self.assertGreaterEqual(heartbeat, 3)
+        self.assertEqual(report["frameworks"][0]["status"], "failed")
+
     async def test_async_builder_runs_inside_event_loop_and_writes_reports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_path = Path(tmp) / "async.json"
