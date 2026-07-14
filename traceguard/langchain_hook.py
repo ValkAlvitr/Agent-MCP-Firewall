@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from inspect import signature
-from typing import Any
+from inspect import Parameter, signature
+from typing import Any, get_type_hints
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import BaseModel, Field
+from pydantic import Field, create_model
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
-
-
-class _SingleToolInput(BaseModel):
-    tool_input: str
 
 
 class TraceGuardLangChainTool(BaseTool):
@@ -37,7 +33,7 @@ class TraceGuardLangChainTool(BaseTool):
 
         callbacks = list(delegate.callbacks) if isinstance(delegate.callbacks, list) else delegate.callbacks
         args_schema = (
-            _SingleToolInput
+            cls._tool_input_schema(delegate)
             if isinstance(delegate, Tool) and delegate.args_schema is None
             else delegate.get_input_schema()
         )
@@ -149,3 +145,35 @@ class TraceGuardLangChainTool(BaseTool):
                 raise RuntimeError(
                     f"Cannot wrap {type(delegate).__name__}: delegate overrides public method {method_name}."
                 )
+
+    @staticmethod
+    def _tool_input_schema(delegate: Tool) -> type[Any]:
+        fields: list[tuple[str, Any, Any]] = []
+        for executor in (delegate.func, delegate.coroutine):
+            if executor is None:
+                continue
+            parameters = signature(executor).parameters
+            config_param = _get_runnable_config_param(executor)
+            public_parameters = [
+                parameter
+                for parameter in parameters.values()
+                if parameter.name not in {config_param, "callbacks"}
+            ]
+            if len(public_parameters) != 1:
+                raise RuntimeError("A schema-less LangChain Tool must have exactly one public input.")
+            parameter = public_parameters[0]
+            if parameter.kind not in {Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD}:
+                raise RuntimeError("A schema-less LangChain Tool must have exactly one public input.")
+            try:
+                annotation = get_type_hints(executor).get(parameter.name, parameter.annotation)
+            except (NameError, TypeError):
+                annotation = parameter.annotation
+            if annotation is Parameter.empty:
+                annotation = Any
+            default = ... if parameter.default is Parameter.empty else parameter.default
+            fields.append((parameter.name, annotation, default))
+
+        if not fields or any(field != fields[0] for field in fields[1:]):
+            raise RuntimeError("A schema-less LangChain Tool must have exactly one consistent public input.")
+        name, annotation, default = fields[0]
+        return create_model(f"{delegate.name}Input", **{name: (annotation, default)})
