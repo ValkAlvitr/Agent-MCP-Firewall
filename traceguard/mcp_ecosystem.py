@@ -230,10 +230,18 @@ def _backend_for_target(target: dict[str, Any]):
         command = target.get("command")
         if command:
             args = [str(item) for item in target.get("args", [])]
-            return ProcessBackend([str(command), *args], env=dict(target.get("env", {})))
+            return ProcessBackend(
+                [str(command), *args],
+                env=dict(target.get("env", {})),
+                response_timeout_seconds=float(target.get("timeout", 30.0)),
+            )
         command_line = target.get("command_line")
         if command_line:
-            return ProcessBackend(shlex.split(str(command_line)), env=dict(target.get("env", {})))
+            return ProcessBackend(
+                shlex.split(str(command_line)),
+                env=dict(target.get("env", {})),
+                response_timeout_seconds=float(target.get("timeout", 30.0)),
+            )
         return EchoBackend()
     raise ValueError(f"Unsupported MCP ecosystem transport: {transport}")
 

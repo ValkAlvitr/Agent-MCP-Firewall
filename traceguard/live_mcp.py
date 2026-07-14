@@ -196,9 +196,9 @@ def _evaluate_target(
     try:
         result = probe_runner(_expand_repo_root(target), policy_path)
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
-        passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
-        passed = passed and bool(result.get("provenance_complete"))
         evidence = _safe_probe_evidence(result)
+        passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
+        passed = passed and _evidence_complete(evidence)
         row = {**base, **evidence, "decision_outcomes": outcomes, "status": "passed" if passed else "failed"}
         if not passed:
             row["error"] = {
@@ -311,6 +311,24 @@ def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
         "trace_integrity": dict(result.get("trace_integrity") or {}),
         "provenance_complete": bool(result.get("provenance_complete")),
     }
+
+
+def _evidence_complete(evidence: dict[str, Any]) -> bool:
+    hashes = evidence.get("tool_schema_hashes", [])
+    drift = evidence.get("drift_result", {})
+    return bool(
+        evidence.get("server_name")
+        and evidence.get("server_version")
+        and len(str(evidence.get("tools_list_hash") or "")) == 64
+        and hashes
+        and all(
+            len(str(row.get("schema_hash") or "")) == 64
+            and len(str(row.get("description_hash") or "")) == 64
+            for row in hashes
+        )
+        and drift.get("checked")
+        and evidence.get("provenance_complete")
+    )
 
 
 def _safe_error(stage: str, exc: Exception) -> dict[str, str]:

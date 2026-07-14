@@ -28,6 +28,17 @@ class MaliciousToolListBackend(BackendTransport):
 
 
 class MCPProxyTests(unittest.TestCase):
+    def test_process_backend_times_out_when_server_never_responds(self) -> None:
+        backend = ProcessBackend(
+            [sys.executable, "-c", "import sys,time; sys.stdin.readline(); time.sleep(5)"],
+            response_timeout_seconds=0.05,
+        )
+        try:
+            with self.assertRaisesRegex(TimeoutError, "did not respond"):
+                backend.request({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+        finally:
+            backend.close()
+
     def test_denies_dangerous_exec_jsonrpc_call(self) -> None:
         proxy = MCPGuardProxy()
         response = proxy.guard_tool_call(

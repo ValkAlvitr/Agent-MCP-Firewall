@@ -137,6 +137,22 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(failed["error"]["type"], "RuntimeError")
         self.assertIn("startup failed", failed["error"]["message"])
 
+    def test_build_live_eval_rejects_incomplete_probe_evidence(self) -> None:
+        def incomplete_probe(target: dict, policy_path: str) -> dict:
+            result = fake_probe(target, policy_path)
+            result["tools_list_hash"] = ""
+            result["tool_provenance"] = []
+            return result
+
+        report = build_live_mcp_eval(
+            config_path="demo/live_mcp_targets.json",
+            command_runner=fake_command_runner,
+            probe_runner=incomplete_probe,
+        )
+
+        self.assertEqual(report["summary"]["passed_count"], 0)
+        self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in report["targets"]))
+
 
 class LiveMCPCLITests(unittest.TestCase):
     def args(self) -> Namespace:

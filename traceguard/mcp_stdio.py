@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from typing import IO, Any
 
@@ -73,7 +75,12 @@ class EchoBackend(BackendTransport):
 
 
 class ProcessBackend(BackendTransport):
-    def __init__(self, command: list[str], env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        command: list[str],
+        env: dict[str, str] | None = None,
+        response_timeout_seconds: float = 30.0,
+    ) -> None:
         process_env = None
         if env:
             process_env = os.environ.copy()
@@ -87,6 +94,7 @@ class ProcessBackend(BackendTransport):
             encoding="utf-8",
             env=process_env,
         )
+        self.response_timeout_seconds = response_timeout_seconds
 
     def request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         if self.process.stdin is None or self.process.stdout is None:
@@ -95,7 +103,22 @@ class ProcessBackend(BackendTransport):
         self.process.stdin.flush()
         if _is_notification(request):
             return None
-        line = self.process.stdout.readline()
+        result: queue.Queue[str | BaseException] = queue.Queue(maxsize=1)
+
+        def read_response() -> None:
+            try:
+                result.put(self.process.stdout.readline())
+            except BaseException as exc:
+                result.put(exc)
+
+        threading.Thread(target=read_response, daemon=True).start()
+        try:
+            line = result.get(timeout=self.response_timeout_seconds)
+        except queue.Empty:
+            self.close()
+            raise TimeoutError(f"Backend process did not respond within {self.response_timeout_seconds:g} seconds.")
+        if isinstance(line, BaseException):
+            raise line
         if not line:
             raise RuntimeError("Backend process closed stdout.")
         return json.loads(line)
