@@ -139,25 +139,30 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(guard.calls[1]["arguments"], {"path": "b"})
 
     def test_schema_less_base_tool_preserves_raw_value_without_coercion(self) -> None:
-        direct_types: list[type[Any]] = []
-        wrapped_types: list[type[Any]] = []
+        direct_values: list[tuple[type[Any], bool]] = []
+        wrapped_values: list[tuple[type[Any], bool]] = []
 
         class RawValueTool(BaseTool):
-            observed: list[type[Any]]
+            observed: list[tuple[type[Any], bool]]
 
-            def _run(self, value: int) -> str:
-                self.observed.append(type(value))
-                return f"{type(value).__name__}:{value}"
+            def _run(self, count: int, enabled: bool = False) -> str:
+                self.observed.append((type(count), enabled))
+                return f"{type(count).__name__}:{count}:{enabled}"
 
-        direct = RawValueTool(name="raw.direct", description="Read a value.", observed=direct_types)
-        delegate = RawValueTool(name="raw.wrapped", description="Read a value.", observed=wrapped_types)
+        direct = RawValueTool(name="raw.direct", description="Read a value.", observed=direct_values)
+        delegate = RawValueTool(name="raw.wrapped", description="Read a value.", observed=wrapped_values)
         guard = RecordingGuard()
         wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
 
-        self.assertEqual(wrapped.invoke({"value": "2"}), direct.invoke({"value": "2"}))
-        self.assertEqual(delegate.observed, [str])
-        self.assertEqual(direct.observed, [str])
-        self.assertEqual(guard.calls[0]["arguments"], {"value": "2"})
+        direct_schema = direct.get_input_schema().model_json_schema()
+        wrapped_schema = wrapped.get_input_schema().model_json_schema()
+        self.assertEqual(wrapped_schema["properties"], direct_schema["properties"])
+        self.assertEqual(wrapped_schema["required"], direct_schema["required"])
+
+        self.assertEqual(wrapped.invoke({"count": "2"}), direct.invoke({"count": "2"}))
+        self.assertEqual(delegate.observed, [(str, False)])
+        self.assertEqual(direct.observed, [(str, False)])
+        self.assertEqual(guard.calls[0]["arguments"], {"count": "2", "enabled": False})
 
     def test_schema_less_base_tool_excludes_runtime_config_and_supports_async_fallback(self) -> None:
         observed_configs: list[RunnableConfig] = []

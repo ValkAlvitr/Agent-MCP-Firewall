@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from inspect import Parameter, signature
-from typing import Any
+from typing import Annotated, Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import patch_config
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import ConfigDict, Field, create_model
+from pydantic import ConfigDict, Field, PlainSerializer, SkipValidation, create_model
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 
@@ -185,8 +185,15 @@ class TraceGuardLangChainTool(BaseTool):
                 continue
             if parameter.kind in {Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD}:
                 continue
+            annotation = Any if parameter.annotation is Parameter.empty else parameter.annotation
             default = ... if parameter.default is Parameter.empty else parameter.default
-            fields[parameter.name] = (Any, default)
+            fields[parameter.name] = (
+                Annotated[
+                    SkipValidation[annotation],
+                    PlainSerializer(lambda value: value, return_type=Any),
+                ],
+                default,
+            )
         return create_model(
             f"{delegate.name}Input",
             __config__=ConfigDict(extra="allow"),
