@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
-from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langchain_core.tools import BaseTool, StructuredTool, Tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
@@ -36,6 +36,17 @@ class ToolStartRecorder(BaseCallbackHandler):
         self.events.append(("end", kwargs.get("run_id"), kwargs.get("parent_run_id")))
 
 
+class RunnableTopologyRecorder(BaseCallbackHandler):
+    def __init__(self) -> None:
+        self.events: list[tuple[str, Any, Any]] = []
+
+    def on_tool_start(self, serialized: dict[str, Any], input_str: str, **kwargs: Any) -> None:
+        self.events.append(("tool", kwargs.get("run_id"), kwargs.get("parent_run_id")))
+
+    def on_chain_start(self, serialized: dict[str, Any], inputs: Any, **kwargs: Any) -> None:
+        self.events.append(("chain", kwargs.get("run_id"), kwargs.get("parent_run_id")))
+
+
 class TraceGuardLangChainToolTests(unittest.TestCase):
     def setUp(self) -> None:
         self.context = AgentSDKContext(
@@ -60,6 +71,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         )
         delegate.handle_tool_error = "delegate-error"
         delegate.handle_validation_error = True
+        delegate.extras = {"source": "delegate"}
         original_tags = delegate.tags
         original_metadata = delegate.metadata
 
@@ -76,10 +88,12 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             "response_format",
             "handle_tool_error",
             "handle_validation_error",
+            "extras",
         ):
             self.assertEqual(getattr(wrapped, field), getattr(delegate, field))
         self.assertIsNot(wrapped.tags, delegate.tags)
         self.assertIsNot(wrapped.metadata, delegate.metadata)
+        self.assertIsNot(wrapped.extras, delegate.extras)
         self.assertIs(delegate.tags, original_tags)
         self.assertIs(delegate.metadata, original_metadata)
 
@@ -111,19 +125,82 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         guard = RecordingGuard()
         wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
 
-        self.assertEqual(wrapped.args, delegate.args)
         self.assertEqual(
-            wrapped.get_input_schema().model_json_schema(),
-            delegate.get_input_schema().model_json_schema(),
+            set(wrapped.get_input_schema().model_fields),
+            set(delegate.get_input_schema().model_fields),
         )
         self.assertEqual(
-            wrapped.tool_call_schema.model_json_schema(),
-            delegate.tool_call_schema.model_json_schema(),
+            set(wrapped.tool_call_schema.model_fields),
+            set(delegate.tool_call_schema.model_fields),
         )
         self.assertEqual(wrapped.invoke("a"), delegate.invoke("a"))
         self.assertEqual(guard.calls[0]["arguments"], {"path": "a"})
         self.assertEqual(wrapped.invoke({"path": "b"}), delegate.invoke({"path": "b"}))
         self.assertEqual(guard.calls[1]["arguments"], {"path": "b"})
+
+    def test_schema_less_base_tool_preserves_raw_value_without_coercion(self) -> None:
+        direct_types: list[type[Any]] = []
+        wrapped_types: list[type[Any]] = []
+
+        class RawValueTool(BaseTool):
+            observed: list[type[Any]]
+
+            def _run(self, value: int) -> str:
+                self.observed.append(type(value))
+                return f"{type(value).__name__}:{value}"
+
+        direct = RawValueTool(name="raw.direct", description="Read a value.", observed=direct_types)
+        delegate = RawValueTool(name="raw.wrapped", description="Read a value.", observed=wrapped_types)
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
+
+        self.assertEqual(wrapped.invoke({"value": "2"}), direct.invoke({"value": "2"}))
+        self.assertEqual(delegate.observed, [str])
+        self.assertEqual(direct.observed, [str])
+        self.assertEqual(guard.calls[0]["arguments"], {"value": "2"})
+
+    def test_schema_less_base_tool_excludes_runtime_config_and_supports_async_fallback(self) -> None:
+        observed_configs: list[RunnableConfig] = []
+
+        class ConfigTool(BaseTool):
+            def _run(self, path: str, config: RunnableConfig) -> str:
+                observed_configs.append(config)
+                return path
+
+        direct = ConfigTool(name="config.direct", description="Read a path.")
+        delegate = ConfigTool(name="config.wrapped", description="Read a path.")
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        self.assertEqual(set(wrapped.get_input_schema().model_fields), {"path"})
+        self.assertEqual(wrapped.invoke({"path": "sync"}), direct.invoke({"path": "sync"}))
+        self.assertEqual(
+            asyncio.run(wrapped.ainvoke({"path": "async"})),
+            asyncio.run(direct.ainvoke({"path": "async"})),
+        )
+        self.assertEqual(len(observed_configs), 4)
+
+    def test_nested_runnable_uses_distinct_child_run_id_and_parent(self) -> None:
+        recorder = RunnableTopologyRecorder()
+
+        def read_file(path: str, config: RunnableConfig) -> str:
+            """Read a local file."""
+            return RunnableLambda(lambda value: value).invoke(path, config=config)
+
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"),
+            RecordingGuard(),
+            lambda: self.context,
+        )
+
+        result = wrapped.invoke(
+            {"path": "README.md"},
+            config={"callbacks": [recorder], "run_id": uuid4(), "run_name": "guarded-read"},
+        )
+
+        self.assertEqual(result, "README.md")
+        tool_event, chain_event = recorder.events
+        self.assertNotEqual(chain_event[1], tool_event[1])
+        self.assertEqual(chain_event[2], tool_event[1])
 
     def test_sync_tool_preserves_string_mapping_tool_call_and_tool_node_semantics(self) -> None:
         direct_count = 0
@@ -572,6 +649,17 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, f"overrides public method {method_name}"):
                     TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
 
+    def test_instance_level_public_override_is_rejected(self) -> None:
+        class PlainTool(BaseTool):
+            def _run(self, path: str) -> str:
+                return path
+
+        delegate = PlainTool(name="instance.override", description="Read a path.")
+        object.__setattr__(delegate, "invoke", lambda input, config=None, **kwargs: input)
+
+        with self.assertRaisesRegex(RuntimeError, "instance overrides public method invoke"):
+            TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
     def test_sync_invoke_evaluates_validated_arguments_then_delegates_once(self) -> None:
         execution_count = 0
         observed_config: RunnableConfig | None = None
@@ -608,11 +696,11 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertIs(guard.calls[0]["context"], self.context)
         self.assertEqual(observed_config["metadata"]["request_id"], "req-1")  # type: ignore[index]
         self.assertIn("request-tag", observed_config["tags"])  # type: ignore[index]
-        self.assertEqual(observed_config["run_id"], config["run_id"])  # type: ignore[index]
-        self.assertEqual(observed_config["run_name"], "guarded-read")  # type: ignore[index]
+        self.assertNotIn("run_id", observed_config)  # type: ignore[operator]
+        self.assertNotIn("run_name", observed_config)  # type: ignore[operator]
         self.assertEqual(observed_config["configurable"], {"tenant": "tenant-1"})  # type: ignore[index]
         self.assertEqual(observed_config["recursion_limit"], 17)  # type: ignore[index]
-        self.assertIs(observed_config["callbacks"][0], callback)  # type: ignore[index]
+        self.assertIn(callback, observed_config["callbacks"].handlers)  # type: ignore[union-attr]
         self.assertEqual(callback.names, ["fs.read"])
 
     def test_blocked_sync_call_never_executes_delegate(self) -> None:
@@ -1019,11 +1107,11 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "count": 3})
         self.assertEqual(observed_config["tags"], ["async-tag"])  # type: ignore[index]
         self.assertEqual(observed_config["metadata"]["request_id"], "async-req")  # type: ignore[index]
-        self.assertEqual(observed_config["run_id"], run_id)  # type: ignore[index]
-        self.assertEqual(observed_config["run_name"], "guarded-async-read")  # type: ignore[index]
+        self.assertNotIn("run_id", observed_config)  # type: ignore[operator]
+        self.assertNotIn("run_name", observed_config)  # type: ignore[operator]
         self.assertEqual(observed_config["configurable"], {"tenant": "tenant-async"})  # type: ignore[index]
         self.assertEqual(observed_config["recursion_limit"], 19)  # type: ignore[index]
-        self.assertIs(observed_config["callbacks"][0], callback)  # type: ignore[index]
+        self.assertIn(callback, observed_config["callbacks"].handlers)  # type: ignore[union-attr]
         self.assertEqual(callback.names, ["fs.read"])
 
     async def test_async_content_and_artifact_matches_direct_delegate(self) -> None:

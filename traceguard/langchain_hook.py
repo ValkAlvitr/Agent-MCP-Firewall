@@ -6,6 +6,7 @@ from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables.config import patch_config
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
 from pydantic import ConfigDict, Field, create_model
@@ -32,11 +33,12 @@ class TraceGuardLangChainTool(BaseTool):
         cls._reject_public_overrides(delegate)
 
         callbacks = list(delegate.callbacks) if isinstance(delegate.callbacks, list) else delegate.callbacks
-        args_schema = (
-            cls._tool_input_schema(delegate)
-            if isinstance(delegate, Tool) and delegate.args_schema is None
-            else delegate.get_input_schema()
-        )
+        if delegate.args_schema is not None:
+            args_schema = delegate.get_input_schema()
+        elif isinstance(delegate, Tool):
+            args_schema = cls._tool_input_schema(delegate)
+        else:
+            args_schema = cls._base_tool_input_schema(delegate)
         return cls(
             name=delegate.name,
             description=delegate.description,
@@ -49,6 +51,7 @@ class TraceGuardLangChainTool(BaseTool):
             response_format=delegate.response_format,
             handle_tool_error=delegate.handle_tool_error,
             handle_validation_error=delegate.handle_validation_error,
+            extras=dict(delegate.extras) if delegate.extras is not None else None,
             delegate=delegate,
             guard=guard,
             context_provider=context_provider,
@@ -109,7 +112,12 @@ class TraceGuardLangChainTool(BaseTool):
         arguments = self._validated_arguments(args, kwargs)
         self._evaluate(arguments)
         delegate_config = self._delegate_config(config, run_manager)
-        execution_kwargs = self._execution_kwargs(self.delegate._arun, kwargs, delegate_config, run_manager)
+        signature_source = (
+            self.delegate._run
+            if self.delegate.__class__._arun is BaseTool._arun
+            else self.delegate._arun
+        )
+        execution_kwargs = self._execution_kwargs(signature_source, kwargs, delegate_config, run_manager)
         return await self.delegate._arun(*args, **execution_kwargs)
 
     def _evaluate(self, arguments: Mapping[str, Any]) -> None:
@@ -147,14 +155,17 @@ class TraceGuardLangChainTool(BaseTool):
         config: RunnableConfig,
         run_manager: CallbackManagerForToolRun | AsyncCallbackManagerForToolRun | None,
     ) -> RunnableConfig:
-        delegate_config = config.copy()
-        if run_manager is not None:
-            delegate_config["run_id"] = run_manager.run_id
-        return delegate_config
+        if run_manager is None:
+            return config.copy()
+        return patch_config(config, callbacks=run_manager.get_child())
 
     @staticmethod
     def _reject_public_overrides(delegate: BaseTool) -> None:
         for method_name in ("invoke", "ainvoke", "run", "arun"):
+            if method_name in delegate.__dict__:
+                raise RuntimeError(
+                    f"Cannot wrap {type(delegate).__name__}: instance overrides public method {method_name}."
+                )
             allowed = {
                 getattr(BaseTool, method_name),
                 getattr(StructuredTool, method_name),
@@ -164,6 +175,23 @@ class TraceGuardLangChainTool(BaseTool):
                 raise RuntimeError(
                     f"Cannot wrap {type(delegate).__name__}: delegate overrides public method {method_name}."
                 )
+
+    @staticmethod
+    def _base_tool_input_schema(delegate: BaseTool) -> type[Any]:
+        config_param = _get_runnable_config_param(delegate._run)
+        fields: dict[str, tuple[Any, Any]] = {}
+        for parameter in signature(delegate._run).parameters.values():
+            if parameter.name in {config_param, "run_manager"}:
+                continue
+            if parameter.kind in {Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD}:
+                continue
+            default = ... if parameter.default is Parameter.empty else parameter.default
+            fields[parameter.name] = (Any, default)
+        return create_model(
+            f"{delegate.name}Input",
+            __config__=ConfigDict(extra="allow"),
+            **fields,
+        )
 
     @staticmethod
     def _tool_input_schema(delegate: Tool) -> type[Any]:
