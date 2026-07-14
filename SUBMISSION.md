@@ -38,7 +38,11 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 | 结构化决策解释 | `traceguard/explanations.py` |
 | 语义对齐与 DSL 策略 | `traceguard/alignment.py`, `traceguard/dsl_policy.py` |
 | Agent Hook 入口 | `traceguard/agent_hook.py` |
-| Agent 框架 Hook 适配 | `traceguard/agent_frameworks.py` |
+| Agent framework payload adapter | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
+| SDK-native Agent Guard | `AgentFrameworkGuard` in `traceguard/agent_sdk.py` |
+| LangChain/LangGraph SDK-native wrapper | `traceguard/langchain_hook.py` |
+| AutoGen SDK-native wrapper | `traceguard/autogen_hook.py` |
+| SDK-native evidence | `demo/scripts/44_native_agent_sdk_hooks.sh`, `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | MCP 工具 provenance | `traceguard/mcp_provenance.py` |
 | MCP 生态证据包 | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` |
 | Provenance、覆盖矩阵与聚合评测 | `traceguard/tracing.py`, `traceguard/attack_paths.py`, `traceguard/scenario_coverage.py`, `traceguard/evaluation.py` |
@@ -101,11 +105,12 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 23. 对抗样本覆盖多语言、Unicode、拆分、长上下文、语义伪装等核心绕过类型，并输出覆盖矩阵。
 24. 新增 Streamable HTTP MCP transport adapter，支持 JSON-RPC POST、session header 保留、重试、JSON 响应和多事件 SSE 响应解析。
 25. Agent Hook 增加 LangChain、AutoGen、CrewAI payload adapter，把真实框架 pre-tool callback 归一化到同一 runtime。
-26. MCP 生态证据包覆盖 stdio 与 Streamable HTTP 目标，包含 fetch/browser、database、GitHub issue、filesystem 等类别。
-27. 真实 MCP 证据记录 server/version、tools/list hash、tool schema hash、protected decision、drift 与 trace/provenance completeness。
-28. 外部 alignment provider 支持 HTTP JSON 与 OpenAI-compatible judge，并可输出 fail-closed/fallback/provenance 证据。
-29. 聚合评测 artifact 汇总 replay metrics、威胁模型覆盖、alignment batch、首工具调用与全链路 ablation、MCP 生态证据和类别级 FP/FN 结果。
-30. Memory/RAG recovery 从建议升级为闭环：记录 write/retrieval/decision provenance edge，输出 recovery artifact，并在 Console 提供 quarantine / reviewed 状态操作。
+26. `AgentFrameworkGuard` 为 LangChain/LangGraph `ToolNode` 和 AutoGen `FunctionTool` 提供 SDK-native 工具执行前门禁；`demo/scripts/44_native_agent_sdk_hooks.sh` 生成 `reports/agent-framework-integration.json` 与 `reports/agent-framework-integration.html`。Existing payload adapters remain separate; CrewAI remains payload-only。
+27. MCP 生态证据包覆盖 stdio 与 Streamable HTTP 目标，包含 fetch/browser、database、GitHub issue、filesystem 等类别。
+28. 真实 MCP 证据记录 server/version、tools/list hash、tool schema hash、protected decision、drift 与 trace/provenance completeness。
+29. 外部 alignment provider 支持 HTTP JSON 与 OpenAI-compatible judge，并可输出 fail-closed/fallback/provenance 证据。
+30. 聚合评测 artifact 汇总 replay metrics、威胁模型覆盖、alignment batch、首工具调用与全链路 ablation、MCP 生态证据和类别级 FP/FN 结果。
+31. Memory/RAG recovery 从建议升级为闭环：记录 write/retrieval/decision provenance edge，输出 recovery artifact，并在 Console 提供 quarantine / reviewed 状态操作。
 
 ## 4. 快速运行
 
@@ -116,6 +121,7 @@ python -m unittest discover -s tests -v
 python -m traceguard.cli run-all --scenarios-dir scenarios/fixtures --policy policies/default.yaml
 bash demo/scripts/39_mcp_ecosystem_evidence.sh
 bash demo/scripts/42_real_mcp_eval.sh
+bash demo/scripts/44_native_agent_sdk_hooks.sh
 bash demo/scripts/40_evaluation_summary.sh
 bash demo/scripts/29_memory_recovery_showcase.sh
 ```

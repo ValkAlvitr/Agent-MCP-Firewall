@@ -40,8 +40,15 @@ The current repository contains the first runnable competition prototype:
   HTTP proxy launch through `mcp-http`
 - Policy validation and rule explanation in the local console
 - Structured decision explanations in traces and MCP responses
-- LangChain, AutoGen, and CrewAI pre-tool payload adapters for the Agent Hook
-  runtime
+- LangChain, AutoGen, and CrewAI pre-tool payload adapter through
+  `traceguard/agent_frameworks.py`
+- `AgentFrameworkGuard` plus LangChain/LangGraph and AutoGen SDK-native wrappers
+  in `traceguard/agent_sdk.py`, `traceguard/langchain_hook.py`, and
+  `traceguard/autogen_hook.py`
+- deterministic SDK-native evidence through
+  `demo/scripts/44_native_agent_sdk_hooks.sh`,
+  `reports/agent-framework-integration.json`, and
+  `reports/agent-framework-integration.html`; CrewAI remains payload-only
 - Bundled MCP Compatibility Eval and MCP ecosystem evidence artifacts for
   repeatable local stdio and Streamable HTTP targets
 - Live Third-Party MCP Eval for three pinned filesystem, memory, and fetch
@@ -119,6 +126,15 @@ round should convert those gaps into concrete product and benchmark work.
   explanation, and tracing modules as MCP.
 - `demo/scripts/26_agent_hook_showcase.sh` shows safe allow and blocked
   indirect-injection hook decisions with provenance edges.
+- The existing `agent-framework-hook` remains a separate payload adapter for
+  LangChain, AutoGen, and CrewAI callback-shaped JSON.
+- `AgentFrameworkGuard` is integrated SDK-native with LangChain/LangGraph
+  `ToolNode` sync/async execution and AutoGen `FunctionTool` async execution.
+- `demo/scripts/44_native_agent_sdk_hooks.sh` writes
+  `reports/agent-framework-integration.json` and
+  `reports/agent-framework-integration.html`. CrewAI remains payload-only;
+  CrewAI SDK-native integration and distributed cross-process trace
+  correlation remain future work.
 
 ### Phase C - Supply-Chain and Provenance Depth
 

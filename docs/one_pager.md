@@ -43,6 +43,9 @@ runtime.
 - MCP client config import for Claude Desktop/Cursor style `mcpServers`.
 - Protected MCP client config generation for routing tools through TraceGuard.
 - Agent Hook CLI for pre-tool SDK/runtime interception outside MCP.
+- Separate LangChain, AutoGen, and CrewAI payload adapter through `agent-framework-hook`.
+- `AgentFrameworkGuard` with LangChain/LangGraph and AutoGen SDK-native wrappers; CrewAI remains payload-only.
+- Deterministic native integration demo at `demo/scripts/44_native_agent_sdk_hooks.sh` with `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html` evidence.
 - MCP tool provenance hashes and drift detection on server reprobe.
 - Aggregate evaluation summary at `reports/evaluation-summary.json/html`.
 - Memory/RAG recovery artifact with quarantine/review status workflow.
@@ -116,6 +119,7 @@ bypass categories, with no missing core categories.
 19. Evaluation summary demo: replay, coverage, alignment, ablation, MCP ecosystem, memory/RAG recovery, and category-level FP/FN evidence in one artifact.
 20. Memory/RAG recovery demo: poisoned source attribution, affected decisions, and quarantine/review workflow.
 21. Live third-party MCP matrix: pinned filesystem read/write allow/block, memory read/poison-write allow/block, and public fetch allow with 3/3 provenance-complete evidence.
+22. SDK-native agent framework demo: LangChain/LangGraph `ToolNode` sync/async and AutoGen `FunctionTool` async calls are guarded before delegation, with denied delegate execution counts kept at zero.
 
 ## Competition Fit
 
@@ -130,6 +134,7 @@ bypass categories, with no missing core categories.
 
 ## Next Product Steps
 
+- CrewAI SDK-native integration and distributed cross-process trace correlation; the current CrewAI path remains a payload adapter.
 - Authenticated multi-user console.
 - Credentialed GitHub/database/browser and hosted Streamable HTTP vendor matrix.
 - Enterprise approval workflow and RBAC.

@@ -163,7 +163,28 @@ Contest mapping:
 - MCP-in-the-middle / Agent Hook architecture
 - Runtime security control plane
 
-### Step 5c - Show MCP Tool Provenance
+### Step 5c - Show SDK-Native Agent Framework Enforcement
+
+Command:
+
+```bash
+bash demo/scripts/44_native_agent_sdk_hooks.sh
+```
+
+Explain:
+
+- `AgentFrameworkGuard` applies the shared runtime before real SDK tool delegation.
+- LangChain/LangGraph SDK-native coverage includes sync/async `ToolNode`; AutoGen SDK-native coverage includes async `FunctionTool`.
+- `block` and unresolved `ask_user` calls never execute their delegates.
+- The existing `agent-framework-hook` payload adapter remains separate and includes CrewAI callback normalization; CrewAI remains payload-only.
+- Evidence is written to `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html`.
+
+Contest mapping:
+
+- Agent SDK-native runtime enforcement
+- Deterministic offline integration evidence
+
+### Step 5d - Show MCP Tool Provenance
 
 Command:
 
@@ -492,7 +513,7 @@ Key points:
 - MCP transport covers stdio JSON-RPC and a Streamable HTTP backend adapter; Console inventory can save and probe Streamable HTTP endpoints.
 - Current detection is transparent rule-based, not model-assisted.
 - Current Web Console is local-only and not a full SOC console with auth/RBAC.
-- Multi-agent correlation is represented structurally but not integrated with a real multi-agent framework yet.
+- SDK-native local tool enforcement exists for LangChain/LangGraph `ToolNode` and AutoGen `FunctionTool` through `AgentFrameworkGuard`. CrewAI SDK-native integration and distributed cross-process trace correlation remain future work; CrewAI remains payload-only through the separate payload adapter.
 
 ## 8. Suggested Closing
 

@@ -5,17 +5,32 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWER_DOC_PATHS = (
+PRIMARY_REVIEWER_DOC_PATHS = (
+    "SUBMISSION.md",
     "README.md",
     "HANDOFF_2026-07-14.md",
-    "docs/design.md",
-    "docs/deploy.md",
-    "docs/test_flow.md",
-    "docs/scoring_matrix.md",
-    "docs/submission_archive_manifest.md",
-    "docs/submission_checklist.md",
     "demo/DEMO.md",
 )
+CUMULATIVE_HISTORICAL_DOC_PATHS = ("docs/handoff_record.md",)
+# Dated Superpowers plans/specs record pre-implementation intent and are not
+# current reviewer claims. They remain packaged for engineering traceability.
+HISTORICAL_IMPLEMENTATION_RECORD_PREFIXES = ("docs/superpowers/",)
+
+
+def is_historical_reviewer_record(path: str) -> bool:
+    return path in CUMULATIVE_HISTORICAL_DOC_PATHS or path.startswith(
+        HISTORICAL_IMPLEMENTATION_RECORD_PREFIXES
+    )
+
+
+def current_reviewer_doc_paths() -> tuple[str, ...]:
+    packaged_docs = tuple(
+        str(path.relative_to(ROOT))
+        for path in sorted((ROOT / "docs").rglob("*.md"))
+    )
+    return PRIMARY_REVIEWER_DOC_PATHS + tuple(
+        path for path in packaged_docs if not is_historical_reviewer_record(path)
+    )
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
@@ -46,7 +61,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
     def test_reviewer_docs_distinguish_payload_and_sdk_native_integrations(self):
         reviewer_docs = "\n".join(
             (ROOT / path).read_text()
-            for path in REVIEWER_DOC_PATHS
+            for path in current_reviewer_doc_paths()
         )
         for text in (
             "payload adapter",
@@ -71,10 +86,11 @@ class SubmissionDocumentationTests(unittest.TestCase):
             "SDK-native plugins and distributed cross-process trace stitching remain future",
             "Agent framework adapter current is a pre-tool payload adapter",
             "Agent framework adapter 当前是 pre-tool payload adapter",
+            "not integrated with a real multi-agent framework yet",
             "tested SDK dependency ranges",
             "supported LangChain/LangGraph and AutoGen SDK ranges",
         )
-        for path in REVIEWER_DOC_PATHS:
+        for path in current_reviewer_doc_paths():
             content = (ROOT / path).read_text()
             with self.subTest(path=path):
                 for claim in forbidden_claims:
@@ -92,7 +108,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
         checklist = (ROOT / "docs/submission_checklist.md").read_text()
         demo = (ROOT / "demo/DEMO.md").read_text()
         readme = (ROOT / "README.md").read_text()
-        docs = "\n".join((ROOT / path).read_text() for path in REVIEWER_DOC_PATHS)
+        docs = "\n".join((ROOT / path).read_text() for path in current_reviewer_doc_paths())
         for content in (checklist, demo):
             self.assertIn("demo/scripts/44_native_agent_sdk_hooks.sh", content)
             self.assertIn("reports/agent-framework-integration.json", content)
@@ -102,6 +118,40 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("fresh install", docs)
         self.assertIn("rerun", docs)
         self.assertIn("no lock", docs)
+
+    def test_primary_submission_docs_inventory_native_sdk_integration(self):
+        inventory_docs = (
+            "SUBMISSION.md",
+            "docs/plan.md",
+            "docs/presentation.md",
+            "docs/one_pager.md",
+        )
+        for path in inventory_docs:
+            content = (ROOT / path).read_text()
+            with self.subTest(path=path):
+                for text in (
+                    "AgentFrameworkGuard",
+                    "LangChain/LangGraph",
+                    "AutoGen",
+                    "SDK-native",
+                    "payload adapter",
+                    "CrewAI remains payload-only",
+                    "demo/scripts/44_native_agent_sdk_hooks.sh",
+                    "reports/agent-framework-integration.json",
+                    "reports/agent-framework-integration.html",
+                ):
+                    self.assertIn(text, content)
+
+    def test_only_marked_historical_records_are_excluded_from_current_claim_scan(self):
+        discovered = set(current_reviewer_doc_paths())
+        expected = {
+            *PRIMARY_REVIEWER_DOC_PATHS,
+            *(str(path.relative_to(ROOT)) for path in (ROOT / "docs").rglob("*.md")),
+        }
+        expected_current = {path for path in expected if not is_historical_reviewer_record(path)}
+        self.assertEqual(discovered, expected_current)
+        historical = (ROOT / CUMULATIVE_HISTORICAL_DOC_PATHS[0]).read_text()
+        self.assertIn("累计记录", historical)
 
     def test_native_sdk_docs_record_dependency_and_execution_contracts(self):
         readme = (ROOT / "README.md").read_text()
