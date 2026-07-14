@@ -15,6 +15,9 @@ from unittest.mock import patch
 from traceguard import cli
 from traceguard.agent_sdk_evidence import (
     _canonicalize_trace,
+    _failed_framework_row,
+    _sanitize_error,
+    _validate_denied_delegate_count,
     build_agent_sdk_evidence,
     build_agent_sdk_evidence_async,
 )
@@ -32,10 +35,12 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
                     "type": "decision",
                     "key": "node-1",
                     "payload": {
+                        "call_id": "123e4567-e89b-42d3-a456-426614174000",
                         "policy_sha256": "a" * 64,
                         "related_node": "node-1",
                         "literal_trace": "trace-1",
                         "timestamp": "signed-source-time",
+                        "signed": {"id": "signed-id", "trace_id": "signed-trace", "type": "receipt", "timestamp": 99},
                     },
                 },
                 {"id": "trace-random:1", "trace_id": "trace-1", "type": "policy_provenance", "payload": {}},
@@ -58,6 +63,8 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
         self.assertEqual(canonical["nodes"][0]["payload"]["literal_trace"], "trace-1")
         self.assertEqual(canonical["nodes"][0]["payload"]["policy_sha256"], "a" * 64)
         self.assertEqual(canonical["nodes"][0]["payload"]["timestamp"], "signed-source-time")
+        self.assertEqual(canonical["nodes"][0]["payload"]["call_id"], "123e4567-e89b-42d3-a456-426614174000")
+        self.assertEqual(canonical["nodes"][0]["payload"]["signed"], trace["nodes"][0]["payload"]["signed"])
         self.assertEqual(canonical["edges"][0]["source"], canonical["nodes"][0]["id"])
         self.assertEqual(canonical["edges"][0]["target"], canonical["nodes"][1]["id"])
         self.assertEqual(canonical["edges"][1]["from"], canonical["nodes"][1]["id"])
@@ -66,6 +73,47 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
         distinct = json.loads(json.dumps(trace))
         distinct["nodes"][0]["payload"]["literal_trace"] = "different security evidence"
         self.assertNotEqual(sha256_json(canonical), sha256_json(_canonicalize_trace(distinct)))
+        distinct_uuid = json.loads(json.dumps(trace))
+        distinct_uuid["nodes"][0]["payload"]["call_id"] = "123e4567-e89b-42d3-a456-426614174001"
+        self.assertNotEqual(sha256_json(canonical), sha256_json(_canonicalize_trace(distinct_uuid)))
+
+    def test_error_sanitizer_redacts_headers_assignments_and_queries(self) -> None:
+        examples = [
+            "Authorization: Bearer abc.DEF-123",
+            "password='hunter2' TOKEN=UpperSecret api_key: \"quoted-key\"",
+            "ApiKey: unquoted ACCESS_KEY=AKIA123 secret: value",
+            "https://example.test/run?token=query-secret&safe=value",
+        ]
+        sanitized = "\n".join(_sanitize_error(value) for value in examples)
+        for secret in ("abc.DEF-123", "hunter2", "UpperSecret", "quoted-key", "unquoted", "AKIA123", "value", "query-secret"):
+            self.assertNotIn(secret, sanitized)
+        self.assertIn("Authorization", sanitized)
+
+    def test_failed_row_survives_version_metadata_errors(self) -> None:
+        with patch("traceguard.agent_sdk_evidence._metadata_version", side_effect=RuntimeError("version secret=hidden")):
+            row = _failed_framework_row("langchain", ImportError("missing SDK"))
+        self.assertEqual(row["status"], "failed")
+        self.assertTrue(all(value.startswith("unavailable:RuntimeError") for value in row["package_versions"].values()))
+
+    def test_denied_delegate_counter_forces_failed_modes(self) -> None:
+        outcomes, reason = _validate_denied_delegate_count({"sync": "passed", "async": "passed"}, 1, "block")
+        self.assertEqual(outcomes, {"sync": "failed", "async": "failed"})
+        self.assertIn("executed 1", reason)
+
+    def test_sdk_import_failure_writes_both_failed_rows(self) -> None:
+        real_import = __import__
+
+        def fail_sdk_import(name: str, *args: object, **kwargs: object):
+            if name.startswith(("langchain_core", "langgraph", "autogen_core")):
+                raise ImportError(f"unavailable SDK: {name}")
+            return real_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("builtins.__import__", side_effect=fail_sdk_import):
+            out = Path(tmp) / "failed.json"
+            html = Path(tmp) / "failed.html"
+            report = build_agent_sdk_evidence(out_path=str(out), html_out_path=str(html))
+        self.assertEqual(report["summary"]["failed_count"], 2)
+        self.assertTrue(all(row["error"]["type"] == "ImportError" for row in report["frameworks"]))
 
     def test_builder_runs_native_sdks_and_writes_json_and_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -261,6 +309,13 @@ class AgentSDKEvidenceCLITests(unittest.TestCase):
             html = html_path.read_text(encoding="utf-8")
             self.assertNotIn(secret, html)
             self.assertNotIn(str(Path.cwd()), html)
+
+    def test_success_html_has_empty_error_cells(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = Path(tmp) / "success.html"
+            build_agent_sdk_evidence(html_out_path=str(html_path))
+            html = html_path.read_text(encoding="utf-8")
+        self.assertNotIn("<td>: : </td>", html)
 
     def test_missing_policy_cli_writes_failed_reports_without_traceback(self) -> None:
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:

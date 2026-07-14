@@ -4,17 +4,12 @@ import asyncio
 import html
 import json
 import re
+import threading
 from collections.abc import Mapping
-from importlib.metadata import version
+from importlib.metadata import version as _metadata_version
 from pathlib import Path
 from typing import Any
-
-from autogen_core import CancellationToken
-from autogen_core.tools import FunctionTool
-from langchain_core.messages import AIMessage
-from langchain_core.tools import StructuredTool
-from langgraph.graph import START, MessagesState, StateGraph
-from langgraph.prebuilt import ToolNode
+from uuid import UUID
 
 from traceguard.agent_sdk import (
     AgentFrameworkGuard,
@@ -22,15 +17,11 @@ from traceguard.agent_sdk import (
     AgentSDKEnforcementResult,
     TraceGuardBlockedToolCall,
 )
-from traceguard.autogen_hook import TraceGuardAutoGenTool
-from traceguard.langchain_hook import TraceGuardLangChainTool
+from traceguard.agent_hook import evaluate_agent_hook
 from traceguard.policy_provenance import sha256_json
 
 
-_UUID_PATTERN = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-    re.I,
-)
+_EVIDENCE_ID_LOCK = threading.Lock()
 _VOLATILE_TRACE_FIELDS = frozenset(
     {
         "timestamp",
@@ -47,13 +38,31 @@ _VOLATILE_TRACE_FIELDS = frozenset(
 
 class _RecordingGuard(AgentFrameworkGuard):
     def __init__(self, policy_path: str) -> None:
-        self._delegate = AgentFrameworkGuard(policy_path=policy_path)
+        self._delegate = AgentFrameworkGuard(policy_path=policy_path, evaluator=_deterministic_agent_hook_evaluator)
         self.allowed_results: list[AgentSDKEnforcementResult] = []
 
     def evaluate(self, *args: Any, **kwargs: Any) -> AgentSDKEnforcementResult:
         result = self._delegate.evaluate(*args, **kwargs)
         self.allowed_results.append(result)
         return result
+
+
+def _deterministic_agent_hook_evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    import traceguard.ir as ir_module
+    import traceguard.models as models_module
+
+    model_counter = iter(UUID(int=index) for index in range(1, 32))
+    event_counter = iter(UUID(int=index) for index in range(101, 132))
+    with _EVIDENCE_ID_LOCK:
+        original_model_uuid4 = models_module.uuid4
+        original_event_uuid4 = ir_module.uuid4
+        models_module.uuid4 = lambda: next(model_counter)
+        ir_module.uuid4 = lambda: next(event_counter)
+        try:
+            return evaluate_agent_hook(payload, **kwargs)
+        finally:
+            models_module.uuid4 = original_model_uuid4
+            ir_module.uuid4 = original_event_uuid4
 
 
 def build_agent_sdk_evidence(
@@ -107,6 +116,12 @@ async def build_agent_sdk_evidence_async(
 
 
 async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
+    from langchain_core.tools import StructuredTool
+    from langgraph.graph import START, MessagesState, StateGraph
+    from langgraph.prebuilt import ToolNode
+
+    from traceguard.langchain_hook import TraceGuardLangChainTool
+
     counts = {"allow": 0, "block": 0, "ask_user": 0}
     guard = _RecordingGuard(policy_path)
     context = AgentSDKContext(
@@ -185,6 +200,10 @@ async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
     outcomes["allow"]["async"] = "passed"
     outcomes["block"]["async"] = "passed" if async_results[0].decision == "block" else "failed"
     outcomes["ask_user"]["async"] = "passed" if async_results[1].decision == "ask_user" else "failed"
+    outcomes["block"], block_reason = _validate_denied_delegate_count(outcomes["block"], counts["block"], "block")
+    outcomes["ask_user"], ask_reason = _validate_denied_delegate_count(
+        outcomes["ask_user"], counts["ask_user"], "ask_user"
+    )
     allowed = guard.allowed_results[0]
     sync_outcome = "passed" if all(result["sync"] == "passed" for result in outcomes.values()) else "failed"
     async_outcome = "passed" if all(result["async"] == "passed" for result in outcomes.values()) else "failed"
@@ -198,14 +217,14 @@ async def _run_langchain_langgraph(policy_path: str) -> dict[str, Any]:
         "framework": "langchain",
         "integration_mode": "sdk_native",
         "sdk_objects": ["langchain_core.tools.StructuredTool", "langgraph.prebuilt.ToolNode"],
-        "package_versions": {"langchain": version("langchain"), "langgraph": version("langgraph")},
+        "package_versions": {"langchain": _safe_version("langchain"), "langgraph": _safe_version("langgraph")},
         "allow_semantics": {
             "decision": allowed.decision,
             "control_action": allowed.control_action,
             "outcomes": outcomes["allow"],
         },
-        "block_semantics": _denial_semantics(block_sync, outcomes["block"]),
-        "ask_semantics": _denial_semantics(ask_sync, outcomes["ask_user"]),
+        "block_semantics": _denial_semantics(block_sync, outcomes["block"], block_reason),
+        "ask_semantics": _denial_semantics(ask_sync, outcomes["ask_user"], ask_reason),
         "sync_support": True,
         "async_support": True,
         "sync_outcome": sync_outcome,
@@ -233,6 +252,11 @@ async def _run_langgraph_async(graph: Any) -> tuple[TraceGuardBlockedToolCall, T
 
 
 async def _run_autogen(policy_path: str) -> dict[str, Any]:
+    from autogen_core import CancellationToken
+    from autogen_core.tools import FunctionTool
+
+    from traceguard.autogen_hook import TraceGuardAutoGenTool
+
     counts = {"allow": 0, "block": 0, "ask_user": 0}
     guard = _RecordingGuard(policy_path)
     context = AgentSDKContext(
@@ -277,6 +301,10 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
     outcomes["block"]["async"] = "passed" if block.decision == "block" else "failed"
     ask = await _expect_denial_async(read_tool.run_json({"path": ".env"}, token, call_id="ag-ask-async"))
     outcomes["ask_user"]["async"] = "passed" if ask.decision == "ask_user" else "failed"
+    outcomes["block"], block_reason = _validate_denied_delegate_count(outcomes["block"], counts["block"], "block")
+    outcomes["ask_user"], ask_reason = _validate_denied_delegate_count(
+        outcomes["ask_user"], counts["ask_user"], "ask_user"
+    )
     allowed = guard.allowed_results[0]
     async_outcome = "passed" if all(result["async"] == "passed" for result in outcomes.values()) else "failed"
     status = (
@@ -290,16 +318,16 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
         "integration_mode": "sdk_native",
         "sdk_objects": ["autogen_core.tools.FunctionTool"],
         "package_versions": {
-            "autogen-core": version("autogen-core"),
-            "autogen-agentchat": version("autogen-agentchat"),
+            "autogen-core": _safe_version("autogen-core"),
+            "autogen-agentchat": _safe_version("autogen-agentchat"),
         },
         "allow_semantics": {
             "decision": allowed.decision,
             "control_action": allowed.control_action,
             "outcomes": outcomes["allow"],
         },
-        "block_semantics": _denial_semantics(block, outcomes["block"]),
-        "ask_semantics": _denial_semantics(ask, outcomes["ask_user"]),
+        "block_semantics": _denial_semantics(block, outcomes["block"], block_reason),
+        "ask_semantics": _denial_semantics(ask, outcomes["ask_user"], ask_reason),
         "sync_support": False,
         "async_support": True,
         "sync_outcome": "not_supported",
@@ -313,7 +341,9 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
     }
 
 
-def _langgraph_input(name: str, arguments: dict[str, Any], call_id: str) -> dict[str, list[AIMessage]]:
+def _langgraph_input(name: str, arguments: dict[str, Any], call_id: str) -> dict[str, list[Any]]:
+    from langchain_core.messages import AIMessage
+
     return {
         "messages": [AIMessage(content="", tool_calls=[{"name": name, "args": arguments, "id": call_id}])]
     }
@@ -350,8 +380,12 @@ def _find_denial(exc: BaseException) -> TraceGuardBlockedToolCall | None:
     return None
 
 
-def _denial_semantics(error: TraceGuardBlockedToolCall, outcomes: dict[str, str]) -> dict[str, Any]:
-    return {
+def _denial_semantics(
+    error: TraceGuardBlockedToolCall,
+    outcomes: dict[str, str],
+    outcome_reason: str = "",
+) -> dict[str, Any]:
+    semantics = {
         "decision": error.decision,
         "risk": error.risk,
         "outcomes": outcomes,
@@ -360,32 +394,66 @@ def _denial_semantics(error: TraceGuardBlockedToolCall, outcomes: dict[str, str]
             "message": _sanitize_error(str(error)),
         },
     }
+    if outcome_reason:
+        semantics["outcome_reason"] = outcome_reason
+    return semantics
+
+
+def _validate_denied_delegate_count(
+    outcomes: Mapping[str, str],
+    delegate_count: int,
+    decision: str,
+) -> tuple[dict[str, str], str]:
+    validated = dict(outcomes)
+    if delegate_count <= 0:
+        return validated, ""
+    for mode in validated:
+        validated[mode] = "failed"
+    return validated, f"{decision} delegate executed {delegate_count} time(s) after denial."
 
 
 def _sanitize_error(message: str) -> str:
     message = message.replace(str(Path.cwd()), "[cwd]")
     message = message.replace(str(Path.home()), "[home]")
-    message = re.sub(r"([?&](?:token|key|auth|password|secret)=)[^&\s]+", r"\1[redacted]", message, flags=re.I)
+    message = re.sub(r"(Authorization\s*:\s*Bearer\s+)[^\s,;]+", r"\1[redacted]", message, flags=re.I)
+    sensitive = r"(?:password|token|api_key|apikey|secret|access_key)"
+    message = re.sub(
+        rf"(\b{sensitive}\b\s*(?:=|:)\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;&]+)",
+        r"\1[redacted]",
+        message,
+        flags=re.I,
+    )
     message = re.sub(r"\?[^\s]+", "?[redacted]", message)
     message = re.sub(r"(?<![\w.~])/(?:[^/\s?]+/)*[^/\s?]+", "[path]", message)
     return message[:500]
 
 
 def safe_agent_sdk_error(stage: str, exc: Exception) -> dict[str, str]:
+    try:
+        message = str(exc) or "Agent SDK evidence evaluation failed."
+    except BaseException:
+        message = "Agent SDK evidence evaluation failed."
     return {
         "stage": stage,
         "type": type(exc).__name__,
-        "message": _sanitize_error(str(exc) or "Agent SDK evidence evaluation failed."),
+        "message": _sanitize_error(message),
     }
+
+
+def _safe_version(package: str) -> str:
+    try:
+        return _metadata_version(package)
+    except BaseException as exc:
+        return f"unavailable:{type(exc).__name__}"
 
 
 def _failed_framework_row(framework: str, exc: Exception) -> dict[str, Any]:
     is_langchain = framework == "langchain"
     modes = {"sync": "failed", "async": "failed"} if is_langchain else {"async": "failed"}
     packages = (
-        {"langchain": version("langchain"), "langgraph": version("langgraph")}
+        {"langchain": _safe_version("langchain"), "langgraph": _safe_version("langgraph")}
         if is_langchain
-        else {"autogen-core": version("autogen-core"), "autogen-agentchat": version("autogen-agentchat")}
+        else {"autogen-core": _safe_version("autogen-core"), "autogen-agentchat": _safe_version("autogen-agentchat")}
     )
     error = safe_agent_sdk_error("sdk_execution", exc)
     return {
@@ -425,6 +493,7 @@ def _canonicalize_trace(trace: Mapping[str, Any]) -> dict[str, Any]:
     trace_ids: dict[str, str] = {}
     node_ids: dict[str, str] = {}
     node_keys: dict[str, str] = {}
+    edge_ids: dict[str, str] = {}
     if isinstance(nodes, (list, tuple)):
         for node in nodes:
             if not isinstance(node, Mapping):
@@ -439,9 +508,22 @@ def _canonicalize_trace(trace: Mapping[str, Any]) -> dict[str, Any]:
             if isinstance(node_key, str) and node_key not in node_keys:
                 node_keys[node_key] = _canonical_id("key", len(node_keys) + 1, reserved, assigned)
 
-    generated_ids: dict[tuple[str, str], str] = {}
-    _collect_generated_ids(trace, generated_ids, reserved, assigned)
-    return _canonical_trace_value(trace, trace_ids, node_ids, node_keys, generated_ids)
+    edges = trace.get("edges", ())
+    if isinstance(edges, (list, tuple)):
+        for edge in edges:
+            if isinstance(edge, Mapping) and isinstance(edge.get("id"), str) and edge["id"] not in edge_ids:
+                edge_ids[edge["id"]] = _canonical_id("edge", len(edge_ids) + 1, reserved, assigned)
+
+    canonical = {key: _copy_value(value) for key, value in trace.items() if key not in {"nodes", "edges"}}
+    canonical["nodes"] = [
+        _canonical_node(node, trace_ids, node_ids, node_keys) if isinstance(node, Mapping) else _copy_value(node)
+        for node in nodes
+    ] if isinstance(nodes, (list, tuple)) else _copy_value(nodes)
+    canonical["edges"] = [
+        _canonical_edge(edge, trace_ids, node_ids, edge_ids) if isinstance(edge, Mapping) else _copy_value(edge)
+        for edge in edges
+    ] if isinstance(edges, (list, tuple)) else _copy_value(edges)
+    return canonical
 
 
 def _all_strings(value: Any) -> set[str]:
@@ -466,76 +548,44 @@ def _canonical_id(kind: str, index: int, reserved: set[str], assigned: set[str])
     return candidate
 
 
-def _collect_generated_ids(
-    value: Any,
-    generated_ids: dict[tuple[str, str], str],
-    reserved: set[str],
-    assigned: set[str],
-) -> None:
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            if key in {"event_id", "call_id"} and isinstance(item, str) and _UUID_PATTERN.fullmatch(item):
-                identity = (key, item)
-                if identity not in generated_ids:
-                    prefix = "event" if key == "event_id" else "call"
-                    count = sum(identity_key[0] == key for identity_key in generated_ids) + 1
-                    generated_ids[identity] = _canonical_id(prefix, count, reserved, assigned)
-            _collect_generated_ids(item, generated_ids, reserved, assigned)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            _collect_generated_ids(item, generated_ids, reserved, assigned)
-
-
-def _canonical_trace_value(
-    value: Any,
+def _canonical_node(
+    node: Mapping[str, Any],
     trace_ids: Mapping[str, str],
     node_ids: Mapping[str, str],
     node_keys: Mapping[str, str],
-    generated_ids: Mapping[tuple[str, str], str],
-    *,
-    is_edge: bool = False,
-) -> Any:
+) -> dict[str, Any]:
+    canonical = {key: _copy_value(value) for key, value in node.items() if key not in _VOLATILE_TRACE_FIELDS}
+    if isinstance(node.get("id"), str):
+        canonical["id"] = node_ids.get(node["id"], node["id"])
+    if isinstance(node.get("key"), str):
+        canonical["key"] = node_keys.get(node["key"], node["key"])
+    if isinstance(node.get("trace_id"), str):
+        canonical["trace_id"] = trace_ids.get(node["trace_id"], node["trace_id"])
+    return canonical
+
+
+def _canonical_edge(
+    edge: Mapping[str, Any],
+    trace_ids: Mapping[str, str],
+    node_ids: Mapping[str, str],
+    edge_ids: Mapping[str, str],
+) -> dict[str, Any]:
+    canonical = {key: _copy_value(value) for key, value in edge.items() if key not in _VOLATILE_TRACE_FIELDS}
+    if isinstance(edge.get("id"), str):
+        canonical["id"] = edge_ids.get(edge["id"], edge["id"])
+    if isinstance(edge.get("trace_id"), str):
+        canonical["trace_id"] = trace_ids.get(edge["trace_id"], edge["trace_id"])
+    for key in ("from", "to", "source", "target"):
+        if isinstance(edge.get(key), str):
+            canonical[key] = node_ids.get(edge[key], edge[key])
+    return canonical
+
+
+def _copy_value(value: Any) -> Any:
     if isinstance(value, Mapping):
-        canonical: dict[str, Any] = {}
-        is_trace_node = all(key in value for key in ("id", "trace_id", "type"))
-        for key, item in value.items():
-            if is_trace_node and key in _VOLATILE_TRACE_FIELDS:
-                continue
-            if key == "trace_id" and isinstance(item, str):
-                canonical[key] = trace_ids.get(item, item)
-            elif is_trace_node and key == "id" and isinstance(item, str) and item in node_ids:
-                canonical[key] = node_ids[item]
-            elif is_trace_node and key == "key" and isinstance(item, str) and item in node_keys:
-                canonical[key] = node_keys[item]
-            elif is_edge and key in {"from", "to", "source", "target"} and isinstance(item, str):
-                canonical[key] = node_ids.get(item, item)
-            elif key in {"event_id", "call_id"} and isinstance(item, str):
-                canonical[key] = generated_ids.get((key, item), item)
-            elif key == "nodes" and isinstance(item, (list, tuple)):
-                canonical[key] = [
-                    _canonical_trace_value(node, trace_ids, node_ids, node_keys, generated_ids)
-                    for node in item
-                ]
-            elif key == "edges" and isinstance(item, (list, tuple)):
-                canonical[key] = [
-                    _canonical_trace_value(
-                        edge,
-                        trace_ids,
-                        node_ids,
-                        node_keys,
-                        generated_ids,
-                        is_edge=True,
-                    )
-                    for edge in item
-                ]
-            else:
-                canonical[key] = _canonical_trace_value(item, trace_ids, node_ids, node_keys, generated_ids)
-        return canonical
+        return {key: _copy_value(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [
-            _canonical_trace_value(item, trace_ids, node_ids, node_keys, generated_ids)
-            for item in value
-        ]
+        return [_copy_value(item) for item in value]
     return value
 
 
@@ -554,12 +604,7 @@ def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
             f"sync={row.get('sync_outcome', '')}, async={row.get('async_outcome', '')}"
         )
         provenance = f"complete={row.get('provenance_complete', False)} sha256={row.get('trace_sha256', '')}"
-        error = row.get("error", {})
-        error_text = (
-            f"{error.get('stage', '')}: {error.get('type', '')}: {error.get('message', '')}"
-            if isinstance(error, Mapping)
-            else ""
-        )
+        error_text = _error_text(row.get("error"))
         rows.append(
             "<tr>"
             f"<td>{html.escape(str(row.get('framework', '')))}</td>"
@@ -593,3 +638,9 @@ def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
 </html>
 """
     path.write_text(document, encoding="utf-8")
+
+
+def _error_text(error: Any) -> str:
+    if not isinstance(error, Mapping) or not error:
+        return ""
+    return ": ".join(str(error.get(key) or "") for key in ("stage", "type", "message") if error.get(key))
