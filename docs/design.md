@@ -349,4 +349,4 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
 - Detection is transparent rule-based rather than model-assisted.
 - The HTML report is a local static report; the Web Console is local-only and not a multi-user SOC UI.
 - Policy profile editing, diff, and rollback are implemented locally; enterprise approval workflow and RBAC are future work.
-- Multi-agent correlation is represented in data structures and exercised through LangChain, AutoGen, and CrewAI pre-tool payload adapters. SDK-native plugins and distributed cross-process trace stitching remain future integration work.
+- The `agent-framework-hook` path remains a LangChain, AutoGen, and CrewAI pre-tool payload adapter. LangChain/LangGraph and AutoGen SDK-native wrappers are complete; CrewAI SDK-native wrapping and distributed cross-process trace stitching remain future integration work.

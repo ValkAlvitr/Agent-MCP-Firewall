@@ -383,7 +383,7 @@ Expected:
 - Covers both `streamable_http` and `stdio` transports.
 - Writes `reports/mcp-ecosystem-evidence.json` with tool provenance hashes, TraceGuard decisions, and trace integrity.
 
-## 31. Agent Framework Hook Adapters
+## 31. Agent Framework Payload Adapters
 
 ```bash
 bash demo/scripts/41_agent_framework_hooks.sh
@@ -391,11 +391,26 @@ bash demo/scripts/41_agent_framework_hooks.sh
 
 Expected:
 
+- Exercises the `agent-framework-hook` payload adapter rather than SDK tool wrappers.
 - Normalizes LangChain, AutoGen, and CrewAI pre-tool payloads into the shared Agent Hook runtime.
 - Allows a safe LangChain local read.
 - Blocks AutoGen indirect exfiltration and CrewAI dangerous command execution.
 
-## 32. Bundled MCP Compatibility Eval
+## 32. SDK-Native Agent Framework Hooks
+
+```bash
+bash demo/scripts/44_native_agent_sdk_hooks.sh
+```
+
+Expected:
+
+- Runs deterministic offline LangChain/LangGraph and AutoGen SDK-native wrappers.
+- Covers sync/async LangGraph `ToolNode` and async AutoGen `FunctionTool` execution.
+- Confirms denied delegates execute zero times.
+- Writes `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html`.
+- Keeps CrewAI in the payload adapter path; CrewAI SDK-native support is not claimed.
+
+## 33. Bundled MCP Compatibility Eval
 
 ```bash
 bash demo/scripts/42_real_mcp_eval.sh
@@ -407,7 +422,7 @@ Expected:
 - Shows server name/version, tools/list hash, tool schema hashes, protected decision, drift result, and provenance completeness.
 - Uses local `mock-*` targets by default; live third-party servers require separate optional runs.
 
-## 33. Aggregate Evaluation Summary
+## 34. Aggregate Evaluation Summary
 
 ```bash
 bash demo/scripts/40_evaluation_summary.sh
@@ -419,7 +434,7 @@ Expected:
 - Writes `reports/evaluation-summary.json` and `reports/evaluation-summary.html`.
 - Shows fixture-derived threat model counts, first-tool and full-chain ablation degradation by disabled layer, and memory/RAG recovery provenance.
 
-## 34. Submission Archive Audit
+## 35. Submission Archive Audit
 
 ```bash
 bash package_submission.sh

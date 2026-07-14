@@ -83,3 +83,9 @@ completeness. `blocked_delegate_execution_count` and
 `ask_delegate_execution_count` demonstrate zero denied delegate executions.
 The existing `agent-framework-hook` remains a payload adapter, including for
 CrewAI; CrewAI remains payload-only.
+
+The evidence records exact resolved versions: `langchain 1.3.13`, `langgraph
+1.2.9`, `autogen-core 0.7.5`, and `autogen-agentchat 0.7.5`. The dependency
+bounds in `pyproject.toml` are compatibility declarations, not a lock or a
+claim that every allowed version was tested. A fresh install can resolve newer
+patches and must rerun the native evidence command and full tests.

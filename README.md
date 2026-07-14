@@ -162,7 +162,8 @@ without wrapping SDK tool objects. The SDK-native integration instead wraps
 LangChain/LangGraph and AutoGen tools in process. CrewAI remains payload-only;
 this project does not claim a CrewAI SDK-native wrapper.
 
-The default install includes the tested SDK dependency ranges:
+`pyproject.toml` declares these bounded compatibility ranges for dependency
+resolution; the full ranges are not claimed as tested:
 
 ```text
 langchain>=1.3.13,<1.4
@@ -170,6 +171,12 @@ langgraph>=1.2.9,<1.3
 autogen-core>=0.7.5,<0.8
 autogen-agentchat>=0.7.5,<0.8
 ```
+
+Canonical evidence was verified on the exact resolved versions `langchain
+1.3.13`, `langgraph 1.2.9`, `autogen-core 0.7.5`, and `autogen-agentchat
+0.7.5`. There is no lock-file claim: a fresh install can resolve newer patch
+versions within the bounds and must rerun `agent-sdk-eval` and the full test
+suite before its result is treated as verified.
 
 Wrap LangChain tools before supplying them to an agent or
 `langgraph.prebuilt.ToolNode`; the same wrapper supports sync and async calls:

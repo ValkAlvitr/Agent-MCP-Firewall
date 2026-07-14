@@ -194,6 +194,11 @@ Verified dependency versions recorded in the checked-in evidence:
 - `autogen-core 0.7.5`
 - `autogen-agentchat 0.7.5`
 
+The bounds in `pyproject.toml` are compatibility declarations, not evidence
+that every version in each range was tested, and there is no lock-file claim.
+A fresh install may select newer patches within those bounds; rerun this native
+evidence matrix and the full test suite for that resolved environment.
+
 Expected result:
 
 - `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html` are written.

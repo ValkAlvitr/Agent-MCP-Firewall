@@ -105,8 +105,12 @@ python -m traceguard.cli agent-sdk-eval \
   --html-out reports/agent-framework-integration.html
 ```
 
-The default project dependencies install the supported LangChain/LangGraph and
-AutoGen SDK ranges. CrewAI remains payload-only and has no SDK-native wrapper.
+`pyproject.toml` declares bounded dependency compatibility ranges, not a lock
+or proof that every permitted version was tested. Canonical evidence was
+verified on `langchain 1.3.13`, `langgraph 1.2.9`, `autogen-core 0.7.5`, and
+`autogen-agentchat 0.7.5`. A fresh install can resolve newer patch versions;
+rerun the native evidence command and full test suite after installation.
+CrewAI remains payload-only and has no SDK-native wrapper.
 
 ## 4. Run Audit Storage and Web Console
 

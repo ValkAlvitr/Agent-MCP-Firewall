@@ -16,6 +16,7 @@ Use this checklist before packaging or submitting the project.
 | Demo scripts | `demo/scripts/*.sh`, `demo/run_all_demos.sh` | Present |
 | MCP ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` | Present |
 | Live third-party MCP evidence | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, 3/3 passed |
+| SDK-native agent framework evidence | `demo/scripts/44_native_agent_sdk_hooks.sh`, `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` | Present |
 | Packaging script | `package_submission.sh` | Present |
 | Optional real MCP smoke tests | `demo/optional/real_filesystem_mcp_smoke.sh`, `demo/optional/real_memory_mcp_smoke.sh` | Present |
 | Presentation guide | `docs/presentation.md` | Present |
@@ -109,6 +110,7 @@ bash demo/scripts/39_mcp_ecosystem_evidence.sh
 bash demo/scripts/41_agent_framework_hooks.sh
 bash demo/scripts/42_real_mcp_eval.sh
 bash demo/scripts/40_evaluation_summary.sh
+bash demo/scripts/44_native_agent_sdk_hooks.sh
 ```
 
 Run the separate networked live matrix when npm/PyPI access is available:
@@ -162,6 +164,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
+| SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery evidence | `reports/memory-recovery.json` |
 | Threat model | `docs/threat_model.md` |
@@ -176,7 +179,8 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | MCP config import/protection/install/restore | `traceguard/mcp_config.py` |
 | Runtime code | `traceguard/runtime.py`, `traceguard/policies.py`, `traceguard/taint.py`, `traceguard/alignment.py`, `traceguard/dsl_policy.py` |
 | Agent Hook entry | `traceguard/agent_hook.py` |
-| Agent framework adapters | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
+| Agent framework payload adapter | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
+| SDK-native LangChain/LangGraph and AutoGen wrappers | `traceguard/agent_sdk.py`, `traceguard/langchain_hook.py`, `traceguard/autogen_hook.py`, `demo/scripts/44_native_agent_sdk_hooks.sh` |
 | Provenance and coverage | `traceguard/tracing.py`, `traceguard/attack_paths.py`, `traceguard/scenario_coverage.py` |
 | Tool alias mapping | `traceguard/tooling.py` |
 | Audit store and console | `traceguard/store.py`, `traceguard/server.py` |
@@ -216,8 +220,14 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 29. Run `bash demo/scripts/39_mcp_ecosystem_evidence.sh`.
 30. Run `bash demo/scripts/41_agent_framework_hooks.sh`.
 31. Run `bash demo/scripts/42_real_mcp_eval.sh`.
-32. Run `bash demo/scripts/40_evaluation_summary.sh`.
-33. Open `docs/scoring_matrix.md`.
+32. Run `bash demo/scripts/44_native_agent_sdk_hooks.sh`.
+33. Run `bash demo/scripts/40_evaluation_summary.sh`.
+34. Open `docs/scoring_matrix.md`.
+
+Script 41 demonstrates the `agent-framework-hook` payload adapter, including
+CrewAI payload normalization. Script 44 executes SDK-native LangChain/LangGraph
+and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
+`.html`; CrewAI SDK-native support is not claimed.
 
 ## 5. Packaging Notes
 
