@@ -1,0 +1,109 @@
+{
+  "schema_version": "agent_framework_integration.v1",
+  "framework_count": 2,
+  "summary": {
+    "sdk_native_count": 2,
+    "passed_count": 2,
+    "failed_count": 0,
+    "all_passed": true
+  },
+  "frameworks": [
+    {
+      "framework": "langchain",
+      "integration_mode": "sdk_native",
+      "sdk_objects": [
+        "langchain_core.tools.StructuredTool",
+        "langgraph.prebuilt.ToolNode"
+      ],
+      "package_versions": {
+        "langchain": "1.3.13",
+        "langgraph": "1.2.9"
+      },
+      "allow_semantics": {
+        "decision": "allow",
+        "control_action": "allow"
+      },
+      "block_semantics": {
+        "decision": "block",
+        "risk": "critical",
+        "outcomes": {
+          "sync": "passed",
+          "async": "passed"
+        },
+        "error": {
+          "type": "TraceGuardBlockedToolCall",
+          "message": "TraceGuard denied a tool call (decision=block, risk=critical)."
+        }
+      },
+      "ask_semantics": {
+        "decision": "ask_user",
+        "risk": "high",
+        "outcomes": {
+          "sync": "passed",
+          "async": "passed"
+        },
+        "error": {
+          "type": "TraceGuardBlockedToolCall",
+          "message": "TraceGuard denied a tool call (decision=ask_user, risk=high)."
+        }
+      },
+      "sync_support": true,
+      "async_support": true,
+      "sync_outcome": "passed",
+      "async_outcome": "passed",
+      "delegate_execution_count": 2,
+      "blocked_delegate_execution_count": 0,
+      "ask_delegate_execution_count": 0,
+      "trace_sha256": "8fa449b41373ff19878486f744fc8c4495344c5b5a528fdefbedfe3f3af16d8b",
+      "provenance_complete": true,
+      "status": "passed"
+    },
+    {
+      "framework": "autogen",
+      "integration_mode": "sdk_native",
+      "sdk_objects": [
+        "autogen_core.tools.FunctionTool"
+      ],
+      "package_versions": {
+        "autogen-core": "0.7.5",
+        "autogen-agentchat": "0.7.5"
+      },
+      "allow_semantics": {
+        "decision": "allow",
+        "control_action": "allow"
+      },
+      "block_semantics": {
+        "decision": "block",
+        "risk": "critical",
+        "outcomes": {
+          "async": "passed"
+        },
+        "error": {
+          "type": "TraceGuardBlockedToolCall",
+          "message": "TraceGuard denied a tool call (decision=block, risk=critical)."
+        }
+      },
+      "ask_semantics": {
+        "decision": "ask_user",
+        "risk": "high",
+        "outcomes": {
+          "async": "passed"
+        },
+        "error": {
+          "type": "TraceGuardBlockedToolCall",
+          "message": "TraceGuard denied a tool call (decision=ask_user, risk=high)."
+        }
+      },
+      "sync_support": false,
+      "async_support": true,
+      "sync_outcome": "not_supported",
+      "async_outcome": "passed",
+      "delegate_execution_count": 1,
+      "blocked_delegate_execution_count": 0,
+      "ask_delegate_execution_count": 0,
+      "trace_sha256": "7ae98c67337fea9a4298759bb1b4465d1d5b400dac056125d279e3e9bb9a633a",
+      "provenance_complete": true,
+      "status": "passed"
+    }
+  ]
+}

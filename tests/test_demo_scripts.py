@@ -65,6 +65,7 @@ class DemoScriptTests(unittest.TestCase):
             Path("demo/scripts/41_agent_framework_hooks.sh"),
             Path("demo/scripts/42_real_mcp_eval.sh"),
             Path("demo/scripts/43_live_third_party_mcp_eval.sh"),
+            Path("demo/scripts/44_native_agent_sdk_hooks.sh"),
             Path("demo/optional/real_filesystem_mcp_smoke.sh"),
             Path("demo/optional/real_memory_mcp_smoke.sh"),
             Path("demo/run_all_demos.sh"),

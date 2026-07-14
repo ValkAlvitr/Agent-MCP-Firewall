@@ -9,6 +9,7 @@ from time import perf_counter
 
 from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
 from traceguard.agent_frameworks import SUPPORTED_FRAMEWORKS, evaluate_agent_framework_hook
+from traceguard.agent_sdk_evidence import build_agent_sdk_evidence
 from traceguard.alignment import (
     DEFAULT_ALIGNMENT_PROVIDER,
     alignment_provider_from_env,
@@ -126,6 +127,23 @@ def main() -> None:
     framework_hook_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
     framework_hook_parser.add_argument("--trace-out", default="", help="Optional path to write trace DAG JSON")
     framework_hook_parser.set_defaults(func=_agent_framework_hook)
+
+    agent_sdk_parser = subparsers.add_parser(
+        "agent-sdk-eval",
+        help="Run offline SDK-native LangChain/LangGraph and AutoGen integration evidence",
+    )
+    agent_sdk_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    agent_sdk_parser.add_argument(
+        "--out",
+        default="reports/agent-framework-integration.json",
+        help="Path to write SDK-native integration JSON",
+    )
+    agent_sdk_parser.add_argument(
+        "--html-out",
+        default="reports/agent-framework-integration.html",
+        help="Path to write SDK-native integration HTML",
+    )
+    agent_sdk_parser.set_defaults(func=_agent_sdk_eval)
 
     alignment_check_parser = subparsers.add_parser(
         "alignment-check",
@@ -558,6 +576,19 @@ def _agent_framework_hook(args: argparse.Namespace) -> None:
     if args.trace_out:
         recorder.write_json(Path(args.trace_out))
     print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _agent_sdk_eval(args: argparse.Namespace) -> None:
+    report = build_agent_sdk_evidence(
+        policy_path=args.policy,
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"agent SDK integration evidence written: {args.out}", file=sys.stderr)
+    print(f"agent SDK integration evidence html written: {args.html_out}", file=sys.stderr)
+    if not report.get("summary", {}).get("all_passed"):
+        raise SystemExit(2)
 
 
 def _alignment_check(args: argparse.Namespace) -> None:
