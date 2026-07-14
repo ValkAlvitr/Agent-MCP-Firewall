@@ -64,7 +64,7 @@ class TraceGuardLangChainTool(BaseTool):
             return args, kwargs
         all_args = list(args) + list(kwargs.values())
         if len(all_args) != 1:
-            raise ToolException(f"Too many arguments to single-input tool {self.name}. Args: {all_args}")
+            raise self._tool_arity_error(all_args)
         return tuple(all_args), {}
 
     def _parse_input(
@@ -72,10 +72,19 @@ class TraceGuardLangChainTool(BaseTool):
         tool_input: str | dict[str, Any],
         tool_call_id: str | None,
     ) -> str | dict[str, Any]:
-        parsed = super()._parse_input(tool_input, tool_call_id)
-        if isinstance(self.delegate, Tool) and isinstance(tool_input, dict) and isinstance(parsed, dict):
-            return {key: value for key, value in parsed.items() if key in tool_input}
-        return parsed
+        if isinstance(self.delegate, Tool) and isinstance(tool_input, dict):
+            raw_arguments = tool_input.get("args") if tool_input.get("type") == "tool_call" else tool_input
+            arguments = dict(raw_arguments) if isinstance(raw_arguments, Mapping) else {}
+            if len(arguments) != 1:
+                raise self._tool_arity_error(list(arguments.values()))
+            tool_input = arguments
+        return super()._parse_input(tool_input, tool_call_id)
+
+    def _tool_arity_error(self, arguments: list[Any]) -> ToolException:
+        return ToolException(
+            f"Too many arguments to single-input tool {self.name}.\n"
+            f"                Consider using StructuredTool instead. Args: {arguments}"
+        )
 
     def _run(
         self,
@@ -183,5 +192,5 @@ class TraceGuardLangChainTool(BaseTool):
         return create_model(
             f"{delegate.name}Input",
             __config__=ConfigDict(extra="allow"),
-            **{name: (Any, None)},
+            **{name: (Any, ...)},
         )

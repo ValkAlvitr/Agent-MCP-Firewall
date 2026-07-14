@@ -251,6 +251,9 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         guard = RecordingGuard()
         wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
 
+        self.assertTrue(wrapped.get_input_schema().model_fields["value"].is_required())
+        self.assertEqual(wrapped.get_input_schema().model_json_schema()["required"], ["value"])
+
         self.assertEqual(direct.invoke({}), "handled")
         self.assertEqual(wrapped.invoke({}), "handled")
         empty_tool_call = {
@@ -264,8 +267,10 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped_empty_message.content, direct_empty_message.content)
         self.assertEqual(wrapped_empty_message.status, "error")
 
-        self.assertEqual(direct.invoke({"value": "one", "extra": "two"}), "handled")
-        self.assertEqual(wrapped.invoke({"value": "one", "extra": "two"}), "handled")
+        multi_input = {"value": "one", "extra": "two"}
+        self.assertEqual(direct.invoke(multi_input), "handled")
+        self.assertEqual(wrapped.invoke(multi_input), "handled")
+        self.assertEqual(multi_input, {"value": "one", "extra": "two"})
         multi_tool_call = {
             "name": "default.echo",
             "args": {"value": "one", "extra": "two"},
