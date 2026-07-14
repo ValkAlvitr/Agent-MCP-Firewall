@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import unittest
+from functools import wraps
 from typing import Any
 from uuid import uuid4
 
@@ -354,12 +355,11 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
                     lambda: self.context,
                 )
 
-                with self.assertRaises(TypeError) as direct_error:
+                with self.assertRaises(TypeError):
                     direct.invoke({})
-                with self.assertRaises(TypeError) as wrapped_error:
+                with self.assertRaises(TypeError):
                     wrapped.invoke({})
 
-                self.assertEqual(str(wrapped_error.exception), str(direct_error.exception))
                 self.assertEqual(direct.executions, 0)
                 self.assertEqual(delegate.executions, 0)
 
@@ -381,14 +381,44 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             lambda: self.context,
         )
 
-        with self.assertRaises(TypeError) as direct_error:
+        with self.assertRaises(TypeError):
             asyncio.run(direct.ainvoke({}))
-        with self.assertRaises(TypeError) as wrapped_error:
+        with self.assertRaises(TypeError):
             asyncio.run(wrapped.ainvoke({}))
 
-        self.assertEqual(str(wrapped_error.exception), str(direct_error.exception))
         self.assertEqual(direct.executions, 0)
         self.assertEqual(delegate.executions, 0)
+
+    def test_schema_less_base_tool_rejects_invalid_decorated_call_before_entry(self) -> None:
+        decorator_entries = 0
+        body_executions = 0
+
+        def counted(executor: Any) -> Any:
+            @wraps(executor)
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                nonlocal decorator_entries
+                decorator_entries += 1
+                return executor(*args, **kwargs)
+
+            return wrapper
+
+        class DecoratedTool(BaseTool):
+            @counted
+            def _run(self, path: str) -> str:
+                nonlocal body_executions
+                body_executions += 1
+                return path
+
+        delegate = DecoratedTool(name="decorated", description="Read a path.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
+
+        with self.assertRaises(TypeError):
+            wrapped.invoke({})
+
+        self.assertEqual(decorator_entries, 0)
+        self.assertEqual(body_executions, 0)
+        self.assertEqual(guard.calls, [])
 
     def test_nested_runnable_uses_distinct_child_run_id_and_parent(self) -> None:
         recorder = RunnableTopologyRecorder()

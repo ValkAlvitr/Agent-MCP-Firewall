@@ -163,11 +163,7 @@ class TraceGuardLangChainTool(BaseTool):
         kwargs: Mapping[str, Any],
     ) -> dict[str, Any]:
         executor_signature = signature(executor)
-        try:
-            bound = executor_signature.bind(*args, **kwargs)
-        except TypeError as error:
-            executor(*args, **kwargs)
-            raise error
+        bound = executor_signature.bind(*args, **kwargs)
         bound.apply_defaults()
         config_param = _get_runnable_config_param(executor)
         return {
