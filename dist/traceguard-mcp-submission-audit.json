@@ -1,9 +1,9 @@
 {
   "schema_version": "traceguard_submission_archive_audit.v1",
   "archive_path": "dist/traceguard-mcp-submission.tar.gz",
-  "entry_count": 239,
-  "required_group_count": 8,
-  "required_file_count": 41,
+  "entry_count": 253,
+  "required_group_count": 9,
+  "required_file_count": 48,
   "missing_required": [],
   "forbidden_present": [],
   "groups": {
@@ -25,6 +25,11 @@
     "agent_hook": {
       "required_count": 3,
       "present_count": 3,
+      "missing": []
+    },
+    "agent_sdk_native": {
+      "required_count": 7,
+      "present_count": 7,
       "missing": []
     },
     "memory_recovery": {
