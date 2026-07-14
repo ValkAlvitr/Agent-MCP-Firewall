@@ -3,10 +3,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
-from langchain_core.runnables.config import ensure_config
 from langchain_core.tools import BaseTool
-from pydantic import PrivateAttr
+from pydantic import Field
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 
@@ -14,9 +14,9 @@ from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
 class TraceGuardLangChainTool(BaseTool):
     """A LangChain tool that enforces TraceGuard before delegating."""
 
-    _delegate: BaseTool = PrivateAttr()
-    _guard: AgentFrameworkGuard = PrivateAttr()
-    _context_provider: Callable[[], AgentSDKContext] = PrivateAttr()
+    delegate: BaseTool = Field(exclude=True, repr=False)
+    guard: AgentFrameworkGuard = Field(exclude=True, repr=False)
+    context_provider: Callable[[], AgentSDKContext] = Field(exclude=True, repr=False)
 
     @classmethod
     def wrap(
@@ -38,37 +38,47 @@ class TraceGuardLangChainTool(BaseTool):
             response_format=delegate.response_format,
             handle_tool_error=delegate.handle_tool_error,
             handle_validation_error=delegate.handle_validation_error,
+            delegate=delegate,
+            guard=guard,
+            context_provider=context_provider,
         )
-        wrapped._delegate = delegate
-        wrapped._guard = guard
-        wrapped._context_provider = context_provider
         return wrapped
 
     def _run(
         self,
         *args: Any,
-        config: RunnableConfig | None = None,
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
         arguments = self._arguments(args, kwargs)
         self._evaluate(arguments)
-        return self._delegate.invoke(arguments, config=ensure_config())
+        delegate_config = self._delegate_config(config, run_manager)
+        if self.response_format == "content_and_artifact":
+            # The outer BaseTool must receive the raw tuple before formatting it.
+            return self.delegate._run(*args, config=delegate_config, run_manager=run_manager, **kwargs)
+        return self.delegate.invoke(arguments, config=delegate_config)
 
     async def _arun(
         self,
         *args: Any,
-        config: RunnableConfig | None = None,
+        config: RunnableConfig,
+        run_manager: AsyncCallbackManagerForToolRun | None = None,
         **kwargs: Any,
     ) -> Any:
         arguments = self._arguments(args, kwargs)
         self._evaluate(arguments)
-        return await self._delegate.ainvoke(arguments, config=ensure_config())
+        delegate_config = self._delegate_config(config, run_manager)
+        if self.response_format == "content_and_artifact":
+            # The outer BaseTool must receive the raw tuple before formatting it.
+            return await self.delegate._arun(*args, config=delegate_config, run_manager=run_manager, **kwargs)
+        return await self.delegate.ainvoke(arguments, config=delegate_config)
 
     def _evaluate(self, arguments: Mapping[str, Any]) -> None:
-        context = self._context_provider()
-        self._guard.evaluate(
+        context = self.context_provider()
+        self.guard.evaluate(
             framework="langchain",
-            tool_name=self._delegate.name,
+            tool_name=self.delegate.name,
             arguments=arguments,
             context=context,
         )
@@ -80,3 +90,14 @@ class TraceGuardLangChainTool(BaseTool):
             arguments.update(zip(field_names, args))
         arguments.update(kwargs)
         return arguments
+
+    @staticmethod
+    def _delegate_config(
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | AsyncCallbackManagerForToolRun | None,
+    ) -> RunnableConfig:
+        delegate_config = config.copy()
+        if run_manager is not None:
+            # BaseTool extracts run_id from config before calling _run/_arun.
+            delegate_config["run_id"] = run_manager.run_id
+        return delegate_config
