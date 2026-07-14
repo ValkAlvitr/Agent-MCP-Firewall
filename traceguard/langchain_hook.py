@@ -83,6 +83,8 @@ class TraceGuardLangChainTool(BaseTool):
         tool_input: str | dict[str, Any],
         tool_call_id: str | None,
     ) -> str | dict[str, Any]:
+        if not isinstance(self.delegate, Tool) and self.delegate.args_schema is None:
+            return self.delegate._parse_input(tool_input, tool_call_id)
         if isinstance(self.delegate, Tool) and isinstance(tool_input, dict):
             raw_arguments = tool_input.get("args") if tool_input.get("type") == "tool_call" else tool_input
             arguments = dict(raw_arguments) if isinstance(raw_arguments, Mapping) else {}

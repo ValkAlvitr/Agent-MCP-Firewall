@@ -176,7 +176,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped.invoke({"count": "2"}), direct.invoke({"count": "2"}))
         self.assertEqual(delegate.observed, [(str, False)])
         self.assertEqual(direct.observed, [(str, False)])
-        self.assertEqual(guard.calls[0]["arguments"], {"count": "2", "enabled": False})
+        self.assertEqual(guard.calls[0]["arguments"], {"count": "2"})
 
     def test_schema_less_base_tool_resolves_postponed_payload_annotations(self) -> None:
         direct = ForwardAnnotatedTool(
@@ -232,6 +232,62 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             asyncio.run(direct.ainvoke({"path": "async"})),
         )
         self.assertEqual(len(observed_configs), 4)
+
+    def test_schema_less_base_tool_missing_input_preserves_type_error(self) -> None:
+        class RequiredInputTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str) -> str:
+                self.executions += 1
+                return path
+
+        for validation_handler in (False, "handled"):
+            with self.subTest(validation_handler=validation_handler):
+                direct = RequiredInputTool(name="required.direct", description="Read a path.")
+                delegate = RequiredInputTool(name="required.wrapped", description="Read a path.")
+                direct.handle_validation_error = validation_handler
+                delegate.handle_validation_error = validation_handler
+                wrapped = TraceGuardLangChainTool.wrap(
+                    delegate,
+                    RecordingGuard(),
+                    lambda: self.context,
+                )
+
+                with self.assertRaises(TypeError) as direct_error:
+                    direct.invoke({})
+                with self.assertRaises(TypeError) as wrapped_error:
+                    wrapped.invoke({})
+
+                self.assertEqual(str(wrapped_error.exception), str(direct_error.exception))
+                self.assertEqual(direct.executions, 0)
+                self.assertEqual(delegate.executions, 0)
+
+    def test_schema_less_base_tool_async_fallback_missing_input_preserves_type_error(self) -> None:
+        class RequiredInputTool(BaseTool):
+            executions: int = 0
+
+            def _run(self, path: str) -> str:
+                self.executions += 1
+                return path
+
+        direct = RequiredInputTool(name="required.direct", description="Read a path.")
+        delegate = RequiredInputTool(name="required.wrapped", description="Read a path.")
+        direct.handle_validation_error = "handled"
+        delegate.handle_validation_error = "handled"
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            RecordingGuard(),
+            lambda: self.context,
+        )
+
+        with self.assertRaises(TypeError) as direct_error:
+            asyncio.run(direct.ainvoke({}))
+        with self.assertRaises(TypeError) as wrapped_error:
+            asyncio.run(wrapped.ainvoke({}))
+
+        self.assertEqual(str(wrapped_error.exception), str(direct_error.exception))
+        self.assertEqual(direct.executions, 0)
+        self.assertEqual(delegate.executions, 0)
 
     def test_nested_runnable_uses_distinct_child_run_id_and_parent(self) -> None:
         recorder = RunnableTopologyRecorder()
