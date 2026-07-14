@@ -4,13 +4,16 @@ import asyncio
 import unittest
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
+from datetime import date, datetime, time
+from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from autogen_core import CancellationToken
-from autogen_core.tools import BaseStreamTool, BaseTool, FunctionTool
-from pydantic import BaseModel, ConfigDict, HttpUrl, SecretBytes, SecretStr, field_serializer
+from autogen_core.tools import BaseStreamTool, BaseTool, FunctionTool, ToolSchema
+from pydantic import BaseModel, ConfigDict, HttpUrl, PostgresDsn, SecretBytes, SecretStr, field_serializer
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.autogen_hook import TraceGuardAutoGenTool
@@ -158,6 +161,37 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wrapped.args_type(), delegate.args_type())
         self.assertEqual(wrapped.return_type(), delegate.return_type())
 
+    def test_custom_schema_property_is_forwarded_exactly(self) -> None:
+        class ToolArgs(BaseModel):
+            value: str
+
+        class CustomSchemaTool(BaseTool[ToolArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ToolArgs, str, "custom.schema", "Default description.")
+                self.custom_schema: ToolSchema = {
+                    "name": "custom.schema",
+                    "description": "Delegate-provided schema description.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"renamed": {"type": "string"}},
+                        "required": ["renamed"],
+                        "additionalProperties": False,
+                    },
+                    "strict": False,
+                }
+
+            @property
+            def schema(self) -> ToolSchema:
+                return self.custom_schema
+
+            async def run(self, args: ToolArgs, cancellation_token: CancellationToken) -> str:
+                return args.value
+
+        delegate = CustomSchemaTool()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        self.assertIs(wrapped.schema, delegate.schema)
+
     async def test_guard_and_delegate_see_same_validated_defaulted_arguments(self) -> None:
         executed: list[dict[str, Any]] = []
 
@@ -174,6 +208,86 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, "hooks:3")
         self.assertEqual(guard.calls[0]["arguments"], {"query": "hooks", "limit": 3})
         self.assertEqual(guard.calls[0]["arguments"], executed[0])
+
+    async def test_common_function_tool_types_normalize_deterministically(self) -> None:
+        executions = 0
+
+        async def inspect_types(
+            occurred_at: datetime,
+            day: date,
+            local_time: time,
+            amount: Decimal,
+            request_id: UUID,
+            payload: bytes,
+            tags: set[str],
+            database_url: PostgresDsn,
+        ) -> str:
+            nonlocal executions
+            executions += 1
+            self.assertEqual(tags, {"beta", "alpha"})
+            return request_id.hex
+
+        delegate = FunctionTool(inspect_types, description="Inspect typed values.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: self.context)
+        request_id = "12345678-1234-5678-1234-567812345678"
+
+        result = await wrapped.run_json(
+            {
+                "occurred_at": "2026-07-15T12:34:56+08:00",
+                "day": "2026-07-15",
+                "local_time": "12:34:56.123456",
+                "amount": "10.2300",
+                "request_id": request_id,
+                "payload": "hello",
+                "tags": ["beta", "alpha"],
+                "database_url": "postgres://user:pass@db.example/app",
+            },
+            CancellationToken(),
+        )
+
+        self.assertEqual(result, UUID(request_id).hex)
+        self.assertEqual(executions, 1)
+        self.assertEqual(
+            guard.calls[0]["arguments"],
+            {
+                "occurred_at": "2026-07-15T12:34:56+08:00",
+                "day": "2026-07-15",
+                "local_time": "12:34:56.123456",
+                "amount": "10.2300",
+                "request_id": request_id,
+                "payload": "hello",
+                "tags": ["alpha", "beta"],
+                "database_url": "postgres://user:pass@db.example/app",
+            },
+        )
+
+    async def test_nested_binary_values_use_deterministic_base64_markers(self) -> None:
+        class BinaryArgs(BaseModel):
+            model_config = ConfigDict(arbitrary_types_allowed=True)
+            payloads: Mapping[str, bytes | bytearray]
+
+        executions = 0
+
+        class BinaryTool(BaseTool[BinaryArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(BinaryArgs, str, "binary.inspect", "Inspect binary values.")
+
+            async def run(self, args: BinaryArgs, cancellation_token: CancellationToken) -> str:
+                nonlocal executions
+                executions += 1
+                return "inspected"
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(BinaryTool(), guard, lambda: self.context)
+        args = BinaryArgs(payloads={"bytes": b"\xff\x00", "bytearray": bytearray(b"\x80")})
+
+        self.assertEqual(await wrapped.run(args, CancellationToken()), "inspected")
+        self.assertEqual(executions, 1)
+        self.assertEqual(
+            guard.calls[0]["arguments"],
+            {"payloads": {"bytes": "base64:/wA=", "bytearray": "base64:gA=="}},
+        )
 
     async def test_secret_string_is_unwrapped_for_guard_and_delegate(self) -> None:
         class SecretArgs(BaseModel):
@@ -258,7 +372,7 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
                             "path": str(target.path),
                             "endpoint": str(target.endpoint),
                             "mode": target.mode.value,
-                            "secret": target.secret.get_secret_value().decode("utf-8", errors="surrogateescape"),
+                            "secret": target.secret.get_secret_value().decode("utf-8"),
                             "tags": target.tags,
                             "metadata": dict(target.metadata),
                         }
@@ -275,7 +389,7 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
                     "path": "README.md",
                     "endpoint": "https://example.com/docs",
                     "mode": "read",
-                    "secret": b"raw-\xff-secret",
+                    "secret": b"raw-secret",
                     "tags": ["local", "docs"],
                     "metadata": {"rank": 1},
                 }

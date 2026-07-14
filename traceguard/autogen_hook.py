@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import base64
+import json
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass, replace
+from datetime import date, datetime, time
+from decimal import Decimal
 from enum import Enum
 from pathlib import PurePath
 from typing import Any
+from uuid import UUID
 
 from autogen_core import CancellationToken
-from autogen_core.tools import BaseTool
+from autogen_core.tools import BaseTool, ToolSchema
 from pydantic import AnyUrl, BaseModel, SecretBytes, SecretStr
 from pydantic_core import MultiHostUrl, Url
 
@@ -50,6 +55,10 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         context_provider: Callable[[], AgentSDKContext],
     ) -> TraceGuardAutoGenTool:
         return cls(delegate, guard, context_provider)
+
+    @property
+    def schema(self) -> ToolSchema:
+        return self.delegate.schema
 
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
         context = self.context_provider()
@@ -128,7 +137,7 @@ def _guard_value(value: Any) -> Any:
     if isinstance(value, SecretStr):
         return _guard_value(value.get_secret_value())
     if isinstance(value, SecretBytes):
-        return value.get_secret_value().decode("utf-8", errors="surrogateescape")
+        return _guard_value(value.get_secret_value())
     if isinstance(value, BaseModel):
         extracted = {
             name: _guard_value(getattr(value, name))
@@ -148,7 +157,24 @@ def _guard_value(value: Any) -> Any:
         return [_guard_value(item) for item in value]
     if isinstance(value, tuple):
         return tuple(_guard_value(item) for item in value)
-    if isinstance(value, (PurePath, AnyUrl, Url, MultiHostUrl)):
+    if isinstance(value, (set, frozenset)):
+        extracted = [_guard_value(item) for item in value]
+        return sorted(extracted, key=_guard_sort_key)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes(value)
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return "base64:" + base64.b64encode(raw).decode("ascii")
+    if isinstance(value, (PurePath, AnyUrl, Url, MultiHostUrl)) or _is_pydantic_url(value):
         return str(value)
     if value is None or type(value) in (bool, int, float, str):
         return value
@@ -160,3 +186,14 @@ def _guard_mapping_key(key: Any) -> Any:
     if extracted is None or type(extracted) in (bool, int, float, str):
         return extracted
     raise TypeError("AutoGen tool argument mappings require scalar keys")
+
+
+def _guard_sort_key(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+
+
+def _is_pydantic_url(value: Any) -> bool:
+    return any(
+        base.__module__ == "pydantic.networks" and base.__name__ in {"_BaseUrl", "_BaseMultiHostUrl"}
+        for base in type(value).__mro__
+    )
