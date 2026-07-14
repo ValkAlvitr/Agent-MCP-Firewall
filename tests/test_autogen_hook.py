@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
@@ -192,6 +192,52 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(wrapped.schema, delegate.schema)
 
+    async def test_public_metadata_overrides_are_preserved_everywhere(self) -> None:
+        class ToolArgs(BaseModel):
+            value: str
+
+        class PublicMetadataTool(BaseTool[ToolArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ToolArgs, str, "private.name", "Private description.")
+                self.public_schema: ToolSchema = {
+                    "name": "public.name",
+                    "description": "Public description.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"value": {"type": "string"}},
+                        "required": ["value"],
+                        "additionalProperties": False,
+                    },
+                    "strict": False,
+                }
+
+            @property
+            def name(self) -> str:
+                return "public.name"
+
+            @property
+            def description(self) -> str:
+                return "Public description."
+
+            @property
+            def schema(self) -> ToolSchema:
+                return self.public_schema
+
+            async def run(self, args: ToolArgs, cancellation_token: CancellationToken) -> str:
+                return args.value
+
+        delegate = PublicMetadataTool()
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: self.context)
+
+        self.assertEqual(await wrapped.run_json({"value": "ok"}, CancellationToken()), "ok")
+        self.assertEqual(wrapped.name, delegate.name)
+        self.assertEqual(wrapped.description, delegate.description)
+        self.assertIs(wrapped.schema, delegate.schema)
+        self.assertEqual(wrapped.schema["name"], delegate.name)
+        self.assertEqual(wrapped.schema["description"], delegate.description)
+        self.assertEqual(guard.calls[0]["tool_name"], delegate.name)
+
     async def test_guard_and_delegate_see_same_validated_defaulted_arguments(self) -> None:
         executed: list[dict[str, Any]] = []
 
@@ -261,6 +307,39 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
                 "database_url": "postgres://user:pass@db.example/app",
             },
         )
+
+    async def test_nested_timedelta_normalizes_to_total_microseconds(self) -> None:
+        class Schedule(BaseModel):
+            delay: timedelta
+
+        class ScheduleArgs(BaseModel):
+            schedule: Schedule
+
+        executions = 0
+        executed_delays: list[timedelta] = []
+
+        class ScheduleTool(BaseTool[ScheduleArgs, str]):
+            def __init__(self) -> None:
+                super().__init__(ScheduleArgs, str, "schedule", "Run after a delay.")
+
+            async def run(self, args: ScheduleArgs, cancellation_token: CancellationToken) -> str:
+                nonlocal executions
+                executions += 1
+                executed_delays.append(args.schedule.delay)
+                return "scheduled"
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(ScheduleTool(), guard, lambda: self.context)
+
+        result = await wrapped.run_json(
+            {"schedule": {"delay": "P1DT2.000003S"}},
+            CancellationToken(),
+        )
+
+        self.assertEqual(result, "scheduled")
+        self.assertEqual(executions, 1)
+        self.assertEqual(executed_delays, [timedelta(days=1, seconds=2, microseconds=3)])
+        self.assertEqual(guard.calls[0]["arguments"], {"schedule": {"delay": 86_402_000_003}})
 
     async def test_nested_binary_values_use_deterministic_base64_markers(self) -> None:
         class BinaryArgs(BaseModel):

@@ -5,7 +5,7 @@ import json
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import PurePath
@@ -35,8 +35,8 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         super().__init__(
             args_type=compatibility["_args_type"],
             return_type=compatibility["_return_type"],
-            name=compatibility["_name"],
-            description=compatibility["_description"],
+            name=compatibility["name"],
+            description=compatibility["description"],
             strict=compatibility["_strict"],
         )
         self.delegate = delegate
@@ -59,6 +59,16 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
     @property
     def schema(self) -> ToolSchema:
         return self.delegate.schema
+
+    @property
+    def name(self) -> str:
+        delegate = getattr(self, "delegate", None)
+        return delegate.name if delegate is not None else self._name
+
+    @property
+    def description(self) -> str:
+        delegate = getattr(self, "delegate", None)
+        return delegate.description if delegate is not None else self._description
 
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
         context = self.context_provider()
@@ -130,7 +140,24 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
                 "AutoGen 0.7.x BaseTool compatibility check failed: "
                 f"delegate is missing required attribute(s): {attributes}."
             )
-        return {name: getattr(delegate, name) for name in cls._COMPATIBILITY_ATTRIBUTES}
+        try:
+            name = delegate.name
+            description = delegate.description
+        except Exception:
+            raise RuntimeError(
+                "AutoGen 0.7.x BaseTool compatibility check failed: "
+                "delegate public name and description must be accessible."
+            ) from None
+        if not isinstance(name, str) or not isinstance(description, str):
+            raise RuntimeError(
+                "AutoGen 0.7.x BaseTool compatibility check failed: "
+                "delegate public name and description must be strings."
+            )
+        return {
+            **{attribute: getattr(delegate, attribute) for attribute in cls._COMPATIBILITY_ATTRIBUTES},
+            "name": name,
+            "description": description,
+        }
 
 
 def _guard_value(value: Any) -> Any:
@@ -164,6 +191,8 @@ def _guard_value(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, (date, time)):
         return value.isoformat()
+    if isinstance(value, timedelta):
+        return ((value.days * 86_400) + value.seconds) * 1_000_000 + value.microseconds
     if isinstance(value, Decimal):
         return str(value)
     if isinstance(value, UUID):
