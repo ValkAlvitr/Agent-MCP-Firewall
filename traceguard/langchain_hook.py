@@ -6,11 +6,15 @@ from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, StructuredTool, Tool
+from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+
+
+class _SingleToolInput(BaseModel):
+    tool_input: str
 
 
 class TraceGuardLangChainTool(BaseTool):
@@ -32,10 +36,15 @@ class TraceGuardLangChainTool(BaseTool):
         cls._reject_public_overrides(delegate)
 
         callbacks = list(delegate.callbacks) if isinstance(delegate.callbacks, list) else delegate.callbacks
+        args_schema = (
+            _SingleToolInput
+            if isinstance(delegate, Tool) and delegate.args_schema is None
+            else delegate.get_input_schema()
+        )
         return cls(
             name=delegate.name,
             description=delegate.description,
-            args_schema=delegate.get_input_schema(),
+            args_schema=args_schema,
             return_direct=delegate.return_direct,
             verbose=delegate.verbose,
             callbacks=callbacks,
@@ -48,6 +57,19 @@ class TraceGuardLangChainTool(BaseTool):
             guard=guard,
             context_provider=context_provider,
         )
+
+    def _to_args_and_kwargs(
+        self,
+        tool_input: str | dict[str, Any],
+        tool_call_id: str | None,
+    ) -> tuple[tuple[Any, ...], dict[str, Any]]:
+        args, kwargs = super()._to_args_and_kwargs(tool_input, tool_call_id)
+        if not isinstance(self.delegate, Tool):
+            return args, kwargs
+        all_args = list(args) + list(kwargs.values())
+        if len(all_args) != 1:
+            raise ToolException(f"Too many arguments to single-input tool {self.name}. Args: {all_args}")
+        return tuple(all_args), {}
 
     def _run(
         self,
