@@ -34,6 +34,7 @@ runtime.
 - 60 replayable JSON attack/benign fixtures, including 31 benign workloads.
 - MCP stdio proxy for `tools/list` and `tools/call`.
 - Streamable HTTP MCP backend adapter and MCP ecosystem evidence package.
+- Version-pinned live third-party filesystem, memory, and fetch MCP evidence.
 - Mock MCP server for end-to-end demos.
 - Static dashboard report at `reports/report-all.html`.
 - SQLite audit database at `data/traceguard.db` when `--audit-db` is used.
@@ -114,7 +115,7 @@ bypass categories, with no missing core categories.
 18. MCP ecosystem evidence demo: stdio and Streamable HTTP targets across fetch/browser/database/GitHub/filesystem styles.
 19. Evaluation summary demo: replay, coverage, alignment, ablation, MCP ecosystem, memory/RAG recovery, and category-level FP/FN evidence in one artifact.
 20. Memory/RAG recovery demo: poisoned source attribution, affected decisions, and quarantine/review workflow.
-21. Optional real MCP smokes: filesystem `read_text_file` allows/`write_file` blocks; memory `read_graph` allows/`create_entities` blocks.
+21. Live third-party MCP matrix: pinned filesystem read/write allow/block, memory read/poison-write allow/block, and public fetch allow with 3/3 provenance-complete evidence.
 
 ## Competition Fit
 
@@ -130,7 +131,7 @@ bypass categories, with no missing core categories.
 ## Next Product Steps
 
 - Authenticated multi-user console.
-- Broader live third-party MCP server version matrix.
+- Credentialed GitHub/database/browser and hosted Streamable HTTP vendor matrix.
 - Enterprise approval workflow and RBAC.
 - Model-assisted semantic judge calibration.
 - Real vector database/RAG connector isolation executors.

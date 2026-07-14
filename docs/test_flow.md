@@ -186,7 +186,23 @@ Expected result:
 - Each target includes server name/version, tools/list hash, tool schema hashes, protected decision, drift result, and provenance completeness.
 - The default config uses five local `mock-*` targets. It is repeatable compatibility evidence, not a completed live third-party version matrix.
 
-## 3g. Aggregate Evaluation Summary
+## 3g. Live Third-Party MCP Eval
+
+Run the explicit networked, version-pinned matrix:
+
+```bash
+bash demo/scripts/43_live_third_party_mcp_eval.sh
+```
+
+Expected result:
+
+- `reports/live-third-party-mcp-eval.json` and `.html` are written.
+- Official filesystem `2026.7.10`, official memory `2026.7.4`, and PyPI fetch `2026.7.10` resolve and execute through stdio.
+- Filesystem read/write decisions are allow/block; memory read/poison-write decisions are allow/block; public fetch is allow.
+- Three targets report clean drift, complete provenance, and nonempty tools/list plus schema hashes.
+- The networked script is not part of `run_checks.sh`; unit tests use injected fakes.
+
+## 3h. Aggregate Evaluation Summary
 
 Generate a judge-facing summary across replay metrics, threat model coverage,
 alignment evidence, first-tool and full-chain ablation, MCP ecosystem probes, and memory/RAG

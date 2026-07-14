@@ -15,6 +15,7 @@ Use this checklist before packaging or submitting the project.
 | Test flow document | `docs/test_flow.md` | Present |
 | Demo scripts | `demo/scripts/*.sh`, `demo/run_all_demos.sh` | Present |
 | MCP ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` | Present |
+| Live third-party MCP evidence | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, 3/3 passed |
 | Packaging script | `package_submission.sh` | Present |
 | Optional real MCP smoke tests | `demo/optional/real_filesystem_mcp_smoke.sh`, `demo/optional/real_memory_mcp_smoke.sh` | Present |
 | Presentation guide | `docs/presentation.md` | Present |
@@ -110,6 +111,12 @@ bash demo/scripts/42_real_mcp_eval.sh
 bash demo/scripts/40_evaluation_summary.sh
 ```
 
+Run the separate networked live matrix when npm/PyPI access is available:
+
+```bash
+bash demo/scripts/43_live_third_party_mcp_eval.sh
+```
+
 Optional real MCP server smoke test when Node.js and npm network access are available:
 
 ```bash
@@ -154,6 +161,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | Attack paths | `reports/attack-paths-all.json` |
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
+| Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery evidence | `reports/memory-recovery.json` |
 | Threat model | `docs/threat_model.md` |
@@ -224,7 +232,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 
 | Risk | Current handling |
 |---|---|
-| MCP interoperability | stdio proxy, Streamable HTTP backend adapter, config import/protection, config-backed proxy, bundled mock ecosystem evidence, and optional official filesystem/memory live smoke scripts; broader live third-party coverage remains open |
+| MCP interoperability | Five bundled mock targets cover two transports; three pinned live stdio packages cover filesystem, memory, and fetch with 3/3 passed; credentialed and hosted vendor breadth remains open |
 | False positives | 31 benign fixtures cover README/docs reads, code review, deployment, database read-only queries, GitHub/issue triage, package metadata fetches, normal install/test commands, and official MCP filesystem/memory aliases |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |

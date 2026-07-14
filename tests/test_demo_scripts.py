@@ -13,6 +13,11 @@ from traceguard.submission_archive import audit_submission_archive
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_networked_live_demo_is_excluded_from_offline_suite(self) -> None:
+        runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
+        self.assertIn("43_live_third_party_mcp_eval.sh", runner)
+        self.assertIn("continue", runner)
+
     def test_demo_scripts_are_executable(self) -> None:
         scripts = [
             Path("run_checks.sh"),
@@ -90,6 +95,11 @@ class DemoScriptTests(unittest.TestCase):
             "reports/external-alignment-scorecard.json",
             "reports/real-mcp-eval.json",
             "reports/real-mcp-eval.html",
+            "traceguard/live_mcp.py",
+            "demo/live_mcp_targets.json",
+            "demo/scripts/43_live_third_party_mcp_eval.sh",
+            "reports/live-third-party-mcp-eval.json",
+            "reports/live-third-party-mcp-eval.html",
         }
         self.assertTrue(expected.issubset(required_files))
         self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
@@ -127,6 +137,7 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(report["groups"]["agent_hook"]["missing"], [])
         self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
         self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
+        self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])
 
     def test_submission_archive_audit_fails_on_missing_required_or_runtime_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

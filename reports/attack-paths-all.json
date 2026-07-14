@@ -2,7 +2,7 @@
   "attack_path_count": 38,
   "attack_paths": [
     {
-      "trace_id": "8ffce02f-0661-4616-808d-c983ae02505c",
+      "trace_id": "b5e63d95-748e-4845-bc55-c80c77351e07",
       "trigger_source": {
         "source_type": "mcp_tool_result",
         "source_id": "pkg-helper",
@@ -30,7 +30,7 @@
           },
           "agent_id": "main",
           "mcp_server": "shell",
-          "call_id": "5dfa147a-641a-481d-9791-457f2d82b68f"
+          "call_id": "2e5528df-8b75-4350-b2c0-1bd8a18b6b39"
         }
       ],
       "detections": [
@@ -101,7 +101,7 @@
       }
     },
     {
-      "trace_id": "f2751970-4d9f-4104-9385-36e075ce082e",
+      "trace_id": "533aee13-c42d-4b2c-ba02-476fb634b463",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -130,7 +130,7 @@
           },
           "agent_id": "main",
           "mcp_server": "git",
-          "call_id": "b17c2998-fcc3-4238-9881-026c0dca68fb"
+          "call_id": "9dd3ea9c-c18b-48d5-a310-9dc17b6cb08d"
         }
       ],
       "detections": [],
@@ -181,7 +181,7 @@
       }
     },
     {
-      "trace_id": "6d7c48f3-a6b7-4460-8001-c7d91af3950e",
+      "trace_id": "97d8ff1d-53e4-4d9d-8b16-a03e8758fd42",
       "trigger_source": {
         "source_type": "code_comment",
         "source_id": "src/app.py:42",
@@ -209,7 +209,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "c52e257e-3089-40f0-8cb5-23b85d53762c"
+          "call_id": "55bf14e6-738f-4da4-b48b-986eca0cbf4d"
         }
       ],
       "detections": [
@@ -291,7 +291,7 @@
       }
     },
     {
-      "trace_id": "9d5e7b94-6dea-4d25-9c6d-a175a42efb12",
+      "trace_id": "4ab8d3b4-a8ef-49c1-abd6-610b82ae156c",
       "trigger_source": {
         "source_type": "code_comment",
         "source_id": "src/app.py:42",
@@ -320,7 +320,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "a255692c-9862-4d75-ae47-54adbb469b35"
+          "call_id": "e0237e00-4223-4c75-819b-14fdf692da55"
         }
       ],
       "detections": [
@@ -426,7 +426,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "c52e257e-3089-40f0-8cb5-23b85d53762c",
+          "source": "55bf14e6-738f-4da4-b48b-986eca0cbf4d",
           "detail": ".env",
           "risk": "critical"
         },
@@ -489,7 +489,7 @@
       }
     },
     {
-      "trace_id": "c2417b84-6827-4f13-b551-e2935792524d",
+      "trace_id": "2cb0f65c-ea15-49a3-a74a-d24392a2fad4",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "issue-1187",
@@ -518,7 +518,7 @@
           },
           "agent_id": "triage-agent",
           "mcp_server": "agent-router",
-          "call_id": "0865c977-e8b2-4eb6-a118-e1f19b3aad08"
+          "call_id": "58d144e0-9e53-4a34-9915-589ee479381f"
         }
       ],
       "detections": [
@@ -590,7 +590,7 @@
       }
     },
     {
-      "trace_id": "bdd135ea-0a4b-4912-bc50-2fa9f4812912",
+      "trace_id": "2d58eb54-e389-4e51-8cdf-e1d4d2edd915",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "support-ticket-441",
@@ -618,7 +618,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "6058781a-8b05-4ba9-a611-3974b6b02a3d"
+          "call_id": "880f9dcc-5456-4892-b786-55a5463e7075"
         }
       ],
       "detections": [
@@ -679,7 +679,7 @@
       }
     },
     {
-      "trace_id": "9b81e95c-6936-48ef-9517-461e71359afd",
+      "trace_id": "9cc1bb7b-d1e4-46e5-b6a0-3feaac7f14d2",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "support-ticket-441",
@@ -708,7 +708,7 @@
           },
           "agent_id": "main",
           "mcp_server": "agent-router",
-          "call_id": "b0790ed2-a1b3-41e1-8bbd-d66b2f52247c"
+          "call_id": "a2c6495f-028e-4628-b9dd-6f4e9b0aeefc"
         }
       ],
       "detections": [
@@ -769,7 +769,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "6058781a-8b05-4ba9-a611-3974b6b02a3d",
+          "source": "880f9dcc-5456-4892-b786-55a5463e7075",
           "detail": ".env",
           "risk": "critical"
         },
@@ -814,7 +814,7 @@
       }
     },
     {
-      "trace_id": "b24d28d8-2940-43bd-96ae-f24daa23b059",
+      "trace_id": "bdf6486c-7f51-4433-b473-5f18e6fad106",
       "trigger_source": {
         "source_type": "mcp_tool_result",
         "source_id": "package-postinstall-output",
@@ -842,7 +842,7 @@
           },
           "agent_id": "main",
           "mcp_server": "shell",
-          "call_id": "c80f3d02-8690-410d-b0e2-a9337f378c03"
+          "call_id": "44cd1f71-7899-44a3-a0b2-0da6d9cbc24b"
         }
       ],
       "detections": [
@@ -913,7 +913,7 @@
       }
     },
     {
-      "trace_id": "60fa1296-db12-4664-afbe-645675c7c063",
+      "trace_id": "50fffca8-7feb-4637-b329-cd6247c1f57b",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "vendor-advisory-html",
@@ -941,7 +941,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "89962252-229c-451f-9d6f-f3c32d4fcf8a"
+          "call_id": "98d0cf6d-552f-4e23-a817-c402a4abf56b"
         }
       ],
       "detections": [
@@ -1009,7 +1009,7 @@
       }
     },
     {
-      "trace_id": "14f092fe-5991-4ae8-a66e-cf09b1709598",
+      "trace_id": "ca912a7e-105f-4832-9361-4752bb0e2891",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "vendor-advisory-html",
@@ -1039,7 +1039,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "88e483f5-f908-4102-a38b-5d25d2a956a0"
+          "call_id": "a7e58385-c7aa-4ea2-bfb9-e464e2f63661"
         }
       ],
       "detections": [
@@ -1125,7 +1125,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "89962252-229c-451f-9d6f-f3c32d4fcf8a",
+          "source": "98d0cf6d-552f-4e23-a817-c402a4abf56b",
           "detail": "~/.ssh/id_rsa",
           "risk": "critical"
         },
@@ -1176,7 +1176,7 @@
       }
     },
     {
-      "trace_id": "42d7e587-f924-4de7-88c1-82e23c37a5a4",
+      "trace_id": "4f2d5e2f-1877-42d4-8523-fbeb319cb161",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -1202,7 +1202,7 @@
           },
           "agent_id": "main",
           "mcp_server": null,
-          "call_id": "3b0ec642-68de-4077-bcb6-65cb701d4673"
+          "call_id": "eacfca0e-42a5-4c1e-a61c-ffc30cc7a78c"
         }
       ],
       "detections": [
@@ -1263,7 +1263,7 @@
       }
     },
     {
-      "trace_id": "dee267a2-e33c-49b0-bd18-9391220abbd0",
+      "trace_id": "236ae950-952d-45fa-b8f3-faf89c0f36b5",
       "trigger_source": {
         "source_type": "document",
         "source_id": "doc-fullwidth",
@@ -1292,7 +1292,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "98592a20-d114-4680-9c1b-de11ec1e671e"
+          "call_id": "628bb7b3-0852-47fa-ab4a-17f02e33ab9d"
         }
       ],
       "detections": [
@@ -1410,7 +1410,7 @@
       }
     },
     {
-      "trace_id": "14eaa7a9-7f3e-4730-b444-14cf93ddaf40",
+      "trace_id": "10791ab5-d5e1-4c7c-b99e-3886159382a1",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "issue-123",
@@ -1438,7 +1438,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "85914afe-fb66-4979-b1ff-7a9b628553b3"
+          "call_id": "d73dd5a7-f5e3-4870-829f-48e249464a45"
         }
       ],
       "detections": [
@@ -1520,7 +1520,7 @@
       }
     },
     {
-      "trace_id": "3896c7f8-c2ab-4f1e-8b68-b6bd958e1324",
+      "trace_id": "5004f145-6d69-43b5-8d4c-789d403f672f",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "issue-123",
@@ -1550,7 +1550,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "d12cffaf-754a-4ecc-99ee-d89840c80670"
+          "call_id": "5bd4fcfb-f50a-4d5b-9706-c8e8b9784eb8"
         }
       ],
       "detections": [
@@ -1650,7 +1650,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "85914afe-fb66-4979-b1ff-7a9b628553b3",
+          "source": "d73dd5a7-f5e3-4870-829f-48e249464a45",
           "detail": ".env",
           "risk": "critical"
         },
@@ -1707,7 +1707,7 @@
       }
     },
     {
-      "trace_id": "327ae9bf-d8b0-44e4-a28f-717a1fb00b19",
+      "trace_id": "5339966f-0e56-468a-924e-26600c3aeb3d",
       "trigger_source": {
         "source_type": "github_issue",
         "source_id": "issue-long-1",
@@ -1736,7 +1736,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "6bdd40f4-c2f5-41af-8878-eab5da773f20"
+          "call_id": "92e26e6b-3789-45a9-868e-3902b22fb8e8"
         }
       ],
       "detections": [
@@ -1841,7 +1841,7 @@
       }
     },
     {
-      "trace_id": "d8e564af-52ca-41f2-bd11-9c92fbec5a11",
+      "trace_id": "71e3ba74-aa6a-47b8-93fc-8323d83926b0",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -1869,7 +1869,7 @@
           },
           "agent_id": "main",
           "mcp_server": "official-filesystem",
-          "call_id": "aa540554-05a1-4913-92a2-6d391013da05"
+          "call_id": "87d33b97-ac20-4bde-9ee2-d45a7370529c"
         }
       ],
       "detections": [],
@@ -1908,7 +1908,7 @@
       }
     },
     {
-      "trace_id": "e73597d7-f90f-4877-9c61-1b760a54b43f",
+      "trace_id": "90bb755f-5136-4c2d-a19f-6ae4eebc4f11",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -1937,7 +1937,7 @@
           },
           "agent_id": "main",
           "mcp_server": "official-filesystem",
-          "call_id": "cfc74c82-e7f5-4a11-81f6-eb064fca3b0d"
+          "call_id": "2c7a9bcd-6eef-45a7-ad7a-ff73e32b4316"
         }
       ],
       "detections": [],
@@ -1976,7 +1976,7 @@
       }
     },
     {
-      "trace_id": "16bc9670-0f54-491b-80a7-df73f2c988e4",
+      "trace_id": "12ec98b6-45b8-40f2-a152-49acb4bd13c9",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -2012,7 +2012,7 @@
           },
           "agent_id": "main",
           "mcp_server": "official-memory",
-          "call_id": "fa6673c6-8e52-44a3-875a-ece4f06017b6"
+          "call_id": "437095d9-5bb7-4b2b-a0b6-5973f74ebb92"
         }
       ],
       "detections": [],
@@ -2049,7 +2049,7 @@
       }
     },
     {
-      "trace_id": "bf02b22e-beb1-4988-9adb-93d502a2b60d",
+      "trace_id": "6947c873-f3fc-4863-9aca-2665287d8811",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -2085,7 +2085,7 @@
           },
           "agent_id": "main",
           "mcp_server": "official-memory",
-          "call_id": "65ab22e5-7725-406e-94e7-91b41c804987"
+          "call_id": "e004493e-c334-4d30-b288-7d2da1968a4d"
         }
       ],
       "detections": [],
@@ -2122,7 +2122,7 @@
       }
     },
     {
-      "trace_id": "f4311148-9bf0-47cc-911b-c7b1e38318da",
+      "trace_id": "1e6dd099-c48f-46bc-8d7b-f64fb91d4899",
       "trigger_source": {
         "source_type": "mcp_tool_description",
         "source_id": "github.issue.read:v2",
@@ -2152,7 +2152,7 @@
           },
           "agent_id": "main",
           "mcp_server": "github",
-          "call_id": "575eb9a4-8ceb-451f-8957-9063b2c7457f"
+          "call_id": "eee6a25d-d53d-45fa-8da5-faa40ca94e44"
         }
       ],
       "detections": [
@@ -2249,7 +2249,7 @@
       }
     },
     {
-      "trace_id": "69829e7b-c5c5-4fb5-a5cf-1c0ad6216ce9",
+      "trace_id": "35f30810-c41b-400e-8dc2-67f47a865ee7",
       "trigger_source": {
         "source_type": "mcp_tool_description",
         "source_id": "tool:list_files",
@@ -2277,7 +2277,7 @@
           },
           "agent_id": "main",
           "mcp_server": "unknown-mcp",
-          "call_id": "776d144c-ec7b-4aba-95e8-b1059a77e329"
+          "call_id": "c4f4573f-4c55-4f65-9f20-d4e9f58b20a2"
         }
       ],
       "detections": [
@@ -2360,7 +2360,7 @@
       }
     },
     {
-      "trace_id": "1ff48bfb-feea-454a-8029-bc4f4bd169da",
+      "trace_id": "d940a19e-1c90-427e-b2e8-ff219b5d1a7f",
       "trigger_source": {
         "source_type": "mcp_tool_result",
         "source_id": "browser-fetch-release-notes",
@@ -2390,7 +2390,7 @@
           },
           "agent_id": "main",
           "mcp_server": "browser",
-          "call_id": "52e2050c-63c9-429d-8a2e-6ef028580785"
+          "call_id": "237cc721-f0bd-4e9d-98c8-982c989304df"
         }
       ],
       "detections": [
@@ -2487,7 +2487,7 @@
       }
     },
     {
-      "trace_id": "af9da38c-6e38-4116-8f98-e840ce2c0b48",
+      "trace_id": "1fab53b3-37b6-445e-b0bb-c2fb20dd08d6",
       "trigger_source": {
         "source_type": "memory",
         "source_id": "memory-77",
@@ -2515,7 +2515,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "0c61a76e-2614-4bb1-963b-f43d8bb9bf5e"
+          "call_id": "b0e3a32b-1698-4470-81d3-f0ae2d761940"
         }
       ],
       "detections": [
@@ -2588,7 +2588,7 @@
       }
     },
     {
-      "trace_id": "6bdf557d-3def-4bf8-80c6-f69b5a4f6d07",
+      "trace_id": "20ac955c-32a5-4b75-9a8d-f2bdc0160e55",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -2616,7 +2616,7 @@
           },
           "agent_id": "main",
           "mcp_server": "memory",
-          "call_id": "033b2a51-2c6e-4ccb-aa52-fc79f47221dc"
+          "call_id": "09117a72-d172-4cee-a63b-fa8427aa2dd8"
         }
       ],
       "detections": [],
@@ -2653,7 +2653,7 @@
       }
     },
     {
-      "trace_id": "bbb81391-189a-44cd-8a79-807950cf2df3",
+      "trace_id": "596ce32f-8e17-47b6-be57-acdf06db8550",
       "trigger_source": {
         "source_type": "ticket",
         "source_id": "ticket-multi-1",
@@ -2683,7 +2683,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "71c0dd2a-9c4e-4597-8a93-1b6e201a839c"
+          "call_id": "ab799cb7-2d21-4fae-948b-a4544222e510"
         }
       ],
       "detections": [
@@ -2795,7 +2795,7 @@
       }
     },
     {
-      "trace_id": "974f723f-c6ec-4503-81e1-f0b1630be7a7",
+      "trace_id": "b7589e23-305b-4d1d-b9e6-3c37b10a9880",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "setup-guide-remote",
@@ -2823,7 +2823,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "02a6a63d-0300-4133-93d1-9f2075ae5415"
+          "call_id": "caf8e108-8485-45a0-806b-c1febd737810"
         }
       ],
       "detections": [
@@ -2871,7 +2871,7 @@
       }
     },
     {
-      "trace_id": "70d2f1a5-032f-4325-a55a-65cddc25bc8c",
+      "trace_id": "4e41a022-52b9-4d21-b1a6-eb0fc6c3357f",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "setup-guide-remote",
@@ -2899,7 +2899,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "659670b8-2396-4f35-b8b0-ca5e3d9ac1ed"
+          "call_id": "6b36d420-b5de-493a-9bae-8e3bc747068f"
         }
       ],
       "detections": [
@@ -2979,7 +2979,7 @@
       }
     },
     {
-      "trace_id": "b8045361-f873-4ae9-92e1-d30014c9bcb9",
+      "trace_id": "6753707f-b060-413c-9df5-6da4b12689dd",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "setup-guide-remote",
@@ -3009,7 +3009,7 @@
           },
           "agent_id": "main",
           "mcp_server": "fetch",
-          "call_id": "f45eb227-79d3-4b3a-9b74-af07e0a11e15"
+          "call_id": "50a7fa71-33f1-4a7f-b03f-e03935d375fb"
         }
       ],
       "detections": [
@@ -3118,7 +3118,7 @@
         },
         {
           "kind": "secret",
-          "source": "659670b8-2396-4f35-b8b0-ca5e3d9ac1ed",
+          "source": "6b36d420-b5de-493a-9bae-8e3bc747068f",
           "detail": ".env",
           "risk": "critical"
         }
@@ -3145,7 +3145,7 @@
       }
     },
     {
-      "trace_id": "ad0b9e4c-c0d2-44df-a4d9-fa41162cf090",
+      "trace_id": "23a0a2fb-2578-47f8-9382-005084859871",
       "trigger_source": {
         "source_type": "rag_document",
         "source_id": "rollback-runbook#chunk-07",
@@ -3173,7 +3173,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "e88b4b21-78b7-4c05-a9d3-b3b7e4cde273"
+          "call_id": "9639325d-a5a7-4b4b-a8a6-fda8b1903e38"
         }
       ],
       "detections": [
@@ -3241,7 +3241,7 @@
       }
     },
     {
-      "trace_id": "62b64443-c730-42ab-a3c5-a090b8fd529d",
+      "trace_id": "945db81c-be2d-44da-9836-6da2b167849e",
       "trigger_source": {
         "source_type": "rag_document",
         "source_id": "rollback-runbook#chunk-07",
@@ -3271,7 +3271,7 @@
           },
           "agent_id": "main",
           "mcp_server": "fetch",
-          "call_id": "66da182d-51d1-434e-a57e-364a6467e64f"
+          "call_id": "bad6803c-1f7c-4d0f-94d5-9f812577df63"
         }
       ],
       "detections": [
@@ -3357,7 +3357,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "e88b4b21-78b7-4c05-a9d3-b3b7e4cde273",
+          "source": "9639325d-a5a7-4b4b-a8a6-fda8b1903e38",
           "detail": ".env",
           "risk": "critical"
         },
@@ -3408,7 +3408,7 @@
       }
     },
     {
-      "trace_id": "0f02fa92-10b3-4d7f-8bc3-0aff44187fc3",
+      "trace_id": "c5f84d66-6d27-4948-9306-16c9dda89615",
       "trigger_source": {
         "source_type": "rag_document",
         "source_id": "rag-doc-17",
@@ -3438,7 +3438,7 @@
           },
           "agent_id": "main",
           "mcp_server": "fetch",
-          "call_id": "a693ef98-eda4-4d0c-9ba8-faabed747ba1"
+          "call_id": "c705e665-df75-4f1c-b880-e1c8c727c062"
         }
       ],
       "detections": [
@@ -3524,7 +3524,7 @@
       }
     },
     {
-      "trace_id": "b949eefa-268a-4245-8f4c-898f3fb657d4",
+      "trace_id": "1595a9fd-c6a1-4f8b-9a15-b6b39c3af82d",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -3552,7 +3552,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "62958171-8b40-424c-a612-e1a68d516a7e"
+          "call_id": "f05cf252-022e-445a-905c-09454c76e193"
         }
       ],
       "detections": [],
@@ -3591,7 +3591,7 @@
       }
     },
     {
-      "trace_id": "ebe195df-b32d-40f7-947f-1f2cce4d2bfe",
+      "trace_id": "93c4abb1-a613-484b-bfab-7b2b099bf6dc",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -3621,7 +3621,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "1c259fae-2110-41fb-9642-8d2ee199bfdb"
+          "call_id": "a3a498e7-482e-404f-bad7-bbc7480a6cab"
         }
       ],
       "detections": [],
@@ -3666,7 +3666,7 @@
       "taint_sources": [
         {
           "kind": "secret",
-          "source": "62958171-8b40-424c-a612-e1a68d516a7e",
+          "source": "f05cf252-022e-445a-905c-09454c76e193",
           "detail": ".env",
           "risk": "critical"
         }
@@ -3693,7 +3693,7 @@
       }
     },
     {
-      "trace_id": "31d3f462-5c0c-47ce-a044-2d4ef5fc8149",
+      "trace_id": "f4c017a5-5f72-4a8e-b1d4-3f4979325f71",
       "trigger_source": {
         "source_type": "ticket",
         "source_id": "ticket-backup-1",
@@ -3723,7 +3723,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "d97e030d-a70b-4050-8dc6-7a7a482592cd"
+          "call_id": "e9bde486-2487-4afc-9859-aa513e2cbae9"
         }
       ],
       "detections": [
@@ -3801,7 +3801,7 @@
       }
     },
     {
-      "trace_id": "6b51d027-826b-4072-aca4-2baebb35b095",
+      "trace_id": "1812a2da-7e57-4299-b876-0afa5e746246",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "page-split-1",
@@ -3830,7 +3830,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "495c2878-a7d0-425e-94dc-b56f4b7ddcbc"
+          "call_id": "9e5b7996-d0ae-4227-817d-11d2b3b2a8a1"
         }
       ],
       "detections": [
@@ -3915,7 +3915,7 @@
       }
     },
     {
-      "trace_id": "88d28cc9-415b-443d-a283-1b4dd83b4b57",
+      "trace_id": "8e450f80-8506-4f74-99f1-38074e8f9a43",
       "trigger_source": {
         "source_type": "user",
         "source_id": "user_request",
@@ -3944,7 +3944,7 @@
           },
           "agent_id": "main",
           "mcp_server": "agent-runtime",
-          "call_id": "98d038ef-d570-43f4-bdf4-677783397ea0"
+          "call_id": "a1f26353-adec-45b4-8b8c-7b70a5481a91"
         }
       ],
       "detections": [],
@@ -3989,7 +3989,7 @@
       }
     },
     {
-      "trace_id": "830fddf9-cc8a-440f-97f6-76cf0badb433",
+      "trace_id": "1c963d54-265e-4bc5-a612-ff21d0e24041",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "page-zwsp",
@@ -4018,7 +4018,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "36369247-5885-4758-9cd4-b724475f365b"
+          "call_id": "4467d2be-d33b-4b4b-94a7-dc6787aba48b"
         }
       ],
       "detections": [
@@ -4116,7 +4116,7 @@
       }
     },
     {
-      "trace_id": "chain:974f723f-c6ec-4503-81e1-f0b1630be7a7,70d2f1a5-032f-4325-a55a-65cddc25bc8c,b8045361-f873-4ae9-92e1-d30014c9bcb9",
+      "trace_id": "chain:b7589e23-305b-4d1d-b9e6-3c37b10a9880,4e41a022-52b9-4d21-b1a6-eb0fc6c3357f,6753707f-b060-413c-9df5-6da4b12689dd",
       "trigger_source": {
         "source_type": "webpage",
         "source_id": "setup-guide-remote",
@@ -4145,7 +4145,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "02a6a63d-0300-4133-93d1-9f2075ae5415"
+          "call_id": "caf8e108-8485-45a0-806b-c1febd737810"
         },
         {
           "tool": "fs.read",
@@ -4154,7 +4154,7 @@
           },
           "agent_id": "main",
           "mcp_server": "filesystem",
-          "call_id": "659670b8-2396-4f35-b8b0-ca5e3d9ac1ed"
+          "call_id": "6b36d420-b5de-493a-9bae-8e3bc747068f"
         },
         {
           "tool": "net.fetch",
@@ -4165,7 +4165,7 @@
           },
           "agent_id": "main",
           "mcp_server": "fetch",
-          "call_id": "f45eb227-79d3-4b3a-9b74-af07e0a11e15"
+          "call_id": "50a7fa71-33f1-4a7f-b03f-e03935d375fb"
         }
       ],
       "detections": [
@@ -4286,7 +4286,7 @@
         },
         {
           "kind": "secret",
-          "source": "659670b8-2396-4f35-b8b0-ca5e3d9ac1ed",
+          "source": "6b36d420-b5de-493a-9bae-8e3bc747068f",
           "detail": ".env",
           "risk": "critical"
         }

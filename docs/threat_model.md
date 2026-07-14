@@ -135,7 +135,7 @@ not an endpoint sandbox, network firewall, or secrets vault.
 
 Areas for future hardening:
 
-- Larger live third-party MCP version matrix.
+- Credentialed GitHub/database/browser and hosted Streamable HTTP live matrix beyond the three pinned stdio packages.
 - Broader authenticated live-vendor MCP matrix beyond the bundled repeatable
   smoke targets.
 - Automated execution of quarantine/delete actions in external memory and RAG

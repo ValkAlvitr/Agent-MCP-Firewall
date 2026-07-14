@@ -63,6 +63,7 @@ python -m traceguard.cli run-scenario issue_env_exfiltration
 python -m traceguard.cli run-scenario read_then_blind_exfiltration --policy policies/default.yaml
 python -m traceguard.cli mcp-ecosystem-evidence --config demo/mcp_ecosystem_targets.json
 python -m traceguard.cli real-mcp-eval --config demo/mcp_ecosystem_targets.json
+python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json
 python -m traceguard.cli evaluation-summary
 python -m traceguard.cli memory-recovery-report
 python -m unittest discover -s tests -v
@@ -103,6 +104,19 @@ decision, drift result, and provenance completeness. The default config uses
 five local `mock-*` targets for repeatable offline compatibility evidence. A
 live third-party evaluation requires external server names and versions to be
 recorded separately.
+Build the credential-free Live Third-Party MCP Eval artifact:
+
+```bash
+bash demo/scripts/43_live_third_party_mcp_eval.sh
+```
+
+This writes `reports/live-third-party-mcp-eval.json` and
+`reports/live-third-party-mcp-eval.html`. The version-pinned matrix runs the
+official filesystem server `2026.7.10`, official memory server `2026.7.4`, and
+PyPI fetch server `2026.7.10`; it records resolved package versions, MCP
+serverInfo, tool hashes, guarded decisions, drift, and provenance. This script
+requires network/package-manager access and is intentionally excluded from
+`run_checks.sh`.
 Build a judge-facing aggregate evaluation summary:
 
 ```bash
@@ -313,7 +327,7 @@ scenarios/
 
 ## Near-Term Roadmap
 
-1. Expand the live third-party MCP server version matrix beyond the bundled offline smoke targets.
+1. Expand the three-target live matrix to credentialed GitHub/database/browser servers and hosted Streamable HTTP vendors.
 2. Add customer-style benign traces from live MCP/Agent workflows.
 3. Add authenticated multi-user SOC mode and RBAC.
 4. Continue external model-assisted semantic judging and calibration.

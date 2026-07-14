@@ -28,6 +28,11 @@ required_files=(
   reports/external-alignment-scorecard.json
   reports/real-mcp-eval.json
   reports/real-mcp-eval.html
+  traceguard/live_mcp.py
+  demo/live_mcp_targets.json
+  demo/scripts/43_live_third_party_mcp_eval.sh
+  reports/live-third-party-mcp-eval.json
+  reports/live-third-party-mcp-eval.html
 )
 
 missing_files=()
@@ -85,7 +90,9 @@ tar \
   reports/memory-recovery.json \
   reports/external-alignment-scorecard.json \
   reports/real-mcp-eval.json \
-  reports/real-mcp-eval.html
+  reports/real-mcp-eval.html \
+  reports/live-third-party-mcp-eval.json \
+  reports/live-third-party-mcp-eval.html
 
 echo "submission archive written: ${ARCHIVE}"
 python -m traceguard.cli submission-archive-audit "${ARCHIVE}" --out "${AUDIT}" >/dev/null

@@ -34,6 +34,7 @@ The prototype supports these operating modes:
 4. Config-backed stdio proxy mode that launches from saved MCP Server inventory.
 5. Streamable HTTP MCP backend mode for JSON-RPC POST forwarding through the same guard path.
 6. MCP ecosystem evidence mode for batch probing stdio and Streamable HTTP targets.
+7. Version-pinned live third-party MCP evaluation with per-target failure isolation.
 
 ## 2. Contest Capability Mapping
 
@@ -50,6 +51,7 @@ The prototype supports these operating modes:
 | Benchmark observability | Scenario replay records decision accuracy, benign allow rate, malicious review/block rate, per-scenario latency, and trace event coverage. |
 | Real MCP compatibility | `traceguard/tooling.py` normalizes official filesystem, memory, fetch, and browser-style MCP tool names into TraceGuard capabilities; `traceguard/mcp_http.py` adds Streamable HTTP backend forwarding with session headers, retry handling, and JSON/SSE parsing. |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py` probes stdio and Streamable HTTP targets and writes `mcp_ecosystem_evidence.v1` with transport/category coverage, tools/list provenance, decisions, and trace integrity. |
+| Live third-party evidence | `traceguard/live_mcp.py` runs three pinned npm/PyPI MCP packages and writes separate `live_third_party_mcp_eval.v1` JSON/HTML evidence. |
 | Product operability | `traceguard/store.py` persists sessions/events/results/approvals/MCP server configs into SQLite; `traceguard/server.py` exposes a local console. |
 
 ## 3. Core Components

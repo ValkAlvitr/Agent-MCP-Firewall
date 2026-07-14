@@ -57,6 +57,7 @@ exercises the setup/product loop, and exports setup report evidence.
 | MCP lifecycle compatibility | `initialize`, `notifications/initialized`, `ping`, `tools/list` forwarding through stdio proxy | `tests/test_mcp_proxy.py`, `demo/scripts/05_mcp_lifecycle_compat.sh` | `bash demo/scripts/05_mcp_lifecycle_compat.sh` | Done |
 | Streamable HTTP MCP transport | HTTP backend adapter forwards MCP JSON-RPC POST requests, preserves session headers, retries transient failures, parses JSON/multi-event SSE, and reuses the same guard/provenance path as stdio | `traceguard/mcp_http.py`, `tests/test_mcp_http_ecosystem.py`, `demo/mock_streamable_http_mcp_server.py` | `python -m traceguard.cli mcp-http http://127.0.0.1:8898/mcp/fetch` | Done |
 | MCP ecosystem evidence package | Batch probes stdio and Streamable HTTP targets, records transport/category coverage, tool provenance hashes, decisions, and trace integrity | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json`, `reports/mcp-ecosystem-evidence.json`, `demo/scripts/39_mcp_ecosystem_evidence.sh` | `bash demo/scripts/39_mcp_ecosystem_evidence.sh` | Done |
+| Live third-party MCP version matrix | Runs three exact package versions across npm/PyPI and records resolved versions, MCP serverInfo, decisions, tool hashes, drift, provenance, and per-target failures | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.json` | `bash demo/scripts/43_live_third_party_mcp_eval.sh` | Done, 3/3 |
 | Real MCP filesystem compatibility | Official filesystem MCP tool names are normalized to read/write capabilities | `traceguard/tooling.py`, `safe_mcp_filesystem_read_text_file`, optional real-server smoke script | `bash demo/optional/real_filesystem_mcp_smoke.sh` | Done |
 | Real MCP memory compatibility | Official memory MCP tool names are normalized to memory read/write capabilities | `traceguard/tooling.py`, `safe_mcp_memory_read_graph`, optional real-server smoke script | `bash demo/optional/real_memory_mcp_smoke.sh` | Done |
 | Attack path DAG/timeline | Static event flow plus explicit provenance edges in HTML dashboard and Console | `reports/report-all.html`, `reports/trace-all.json`, Console Provenance DAG panel | Open `reports/report-all.html` | Done |
@@ -72,7 +73,7 @@ exercises the setup/product loop, and exports setup report evidence.
 | Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
 | Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
 | Real business adaptability | MCP stdio and Streamable HTTP proxying, backend command integration, client config import/protection/install/restore, ecosystem evidence package | Strong prototype coverage |
-| MCP interoperability | Lifecycle forwarding, notification handling, Streamable HTTP POST adapter, ecosystem target probes, and optional official filesystem/memory server smoke tests | Strong prototype coverage |
+| MCP interoperability | Lifecycle forwarding, Streamable HTTP POST adapter, five bundled targets, and three pinned live filesystem/memory/fetch packages | Strong prototype coverage with live evidence |
 
 ## 3. Current Metrics
 
@@ -128,6 +129,6 @@ Latest adversarial coverage:
 |---|---|---|
 | No multi-user SOC UI | Local console is useful for demo/product grounding but has no auth, RBAC, or alert workflow | Add authenticated service mode later |
 | Rule-based detector only | Transparent and stable, but less semantically flexible | Add optional model-assisted judge later |
-| Limited live third-party MCP breadth | Offline ecosystem evidence covers fetch/browser/database/GitHub/filesystem styles; live third-party smoke tests still depend on local credentials and network availability | Add optional live fetch/browser/database/GitHub MCP smoke tests when target servers are available |
+| Limited credentialed/hosted MCP breadth | Three credential-free live stdio packages are verified; GitHub/database/browser credentials and hosted Streamable HTTP vendors are not in the live matrix | Add credential-scoped and hosted vendor targets without weakening evidence redaction |
 | Benign coverage realism | 31 benign workloads cover docs, code review, deployment, database read-only, GitHub/issue triage, package metadata, and MCP filesystem/memory read/update paths | Continue adding live customer-style benign traces over time |
 | Multi-agent correlation is adapter-based | LangChain, AutoGen, and CrewAI pre-tool payload adapters are implemented; full vendor SDK plugins and distributed trace stitching still require integration work | Add SDK-native plugins and cross-process trace propagation later |

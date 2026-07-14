@@ -3,6 +3,11 @@ set -euo pipefail
 
 for script in demo/scripts/*.sh
 do
+  if [ "$(basename "${script}")" = "43_live_third_party_mcp_eval.sh" ]
+  then
+    echo "SKIP networked demo: ${script}"
+    continue
+  fi
   echo
   echo "######## ${script} ########"
   bash "${script}"

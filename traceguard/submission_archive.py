@@ -49,6 +49,13 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/evaluation-summary.json",
         "reports/evaluation-summary.html",
     ),
+    "live_mcp_evidence": (
+        "traceguard/live_mcp.py",
+        "demo/live_mcp_targets.json",
+        "demo/scripts/43_live_third_party_mcp_eval.sh",
+        "reports/live-third-party-mcp-eval.json",
+        "reports/live-third-party-mcp-eval.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",

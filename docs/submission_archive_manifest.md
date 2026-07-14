@@ -50,6 +50,7 @@ Primary evidence artifacts:
 | Alignment batch evidence | `reports/alignment-batch-check.json` |
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
+| Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery | `reports/memory-recovery.json` |
 | External alignment scorecard | `reports/external-alignment-scorecard.json` |
@@ -63,6 +64,7 @@ Implementation highlights:
 | Streamable HTTP MCP adapter | `traceguard/mcp_http.py` |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` |
 | Bundled MCP Compatibility Eval | `traceguard/mcp_ecosystem.py`, `demo/scripts/42_real_mcp_eval.sh` |
+| Live Third-Party MCP Eval | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `demo/scripts/43_live_third_party_mcp_eval.sh` |
 | Agent Hook | `traceguard/agent_hook.py` |
 | Agent framework adapters | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
 | Provenance and attack paths | `traceguard/tracing.py`, `traceguard/attack_paths.py` |

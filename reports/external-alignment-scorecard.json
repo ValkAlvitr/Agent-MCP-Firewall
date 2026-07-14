@@ -32,7 +32,7 @@
         "dsl_side_effect_after_suspicious_context",
         "dsl_external_alignment_drift_confirm"
       ],
-      "provider_origin": "http://127.0.0.1:43363",
+      "provider_origin": "http://127.0.0.1:45479",
       "provider_provenance": true,
       "auth_configured": false,
       "secret_leak_free": true,
