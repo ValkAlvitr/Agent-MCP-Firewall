@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from inspect import signature
 from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import _get_runnable_config_param
 from pydantic import Field
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
@@ -56,7 +58,8 @@ class TraceGuardLangChainTool(BaseTool):
         delegate_config = self._delegate_config(config, run_manager)
         if self.response_format == "content_and_artifact":
             # The outer BaseTool must receive the raw tuple before formatting it.
-            return self.delegate._run(*args, config=delegate_config, run_manager=run_manager, **kwargs)
+            raw_kwargs = self._raw_delegate_kwargs(self.delegate._run, kwargs, delegate_config, run_manager)
+            return self.delegate._run(*args, **raw_kwargs)
         return self.delegate.invoke(arguments, config=delegate_config)
 
     async def _arun(
@@ -71,7 +74,8 @@ class TraceGuardLangChainTool(BaseTool):
         delegate_config = self._delegate_config(config, run_manager)
         if self.response_format == "content_and_artifact":
             # The outer BaseTool must receive the raw tuple before formatting it.
-            return await self.delegate._arun(*args, config=delegate_config, run_manager=run_manager, **kwargs)
+            raw_kwargs = self._raw_delegate_kwargs(self.delegate._arun, kwargs, delegate_config, run_manager)
+            return await self.delegate._arun(*args, **raw_kwargs)
         return await self.delegate.ainvoke(arguments, config=delegate_config)
 
     def _evaluate(self, arguments: Mapping[str, Any]) -> None:
@@ -101,3 +105,17 @@ class TraceGuardLangChainTool(BaseTool):
             # BaseTool extracts run_id from config before calling _run/_arun.
             delegate_config["run_id"] = run_manager.run_id
         return delegate_config
+
+    @staticmethod
+    def _raw_delegate_kwargs(
+        executor: Callable[..., Any],
+        arguments: Mapping[str, Any],
+        config: RunnableConfig,
+        run_manager: CallbackManagerForToolRun | AsyncCallbackManagerForToolRun | None,
+    ) -> dict[str, Any]:
+        kwargs = dict(arguments)
+        if signature(executor).parameters.get("run_manager"):
+            kwargs["run_manager"] = run_manager
+        if config_param := _get_runnable_config_param(executor):
+            kwargs[config_param] = config
+        return kwargs

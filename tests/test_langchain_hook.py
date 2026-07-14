@@ -128,6 +128,31 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(wrapped_message.tool_call_id, direct_message.tool_call_id)
         self.assertEqual(wrapped_message.name, direct_message.name)
 
+    def test_sync_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
+        class MinimalArtifactTool(BaseTool):
+            def _run(self, path: str) -> tuple[str, dict[str, str]]:
+                return f"inspected:{path}", {"path": path}
+
+        delegate = MinimalArtifactTool(
+            name="fs.minimal_inspect",
+            description="Inspect a local file.",
+            response_format="content_and_artifact",
+        )
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+        tool_call = {
+            "name": delegate.name,
+            "args": {"path": "README.md"},
+            "id": "minimal-artifact-sync",
+            "type": "tool_call",
+        }
+        direct = delegate.invoke(tool_call)
+
+        actual = wrapped.invoke(tool_call)
+
+        self.assertEqual(actual.content, direct.content)
+        self.assertEqual(actual.artifact, direct.artifact)
+        self.assertEqual(actual.tool_call_id, direct.tool_call_id)
+
     def test_sync_invoke_evaluates_validated_arguments_then_delegates_once(self) -> None:
         execution_count = 0
         observed_configs: list[RunnableConfig | None] = []
@@ -417,6 +442,38 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wrapped_message.artifact, direct_message.artifact)
         self.assertEqual(wrapped_message.tool_call_id, direct_message.tool_call_id)
         self.assertEqual(wrapped_message.name, direct_message.name)
+
+    async def test_async_artifact_base_tool_without_injected_parameters_matches_direct(self) -> None:
+        class MinimalAsyncArtifactTool(BaseTool):
+            def _run(self, path: str) -> tuple[str, dict[str, str]]:
+                raise NotImplementedError
+
+            async def _arun(self, path: str) -> tuple[str, dict[str, str]]:
+                return f"inspected:{path}", {"path": path}
+
+        delegate = MinimalAsyncArtifactTool(
+            name="fs.minimal_async_inspect",
+            description="Inspect a local file asynchronously.",
+            response_format="content_and_artifact",
+        )
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            RecordingGuard(),
+            lambda: AgentSDKContext(user_intent="Inspect the README."),
+        )
+        tool_call = {
+            "name": delegate.name,
+            "args": {"path": "README.md"},
+            "id": "minimal-artifact-async",
+            "type": "tool_call",
+        }
+        direct = await delegate.ainvoke(tool_call)
+
+        actual = await wrapped.ainvoke(tool_call)
+
+        self.assertEqual(actual.content, direct.content)
+        self.assertEqual(actual.artifact, direct.artifact)
+        self.assertEqual(actual.tool_call_id, direct.tool_call_id)
 
     async def test_async_cancellation_is_not_converted_to_policy_block(self) -> None:
         started = asyncio.Event()
