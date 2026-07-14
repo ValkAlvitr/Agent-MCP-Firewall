@@ -6,10 +6,10 @@ from uuid import uuid4
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool, StructuredTool, Tool
+from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationError, field_validator
 
 from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 from traceguard.langchain_hook import TraceGuardLangChainTool
@@ -229,6 +229,43 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(direct_types, [str, str])
         self.assertEqual(wrapped_types, [str, str])
         self.assertEqual([call["arguments"] for call in guard.calls], [{"value": "2"}, {"value": "2"}])
+
+    def test_sync_tool_python_default_still_requires_public_input(self) -> None:
+        direct_count = 0
+        wrapped_count = 0
+
+        def direct_echo(value: str = "default") -> str:
+            nonlocal direct_count
+            direct_count += 1
+            return value
+
+        def wrapped_echo(value: str = "default") -> str:
+            nonlocal wrapped_count
+            wrapped_count += 1
+            return value
+
+        direct = Tool.from_function(direct_echo, name="default.echo", description="Echo a value.")
+        delegate = Tool.from_function(wrapped_echo, name="default.echo", description="Echo a value.")
+        wrapped = TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+        with self.assertRaises(ToolException):
+            direct.invoke({})
+        with self.assertRaises(ValidationError):
+            wrapped.invoke({})
+        empty_tool_call = {
+            "name": "default.echo",
+            "args": {},
+            "id": "empty-default-sync",
+            "type": "tool_call",
+        }
+        with self.assertRaises(ToolException):
+            direct.invoke(empty_tool_call)
+        with self.assertRaises(ValidationError):
+            wrapped.invoke(empty_tool_call)
+
+        self.assertEqual(wrapped.invoke({"value": "supplied"}), direct.invoke({"value": "supplied"}))
+        self.assertEqual(direct_count, 1)
+        self.assertEqual(wrapped_count, 1)
 
     def test_blocked_sync_tool_never_executes_delegate(self) -> None:
         execution_count = 0
@@ -701,6 +738,60 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_tool_python_default_still_requires_public_input(self) -> None:
+        direct_count = 0
+        wrapped_count = 0
+
+        async def direct_echo(value: str = "default") -> str:
+            nonlocal direct_count
+            direct_count += 1
+            return value
+
+        async def wrapped_echo(value: str = "default") -> str:
+            nonlocal wrapped_count
+            wrapped_count += 1
+            return value
+
+        direct = Tool.from_function(
+            func=None,
+            coroutine=direct_echo,
+            name="default.async_echo",
+            description="Echo a value asynchronously.",
+        )
+        delegate = Tool.from_function(
+            func=None,
+            coroutine=wrapped_echo,
+            name="default.async_echo",
+            description="Echo a value asynchronously.",
+        )
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            RecordingGuard(),
+            lambda: AgentSDKContext(user_intent="Echo a value."),
+        )
+
+        with self.assertRaises(ToolException):
+            await direct.ainvoke({})
+        with self.assertRaises(ValidationError):
+            await wrapped.ainvoke({})
+        empty_tool_call = {
+            "name": "default.async_echo",
+            "args": {},
+            "id": "empty-default-async",
+            "type": "tool_call",
+        }
+        with self.assertRaises(ToolException):
+            await direct.ainvoke(empty_tool_call)
+        with self.assertRaises(ValidationError):
+            await wrapped.ainvoke(empty_tool_call)
+
+        self.assertEqual(
+            await wrapped.ainvoke({"value": "supplied"}),
+            await direct.ainvoke({"value": "supplied"}),
+        )
+        self.assertEqual(direct_count, 1)
+        self.assertEqual(wrapped_count, 1)
+
     async def test_async_tool_does_not_coerce_annotated_mapping_or_tool_call_input(self) -> None:
         direct_types: list[type[Any]] = []
         wrapped_types: list[type[Any]] = []

@@ -169,5 +169,5 @@ class TraceGuardLangChainTool(BaseTool):
 
         if not fields or any(field != fields[0] for field in fields[1:]):
             raise RuntimeError("A schema-less LangChain Tool must have exactly one consistent public input.")
-        name, default = fields[0]
-        return create_model(f"{delegate.name}Input", **{name: (Any, default)})
+        name, _default = fields[0]
+        return create_model(f"{delegate.name}Input", **{name: (Any, ...)})
