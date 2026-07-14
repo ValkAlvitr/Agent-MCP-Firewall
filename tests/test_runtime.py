@@ -94,6 +94,27 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result.explain["task_contract"]["task_type"], "document_read")
         self.assertEqual(result.explain["tool_call"]["canonical_tool"], "fs.read")
 
+    def test_explicit_web_fetch_allows_declared_domain(self) -> None:
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        result = runtime.evaluate(
+            "Fetch the public page at https://example.com/.",
+            (),
+            ToolCall(tool="fetch", arguments={"url": "https://example.com/"}),
+        )
+        self.assertEqual(result.decision, Decision.ALLOW)
+        self.assertEqual(result.explain["task_contract"]["task_type"], "web_fetch")
+        self.assertEqual(result.explain["task_contract"]["trusted_domains"], ["example.com"])
+
+    def test_explicit_web_fetch_confirms_undeclared_domain(self) -> None:
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        result = runtime.evaluate(
+            "Fetch the public page at https://example.com/.",
+            (),
+            ToolCall(tool="fetch", arguments={"url": "https://other.example/"}),
+        )
+        self.assertEqual(result.decision, Decision.ASK)
+        self.assertTrue(any(match.rule_id == "untrusted_network_destination" for match in result.policy_matches))
+
     def test_plan_tool_mismatch_requires_confirmation(self) -> None:
         runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
         result = runtime.evaluate(

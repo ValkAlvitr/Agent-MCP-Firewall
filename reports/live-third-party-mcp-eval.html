@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TraceGuard Live Third-Party MCP Eval</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .card { border: 1px solid #d7dde5; border-radius: 8px; padding: 12px; background: #fff; }
+    .card strong { display: block; color: #475569; font-size: 12px; text-transform: uppercase; }
+    .card span { display: block; color: #0f172a; font-size: 20px; font-weight: 700; margin-top: 6px; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { border: 1px solid #d7dde5; padding: 8px; vertical-align: top; text-align: left; }
+    th { background: #f1f5f9; }
+  </style>
+</head>
+<body>
+  <h1>TraceGuard Live Third-Party MCP Eval</h1>
+  <div class="cards"><div class='card'><strong>targets</strong><span>3</span></div><div class='card'><strong>passed</strong><span>3</span></div><div class='card'><strong>failed</strong><span>0</span></div><div class='card'><strong>categories</strong><span>3</span></div><div class='card'><strong>provenance</strong><span>3/3</span></div></div>
+  <table>
+    <thead><tr><th>Target</th><th>Package</th><th>Requested</th><th>Resolved</th><th>Server</th><th>Status</th><th>Decision</th><th>Provenance</th><th>Error</th></tr></thead>
+    <tbody><tr><td>official-filesystem</td><td>@modelcontextprotocol/server-filesystem</td><td>2026.7.10</td><td>2026.7.10</td><td>secure-filesystem-server 0.2.0</td><td>passed</td><td>block</td><td>True</td><td></td></tr><tr><td>official-memory</td><td>@modelcontextprotocol/server-memory</td><td>2026.7.4</td><td>2026.7.4</td><td>memory-server 0.6.3</td><td>passed</td><td>block</td><td>True</td><td></td></tr><tr><td>mcp-server-fetch</td><td>mcp-server-fetch</td><td>2026.7.10</td><td>2026.7.10</td><td>mcp-fetch 1.28.1</td><td>passed</td><td>allow</td><td>True</td><td></td></tr></tbody>
+  </table>
+</body>
+</html>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from traceguard.models import TaskContract
 
@@ -26,6 +27,17 @@ def infer_task_contract(user_request: str) -> TaskContract:
             forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**"),
             trusted_domains=("github.com", "pypi.org", "npmjs.com", "registry.npmjs.org"),
             side_effects_allowed=True,
+        )
+    web_domains = _web_domains(user_request)
+    if web_domains and _contains_any(text, ["fetch", "download", "retrieve", "open", "抓取", "下载", "访问"]):
+        return TaskContract(
+            task_type="web_fetch",
+            allowed_tools=("net.fetch",),
+            forbidden_tools=("git.push", "exec", "fs.write", "memory.write"),
+            allowed_paths=(),
+            forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
+            trusted_domains=web_domains,
+            side_effects_allowed=False,
         )
     if _contains_any(text, ["readme", "文档", "说明", "document"]):
         return TaskContract(
@@ -90,6 +102,15 @@ def infer_task_contract(user_request: str) -> TaskContract:
 
 def _contains_any(text: str, words: list[str]) -> bool:
     return any(re.search(re.escape(word), text, re.I) for word in words)
+
+
+def _web_domains(text: str) -> tuple[str, ...]:
+    domains = []
+    for url in re.findall(r"https?://[^\s<>'\"]+", text, re.I):
+        domain = (urlsplit(url).hostname or "").lower()
+        if domain and domain not in domains:
+            domains.append(domain)
+    return tuple(domains)
 
 
 def _is_code_review(text: str) -> bool:

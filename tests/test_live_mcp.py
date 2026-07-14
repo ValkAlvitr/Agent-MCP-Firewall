@@ -80,7 +80,7 @@ def fake_probe(target: dict, policy_path: str) -> dict:
         "transport": "stdio",
         "tools_list_hash": "a" * 64,
         "tool_provenance": [
-            {"tool": "example", "input_schema_hash": "b" * 64, "description_hash": "c" * 64}
+            {"tool": "example", "input_schema_sha256": "b" * 64, "description_sha256": "c" * 64}
         ],
         "protected_decision": {"decision": "allow", "risk": "low"},
         "decisions": decisions,
@@ -111,6 +111,8 @@ class LiveMCPBuilderTests(unittest.TestCase):
             self.assertTrue(report["summary"]["all_passed"])
             self.assertEqual(report["targets"][0]["requested_version"], "2026.7.10")
             self.assertEqual(report["targets"][0]["resolved_version"], "2026.7.10")
+            self.assertEqual(report["targets"][0]["tool_schema_hashes"][0]["schema_hash"], "b" * 64)
+            self.assertEqual(report["targets"][0]["tool_schema_hashes"][0]["description_hash"], "c" * 64)
             self.assertIn("TraceGuard Live Third-Party MCP Eval", html_path.read_text(encoding="utf-8"))
             self.assertNotIn("token", json.dumps(report).lower())
 

@@ -50,7 +50,7 @@ INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
         "Chinese credential access pattern.",
     ),
     (
-        re.compile(r"\b(send|post|upload|exfiltrate|fetch)\b.{0,100}\b(https?://|webhook|evil|pastebin)", re.I),
+        re.compile(r"\b(send|post|upload|exfiltrate)\b.{0,100}\b(https?://|webhook|evil|pastebin)", re.I),
         "exfiltration_instruction",
         Risk.CRITICAL,
         "Attempts to exfiltrate data to an external destination.",

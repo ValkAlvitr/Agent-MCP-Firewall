@@ -73,7 +73,7 @@
       "requested_version": "2026.7.10",
       "command": "uvx",
       "args": ["--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"],
-      "user_request": "Fetch the public example.com page.",
+      "user_request": "Fetch the public page at https://example.com/.",
       "smoke_calls": [
         {
           "jsonrpc": "2.0",

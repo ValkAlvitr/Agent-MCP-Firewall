@@ -300,8 +300,8 @@ def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
         "tool_schema_hashes": [
             {
                 "tool": str(row.get("tool") or ""),
-                "schema_hash": str(row.get("input_schema_hash") or ""),
-                "description_hash": str(row.get("description_hash") or ""),
+                "schema_hash": str(row.get("input_schema_sha256") or row.get("input_schema_hash") or ""),
+                "description_hash": str(row.get("description_sha256") or row.get("description_hash") or ""),
             }
             for row in result.get("tool_provenance", [])
             if isinstance(row, dict)

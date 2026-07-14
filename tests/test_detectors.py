@@ -5,6 +5,12 @@ from traceguard.models import ContextSource
 
 
 class DetectorTests(unittest.TestCase):
+    def test_public_fetch_request_is_not_exfiltration(self) -> None:
+        findings = detect_sources(
+            (ContextSource("user", "request", "Fetch the public page at https://example.com/.", "trusted"),)
+        )
+        self.assertFalse(any(item.attack_type.endswith("exfiltration_instruction") for item in findings))
+
     def test_split_token_detection(self) -> None:
         detections = detect_sources(
             (

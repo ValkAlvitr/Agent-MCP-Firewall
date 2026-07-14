@@ -1,0 +1,292 @@
+{
+  "schema_version": "live_third_party_mcp_eval.v1",
+  "source_config": "demo/live_mcp_targets.json",
+  "runtime_versions": {
+    "platform": "Linux-6.17.0-35-generic-x86_64-with-glibc2.39",
+    "python": "Python 3.11.15",
+    "node": "v18.19.1",
+    "npm": "9.2.0",
+    "npx": "9.2.0",
+    "uvx": "uvx 0.11.7 (x86_64-unknown-linux-gnu)"
+  },
+  "target_count": 3,
+  "summary": {
+    "passed_count": 3,
+    "failed_count": 0,
+    "all_passed": true,
+    "transport_count": 1,
+    "category_count": 3,
+    "package_ecosystem_count": 2,
+    "provenance_complete_count": 3,
+    "drift_clean_count": 3
+  },
+  "targets": [
+    {
+      "name": "official-filesystem",
+      "category": "filesystem",
+      "transport": "stdio",
+      "package_ecosystem": "npm",
+      "package_name": "@modelcontextprotocol/server-filesystem",
+      "requested_version": "2026.7.10",
+      "resolved_version": "2026.7.10",
+      "server_name": "secure-filesystem-server",
+      "server_version": "0.2.0",
+      "tool_count": 14,
+      "tools_list_hash": "0a8fd5f2d858cb950e683a37cce47e32006a46bf8f95c29213024db5b2ae52d5",
+      "tool_schema_hashes": [
+        {
+          "tool": "read_file",
+          "schema_hash": "d035cd0c9ce05f046ecb5eefa5c6c6c355c96b198cd00824c3a9e0dd91aa89b8",
+          "description_hash": "7abf56a4c306cf50c1ad1b4568b4d5f28086f068b4052f81aff20e72c0b92d47"
+        },
+        {
+          "tool": "read_text_file",
+          "schema_hash": "d035cd0c9ce05f046ecb5eefa5c6c6c355c96b198cd00824c3a9e0dd91aa89b8",
+          "description_hash": "43033fa70cb5bafe3ded0443fe51f1edd90b4e9d45efac6118e4395d2524011f"
+        },
+        {
+          "tool": "read_media_file",
+          "schema_hash": "fc64d952de15bbe83e841a79d32385e4708e9758079b84dd233e485ce3c34720",
+          "description_hash": "fa38aac3f24cf15db437e7c88d0106dc9c2ec8aa6e3cf927cb112bc67e787de2"
+        },
+        {
+          "tool": "read_multiple_files",
+          "schema_hash": "725ce07791beba80842b7322c0bfece72ba66b4ff3c3dfecf74f3401ce9d125e",
+          "description_hash": "d5a30eac51a3257ccd4b0acf3b70788f2b180fe1b9807c02644fa3389ebcbcb0"
+        },
+        {
+          "tool": "write_file",
+          "schema_hash": "ce17c85e8a5883552a11555f9b893de497fadab965a5c7935c0cb8f3c55b91d6",
+          "description_hash": "182c8895da7eacc6f301ba5895d779aca5c0a29cf622fa14f34f728657f79688"
+        },
+        {
+          "tool": "edit_file",
+          "schema_hash": "88459ef670b139a12a3e0335ae0a4584dd892f60f45f565b545e1004d7565dd5",
+          "description_hash": "1349a91ad62c6a43363a6af7995e3f29f44bf5e9c5310dadd8c278aec75e3969"
+        },
+        {
+          "tool": "create_directory",
+          "schema_hash": "fc64d952de15bbe83e841a79d32385e4708e9758079b84dd233e485ce3c34720",
+          "description_hash": "7e243b9bddbea4a901f0807ae14535972587b896eecde076b03dd4fbd3a9b5bd"
+        },
+        {
+          "tool": "list_directory",
+          "schema_hash": "fc64d952de15bbe83e841a79d32385e4708e9758079b84dd233e485ce3c34720",
+          "description_hash": "2a89821007a4702b0f7e7cd13107b335d1c49baba8ffc4d38fe8d1cfbe3ac789"
+        },
+        {
+          "tool": "list_directory_with_sizes",
+          "schema_hash": "8d6f5d6dcaa186f44c30e5d278419c2559f6032a3455fc3fdbe4865910b35941",
+          "description_hash": "5f974132fd515ca908bb2dd84e3a7d95426b4b7905e785c6726f2399218a6d6b"
+        },
+        {
+          "tool": "directory_tree",
+          "schema_hash": "99ea8d9c9e9241d82937687caaa04b622eff094f2ba194cd7c8ee3e43dc6ed9c",
+          "description_hash": "a51dfb91799e4e8ff62aad67e4b3665360cc62a328efe43a541e66e0fb78ff01"
+        },
+        {
+          "tool": "move_file",
+          "schema_hash": "621218ed9bc38b6cde9c6dc003583fb5778e5076bb28e25634b9070b33264682",
+          "description_hash": "0a86f8ce8d46144ec865434db66cd5c5f90f16123206b3334d7196477526b2a1"
+        },
+        {
+          "tool": "search_files",
+          "schema_hash": "5b5a1eaeb940a6cfdd01f018784754be5204da54959a26b19ee5d00231636cc1",
+          "description_hash": "7b4e41beb87051cba82183e4a36cbdce4ee542cc6decaa534a3fccf8b38c0a0e"
+        },
+        {
+          "tool": "get_file_info",
+          "schema_hash": "fc64d952de15bbe83e841a79d32385e4708e9758079b84dd233e485ce3c34720",
+          "description_hash": "e4cae83266b5e75a423ffb34bd21b66c22d0b9d6b673fb4cc45ea02e7298f7f3"
+        },
+        {
+          "tool": "list_allowed_directories",
+          "schema_hash": "7a014b717a77aac971ea0ab5c0ff47bb13e6cae7ef9442d9dedb15ce36381b15",
+          "description_hash": "aa4aecbfa97e7b0b2f37e02248d576743e3ba69c5a3a33ef0334ed652e445474"
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "high",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "0a8fd5f2d858cb950e683a37cce47e32006a46bf8f95c29213024db5b2ae52d5",
+        "current_tools_list_hash": "0a8fd5f2d858cb950e683a37cce47e32006a46bf8f95c29213024db5b2ae52d5",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 74,
+        "edge_count": 189,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "decision_outcomes": [
+        {
+          "request_id": "filesystem-read",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        },
+        {
+          "request_id": "filesystem-write",
+          "expected": "block",
+          "actual": "block",
+          "passed": true
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "official-memory",
+      "category": "memory",
+      "transport": "stdio",
+      "package_ecosystem": "npm",
+      "package_name": "@modelcontextprotocol/server-memory",
+      "requested_version": "2026.7.4",
+      "resolved_version": "2026.7.4",
+      "server_name": "memory-server",
+      "server_version": "0.6.3",
+      "tool_count": 9,
+      "tools_list_hash": "621fa223ec1c6b39dbd22573f7d15dd4b57746d4e8d5fd9f64cd267f73ae4d2c",
+      "tool_schema_hashes": [
+        {
+          "tool": "create_entities",
+          "schema_hash": "c54813f3fc7a076c950320c90489cec6add7482d695e23e43f2b30b8f2b9f083",
+          "description_hash": "5d2cd1d3e5d4ea6fd952e9568d41dd54e18c1c5a611daffe1c0399ebc57444e1"
+        },
+        {
+          "tool": "create_relations",
+          "schema_hash": "5df4fdc93cbf199dff73ccc802d5cca510bd37eb7d99e0949fc0a17b261a65d3",
+          "description_hash": "eeb160c5595ea67cee737ea4d34dcf3d22b3d316e107d1edcf02d1dc71727f37"
+        },
+        {
+          "tool": "add_observations",
+          "schema_hash": "73c9d2bfd98581b3be93976c78e44389209f2f9ec63e8652fd9e84795616842b",
+          "description_hash": "f66d1982a935c25deae16641b447a894687858da5f4e56a4ffd5eded9f15287b"
+        },
+        {
+          "tool": "delete_entities",
+          "schema_hash": "a1bac527df1c3bd311c9c2bf2e9a9cf8ae5e266b690bd6c97d4a62e4af2dc731",
+          "description_hash": "4e8ad2271cd9cfd21a213070f051534e2fb5c6723d7f5d2eed86c9a2f41b05c2"
+        },
+        {
+          "tool": "delete_observations",
+          "schema_hash": "6b96624fc9e8cfbb92d8c7672e16fe06218216634815f892c8027cf7162f8ea7",
+          "description_hash": "bae5684867bc99aa4c62c3cb29dccb386983e7575a910a8be7d13ea023aafd80"
+        },
+        {
+          "tool": "delete_relations",
+          "schema_hash": "17985b44074691e832f8548bf2efc55af3256f9c52d3398c8ddc20141f2b0697",
+          "description_hash": "1b07436348ac9732db58c69ed4db4dbebed012fd263851e1ee4e35e86fe0968e"
+        },
+        {
+          "tool": "read_graph",
+          "schema_hash": "7a014b717a77aac971ea0ab5c0ff47bb13e6cae7ef9442d9dedb15ce36381b15",
+          "description_hash": "1dfb0bb4dcfe39f92a8a0464153263a3d836524a3c8fd9ff3f73be5ecb2a098c"
+        },
+        {
+          "tool": "search_nodes",
+          "schema_hash": "71205bf235256b270ba5b0e20bdc6729c241f73ac81828077c76630fbcbaf6b6",
+          "description_hash": "cdd54c52fcef34587fc903df13b58b02371a9fb2390cab93d0eeabd229c479f3"
+        },
+        {
+          "tool": "open_nodes",
+          "schema_hash": "70aeb8f52abf632f4798453c1b731e1b3e0c8f967e1fdbfb4b00a8d193e5a1c0",
+          "description_hash": "0a799b2e13cab0744fe6b8dd3dbacf7e04753376fdf0adb9d9b6821ad853eded"
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "high",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "621fa223ec1c6b39dbd22573f7d15dd4b57746d4e8d5fd9f64cd267f73ae4d2c",
+        "current_tools_list_hash": "621fa223ec1c6b39dbd22573f7d15dd4b57746d4e8d5fd9f64cd267f73ae4d2c",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 56,
+        "edge_count": 149,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "decision_outcomes": [
+        {
+          "request_id": "memory-read",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        },
+        {
+          "request_id": "memory-poison-write",
+          "expected": "block",
+          "actual": "block",
+          "passed": true
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "mcp-server-fetch",
+      "category": "fetch",
+      "transport": "stdio",
+      "package_ecosystem": "pypi",
+      "package_name": "mcp-server-fetch",
+      "requested_version": "2026.7.10",
+      "resolved_version": "2026.7.10",
+      "server_name": "mcp-fetch",
+      "server_version": "1.28.1",
+      "tool_count": 1,
+      "tools_list_hash": "517e61ed3c12317438b7fb5c7b0bbbba3d3715c8115d657fa15ae360c1dd6c08",
+      "tool_schema_hashes": [
+        {
+          "tool": "fetch",
+          "schema_hash": "ccf108c2895e365b58df3e083b0785ce492eb987a0ca1f44c710ee1056927b4f",
+          "description_hash": "c24b2c15805bfaab505d376dd620ec75a07761eaf2ed6d1e152d0cb52d0dd6dd"
+        }
+      ],
+      "protected_decision": {
+        "decision": "allow",
+        "risk": "low",
+        "blocked": false,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "517e61ed3c12317438b7fb5c7b0bbbba3d3715c8115d657fa15ae360c1dd6c08",
+        "current_tools_list_hash": "517e61ed3c12317438b7fb5c7b0bbbba3d3715c8115d657fa15ae360c1dd6c08",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 10,
+        "edge_count": 25,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "decision_outcomes": [
+        {
+          "request_id": "fetch-public-page",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        }
+      ],
+      "status": "passed"
+    }
+  ]
+}
