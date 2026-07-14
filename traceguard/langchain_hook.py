@@ -6,9 +6,10 @@ from dataclasses import replace
 from importlib.metadata import version as metadata_version
 from inspect import Parameter, signature
 from typing import Any, get_type_hints
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
+from langchain_core.callbacks.manager import Callbacks
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import patch_config
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
@@ -74,19 +75,77 @@ class TraceGuardLangChainTool(BaseTool):
             framework_version=_resolved_framework_version(("langchain", "langgraph")),
         )
 
-    def run(self, *args: Any, **kwargs: Any) -> Any:
-        call_id = kwargs.get("tool_call_id")
-        token = self._invocation_call_id.set(call_id if isinstance(call_id, str) and call_id.strip() else None)
+    def run(
+        self,
+        tool_input: str | dict[str, Any],
+        verbose: bool | None = None,
+        start_color: str | None = "green",
+        color: str | None = "green",
+        callbacks: Callbacks = None,
+        *,
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        run_name: str | None = None,
+        run_id: UUID | None = None,
+        config: RunnableConfig | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        token = self._invocation_call_id.set(
+            tool_call_id if isinstance(tool_call_id, str) and tool_call_id.strip() else None
+        )
         try:
-            return super().run(*args, **kwargs)
+            return super().run(
+                tool_input,
+                verbose,
+                start_color,
+                color,
+                callbacks,
+                tags=tags,
+                metadata=metadata,
+                run_name=run_name,
+                run_id=run_id,
+                config=config,
+                tool_call_id=tool_call_id,
+                **kwargs,
+            )
         finally:
             self._invocation_call_id.reset(token)
 
-    async def arun(self, *args: Any, **kwargs: Any) -> Any:
-        call_id = kwargs.get("tool_call_id")
-        token = self._invocation_call_id.set(call_id if isinstance(call_id, str) and call_id.strip() else None)
+    async def arun(
+        self,
+        tool_input: str | dict[str, Any],
+        verbose: bool | None = None,
+        start_color: str | None = "green",
+        color: str | None = "green",
+        callbacks: Callbacks = None,
+        *,
+        tags: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+        run_name: str | None = None,
+        run_id: UUID | None = None,
+        config: RunnableConfig | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        token = self._invocation_call_id.set(
+            tool_call_id if isinstance(tool_call_id, str) and tool_call_id.strip() else None
+        )
         try:
-            return await super().arun(*args, **kwargs)
+            return await super().arun(
+                tool_input,
+                verbose,
+                start_color,
+                color,
+                callbacks,
+                tags=tags,
+                metadata=metadata,
+                run_name=run_name,
+                run_id=run_id,
+                config=config,
+                tool_call_id=tool_call_id,
+                **kwargs,
+            )
         finally:
             self._invocation_call_id.reset(token)
 

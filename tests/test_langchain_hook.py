@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import unittest
 from functools import wraps
 from typing import Any
@@ -141,6 +142,30 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertIs(wrapped.delegate, delegate)
         self.assertIs(wrapped.guard, guard)
         self.assertIs(wrapped.context_provider, provider)
+
+    def test_public_run_signatures_match_langchain_base_tool_contract(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"), RecordingGuard(), lambda: self.context
+        )
+        for method_name in ("run", "arun"):
+            with self.subTest(method=method_name, binding="unbound"):
+                expected = inspect.signature(getattr(BaseTool, method_name))
+                actual = inspect.signature(getattr(TraceGuardLangChainTool, method_name))
+                self.assertEqual(
+                    [(item.name, item.kind, item.default) for item in actual.parameters.values()],
+                    [(item.name, item.kind, item.default) for item in expected.parameters.values()],
+                )
+            with self.subTest(method=method_name, binding="bound"):
+                expected = inspect.signature(getattr(BaseTool, method_name).__get__(wrapped, BaseTool))
+                actual = inspect.signature(getattr(wrapped, method_name))
+                self.assertEqual(
+                    [(item.name, item.kind, item.default) for item in actual.parameters.values()],
+                    [(item.name, item.kind, item.default) for item in expected.parameters.values()],
+                )
 
     def test_schema_less_base_tool_preserves_schema_inputs_and_guard_arguments(self) -> None:
         class SchemaLessTool(BaseTool):
@@ -1065,6 +1090,34 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             ["actual-sdk", "actual-run", "call-langchain"],
         )
 
+    def test_public_run_forwards_direct_keyword_contract(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"), guard, lambda: self.context
+        )
+        run_id = uuid4()
+        result = wrapped.run(
+            tool_input={"path": "README.md"},
+            verbose=False,
+            start_color=None,
+            color=None,
+            callbacks=[],
+            tags=["direct"],
+            metadata={"source": "test"},
+            run_name="direct-run",
+            run_id=run_id,
+            config={"configurable": {"tenant": "test"}},
+            tool_call_id="direct-keyword-call",
+        )
+
+        self.assertEqual(result.content, "README.md")
+        self.assertEqual(result.tool_call_id, "direct-keyword-call")
+        self.assertEqual(guard.calls[0]["context"].call_id, "direct-keyword-call")
+
     def test_blank_provider_identities_get_unique_invocation_fallbacks(self) -> None:
         def read_file(path: str) -> str:
             """Read a file."""
@@ -1180,7 +1233,19 @@ class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
         wrapped = TraceGuardLangChainTool.wrap(
             StructuredTool.from_function(coroutine=read_file, name="fs.read"), guard, lambda: context
         )
-        await wrapped.arun({"path": "A.md"}, tool_call_id="actual-arun")
+        await wrapped.arun(
+            tool_input={"path": "A.md"},
+            verbose=False,
+            start_color=None,
+            color=None,
+            callbacks=[],
+            tags=["direct"],
+            metadata={"source": "test"},
+            run_name="direct-arun",
+            run_id=uuid4(),
+            config={"configurable": {"tenant": "test"}},
+            tool_call_id="actual-arun",
+        )
         await wrapped.ainvoke({"path": "B.md"})
 
         self.assertEqual(
