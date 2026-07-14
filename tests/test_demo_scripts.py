@@ -9,14 +9,31 @@ import unittest
 from pathlib import Path
 
 from traceguard.scenarios import load_scenarios
-from traceguard.submission_archive import audit_submission_archive
+from traceguard.submission_archive import REQUIRED_ARCHIVE_GROUPS, audit_submission_archive
 
 
 class DemoScriptTests(unittest.TestCase):
     def test_networked_live_demo_is_excluded_from_offline_suite(self) -> None:
         runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
         self.assertIn("43_live_third_party_mcp_eval.sh", runner)
+        self.assertIn('if [ "$(basename "${script}")" = "43_live_third_party_mcp_eval.sh" ]', runner)
         self.assertIn("continue", runner)
+        self.assertIn("44_native_agent_sdk_hooks.sh", runner)
+        self.assertNotIn('= "44_native_agent_sdk_hooks.sh"', runner)
+
+    def test_native_agent_sdk_archive_group_is_exact(self) -> None:
+        self.assertEqual(
+            REQUIRED_ARCHIVE_GROUPS["agent_sdk_native"],
+            (
+                "traceguard/agent_sdk.py",
+                "traceguard/langchain_hook.py",
+                "traceguard/autogen_hook.py",
+                "traceguard/agent_sdk_evidence.py",
+                "demo/scripts/44_native_agent_sdk_hooks.sh",
+                "reports/agent-framework-integration.json",
+                "reports/agent-framework-integration.html",
+            ),
+        )
 
     def test_demo_scripts_are_executable(self) -> None:
         scripts = [
@@ -101,8 +118,18 @@ class DemoScriptTests(unittest.TestCase):
             "demo/scripts/43_live_third_party_mcp_eval.sh",
             "reports/live-third-party-mcp-eval.json",
             "reports/live-third-party-mcp-eval.html",
+            "traceguard/agent_sdk.py",
+            "traceguard/langchain_hook.py",
+            "traceguard/autogen_hook.py",
+            "traceguard/agent_sdk_evidence.py",
+            "demo/scripts/44_native_agent_sdk_hooks.sh",
+            "reports/agent-framework-integration.json",
+            "reports/agent-framework-integration.html",
         }
         self.assertTrue(expected.issubset(required_files))
+        tar_inputs = script.split("tar \\", 1)[1]
+        self.assertIn("reports/agent-framework-integration.json", tar_inputs)
+        self.assertIn("reports/agent-framework-integration.html", tar_inputs)
         self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
         self.assertIn('"${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1"', script)
         self.assertIn("submission-archive-audit", script)
@@ -136,6 +163,7 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(report["forbidden_present"], [])
         self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
         self.assertEqual(report["groups"]["agent_hook"]["missing"], [])
+        self.assertEqual(report["groups"]["agent_sdk_native"]["missing"], [])
         self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
         self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
         self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])

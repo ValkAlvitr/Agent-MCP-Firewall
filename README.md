@@ -44,7 +44,8 @@ This first version focuses on the competition scoring path:
 - adversarial robustness fixtures for multilingual, Unicode, split-token, comments, and long-context attacks
 - adversarial coverage matrix with explicit fixture metadata in CLI, Console, JSON artifact, and static report
 - Agent Hook JSON entrypoint for pre-tool SDK/runtime interception outside MCP
-- LangChain, AutoGen, and CrewAI pre-tool payload adapters for the Agent Hook runtime
+- `agent-framework-hook` payload adapter for LangChain, AutoGen, and CrewAI callback-shaped JSON
+- SDK-native LangChain/LangGraph and AutoGen tool wrappers that enforce before delegate execution
 - MCP tool provenance hashes and reprobe drift detection for supply-chain changes
 - MCP ecosystem evidence package for stdio and Streamable HTTP targets across fetch, browser, database, GitHub issue, and filesystem-style servers
 - fixture-derived threat model in `docs/threat_model.md`
@@ -56,6 +57,7 @@ python -m traceguard.cli list-scenarios
 python -m traceguard.cli scenario-coverage
 python -m traceguard.cli agent-hook path/to/hook-payload.json
 python -m traceguard.cli agent-framework-hook langchain path/to/langchain-hook.json
+python -m traceguard.cli agent-sdk-eval
 python -m traceguard.cli run-all
 python -m traceguard.cli run-all --scenarios-dir scenarios/fixtures
 python -m traceguard.cli run-all --alignment-provider env --alignment-compare-default
@@ -154,6 +156,51 @@ Agent Hook payloads use the same runtime as the MCP proxy:
   }
 }
 ```
+
+`agent-framework-hook` is a payload adapter: it normalizes callback-shaped JSON
+without wrapping SDK tool objects. The SDK-native integration instead wraps
+LangChain/LangGraph and AutoGen tools in process. CrewAI remains payload-only;
+this project does not claim a CrewAI SDK-native wrapper.
+
+The default install includes the tested SDK dependency ranges:
+
+```text
+langchain>=1.3.13,<1.4
+langgraph>=1.2.9,<1.3
+autogen-core>=0.7.5,<0.8
+autogen-agentchat>=0.7.5,<0.8
+```
+
+Wrap LangChain tools before supplying them to an agent or
+`langgraph.prebuilt.ToolNode`; the same wrapper supports sync and async calls:
+
+```python
+from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+from traceguard.langchain_hook import TraceGuardLangChainTool
+
+guard = AgentFrameworkGuard()
+context = AgentSDKContext(user_intent="Read the README only.")
+protected_tool = TraceGuardLangChainTool.wrap(tool, guard, lambda: context)
+```
+
+Wrap an `autogen_core.tools.FunctionTool` for AutoGen async execution:
+
+```python
+from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+from traceguard.autogen_hook import TraceGuardAutoGenTool
+
+guard = AgentFrameworkGuard()
+context = AgentSDKContext(user_intent="Read the README only.")
+protected_tool = TraceGuardAutoGenTool.wrap(function_tool, guard, lambda: context)
+```
+
+An `allow` result delegates normally. `block` and unresolved `ask_user`
+decisions raise `TraceGuardBlockedToolCall` before the underlying tool runs;
+the exception carries decision, risk, reason, tool/call identifiers, trace id,
+and an approval id for `ask_user`. Generate deterministic offline SDK evidence
+with `bash demo/scripts/44_native_agent_sdk_hooks.sh` or directly with
+`python -m traceguard.cli agent-sdk-eval`; outputs are
+`reports/agent-framework-integration.json` and `.html`.
 
 Run with audit storage and open the local console:
 
@@ -313,6 +360,9 @@ traceguard/
   mcp_ecosystem.py   MCP ecosystem evidence package generator
   mcp_config.py      MCP client config import/protection and normalization
   agent_frameworks.py LangChain/AutoGen/CrewAI Agent Hook adapters
+  agent_sdk.py        Shared SDK-native enforcement contract
+  langchain_hook.py   LangChain/LangGraph SDK-native tool wrapper
+  autogen_hook.py     AutoGen SDK-native FunctionTool wrapper
   metrics.py         Scenario replay metrics
   store.py           SQLite audit storage
   server.py          Local Web Console and MCP server config API

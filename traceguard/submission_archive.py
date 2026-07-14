@@ -33,6 +33,15 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "traceguard/agent_frameworks.py",
         "demo/scripts/41_agent_framework_hooks.sh",
     ),
+    "agent_sdk_native": (
+        "traceguard/agent_sdk.py",
+        "traceguard/langchain_hook.py",
+        "traceguard/autogen_hook.py",
+        "traceguard/agent_sdk_evidence.py",
+        "demo/scripts/44_native_agent_sdk_hooks.sh",
+        "reports/agent-framework-integration.json",
+        "reports/agent-framework-integration.html",
+    ),
     "memory_recovery": (
         "traceguard/memory_recovery.py",
         "reports/memory-recovery.json",

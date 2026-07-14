@@ -87,6 +87,27 @@ python -m traceguard.cli agent-hook path/to/agent-hook.json \
   --trace-out reports/agent-hook-trace.json
 ```
 
+The `agent-framework-hook` CLI is a payload adapter for callback-shaped JSON.
+For enforcement on real SDK objects, import `AgentFrameworkGuard` and
+`AgentSDKContext` from `traceguard.agent_sdk`, then wrap LangChain tools with
+`TraceGuardLangChainTool` from `traceguard.langchain_hook` or an AutoGen
+`FunctionTool` with `TraceGuardAutoGenTool` from `traceguard.autogen_hook`.
+LangChain/LangGraph support sync and async execution, including tools supplied
+to `langgraph.prebuilt.ToolNode`; AutoGen supports async
+`autogen_core.tools.FunctionTool` execution. A denied or unresolved approval
+raises `TraceGuardBlockedToolCall` before delegate execution.
+
+Generate the deterministic offline compatibility evidence:
+
+```bash
+python -m traceguard.cli agent-sdk-eval \
+  --out reports/agent-framework-integration.json \
+  --html-out reports/agent-framework-integration.html
+```
+
+The default project dependencies install the supported LangChain/LangGraph and
+AutoGen SDK ranges. CrewAI remains payload-only and has no SDK-native wrapper.
+
 ## 4. Run Audit Storage and Web Console
 
 Generate an audit database:

@@ -33,6 +33,13 @@ required_files=(
   demo/scripts/43_live_third_party_mcp_eval.sh
   reports/live-third-party-mcp-eval.json
   reports/live-third-party-mcp-eval.html
+  traceguard/agent_sdk.py
+  traceguard/langchain_hook.py
+  traceguard/autogen_hook.py
+  traceguard/agent_sdk_evidence.py
+  demo/scripts/44_native_agent_sdk_hooks.sh
+  reports/agent-framework-integration.json
+  reports/agent-framework-integration.html
 )
 
 missing_files=()
@@ -92,7 +99,9 @@ tar \
   reports/real-mcp-eval.json \
   reports/real-mcp-eval.html \
   reports/live-third-party-mcp-eval.json \
-  reports/live-third-party-mcp-eval.html
+  reports/live-third-party-mcp-eval.html \
+  reports/agent-framework-integration.json \
+  reports/agent-framework-integration.html
 
 echo "submission archive written: ${ARCHIVE}"
 python -m traceguard.cli submission-archive-audit "${ARCHIVE}" --out "${AUDIT}" >/dev/null

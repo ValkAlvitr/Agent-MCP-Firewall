@@ -158,9 +158,9 @@ Expected result:
 - Each target records server name/version, tools/list hash, tool schema hashes, protected decisions, drift result, trace integrity, and provenance completeness.
 - Browser smoke carries untrusted webpage content that blocks a follow-on fetch; database smoke contrasts read-only SQL with a blocked write; GitHub issue smoke covers malicious issue/tool content reaching a sub-agent secret-access path.
 
-## 3e. Agent Framework Hook Adapters
+## 3e. Agent Framework Payload Adapters
 
-Run framework-shape pre-tool payloads through the Agent Hook adapter:
+Run framework-shape pre-tool JSON through the `agent-framework-hook` payload adapter:
 
 ```bash
 bash demo/scripts/41_agent_framework_hooks.sh
@@ -172,7 +172,39 @@ Expected result:
 - AutoGen indirect exfiltration is blocked.
 - CrewAI dangerous command execution is blocked.
 
-## 3f. Bundled MCP Compatibility Eval
+This validates payload normalization only; it does not execute framework SDK
+tool objects and does not claim CrewAI SDK-native support.
+
+## 3f. SDK-Native Agent Framework Hooks
+
+Run the deterministic offline LangChain/LangGraph and AutoGen SDK integration
+matrix. It uses local functions and the standard policy, with no model or
+network calls:
+
+```bash
+bash demo/scripts/44_native_agent_sdk_hooks.sh
+# equivalent generator:
+python -m traceguard.cli agent-sdk-eval
+```
+
+Verified dependency versions recorded in the checked-in evidence:
+
+- `langchain 1.3.13`
+- `langgraph 1.2.9`
+- `autogen-core 0.7.5`
+- `autogen-agentchat 0.7.5`
+
+Expected result:
+
+- `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html` are written.
+- LangChain `StructuredTool` and `langgraph.prebuilt.ToolNode` pass allow, block, and `ask_user` cases in sync and async modes.
+- AutoGen `autogen_core.tools.FunctionTool` passes the same cases in async mode.
+- Denied `block` and unresolved `ask_user` calls raise `TraceGuardBlockedToolCall` before delegation.
+- Evidence fields include `integration_mode`, `sdk_objects`, `package_versions`, allow/block/ask semantics, sync/async outcomes, trace hash, provenance completeness, and status.
+- `blocked_delegate_execution_count` and `ask_delegate_execution_count` are both zero: zero denied delegate executions.
+- CrewAI remains payload-only.
+
+## 3g. Bundled MCP Compatibility Eval
 
 Generate JSON/HTML evidence for MCP target compatibility:
 
@@ -186,7 +218,7 @@ Expected result:
 - Each target includes server name/version, tools/list hash, tool schema hashes, protected decision, drift result, and provenance completeness.
 - The default config uses five local `mock-*` targets. It is repeatable compatibility evidence, not a completed live third-party version matrix.
 
-## 3g. Live Third-Party MCP Eval
+## 3h. Live Third-Party MCP Eval
 
 Run the explicit networked, version-pinned matrix:
 
