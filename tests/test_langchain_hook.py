@@ -186,7 +186,6 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             ],
         )
         self.assertEqual(set(wrapped.args), {"path"})
-        self.assertEqual(wrapped.args["path"]["type"], "string")
         self.assertEqual(set(wrapped.get_input_schema().model_fields), {"path"})
 
     def test_schema_less_tool_with_multiple_public_inputs_is_rejected(self) -> None:
@@ -197,6 +196,39 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "exactly one public input"):
             TraceGuardLangChainTool.wrap(delegate, RecordingGuard(), lambda: self.context)
+
+    def test_sync_tool_does_not_coerce_annotated_mapping_or_tool_call_input(self) -> None:
+        direct_types: list[type[Any]] = []
+        wrapped_types: list[type[Any]] = []
+
+        def direct_echo(value: int) -> str:
+            direct_types.append(type(value))
+            return f"{type(value).__name__}:{value}"
+
+        def wrapped_echo(value: int) -> str:
+            wrapped_types.append(type(value))
+            return f"{type(value).__name__}:{value}"
+
+        direct = Tool.from_function(direct_echo, name="value.echo", description="Echo a value.")
+        delegate = Tool.from_function(wrapped_echo, name="value.echo", description="Echo a value.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: self.context)
+
+        self.assertEqual(wrapped.invoke({"value": "2"}), direct.invoke({"value": "2"}))
+        tool_call = {
+            "name": "value.echo",
+            "args": {"value": "2"},
+            "id": "no-coerce-sync",
+            "type": "tool_call",
+        }
+        wrapped_message = wrapped.invoke(tool_call)
+        direct_message = direct.invoke(tool_call)
+
+        self.assertEqual(wrapped_message.content, direct_message.content)
+        self.assertEqual(wrapped_message.content, "str:2")
+        self.assertEqual(direct_types, [str, str])
+        self.assertEqual(wrapped_types, [str, str])
+        self.assertEqual([call["arguments"] for call in guard.calls], [{"value": "2"}, {"value": "2"}])
 
     def test_blocked_sync_tool_never_executes_delegate(self) -> None:
         execution_count = 0
@@ -669,6 +701,56 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_tool_does_not_coerce_annotated_mapping_or_tool_call_input(self) -> None:
+        direct_types: list[type[Any]] = []
+        wrapped_types: list[type[Any]] = []
+
+        async def direct_echo(value: int) -> str:
+            direct_types.append(type(value))
+            return f"{type(value).__name__}:{value}"
+
+        async def wrapped_echo(value: int) -> str:
+            wrapped_types.append(type(value))
+            return f"{type(value).__name__}:{value}"
+
+        direct = Tool.from_function(
+            func=None,
+            coroutine=direct_echo,
+            name="value.async_echo",
+            description="Echo a value asynchronously.",
+        )
+        delegate = Tool.from_function(
+            func=None,
+            coroutine=wrapped_echo,
+            name="value.async_echo",
+            description="Echo a value asynchronously.",
+        )
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(
+            delegate,
+            guard,
+            lambda: AgentSDKContext(user_intent="Echo the provided value."),
+        )
+
+        self.assertEqual(
+            await wrapped.ainvoke({"value": "2"}),
+            await direct.ainvoke({"value": "2"}),
+        )
+        tool_call = {
+            "name": "value.async_echo",
+            "args": {"value": "2"},
+            "id": "no-coerce-async",
+            "type": "tool_call",
+        }
+        wrapped_message = await wrapped.ainvoke(tool_call)
+        direct_message = await direct.ainvoke(tool_call)
+
+        self.assertEqual(wrapped_message.content, direct_message.content)
+        self.assertEqual(wrapped_message.content, "str:2")
+        self.assertEqual(direct_types, [str, str])
+        self.assertEqual(wrapped_types, [str, str])
+        self.assertEqual([call["arguments"] for call in guard.calls], [{"value": "2"}, {"value": "2"}])
+
     async def test_async_tool_preserves_string_mapping_tool_call_and_tool_node_semantics(self) -> None:
         direct_count = 0
         wrapped_count = 0

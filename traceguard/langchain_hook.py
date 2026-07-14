@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from inspect import Parameter, signature
-from typing import Any, get_type_hints
+from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
@@ -148,7 +148,7 @@ class TraceGuardLangChainTool(BaseTool):
 
     @staticmethod
     def _tool_input_schema(delegate: Tool) -> type[Any]:
-        fields: list[tuple[str, Any, Any]] = []
+        fields: list[tuple[str, Any]] = []
         for executor in (delegate.func, delegate.coroutine):
             if executor is None:
                 continue
@@ -164,16 +164,10 @@ class TraceGuardLangChainTool(BaseTool):
             parameter = public_parameters[0]
             if parameter.kind not in {Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD}:
                 raise RuntimeError("A schema-less LangChain Tool must have exactly one public input.")
-            try:
-                annotation = get_type_hints(executor).get(parameter.name, parameter.annotation)
-            except (NameError, TypeError):
-                annotation = parameter.annotation
-            if annotation is Parameter.empty:
-                annotation = Any
             default = ... if parameter.default is Parameter.empty else parameter.default
-            fields.append((parameter.name, annotation, default))
+            fields.append((parameter.name, default))
 
         if not fields or any(field != fields[0] for field in fields[1:]):
             raise RuntimeError("A schema-less LangChain Tool must have exactly one consistent public input.")
-        name, annotation, default = fields[0]
-        return create_model(f"{delegate.name}Input", **{name: (annotation, default)})
+        name, default = fields[0]
+        return create_model(f"{delegate.name}Input", **{name: (Any, default)})
