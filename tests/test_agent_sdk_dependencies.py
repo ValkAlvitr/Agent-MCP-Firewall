@@ -1,38 +1,65 @@
 import importlib.metadata
 import pathlib
-import tomllib
 import unittest
+
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+EXPECTED_AGENT_SDK_SPECIFIERS = {
+    "langchain": SpecifierSet(">=1.3.13,<1.4"),
+    "langgraph": SpecifierSet(">=1.2.9,<1.3"),
+    "autogen-core": SpecifierSet(">=0.7.5,<0.8"),
+    "autogen-agentchat": SpecifierSet(">=0.7.5,<0.8"),
+}
+
+
+def project_requirements():
+    with (PROJECT_ROOT / "pyproject.toml").open("rb") as pyproject_file:
+        dependencies = tomllib.load(pyproject_file)["project"]["dependencies"]
+
+    return [Requirement(dependency) for dependency in dependencies]
 
 
 class AgentSdkDependencyTests(unittest.TestCase):
     def test_project_declares_verified_agent_sdk_ranges(self):
-        with (PROJECT_ROOT / "pyproject.toml").open("rb") as pyproject_file:
-            dependencies = tomllib.load(pyproject_file)["project"]["dependencies"]
+        requirements_by_name = {}
+        for requirement in project_requirements():
+            name = canonicalize_name(requirement.name)
+            requirements_by_name.setdefault(name, []).append(requirement)
 
-        expected_dependencies = {
-            "langchain>=1.3.13,<1.4",
-            "langgraph>=1.2.9,<1.3",
-            "autogen-core>=0.7.5,<0.8",
-            "autogen-agentchat>=0.7.5,<0.8",
-        }
-
-        self.assertTrue(expected_dependencies.issubset(dependencies))
-
-    def test_installed_agent_sdks_are_on_verified_minor_versions(self):
-        expected_version_prefixes = {
-            "langchain": "1.3.",
-            "langgraph": "1.2.",
-            "autogen-core": "0.7.",
-            "autogen-agentchat": "0.7.",
-        }
-
-        for distribution, version_prefix in expected_version_prefixes.items():
+        for distribution, expected_specifier in EXPECTED_AGENT_SDK_SPECIFIERS.items():
             with self.subTest(distribution=distribution):
-                version = importlib.metadata.version(distribution)
-                self.assertTrue(version.startswith(version_prefix), version)
+                requirements = requirements_by_name.get(distribution, [])
+                self.assertEqual(len(requirements), 1)
+                self.assertEqual(requirements[0].specifier, expected_specifier)
+                self.assertIsNone(requirements[0].marker)
+
+        tomli_requirements = requirements_by_name.get("tomli", [])
+        self.assertEqual(len(tomli_requirements), 1)
+        self.assertEqual(tomli_requirements[0].specifier, SpecifierSet(">=2,<3"))
+        expected_marker = Requirement("tomli; python_version < '3.11'").marker
+        self.assertEqual(tomli_requirements[0].marker, expected_marker)
+
+    def test_installed_agent_sdks_satisfy_declared_specifiers(self):
+        requirements_by_name = {
+            canonicalize_name(requirement.name): requirement
+            for requirement in project_requirements()
+        }
+
+        for distribution in EXPECTED_AGENT_SDK_SPECIFIERS:
+            with self.subTest(distribution=distribution):
+                requirement = requirements_by_name[distribution]
+                installed_version = Version(importlib.metadata.version(distribution))
+                self.assertIn(installed_version, requirement.specifier)
 
 
 if __name__ == "__main__":
