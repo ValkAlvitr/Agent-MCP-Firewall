@@ -46,6 +46,7 @@ This first version focuses on the competition scoring path:
 - Agent Hook JSON entrypoint for pre-tool SDK/runtime interception outside MCP
 - `agent-framework-hook` payload adapter for LangChain, AutoGen, and CrewAI callback-shaped JSON
 - SDK-native LangChain/LangGraph and AutoGen tool wrappers that enforce before delegate execution
+- SDK-native provenance binds exact framework versions and nonempty agent/run/call identities to each guarded call; evidence publishes a reproducible canonical trace hash
 - MCP tool provenance hashes and reprobe drift detection for supply-chain changes
 - MCP ecosystem evidence package for stdio and Streamable HTTP targets across fetch, browser, database, GitHub issue, and filesystem-style servers
 - fixture-derived threat model in `docs/threat_model.md`

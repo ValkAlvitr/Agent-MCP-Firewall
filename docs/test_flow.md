@@ -205,7 +205,7 @@ Expected result:
 - LangChain `StructuredTool` and `langgraph.prebuilt.ToolNode` pass allow, block, and `ask_user` cases in sync and async modes.
 - AutoGen `autogen_core.tools.FunctionTool` passes the same cases in async mode.
 - Denied `block` and unresolved `ask_user` calls raise `TraceGuardBlockedToolCall` before delegation.
-- Evidence fields include `integration_mode`, `sdk_objects`, `package_versions`, allow/block/ask semantics, sync/async outcomes, trace hash, provenance completeness, and status.
+- Evidence fields include `integration_mode`, `sdk_objects`, `package_versions`, actual SDK call IDs, allow/block/ask semantics, sync/async outcomes, the exact `canonical_trace`, `trace_hash_scope=canonical_trace`, its independently reproducible canonical trace hash, identity/version provenance completeness, and status. Runtime provenance requires the exact framework version plus nonempty agent/run/call identity.
 - `blocked_delegate_execution_count` and `ask_delegate_execution_count` are both zero: zero denied delegate executions.
 - CrewAI remains payload-only.
 

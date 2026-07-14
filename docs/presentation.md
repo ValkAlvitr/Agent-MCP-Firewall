@@ -175,6 +175,7 @@ Explain:
 
 - `AgentFrameworkGuard` applies the shared runtime before real SDK tool delegation.
 - LangChain/LangGraph SDK-native coverage includes sync/async `ToolNode`; AutoGen SDK-native coverage includes async `FunctionTool`.
+- Runtime provenance binds the exact framework version and nonempty agent/run/call identity to the actual SDK tool-call ID; report hashes are canonical trace hashes over the included `canonical_trace` object.
 - `block` and unresolved `ask_user` calls never execute their delegates.
 - The existing `agent-framework-hook` payload adapter remains separate and includes CrewAI callback normalization; CrewAI remains payload-only.
 - Evidence is written to `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html`.

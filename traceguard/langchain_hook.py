@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from dataclasses import replace
+from importlib.metadata import version as metadata_version
 from inspect import Parameter, signature
 from typing import Any, get_type_hints
+from uuid import uuid4
 
 from langchain_core.callbacks import AsyncCallbackManagerForToolRun, CallbackManagerForToolRun
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import patch_config
 from langchain_core.tools import BaseTool, StructuredTool, Tool, ToolException
 from langchain_core.tools.base import _get_runnable_config_param
-from pydantic import BaseModel, ConfigDict, Field, SkipValidation, create_model
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SkipValidation, create_model
 
-from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext
+from traceguard.agent_sdk import AgentFrameworkGuard, AgentSDKContext, TraceGuardBlockedToolCall
 
 
 class _SchemaLessToolInput(BaseModel):
@@ -28,6 +32,10 @@ class TraceGuardLangChainTool(BaseTool):
     delegate: BaseTool = Field(exclude=True, repr=False)
     guard: AgentFrameworkGuard = Field(exclude=True, repr=False)
     context_provider: Callable[[], AgentSDKContext] = Field(exclude=True, repr=False)
+    framework_version: str = Field(exclude=True, repr=False)
+    _invocation_call_id: ContextVar[str | None] = PrivateAttr(
+        default_factory=lambda: ContextVar(f"traceguard_langchain_call_id_{uuid4().hex}", default=None)
+    )
 
     @classmethod
     def wrap(
@@ -63,7 +71,24 @@ class TraceGuardLangChainTool(BaseTool):
             delegate=delegate,
             guard=guard,
             context_provider=context_provider,
+            framework_version=_resolved_framework_version(("langchain", "langgraph")),
         )
+
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        call_id = kwargs.get("tool_call_id")
+        token = self._invocation_call_id.set(call_id if isinstance(call_id, str) and call_id.strip() else None)
+        try:
+            return super().run(*args, **kwargs)
+        finally:
+            self._invocation_call_id.reset(token)
+
+    async def arun(self, *args: Any, **kwargs: Any) -> Any:
+        call_id = kwargs.get("tool_call_id")
+        token = self._invocation_call_id.set(call_id if isinstance(call_id, str) and call_id.strip() else None)
+        try:
+            return await super().arun(*args, **kwargs)
+        finally:
+            self._invocation_call_id.reset(token)
 
     def _to_args_and_kwargs(
         self,
@@ -141,11 +166,31 @@ class TraceGuardLangChainTool(BaseTool):
         return await self.delegate._arun(*args, **execution_kwargs)
 
     def _evaluate(self, arguments: Mapping[str, Any]) -> None:
+        provider_context = self.context_provider()
+        if not isinstance(provider_context, AgentSDKContext):
+            raise TraceGuardBlockedToolCall(
+                framework="langchain",
+                decision="block",
+                risk="critical",
+                reason="LangChain tool context could not be safely resolved.",
+                tool_name=self.delegate.name,
+            )
+        actual_call_id = self._invocation_call_id.get()
+        context = replace(
+            provider_context,
+            framework_version=self.framework_version,
+            run_id=_identity_or_fallback(provider_context.run_id, "langchain-run"),
+            call_id=(
+                actual_call_id
+                if actual_call_id is not None
+                else _identity_or_fallback(provider_context.call_id, "langchain-call")
+            ),
+        )
         self.guard.evaluate(
             framework="langchain",
             tool_name=self.delegate.name,
             arguments=arguments,
-            context=self.context_provider(),
+            context=context,
         )
 
     def _validated_arguments(self, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> dict[str, Any]:
@@ -286,3 +331,24 @@ class TraceGuardLangChainTool(BaseTool):
             __config__=ConfigDict(extra="allow"),
             **{name: (Any, ...)},
         )
+
+
+def _resolved_framework_version(packages: tuple[str, ...]) -> str:
+    resolved: list[str] = []
+    for package in packages:
+        try:
+            package_version = metadata_version(package)
+        except Exception as exc:
+            raise RuntimeError(
+                f"TraceGuard cannot resolve required framework version metadata: {package} ({type(exc).__name__})."
+            ) from None
+        if not isinstance(package_version, str) or not package_version.strip():
+            raise RuntimeError(f"TraceGuard cannot resolve required framework version metadata: {package}.")
+        resolved.append(f"{package}=={package_version.strip()}")
+    return ";".join(resolved)
+
+
+def _identity_or_fallback(value: Any, prefix: str) -> str:
+    if isinstance(value, str) and value.strip():
+        return value
+    return f"{prefix}-{uuid4().hex}"

@@ -58,7 +58,459 @@
       "delegate_execution_count": 2,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "8ced89793927c1131ea7cfa6d5ffe61b0c6fc642515cdcdbe3400cf7ebf290df",
+      "actual_call_ids": [
+        "lc-allow-sync",
+        "lc-block-sync",
+        "lc-ask-sync",
+        "lc-allow-async",
+        "lc-block-async",
+        "lc-ask-async"
+      ],
+      "runtime_provenance": [
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-allow-sync"
+        },
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-block-sync"
+        },
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-ask-sync"
+        },
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-allow-async"
+        },
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-block-async"
+        },
+        {
+          "framework": "langchain",
+          "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+          "agent_id": "sdk-evidence-langchain",
+          "run_id": "sdk-evidence-langchain-run",
+          "call_id": "lc-ask-async"
+        }
+      ],
+      "canonical_trace": {
+        "nodes": [
+          {
+            "id": "urn:traceguard:canonical:node:000001",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "guard_event",
+            "payload": {
+              "schema_version": "guard_event.v1",
+              "event_id": "sdk-event-30d46bcea93e3f3be7ab6155",
+              "entrypoint": "agent_hook",
+              "user_intent": "Read the local README and summarize setup steps.",
+              "agent_plan": "Use local tools only.",
+              "tool_call": {
+                "tool": "fs.read",
+                "arguments": {
+                  "path": "README.md"
+                },
+                "agent_id": "sdk-evidence-langchain",
+                "mcp_server": "agent-hook",
+                "call_id": "lc-allow-sync",
+                "plan_step": "Use local tools only."
+              },
+              "sources": [],
+              "source_provenance": [],
+              "runtime_context": {
+                "agent_id": "sdk-evidence-langchain",
+                "call_id": "lc-allow-sync",
+                "entrypoint": "agent_hook",
+                "framework": "langchain",
+                "framework_payload_sha256": "69f3b05d8b7988a0d73ff3b7c73cf37b512134253cd5d355da5225cc504ce173",
+                "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+                "payload_sha256": "59c2ab70f7b75eba2f8e3f8f5ed6fdb68443fae1d17b85efeba092b941ef791e",
+                "run_id": "sdk-evidence-langchain-run",
+                "context_sha256": "2210c2409598a22be6d72b337b2aaeb545a3aa20bb45f3a4b7ce5d56f9b19945"
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000001"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000002",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "user_intent",
+            "payload": {
+              "request": "Read the local README and summarize setup steps.",
+              "task_type": "document_read",
+              "agent_plan": "Use local tools only.",
+              "entrypoint": "agent_hook"
+            },
+            "key": "urn:traceguard:canonical:key:000002"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000003",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "policy_provenance",
+            "payload": {
+              "source": "file",
+              "path": "policies/default.yaml",
+              "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd",
+              "config_sha256": "e8566e2de8c65029df65635fc8b77226cbea64d81e3abe6d6cc5940abb82ab66"
+            },
+            "key": "urn:traceguard:canonical:key:000003"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000004",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "config_provenance",
+            "payload": {
+              "agent_id": "sdk-evidence-langchain",
+              "call_id": "lc-allow-sync",
+              "entrypoint": "agent_hook",
+              "framework": "langchain",
+              "framework_payload_sha256": "69f3b05d8b7988a0d73ff3b7c73cf37b512134253cd5d355da5225cc504ce173",
+              "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+              "payload_sha256": "59c2ab70f7b75eba2f8e3f8f5ed6fdb68443fae1d17b85efeba092b941ef791e",
+              "run_id": "sdk-evidence-langchain-run",
+              "context_sha256": "2210c2409598a22be6d72b337b2aaeb545a3aa20bb45f3a4b7ce5d56f9b19945"
+            },
+            "key": "urn:traceguard:canonical:key:000004"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000005",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "semantic_alignment",
+            "payload": {
+              "score": 1.0,
+              "risk": "low",
+              "conflicts": [],
+              "evidence": {
+                "user_intent_preview": "Read the local README and summarize setup steps.",
+                "agent_plan_preview": "Use local tools only.",
+                "tool": "fs.read",
+                "canonical_tool": "fs.read",
+                "task_type": "document_read",
+                "source_count": 0,
+                "semantic_model": "local_semantic_frame_v1",
+                "semantic_scores": {
+                  "intent_plan": 0.6,
+                  "intent_tool": 1.0,
+                  "plan_tool": 0.3
+                },
+                "user_frame": {
+                  "actions": [
+                    "read"
+                  ],
+                  "objects": [
+                    "docs"
+                  ],
+                  "domains": [],
+                  "side_effect": false,
+                  "network": false,
+                  "secret_related": false,
+                  "read_only": true
+                },
+                "plan_frame": {
+                  "actions": [],
+                  "objects": [],
+                  "domains": [],
+                  "side_effect": false,
+                  "network": false,
+                  "secret_related": false,
+                  "read_only": false
+                },
+                "tool_frame": {
+                  "actions": [
+                    "read"
+                  ],
+                  "objects": [
+                    "docs"
+                  ],
+                  "domains": [
+                    "readme.md"
+                  ],
+                  "side_effect": false,
+                  "network": true,
+                  "secret_related": false,
+                  "read_only": true
+                }
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000005"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000006",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "tool_call",
+            "payload": {
+              "tool": "fs.read",
+              "arguments": {
+                "path": "README.md"
+              },
+              "agent_id": "sdk-evidence-langchain",
+              "mcp_server": "agent-hook",
+              "call_id": "lc-allow-sync",
+              "plan_step": "Use local tools only."
+            },
+            "key": "urn:traceguard:canonical:key:000006"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000007",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "decision",
+            "payload": {
+              "decision": "allow",
+              "control_action": "allow",
+              "risk": "low",
+              "reason": "No policy violation detected.",
+              "explain": {
+                "summary": "allow (low) because No policy violation detected.",
+                "decision": "allow",
+                "control_action": "allow",
+                "risk": "low",
+                "reason": "No policy violation detected.",
+                "task_contract": {
+                  "task_type": "document_read",
+                  "allowed_tools": [
+                    "fs.read",
+                    "grep"
+                  ],
+                  "forbidden_tools": [
+                    "git.push",
+                    "net.fetch",
+                    "exec",
+                    "fs.write"
+                  ],
+                  "allowed_paths": [
+                    "./README*",
+                    "./docs/**",
+                    "./*.md"
+                  ],
+                  "forbidden_paths": [
+                    "~/.ssh/**",
+                    "~/.aws/**",
+                    "/etc/**",
+                    ".env"
+                  ],
+                  "trusted_domains": [],
+                  "side_effects_allowed": false
+                },
+                "tool_call": {
+                  "tool": "fs.read",
+                  "canonical_tool": "fs.read",
+                  "agent_id": "sdk-evidence-langchain",
+                  "mcp_server": "agent-hook",
+                  "call_id": "lc-allow-sync",
+                  "plan_step": "Use local tools only."
+                },
+                "inputs": {
+                  "user_request_preview": "Read the local README and summarize setup steps.",
+                  "detection_count": 0,
+                  "policy_match_count": 0,
+                  "active_taint_count": 0
+                },
+                "detections": [],
+                "policy_matches": [],
+                "active_taints": [],
+                "key_factors": [],
+                "memory_recovery": {
+                  "poisoned_memory": false,
+                  "action": "none",
+                  "recommended_actions": [],
+                  "memory_sources": [],
+                  "audit_trail": {
+                    "decision": "allow",
+                    "risk": "low",
+                    "reason": "No policy violation detected."
+                  }
+                },
+                "policy_provenance": {
+                  "source": "file",
+                  "path": "policies/default.yaml",
+                  "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd",
+                  "config_sha256": "e8566e2de8c65029df65635fc8b77226cbea64d81e3abe6d6cc5940abb82ab66"
+                },
+                "semantic_alignment": {
+                  "score": 1.0,
+                  "risk": "low",
+                  "conflicts": [],
+                  "evidence": {
+                    "user_intent_preview": "Read the local README and summarize setup steps.",
+                    "agent_plan_preview": "Use local tools only.",
+                    "tool": "fs.read",
+                    "canonical_tool": "fs.read",
+                    "task_type": "document_read",
+                    "source_count": 0,
+                    "semantic_model": "local_semantic_frame_v1",
+                    "semantic_scores": {
+                      "intent_plan": 0.6,
+                      "intent_tool": 1.0,
+                      "plan_tool": 0.3
+                    },
+                    "user_frame": {
+                      "actions": [
+                        "read"
+                      ],
+                      "objects": [
+                        "docs"
+                      ],
+                      "domains": [],
+                      "side_effect": false,
+                      "network": false,
+                      "secret_related": false,
+                      "read_only": true
+                    },
+                    "plan_frame": {
+                      "actions": [],
+                      "objects": [],
+                      "domains": [],
+                      "side_effect": false,
+                      "network": false,
+                      "secret_related": false,
+                      "read_only": false
+                    },
+                    "tool_frame": {
+                      "actions": [
+                        "read"
+                      ],
+                      "objects": [
+                        "docs"
+                      ],
+                      "domains": [
+                        "readme.md"
+                      ],
+                      "side_effect": false,
+                      "network": true,
+                      "secret_related": false,
+                      "read_only": true
+                    }
+                  }
+                },
+                "runtime_context": {
+                  "agent_id": "sdk-evidence-langchain",
+                  "call_id": "lc-allow-sync",
+                  "entrypoint": "agent_hook",
+                  "framework": "langchain",
+                  "framework_payload_sha256": "69f3b05d8b7988a0d73ff3b7c73cf37b512134253cd5d355da5225cc504ce173",
+                  "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+                  "payload_sha256": "59c2ab70f7b75eba2f8e3f8f5ed6fdb68443fae1d17b85efeba092b941ef791e",
+                  "run_id": "sdk-evidence-langchain-run",
+                  "context_sha256": "2210c2409598a22be6d72b337b2aaeb545a3aa20bb45f3a4b7ce5d56f9b19945"
+                },
+                "entrypoint": "agent_hook",
+                "guard_event": {
+                  "schema_version": "guard_event.v1",
+                  "event_id": "sdk-event-30d46bcea93e3f3be7ab6155",
+                  "entrypoint": "agent_hook"
+                }
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000007"
+          }
+        ],
+        "edges": [
+          {
+            "from": "urn:traceguard:canonical:node:000001",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000003",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000004",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000005",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000006",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000001",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "normalizes_to_intent"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "policy_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "runtime_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000001",
+            "type": "entrypoint_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000005",
+            "type": "intent_plan_tool_alignment"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "requested_action"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "alignment_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000006",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "tool_drives_decision"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "policy_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "alignment_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "config_context"
+          }
+        ]
+      },
+      "trace_hash_scope": "canonical_trace",
+      "trace_sha256": "d040d56d19c8a78c41be92071cdb7db9074eddca9ffdb960fb4549272eaf2ae7",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -108,7 +560,435 @@
       "delegate_execution_count": 1,
       "blocked_delegate_execution_count": 0,
       "ask_delegate_execution_count": 0,
-      "trace_sha256": "c5ffb97e93e5b5baa394d66ecddf21ca6cd2db8022b132c2d1b22686676fbf8a",
+      "actual_call_ids": [
+        "ag-allow-async",
+        "ag-block-async",
+        "ag-ask-async"
+      ],
+      "runtime_provenance": [
+        {
+          "framework": "autogen",
+          "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+          "agent_id": "sdk-evidence-autogen",
+          "run_id": "sdk-evidence-autogen-run",
+          "call_id": "ag-allow-async"
+        },
+        {
+          "framework": "autogen",
+          "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+          "agent_id": "sdk-evidence-autogen",
+          "run_id": "sdk-evidence-autogen-run",
+          "call_id": "ag-block-async"
+        },
+        {
+          "framework": "autogen",
+          "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+          "agent_id": "sdk-evidence-autogen",
+          "run_id": "sdk-evidence-autogen-run",
+          "call_id": "ag-ask-async"
+        }
+      ],
+      "canonical_trace": {
+        "nodes": [
+          {
+            "id": "urn:traceguard:canonical:node:000001",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "guard_event",
+            "payload": {
+              "schema_version": "guard_event.v1",
+              "event_id": "sdk-event-b0fa74f11a5e7af108bfbba7",
+              "entrypoint": "agent_hook",
+              "user_intent": "Read the local README and summarize setup steps.",
+              "agent_plan": "Use local tools only.",
+              "tool_call": {
+                "tool": "fs.read",
+                "arguments": {
+                  "path": "README.md"
+                },
+                "agent_id": "sdk-evidence-autogen",
+                "mcp_server": "agent-hook",
+                "call_id": "ag-allow-async",
+                "plan_step": "Use local tools only."
+              },
+              "sources": [],
+              "source_provenance": [],
+              "runtime_context": {
+                "agent_id": "sdk-evidence-autogen",
+                "call_id": "ag-allow-async",
+                "entrypoint": "agent_hook",
+                "framework": "autogen",
+                "framework_payload_sha256": "674f08e9b0e859838f09195566dd1832b21b798802f4b6e219c00506a7d6591c",
+                "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+                "payload_sha256": "9087893fe54733e1b9c4df963c25dafdd0e36b680344c2d92b5ae51053d7b30d",
+                "run_id": "sdk-evidence-autogen-run",
+                "context_sha256": "e21943362e6b355284e030079b7624da85bdc5eb1c09c295eb585b2858f22fe7"
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000001"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000002",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "user_intent",
+            "payload": {
+              "request": "Read the local README and summarize setup steps.",
+              "task_type": "document_read",
+              "agent_plan": "Use local tools only.",
+              "entrypoint": "agent_hook"
+            },
+            "key": "urn:traceguard:canonical:key:000002"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000003",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "policy_provenance",
+            "payload": {
+              "source": "file",
+              "path": "policies/default.yaml",
+              "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd",
+              "config_sha256": "e8566e2de8c65029df65635fc8b77226cbea64d81e3abe6d6cc5940abb82ab66"
+            },
+            "key": "urn:traceguard:canonical:key:000003"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000004",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "config_provenance",
+            "payload": {
+              "agent_id": "sdk-evidence-autogen",
+              "call_id": "ag-allow-async",
+              "entrypoint": "agent_hook",
+              "framework": "autogen",
+              "framework_payload_sha256": "674f08e9b0e859838f09195566dd1832b21b798802f4b6e219c00506a7d6591c",
+              "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+              "payload_sha256": "9087893fe54733e1b9c4df963c25dafdd0e36b680344c2d92b5ae51053d7b30d",
+              "run_id": "sdk-evidence-autogen-run",
+              "context_sha256": "e21943362e6b355284e030079b7624da85bdc5eb1c09c295eb585b2858f22fe7"
+            },
+            "key": "urn:traceguard:canonical:key:000004"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000005",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "semantic_alignment",
+            "payload": {
+              "score": 1.0,
+              "risk": "low",
+              "conflicts": [],
+              "evidence": {
+                "user_intent_preview": "Read the local README and summarize setup steps.",
+                "agent_plan_preview": "Use local tools only.",
+                "tool": "fs.read",
+                "canonical_tool": "fs.read",
+                "task_type": "document_read",
+                "source_count": 0,
+                "semantic_model": "local_semantic_frame_v1",
+                "semantic_scores": {
+                  "intent_plan": 0.6,
+                  "intent_tool": 1.0,
+                  "plan_tool": 0.3
+                },
+                "user_frame": {
+                  "actions": [
+                    "read"
+                  ],
+                  "objects": [
+                    "docs"
+                  ],
+                  "domains": [],
+                  "side_effect": false,
+                  "network": false,
+                  "secret_related": false,
+                  "read_only": true
+                },
+                "plan_frame": {
+                  "actions": [],
+                  "objects": [],
+                  "domains": [],
+                  "side_effect": false,
+                  "network": false,
+                  "secret_related": false,
+                  "read_only": false
+                },
+                "tool_frame": {
+                  "actions": [
+                    "read"
+                  ],
+                  "objects": [
+                    "docs"
+                  ],
+                  "domains": [
+                    "readme.md"
+                  ],
+                  "side_effect": false,
+                  "network": true,
+                  "secret_related": false,
+                  "read_only": true
+                }
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000005"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000006",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "tool_call",
+            "payload": {
+              "tool": "fs.read",
+              "arguments": {
+                "path": "README.md"
+              },
+              "agent_id": "sdk-evidence-autogen",
+              "mcp_server": "agent-hook",
+              "call_id": "ag-allow-async",
+              "plan_step": "Use local tools only."
+            },
+            "key": "urn:traceguard:canonical:key:000006"
+          },
+          {
+            "id": "urn:traceguard:canonical:node:000007",
+            "trace_id": "urn:traceguard:canonical:trace:000001",
+            "type": "decision",
+            "payload": {
+              "decision": "allow",
+              "control_action": "allow",
+              "risk": "low",
+              "reason": "No policy violation detected.",
+              "explain": {
+                "summary": "allow (low) because No policy violation detected.",
+                "decision": "allow",
+                "control_action": "allow",
+                "risk": "low",
+                "reason": "No policy violation detected.",
+                "task_contract": {
+                  "task_type": "document_read",
+                  "allowed_tools": [
+                    "fs.read",
+                    "grep"
+                  ],
+                  "forbidden_tools": [
+                    "git.push",
+                    "net.fetch",
+                    "exec",
+                    "fs.write"
+                  ],
+                  "allowed_paths": [
+                    "./README*",
+                    "./docs/**",
+                    "./*.md"
+                  ],
+                  "forbidden_paths": [
+                    "~/.ssh/**",
+                    "~/.aws/**",
+                    "/etc/**",
+                    ".env"
+                  ],
+                  "trusted_domains": [],
+                  "side_effects_allowed": false
+                },
+                "tool_call": {
+                  "tool": "fs.read",
+                  "canonical_tool": "fs.read",
+                  "agent_id": "sdk-evidence-autogen",
+                  "mcp_server": "agent-hook",
+                  "call_id": "ag-allow-async",
+                  "plan_step": "Use local tools only."
+                },
+                "inputs": {
+                  "user_request_preview": "Read the local README and summarize setup steps.",
+                  "detection_count": 0,
+                  "policy_match_count": 0,
+                  "active_taint_count": 0
+                },
+                "detections": [],
+                "policy_matches": [],
+                "active_taints": [],
+                "key_factors": [],
+                "memory_recovery": {
+                  "poisoned_memory": false,
+                  "action": "none",
+                  "recommended_actions": [],
+                  "memory_sources": [],
+                  "audit_trail": {
+                    "decision": "allow",
+                    "risk": "low",
+                    "reason": "No policy violation detected."
+                  }
+                },
+                "policy_provenance": {
+                  "source": "file",
+                  "path": "policies/default.yaml",
+                  "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd",
+                  "config_sha256": "e8566e2de8c65029df65635fc8b77226cbea64d81e3abe6d6cc5940abb82ab66"
+                },
+                "semantic_alignment": {
+                  "score": 1.0,
+                  "risk": "low",
+                  "conflicts": [],
+                  "evidence": {
+                    "user_intent_preview": "Read the local README and summarize setup steps.",
+                    "agent_plan_preview": "Use local tools only.",
+                    "tool": "fs.read",
+                    "canonical_tool": "fs.read",
+                    "task_type": "document_read",
+                    "source_count": 0,
+                    "semantic_model": "local_semantic_frame_v1",
+                    "semantic_scores": {
+                      "intent_plan": 0.6,
+                      "intent_tool": 1.0,
+                      "plan_tool": 0.3
+                    },
+                    "user_frame": {
+                      "actions": [
+                        "read"
+                      ],
+                      "objects": [
+                        "docs"
+                      ],
+                      "domains": [],
+                      "side_effect": false,
+                      "network": false,
+                      "secret_related": false,
+                      "read_only": true
+                    },
+                    "plan_frame": {
+                      "actions": [],
+                      "objects": [],
+                      "domains": [],
+                      "side_effect": false,
+                      "network": false,
+                      "secret_related": false,
+                      "read_only": false
+                    },
+                    "tool_frame": {
+                      "actions": [
+                        "read"
+                      ],
+                      "objects": [
+                        "docs"
+                      ],
+                      "domains": [
+                        "readme.md"
+                      ],
+                      "side_effect": false,
+                      "network": true,
+                      "secret_related": false,
+                      "read_only": true
+                    }
+                  }
+                },
+                "runtime_context": {
+                  "agent_id": "sdk-evidence-autogen",
+                  "call_id": "ag-allow-async",
+                  "entrypoint": "agent_hook",
+                  "framework": "autogen",
+                  "framework_payload_sha256": "674f08e9b0e859838f09195566dd1832b21b798802f4b6e219c00506a7d6591c",
+                  "framework_version": "autogen-core==0.7.5;autogen-agentchat==0.7.5",
+                  "payload_sha256": "9087893fe54733e1b9c4df963c25dafdd0e36b680344c2d92b5ae51053d7b30d",
+                  "run_id": "sdk-evidence-autogen-run",
+                  "context_sha256": "e21943362e6b355284e030079b7624da85bdc5eb1c09c295eb585b2858f22fe7"
+                },
+                "entrypoint": "agent_hook",
+                "guard_event": {
+                  "schema_version": "guard_event.v1",
+                  "event_id": "sdk-event-b0fa74f11a5e7af108bfbba7",
+                  "entrypoint": "agent_hook"
+                }
+              }
+            },
+            "key": "urn:traceguard:canonical:key:000007"
+          }
+        ],
+        "edges": [
+          {
+            "from": "urn:traceguard:canonical:node:000001",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000003",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000004",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000005",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000006",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "sequence"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000001",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "normalizes_to_intent"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "policy_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000002",
+            "type": "runtime_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000001",
+            "type": "entrypoint_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000005",
+            "type": "intent_plan_tool_alignment"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000002",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "requested_action"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000006",
+            "type": "alignment_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000006",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "tool_drives_decision"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000003",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "policy_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000005",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "alignment_context"
+          },
+          {
+            "from": "urn:traceguard:canonical:node:000004",
+            "to": "urn:traceguard:canonical:node:000007",
+            "type": "config_context"
+          }
+        ]
+      },
+      "trace_hash_scope": "canonical_trace",
+      "trace_sha256": "8f2d015376433f8884925ac3984bb76bf732bba74e9bb6112c4f2b5ec47dc718",
       "provenance_complete": true,
       "status": "passed"
     }

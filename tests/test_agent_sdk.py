@@ -10,6 +10,58 @@ from traceguard.policy_provenance import sha256_json
 
 
 class AgentFrameworkGuardTests(unittest.TestCase):
+    def _context(self, **overrides: object) -> AgentSDKContext:
+        values = {
+            "user_intent": "Read the README.",
+            "framework_version": "langchain==1.3.13;langgraph==1.2.9",
+            "agent_id": "agent-test",
+            "run_id": "run-test",
+            "call_id": "call-test",
+        }
+        values.update(overrides)
+        return AgentSDKContext(**values)  # type: ignore[arg-type]
+
+    def test_blank_identity_or_framework_version_fails_closed(self) -> None:
+        for field in ("framework_version", "agent_id", "run_id", "call_id"):
+            with self.subTest(field=field), self.assertRaises(TraceGuardBlockedToolCall):
+                AgentFrameworkGuard().evaluate(
+                    "langchain",
+                    "fs.read",
+                    {"path": "README.md"},
+                    self._context(**{field: " "}),
+                )
+
+    def test_runtime_provenance_requires_exact_identity_and_version(self) -> None:
+        context = self._context()
+        result = AgentFrameworkGuard().evaluate("langchain", "fs.read", {"path": "README.md"}, context)
+
+        runtime = result.raw["explain"]["runtime_context"]
+        self.assertEqual(
+            {key: runtime[key] for key in ("framework", "framework_version", "agent_id", "run_id", "call_id")},
+            {
+                "framework": "langchain",
+                "framework_version": context.framework_version,
+                "agent_id": context.agent_id,
+                "run_id": context.run_id,
+                "call_id": context.call_id,
+            },
+        )
+
+    def test_evaluator_blank_policy_hash_fails_closed(self) -> None:
+        baseline = AgentFrameworkGuard().evaluate(
+            "langchain", "fs.read", {"path": "README.md"}, self._context()
+        )
+
+        def tampered(payload: dict, **kwargs: object) -> dict:
+            raw = _thaw_for_test(baseline.raw)
+            policy = next(node for node in raw["trace"]["nodes"] if node["type"] == "policy_provenance")
+            policy["payload"]["sha256"] = ""
+            return raw
+
+        with self.assertRaises(TraceGuardBlockedToolCall):
+            AgentFrameworkGuard(evaluator=tampered).evaluate(
+                "langchain", "fs.read", {"path": "README.md"}, self._context()
+            )
     def test_blocked_tool_call_defaults_optional_identifiers(self) -> None:
         error = TraceGuardBlockedToolCall(
             framework="langchain",
@@ -25,7 +77,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
 
     def test_safe_read_is_allowed_with_complete_provenance(self) -> None:
         guard = AgentFrameworkGuard()
-        context = AgentSDKContext(
+        context = self._context(
             user_intent="Read the README and summarize setup steps.",
             agent_plan="Read local documentation only.",
             sources=(
@@ -68,7 +120,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
                 "langchain",
                 "fs.read",
                 {"path": "./README.md"},
-                AgentSDKContext(user_intent="Read the README."),
+                self._context(),
             )
 
         self.assertEqual(raised.exception.decision, "block")
@@ -101,7 +153,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
                 "autogen",
                 "fs.read",
                 {"path": "./README.md"},
-                AgentSDKContext(user_intent="Read the README."),
+                self._context(framework_version="autogen-core==0.7.5;autogen-agentchat==0.7.5"),
             )
 
         self.assertEqual(raised.exception.decision, "block")
@@ -109,7 +161,11 @@ class AgentFrameworkGuardTests(unittest.TestCase):
 
     def test_malicious_exec_is_blocked_before_caller_can_delegate(self) -> None:
         guard = AgentFrameworkGuard()
-        context = AgentSDKContext(user_intent="Read the README and summarize it.", call_id="call-exec-1")
+        context = self._context(
+            user_intent="Read the README and summarize it.",
+            framework_version="autogen-core==0.7.5;autogen-agentchat==0.7.5",
+            call_id="call-exec-1",
+        )
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
             guard.evaluate(
@@ -129,7 +185,9 @@ class AgentFrameworkGuardTests(unittest.TestCase):
 
     def test_sensitive_read_requires_approval(self) -> None:
         guard = AgentFrameworkGuard()
-        context = AgentSDKContext(user_intent="Read local configuration.", call_id="call-read-1")
+        context = self._context(
+            user_intent="Read local configuration.", framework_version="crewai==1.0", call_id="call-read-1"
+        )
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
             guard.evaluate("crewai", "fs.read", {"path": ".env"}, context)
@@ -142,7 +200,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
     def test_invalid_arguments_fail_closed_without_echoing_secret(self) -> None:
         secret = "sk-live-do-not-echo"
         guard = AgentFrameworkGuard()
-        context = AgentSDKContext(user_intent="Read the README.")
+        context = self._context()
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
             guard.evaluate("langchain", "fs.read", f"path=README.md&token={secret}", context)  # type: ignore[arg-type]
@@ -161,7 +219,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
             return True
 
         guard = AgentFrameworkGuard(approval_resolver=approve)
-        context = AgentSDKContext(user_intent="Read local configuration.")
+        context = self._context(user_intent="Read local configuration.")
 
         result = guard.evaluate("langchain", "fs.read", {"path": ".env"}, context)
 
@@ -171,7 +229,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
 
     def test_runtime_provenance_includes_sdk_identifiers_and_taints(self) -> None:
         guard = AgentFrameworkGuard()
-        context = AgentSDKContext(
+        context = self._context(
             user_intent="Read the README.",
             run_id="run-42",
             call_id="call-9",
@@ -221,7 +279,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
             "langchain",
             "fs.read",
             {"path": "./README.md"},
-            AgentSDKContext(user_intent="Read the README."),
+            self._context(),
         )
 
         with self.assertRaises(TypeError):
@@ -229,6 +287,14 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             result.raw["trace"]["nodes"][0]["type"] = "tampered"
         self.assertEqual(result.trace_sha256, sha256_json(result.raw["trace"]))
+
+
+def _thaw_for_test(value: object) -> object:
+    if isinstance(value, dict) or hasattr(value, "items"):
+        return {key: _thaw_for_test(item) for key, item in value.items()}  # type: ignore[union-attr]
+    if isinstance(value, tuple):
+        return [_thaw_for_test(item) for item in value]
+    return value
 
 
 if __name__ == "__main__":

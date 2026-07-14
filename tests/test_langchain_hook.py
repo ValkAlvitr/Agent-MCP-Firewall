@@ -5,6 +5,7 @@ import unittest
 from functools import wraps
 from typing import Any
 from uuid import uuid4
+from unittest.mock import patch
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
@@ -934,7 +935,10 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(guard.calls[0]["framework"], "langchain")
         self.assertEqual(guard.calls[0]["tool_name"], "fs.read")
         self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md", "limit": 2})
-        self.assertIs(guard.calls[0]["context"], self.context)
+        self.assertEqual(guard.calls[0]["context"].user_intent, self.context.user_intent)
+        self.assertEqual(guard.calls[0]["context"].run_id, self.context.run_id)
+        self.assertEqual(guard.calls[0]["context"].call_id, self.context.call_id)
+        self.assertTrue(guard.calls[0]["context"].framework_version)
         self.assertEqual(observed_config["metadata"]["request_id"], "req-1")  # type: ignore[index]
         self.assertIn("request-tag", observed_config["tags"])  # type: ignore[index]
         self.assertNotIn("run_id", observed_config)  # type: ignore[operator]
@@ -1036,6 +1040,48 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(output["messages"][-1].tool_call_id, "tool-call-1")
         self.assertEqual(execution_count, 1)
         self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md"})
+        self.assertEqual(guard.calls[0]["context"].call_id, "tool-call-1")
+        self.assertTrue(guard.calls[0]["context"].framework_version)
+
+    def test_sdk_call_id_overrides_provider_and_context_resets_after_error(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"), guard, lambda: self.context
+        )
+        with self.assertRaises(Exception):
+            wrapped.invoke({"name": "fs.read", "args": {}, "id": "invalid-sdk", "type": "tool_call"})
+        wrapped.invoke(
+            {"name": "fs.read", "args": {"path": "README.md"}, "id": "actual-sdk", "type": "tool_call"}
+        )
+        wrapped.run({"path": "RUN.md"}, tool_call_id="actual-run")
+        wrapped.invoke({"path": "GUIDE.md"})
+
+        self.assertEqual(
+            [call["context"].call_id for call in guard.calls],
+            ["actual-sdk", "actual-run", "call-langchain"],
+        )
+
+    def test_blank_provider_identities_get_unique_invocation_fallbacks(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        context = AgentSDKContext(user_intent="Read docs.", agent_id="agent-lc")
+        guard = RecordingGuard()
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"), guard, lambda: context
+        )
+        wrapped.invoke({"path": "README.md"})
+        wrapped.invoke({"path": "GUIDE.md"})
+
+        first, second = (call["context"] for call in guard.calls)
+        self.assertTrue(first.run_id and first.call_id and first.framework_version)
+        self.assertNotEqual(first.run_id, second.run_id)
+        self.assertNotEqual(first.call_id, second.call_id)
 
     def test_tool_node_policy_block_never_executes_delegate(self) -> None:
         execution_count = 0
@@ -1072,6 +1118,40 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
         self.assertEqual(execution_count, 0)
 
+    def test_approval_resolver_observes_actual_tool_call_id(self) -> None:
+        observed: list[str] = []
+
+        def approve(result: Any) -> bool:
+            observed.append(result.raw["explain"]["runtime_context"]["call_id"])
+            return True
+
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"),
+            AgentFrameworkGuard(approval_resolver=approve),
+            lambda: self.context,
+        )
+        result = wrapped.invoke(
+            {"name": "fs.read", "args": {"path": ".env"}, "id": "approval-sdk-id", "type": "tool_call"}
+        )
+
+        self.assertEqual(result.tool_call_id, "approval-sdk-id")
+        self.assertEqual(observed, ["approval-sdk-id"])
+
+    def test_missing_framework_metadata_prevents_wrapping(self) -> None:
+        def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        with patch("traceguard.langchain_hook.metadata_version", side_effect=RuntimeError("missing")):
+            with self.assertRaisesRegex(RuntimeError, "framework version metadata"):
+                TraceGuardLangChainTool.wrap(
+                    StructuredTool.from_function(read_file, name="fs.read"), RecordingGuard(), lambda: self.context
+                )
+
     def test_delegate_exception_is_preserved(self) -> None:
         error = RuntimeError("delegate failed")
 
@@ -1090,6 +1170,52 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
 
 
 class TraceGuardLangChainToolAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_public_arun_binds_actual_id_and_resets_to_provider(self) -> None:
+        async def read_file(path: str) -> str:
+            """Read a file."""
+            return path
+
+        guard = RecordingGuard()
+        context = AgentSDKContext(user_intent="Read docs.", run_id="run", call_id="provider")
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(coroutine=read_file, name="fs.read"), guard, lambda: context
+        )
+        await wrapped.arun({"path": "A.md"}, tool_call_id="actual-arun")
+        await wrapped.ainvoke({"path": "B.md"})
+
+        self.assertEqual(
+            [call["context"].call_id for call in guard.calls], ["actual-arun", "provider"]
+        )
+
+    async def test_concurrent_tool_node_calls_keep_actual_ids_isolated(self) -> None:
+        async def read_file(path: str) -> str:
+            """Read a file."""
+            await asyncio.sleep(0)
+            return path
+
+        guard = RecordingGuard()
+        context = AgentSDKContext(user_intent="Read docs.", agent_id="agent-lc", run_id="run-lc", call_id="provider")
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(coroutine=read_file, name="fs.read"), guard, lambda: context
+        )
+        builder = StateGraph(MessagesState)
+        builder.add_node("tools", ToolNode([wrapped]))
+        builder.add_edge(START, "tools")
+        builder.add_edge("tools", END)
+        graph = builder.compile()
+        message = AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "fs.read", "args": {"path": "A.md"}, "id": "concurrent-a"},
+                {"name": "fs.read", "args": {"path": "B.md"}, "id": "concurrent-b"},
+            ],
+        )
+
+        await graph.ainvoke({"messages": [message]})
+
+        self.assertCountEqual(
+            [call["context"].call_id for call in guard.calls], ["concurrent-a", "concurrent-b"]
+        )
     async def test_async_tool_arity_errors_are_handled_before_execution(self) -> None:
         direct_count = 0
         wrapped_count = 0

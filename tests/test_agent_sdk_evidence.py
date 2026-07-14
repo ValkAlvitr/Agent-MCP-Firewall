@@ -154,6 +154,17 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
 
             langchain, autogen = report["frameworks"]
             self.assertEqual(
+                langchain["actual_call_ids"],
+                [
+                    "lc-allow-sync", "lc-block-sync", "lc-ask-sync",
+                    "lc-allow-async", "lc-block-async", "lc-ask-async",
+                ],
+            )
+            self.assertEqual(
+                autogen["actual_call_ids"],
+                ["ag-allow-async", "ag-block-async", "ag-ask-async"],
+            )
+            self.assertEqual(
                 langchain["package_versions"],
                 {"langchain": version("langchain"), "langgraph": version("langgraph")},
             )
@@ -175,6 +186,16 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
                     self.assertEqual(row["ask_delegate_execution_count"], 0)
                     self.assertGreater(row["delegate_execution_count"], 0)
                     self.assertEqual(len(row["trace_sha256"]), 64)
+                    self.assertEqual(row["trace_hash_scope"], "canonical_trace")
+                    self.assertEqual(row["trace_sha256"], sha256_json(row["canonical_trace"]))
+                    self.assertTrue(row["actual_call_ids"])
+                    runtime_nodes = [
+                        node for node in row["canonical_trace"]["nodes"]
+                        if node.get("type") == "config_provenance"
+                    ]
+                    self.assertTrue(runtime_nodes)
+                    self.assertTrue(runtime_nodes[0]["payload"]["framework_version"])
+                    self.assertIn(runtime_nodes[0]["payload"]["call_id"], row["actual_call_ids"])
                     self.assertTrue(row["provenance_complete"])
                     self.assertEqual(row["status"], "passed")
                     self.assertNotIn("payload_adapter", json.dumps(row).lower())
@@ -194,6 +215,11 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
             for heading in ("Framework", "Integration Mode", "Version", "Decision", "Execution", "Provenance"):
                 self.assertIn(f">{heading}<", html)
             self.assertEqual(html.count(">sdk_native<"), 2)
+            for call_id in ("lc-allow-sync", "lc-block-sync", "ag-allow-async", "ag-block-async"):
+                self.assertIn(call_id, html)
+            self.assertIn("langchain==", html)
+            self.assertIn("autogen-core==", html)
+            self.assertIn("canonical_trace", html)
             self.assertNotIn("payload_adapter", html.lower())
             self.assertNotIn("mock", html.lower())
 
@@ -406,7 +432,13 @@ class AgentSDKEvidenceAsyncTests(unittest.IsolatedAsyncioTestCase):
                 "langchain",
                 "fs.read",
                 {"path": "README.md"},
-                AgentSDKContext(user_intent="Read README."),
+                AgentSDKContext(
+                    user_intent="Read README.",
+                    framework_version="langchain==1.3.13;langgraph==1.2.9",
+                    agent_id="unrelated-agent",
+                    run_id="unrelated-run",
+                    call_id="unrelated-call",
+                ),
             )
             unrelated_ids.append(result.trace_id)
 

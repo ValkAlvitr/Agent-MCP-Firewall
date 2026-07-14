@@ -12,6 +12,7 @@ from traceguard.policy_provenance import runtime_context_provenance, sha256_json
 @dataclass(frozen=True)
 class AgentSDKContext:
     user_intent: str
+    framework_version: str = ""
     agent_plan: str = ""
     agent_id: str = "agent-sdk"
     run_id: str = ""
@@ -91,8 +92,8 @@ class AgentFrameworkGuard:
             normalized_framework, normalized_tool = _validate_inputs(framework, tool_name, arguments, context)
             payload = _agent_hook_payload(normalized_framework, normalized_tool, arguments, context)
             raw = self.evaluator(payload, policy_path=self.policy_path)
-            _attach_sdk_runtime_provenance(raw, normalized_framework, context.run_id, context.call_id)
-            result = _enforcement_result(normalized_framework, raw)
+            _attach_sdk_runtime_provenance(raw, normalized_framework, context)
+            result = _enforcement_result(normalized_framework, context, raw)
         except TraceGuardBlockedToolCall:
             raise
         except Exception:
@@ -140,6 +141,10 @@ def _validate_inputs(
         raise ValueError("context must be an AgentSDKContext")
     if not isinstance(context.user_intent, str) or not context.user_intent.strip():
         raise ValueError("context.user_intent is required")
+    for field_name in ("framework_version", "agent_id", "run_id", "call_id"):
+        value = getattr(context, field_name)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"context.{field_name} is required")
     return framework.strip().lower(), tool_name.strip()
 
 
@@ -151,6 +156,7 @@ def _agent_hook_payload(
 ) -> dict[str, Any]:
     framework_payload = {
         "framework": framework,
+        "framework_version": context.framework_version,
         "tool_name": tool_name,
         "arguments": _thaw(arguments),
         "run_id": context.run_id,
@@ -161,6 +167,7 @@ def _agent_hook_payload(
         "agent_plan": context.agent_plan,
         "agent_id": context.agent_id,
         "framework": framework,
+        "framework_version": context.framework_version,
         "framework_payload_sha256": sha256_json(framework_payload),
         "run_id": context.run_id,
         "call_id": context.call_id,
@@ -176,7 +183,7 @@ def _agent_hook_payload(
     }
 
 
-def _attach_sdk_runtime_provenance(raw: dict[str, Any], framework: str, run_id: str, call_id: str) -> None:
+def _attach_sdk_runtime_provenance(raw: dict[str, Any], framework: str, context: AgentSDKContext) -> None:
     explain = raw.get("explain")
     trace = raw.get("trace")
     if not isinstance(explain, dict) or not isinstance(trace, dict):
@@ -188,8 +195,10 @@ def _attach_sdk_runtime_provenance(raw: dict[str, Any], framework: str, run_id: 
         {
             **existing_context,
             "framework": framework,
-            "run_id": run_id,
-            "call_id": call_id,
+            "framework_version": context.framework_version,
+            "agent_id": context.agent_id,
+            "run_id": context.run_id,
+            "call_id": context.call_id,
         }
     )
     explain["runtime_context"] = runtime_context
@@ -213,7 +222,11 @@ def _attach_sdk_runtime_provenance(raw: dict[str, Any], framework: str, run_id: 
                 decision_explain["runtime_context"] = dict(runtime_context)
 
 
-def _enforcement_result(framework: str, raw: dict[str, Any]) -> AgentSDKEnforcementResult:
+def _enforcement_result(
+    framework: str,
+    context: AgentSDKContext,
+    raw: dict[str, Any],
+) -> AgentSDKEnforcementResult:
     trace = raw.get("trace")
     if not isinstance(trace, dict):
         raise ValueError("agent hook result is missing trace")
@@ -224,7 +237,9 @@ def _enforcement_result(framework: str, raw: dict[str, Any]) -> AgentSDKEnforcem
     expected_actions = {"allow": "allow", "ask_user": "confirm", "block": "block"}
     if decision not in expected_actions or control_action != expected_actions[decision]:
         raise ValueError("agent hook result has an invalid decision schema")
-    provenance_complete = _provenance_complete(trace, trace_id, trace_sha256, framework)
+    provenance_complete = _provenance_complete(
+        trace, trace_id, trace_sha256, framework, context, str(decision), str(control_action)
+    )
     if not provenance_complete:
         raise ValueError("agent hook result has incomplete provenance")
     frozen_raw = _freeze(raw)
@@ -241,24 +256,54 @@ def _enforcement_result(framework: str, raw: dict[str, Any]) -> AgentSDKEnforcem
     )
 
 
-def _provenance_complete(trace: dict[str, Any], trace_id: str, trace_sha256: str, framework: str) -> bool:
+def _provenance_complete(
+    trace: dict[str, Any],
+    trace_id: str,
+    trace_sha256: str,
+    framework: str,
+    context: AgentSDKContext,
+    decision: str,
+    control_action: str,
+) -> bool:
     nodes = trace.get("nodes")
     if not isinstance(nodes, list):
         return False
     trace_nodes = [node for node in nodes if isinstance(node, dict) and str(node.get("trace_id") or "") == trace_id]
-    node_types = {str(node.get("type") or "") for node in trace_nodes}
     runtime_nodes = [node for node in trace_nodes if str(node.get("type") or "") == "config_provenance"]
-    has_framework = any(
-        isinstance(node.get("payload"), dict) and node["payload"].get("framework") == framework
+    expected_runtime = {
+        "framework": framework,
+        "framework_version": context.framework_version,
+        "agent_id": context.agent_id,
+        "run_id": context.run_id,
+        "call_id": context.call_id,
+    }
+    has_runtime_identity = any(
+        isinstance(node.get("payload"), dict)
+        and all(node["payload"].get(key) == value for key, value in expected_runtime.items())
         for node in runtime_nodes
+    )
+    policy_nodes = [node for node in trace_nodes if str(node.get("type") or "") == "policy_provenance"]
+    decision_nodes = [node for node in trace_nodes if str(node.get("type") or "") == "decision"]
+    has_decision = any(
+        isinstance(node.get("payload"), dict)
+        and node["payload"].get("decision") == decision
+        and node["payload"].get("control_action") == control_action
+        for node in decision_nodes
+    )
+    has_policy_hash = any(
+        isinstance(node.get("payload"), dict)
+        and isinstance(node["payload"].get("sha256"), str)
+        and len(node["payload"]["sha256"]) == 64
+        and all(character in "0123456789abcdef" for character in node["payload"]["sha256"])
+        for node in policy_nodes
     )
     return bool(
         trace_id
         and len(trace_sha256) == 64
         and all(character in "0123456789abcdef" for character in trace_sha256)
-        and "decision" in node_types
-        and "policy_provenance" in node_types
-        and has_framework
+        and has_decision
+        and has_policy_hash
+        and has_runtime_identity
     )
 
 

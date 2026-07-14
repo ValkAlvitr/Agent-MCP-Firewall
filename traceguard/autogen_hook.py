@@ -8,9 +8,10 @@ from dataclasses import fields, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from importlib.metadata import version as metadata_version
 from pathlib import PurePath
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from autogen_core import CancellationToken
 from autogen_core.tools import BaseTool, ToolSchema
@@ -42,6 +43,7 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
         self.delegate = delegate
         self.guard = guard
         self.context_provider = context_provider
+        self.framework_version = _resolved_framework_version(("autogen-core", "autogen-agentchat"))
         self._invocation_call_id: ContextVar[str | None] = ContextVar(
             f"traceguard_autogen_call_id_{id(self)}",
             default=None,
@@ -81,7 +83,25 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
         context = self.context_provider()
         call_id = self._invocation_call_id.get()
-        context = replace(context, call_id=call_id or context.call_id)
+        if not isinstance(context, AgentSDKContext):
+            raise TraceGuardBlockedToolCall(
+                framework="autogen",
+                decision="block",
+                risk="critical",
+                reason="AutoGen tool context could not be safely resolved.",
+                tool_name=self.delegate.name,
+                call_id=call_id if isinstance(call_id, str) else "",
+            )
+        context = replace(
+            context,
+            framework_version=self.framework_version,
+            run_id=_identity_or_fallback(context.run_id, "autogen-run"),
+            call_id=(
+                call_id
+                if isinstance(call_id, str) and call_id.strip()
+                else _identity_or_fallback(context.call_id, "autogen-call")
+            ),
+        )
         try:
             arguments = _guard_value(args)
             if not isinstance(arguments, Mapping):
@@ -243,3 +263,24 @@ def _is_pydantic_url(value: Any) -> bool:
         base.__module__ == "pydantic.networks" and base.__name__ in {"_BaseUrl", "_BaseMultiHostUrl"}
         for base in type(value).__mro__
     )
+
+
+def _resolved_framework_version(packages: tuple[str, ...]) -> str:
+    resolved: list[str] = []
+    for package in packages:
+        try:
+            package_version = metadata_version(package)
+        except Exception as exc:
+            raise RuntimeError(
+                f"TraceGuard cannot resolve required framework version metadata: {package} ({type(exc).__name__})."
+            ) from None
+        if not isinstance(package_version, str) or not package_version.strip():
+            raise RuntimeError(f"TraceGuard cannot resolve required framework version metadata: {package}.")
+        resolved.append(f"{package}=={package_version.strip()}")
+    return ";".join(resolved)
+
+
+def _identity_or_fallback(value: Any, prefix: str) -> str:
+    if isinstance(value, str) and value.strip():
+        return value
+    return f"{prefix}-{uuid4().hex}"

@@ -9,7 +9,7 @@ python -m traceguard.cli agent-sdk-eval \
   --out "${out}" \
   --html-out "${html_out}" >/dev/null
 
-jq '{schema_version, framework_count, summary}' "${out}"
+jq '{schema_version, framework_count, summary, identity_evidence: [.frameworks[] | {framework, actual_call_ids, runtime_provenance, trace_hash_scope, trace_sha256}]}' "${out}"
 
 echo "agent SDK integration evidence written: ${out}" >&2
 echo "agent SDK integration evidence html written: ${html_out}" >&2

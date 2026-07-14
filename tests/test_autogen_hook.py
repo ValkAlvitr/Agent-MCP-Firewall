@@ -10,6 +10,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+from unittest.mock import patch
 
 from autogen_core import CancellationToken
 from autogen_core.tools import BaseStreamTool, BaseTool, FunctionTool, ToolSchema
@@ -104,6 +105,57 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
             [call["context"].call_id for call in guard.calls],
             ["sdk-call", "provider-call", "provider-call"],
         )
+        self.assertTrue(all(call["context"].framework_version for call in guard.calls))
+
+    async def test_blank_provider_identities_get_unique_fallbacks(self) -> None:
+        async def read_file(path: str) -> str:
+            return path
+
+        context = AgentSDKContext(user_intent="Read docs.", agent_id="agent-ag")
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(
+            FunctionTool(read_file, name="fs.read", description="Read a file."), guard, lambda: context
+        )
+        token = CancellationToken()
+        await wrapped.run_json({"path": "README.md"}, token)
+        await wrapped.run_json({"path": "GUIDE.md"}, token)
+
+        first, second = (call["context"] for call in guard.calls)
+        self.assertTrue(first.run_id and first.call_id and first.framework_version)
+        self.assertNotEqual(first.run_id, second.run_id)
+        self.assertNotEqual(first.call_id, second.call_id)
+
+    async def test_missing_framework_metadata_prevents_wrapping(self) -> None:
+        async def read_file(path: str) -> str:
+            return path
+
+        with patch("traceguard.autogen_hook.metadata_version", side_effect=RuntimeError("missing")):
+            with self.assertRaisesRegex(RuntimeError, "framework version metadata"):
+                TraceGuardAutoGenTool.wrap(
+                    FunctionTool(read_file, name="fs.read", description="Read a file."),
+                    RecordingGuard(),
+                    lambda: self.context,
+                )
+
+    async def test_invalid_context_fails_closed_before_delegate(self) -> None:
+        executions = 0
+
+        async def read_file(path: str) -> str:
+            nonlocal executions
+            executions += 1
+            return path
+
+        wrapped = TraceGuardAutoGenTool.wrap(
+            FunctionTool(read_file, name="fs.read", description="Read a file."),
+            RecordingGuard(),
+            lambda: None,  # type: ignore[arg-type,return-value]
+        )
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            await wrapped.run_json({"path": "README.md"}, CancellationToken(), call_id="bad-context")
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(raised.exception.call_id, "bad-context")
+        self.assertEqual(executions, 0)
 
     async def test_malicious_exec_is_blocked_without_delegate_execution(self) -> None:
         executions = 0

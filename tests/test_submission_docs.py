@@ -118,6 +118,12 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("fresh install", docs)
         self.assertIn("rerun", docs)
         self.assertIn("no lock", docs)
+        for phrase in (
+            "canonical trace hash",
+            "framework version",
+            "agent/run/call identity",
+        ):
+            self.assertIn(phrase, docs)
 
     def test_primary_submission_docs_inventory_native_sdk_integration(self):
         inventory_docs = (

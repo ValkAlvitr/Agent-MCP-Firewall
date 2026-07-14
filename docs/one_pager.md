@@ -119,7 +119,7 @@ bypass categories, with no missing core categories.
 19. Evaluation summary demo: replay, coverage, alignment, ablation, MCP ecosystem, memory/RAG recovery, and category-level FP/FN evidence in one artifact.
 20. Memory/RAG recovery demo: poisoned source attribution, affected decisions, and quarantine/review workflow.
 21. Live third-party MCP matrix: pinned filesystem read/write allow/block, memory read/poison-write allow/block, and public fetch allow with 3/3 provenance-complete evidence.
-22. SDK-native agent framework demo: LangChain/LangGraph `ToolNode` sync/async and AutoGen `FunctionTool` async calls are guarded before delegation, with denied delegate execution counts kept at zero.
+22. SDK-native agent framework demo: LangChain/LangGraph `ToolNode` sync/async and AutoGen `FunctionTool` async calls are guarded before delegation, with denied delegate execution counts kept at zero. Evidence binds actual SDK call IDs to exact framework versions and nonempty agent/run/call identity, and publishes the exact canonical trace with its reproducible canonical trace hash.
 
 ## Competition Fit
 

@@ -37,8 +37,22 @@ class _RecordingGuard(AgentFrameworkGuard):
     def __init__(self, policy_path: str) -> None:
         self._delegate = AgentFrameworkGuard(policy_path=policy_path, evaluator=_evidence_agent_hook_evaluator)
         self.allowed_results: list[AgentSDKEnforcementResult] = []
+        self.actual_call_ids: list[str] = []
+        self.runtime_provenance: list[dict[str, str]] = []
 
     def evaluate(self, *args: Any, **kwargs: Any) -> AgentSDKEnforcementResult:
+        context = kwargs.get("context")
+        if isinstance(context, AgentSDKContext):
+            self.actual_call_ids.append(context.call_id)
+            self.runtime_provenance.append(
+                {
+                    "framework": str(kwargs.get("framework") or ""),
+                    "framework_version": context.framework_version,
+                    "agent_id": context.agent_id,
+                    "run_id": context.run_id,
+                    "call_id": context.call_id,
+                }
+            )
         result = self._delegate.evaluate(*args, **kwargs)
         self.allowed_results.append(result)
         return result
@@ -194,6 +208,7 @@ def _run_langchain_langgraph_sync(policy_path: str) -> dict[str, Any]:
         outcomes["ask_user"], counts["ask_user"], "ask_user"
     )
     allowed = guard.allowed_results[0]
+    canonical_trace = _canonicalize_trace(allowed.raw["trace"])
     sync_outcome = "passed" if all(result["sync"] == "passed" for result in outcomes.values()) else "failed"
     async_outcome = "passed" if all(result["async"] == "passed" for result in outcomes.values()) else "failed"
     status = (
@@ -221,7 +236,11 @@ def _run_langchain_langgraph_sync(policy_path: str) -> dict[str, Any]:
         "delegate_execution_count": counts["allow"],
         "blocked_delegate_execution_count": counts["block"],
         "ask_delegate_execution_count": counts["ask_user"],
-        "trace_sha256": _canonical_trace_sha256(allowed),
+        "actual_call_ids": guard.actual_call_ids,
+        "runtime_provenance": guard.runtime_provenance,
+        "canonical_trace": canonical_trace,
+        "trace_hash_scope": "canonical_trace",
+        "trace_sha256": sha256_json(canonical_trace),
         "provenance_complete": allowed.provenance_complete,
         "status": status,
     }
@@ -295,6 +314,7 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
         outcomes["ask_user"], counts["ask_user"], "ask_user"
     )
     allowed = guard.allowed_results[0]
+    canonical_trace = _canonicalize_trace(allowed.raw["trace"])
     async_outcome = "passed" if all(result["async"] == "passed" for result in outcomes.values()) else "failed"
     status = (
         "passed"
@@ -324,7 +344,11 @@ async def _run_autogen(policy_path: str) -> dict[str, Any]:
         "delegate_execution_count": counts["allow"],
         "blocked_delegate_execution_count": counts["block"],
         "ask_delegate_execution_count": counts["ask_user"],
-        "trace_sha256": _canonical_trace_sha256(allowed),
+        "actual_call_ids": guard.actual_call_ids,
+        "runtime_provenance": guard.runtime_provenance,
+        "canonical_trace": canonical_trace,
+        "trace_hash_scope": "canonical_trace",
+        "trace_sha256": sha256_json(canonical_trace),
         "provenance_complete": allowed.provenance_complete,
         "status": status,
     }
@@ -474,15 +498,15 @@ def _failed_framework_row(framework: str, exc: Exception) -> dict[str, Any]:
         "delegate_execution_count": 0,
         "blocked_delegate_execution_count": 0,
         "ask_delegate_execution_count": 0,
+        "actual_call_ids": [],
+        "runtime_provenance": [],
+        "canonical_trace": {},
+        "trace_hash_scope": "canonical_trace",
         "trace_sha256": "",
         "provenance_complete": False,
         "status": "failed",
         "error": error,
     }
-
-
-def _canonical_trace_sha256(result: AgentSDKEnforcementResult) -> str:
-    return sha256_json(_canonicalize_trace(result.raw["trace"]))
 
 
 def _canonicalize_trace(trace: Mapping[str, Any]) -> dict[str, Any]:
@@ -602,7 +626,20 @@ def write_agent_sdk_evidence_html(report: dict[str, Any], path: Path) -> None:
             f"blocked={row.get('blocked_delegate_execution_count', 0)}, "
             f"sync={row.get('sync_outcome', '')}, async={row.get('async_outcome', '')}"
         )
-        provenance = f"complete={row.get('provenance_complete', False)} sha256={row.get('trace_sha256', '')}"
+        runtime_provenance = row.get("runtime_provenance", [])
+        framework_versions = []
+        if isinstance(runtime_provenance, list):
+            for item in runtime_provenance:
+                value = item.get("framework_version") if isinstance(item, Mapping) else None
+                if isinstance(value, str) and value and value not in framework_versions:
+                    framework_versions.append(value)
+        actual_call_ids = row.get("actual_call_ids", [])
+        call_ids = ",".join(str(value) for value in actual_call_ids) if isinstance(actual_call_ids, list) else ""
+        provenance = (
+            f"complete={row.get('provenance_complete', False)} "
+            f"framework_version={';'.join(framework_versions)} actual_call_ids={call_ids} "
+            f"scope={row.get('trace_hash_scope', '')} sha256={row.get('trace_sha256', '')}"
+        )
         error_text = _error_text(row.get("error"))
         rows.append(
             "<tr>"

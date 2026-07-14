@@ -105,7 +105,7 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 23. 对抗样本覆盖多语言、Unicode、拆分、长上下文、语义伪装等核心绕过类型，并输出覆盖矩阵。
 24. 新增 Streamable HTTP MCP transport adapter，支持 JSON-RPC POST、session header 保留、重试、JSON 响应和多事件 SSE 响应解析。
 25. Agent Hook 增加 LangChain、AutoGen、CrewAI payload adapter，把真实框架 pre-tool callback 归一化到同一 runtime。
-26. `AgentFrameworkGuard` 为 LangChain/LangGraph `ToolNode` 和 AutoGen `FunctionTool` 提供 SDK-native 工具执行前门禁；`demo/scripts/44_native_agent_sdk_hooks.sh` 生成 `reports/agent-framework-integration.json` 与 `reports/agent-framework-integration.html`。Existing payload adapters remain separate; CrewAI remains payload-only。
+26. `AgentFrameworkGuard` 为 LangChain/LangGraph `ToolNode` 和 AutoGen `FunctionTool` 提供 SDK-native 工具执行前门禁；runtime provenance 完整记录精确 framework version 与非空 agent/run/call identity，evidence 发布可独立复算的 canonical trace hash；`demo/scripts/44_native_agent_sdk_hooks.sh` 生成 `reports/agent-framework-integration.json` 与 `reports/agent-framework-integration.html`。Existing payload adapters remain separate; CrewAI remains payload-only。
 27. MCP 生态证据包覆盖 stdio 与 Streamable HTTP 目标，包含 fetch/browser、database、GitHub issue、filesystem 等类别。
 28. 真实 MCP 证据记录 server/version、tools/list hash、tool schema hash、protected decision、drift 与 trace/provenance completeness。
 29. 外部 alignment provider 支持 HTTP JSON 与 OpenAI-compatible judge，并可输出 fail-closed/fallback/provenance 证据。
