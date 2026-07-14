@@ -64,6 +64,29 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guard.calls[0]["arguments"], {"path": "README.md"})
         self.assertEqual(guard.calls[0]["context"].call_id, "call-1")
 
+    async def test_missing_and_direct_call_ids_preserve_provider_id_after_sdk_call(self) -> None:
+        async def read_file(path: str) -> str:
+            return path
+
+        provider_context = AgentSDKContext(
+            user_intent="Read local documentation.",
+            call_id="provider-call",
+        )
+        delegate = FunctionTool(read_file, name="fs.read", description="Read a local file.")
+        guard = RecordingGuard()
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: provider_context)
+        token = CancellationToken()
+
+        await wrapped.run_json({"path": "README.md"}, token, call_id="sdk-call")
+        await wrapped.run_json({"path": "GUIDE.md"}, token)
+        direct_args = delegate.args_type().model_validate({"path": "DIRECT.md"})
+        await wrapped.run(direct_args, token)
+
+        self.assertEqual(
+            [call["context"].call_id for call in guard.calls],
+            ["sdk-call", "provider-call", "provider-call"],
+        )
+
     async def test_malicious_exec_is_blocked_without_delegate_execution(self) -> None:
         executions = 0
 
@@ -194,16 +217,24 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
 
         delegate = FunctionTool(read_file, name="fs.read", description="Read a local file.")
         guard = ProvenanceGuard()
-        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: self.context)
+        provider_context = AgentSDKContext(
+            user_intent="Read local documentation.",
+            run_id="run-autogen-1",
+            call_id="provider-concurrent",
+        )
+        wrapped = TraceGuardAutoGenTool.wrap(delegate, guard, lambda: provider_context)
         token = CancellationToken()
 
         first = asyncio.create_task(wrapped.run_json({"path": "README.md"}, token, call_id="call-a"))
-        second = asyncio.create_task(wrapped.run_json({"path": "GUIDE.md"}, token, call_id="call-b"))
+        second = asyncio.create_task(wrapped.run_json({"path": "GUIDE.md"}, token))
         await asyncio.wait_for(entered.wait(), timeout=1)
         release.set()
 
         self.assertEqual(await asyncio.gather(first, second), ["README.md", "GUIDE.md"])
-        self.assertCountEqual(guard.calls, [("call-a", "call-a"), ("call-b", "call-b")])
+        self.assertCountEqual(
+            guard.calls,
+            [("call-a", "call-a"), ("provider-concurrent", "provider-concurrent")],
+        )
 
     def test_missing_autogen_compatibility_attribute_fails_at_wrap_construction(self) -> None:
         async def read_file(path: str) -> str:

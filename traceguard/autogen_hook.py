@@ -50,8 +50,9 @@ class TraceGuardAutoGenTool(BaseTool[BaseModel, Any]):
 
     async def run(self, args: BaseModel, cancellation_token: CancellationToken) -> Any:
         arguments = args.model_dump(mode="json")
+        context = self.context_provider()
         call_id = self._invocation_call_id.get()
-        context = replace(self.context_provider(), call_id=call_id or "")
+        context = replace(context, call_id=call_id or context.call_id)
         self.guard.evaluate(
             framework="autogen",
             tool_name=self.delegate.name,
