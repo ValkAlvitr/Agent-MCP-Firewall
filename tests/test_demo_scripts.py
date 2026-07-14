@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -97,9 +98,27 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_submission_archive_audit_reports_required_evidence(self) -> None:
-        archive = Path("dist/traceguard-mcp-submission.tar.gz")
-        subprocess.run(["bash", "package_submission.sh"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        report = audit_submission_archive(archive)
+        canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
+        canonical_digest = hashlib.sha256(canonical_archive.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "submission.tar.gz"
+            audit = Path(tmp) / "submission-audit.json"
+            env = {
+                **os.environ,
+                "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                "TRACEGUARD_AUDIT_PATH": str(audit),
+            }
+            subprocess.run(
+                ["bash", "package_submission.sh"],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            )
+            self.assertTrue(audit.is_file())
+            report = audit_submission_archive(archive)
+
+        self.assertEqual(hashlib.sha256(canonical_archive.read_bytes()).hexdigest(), canonical_digest)
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["missing_required"], [])
         self.assertEqual(report["forbidden_present"], [])

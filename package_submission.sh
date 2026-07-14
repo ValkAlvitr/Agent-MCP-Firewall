@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ARCHIVE="dist/traceguard-mcp-submission.tar.gz"
-AUDIT="dist/traceguard-mcp-submission-audit.json"
+ARCHIVE="${TRACEGUARD_ARCHIVE_PATH:-dist/traceguard-mcp-submission.tar.gz}"
+AUDIT="${TRACEGUARD_AUDIT_PATH:-dist/traceguard-mcp-submission-audit.json}"
 
-mkdir -p dist
+mkdir -p "$(dirname "${ARCHIVE}")" "$(dirname "${AUDIT}")"
 
 required_files=(
   SUBMISSION.md
