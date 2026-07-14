@@ -173,6 +173,9 @@ class MCPHttpEcosystemTests(unittest.TestCase):
             self.assertIn(target["protected_decision"]["decision"], {"allow", "ask_user", "block"})
             self.assertTrue(target["drift_result"]["checked"])
             self.assertIn("has_decision", target["trace_integrity"])
+            html = html_path.read_text(encoding="utf-8")
+            self.assertIn("TraceGuard Bundled MCP Compatibility Eval", html)
+            self.assertNotIn("<h1>TraceGuard Real MCP Eval</h1>", html)
             self.assertTrue(target["provenance_complete"])
 
 

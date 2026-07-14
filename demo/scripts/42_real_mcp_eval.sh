@@ -70,5 +70,5 @@ print(json.dumps(
 ))
 PY
 
-echo "real mcp eval written: ${out}" >&2
-echo "real mcp eval html written: ${html_out}" >&2
+echo "bundled mcp compatibility eval written: ${out}" >&2
+echo "bundled mcp compatibility eval html written: ${html_out}" >&2

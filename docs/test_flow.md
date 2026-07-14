@@ -172,7 +172,7 @@ Expected result:
 - AutoGen indirect exfiltration is blocked.
 - CrewAI dangerous command execution is blocked.
 
-## 3f. Real MCP Eval
+## 3f. Bundled MCP Compatibility Eval
 
 Generate JSON/HTML evidence for MCP target compatibility:
 
@@ -184,6 +184,7 @@ Expected result:
 
 - `reports/real-mcp-eval.json` and `reports/real-mcp-eval.html` are written.
 - Each target includes server name/version, tools/list hash, tool schema hashes, protected decision, drift result, and provenance completeness.
+- The default config uses five local `mock-*` targets. It is repeatable compatibility evidence, not a completed live third-party version matrix.
 
 ## 3g. Aggregate Evaluation Summary
 

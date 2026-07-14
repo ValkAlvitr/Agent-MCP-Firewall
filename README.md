@@ -91,7 +91,7 @@ bash demo/scripts/39_mcp_ecosystem_evidence.sh
 This writes `reports/mcp-ecosystem-evidence.json` with transport coverage,
 server category coverage, tools/list provenance hashes, TraceGuard decisions,
 and trace integrity for stdio plus Streamable HTTP MCP targets.
-Build the real MCP eval artifact:
+Build the Bundled MCP Compatibility Eval artifact:
 
 ```bash
 bash demo/scripts/42_real_mcp_eval.sh
@@ -99,7 +99,10 @@ bash demo/scripts/42_real_mcp_eval.sh
 
 This writes `reports/real-mcp-eval.json` and `reports/real-mcp-eval.html`
 with server name/version, tools/list hash, tool schema hashes, protected
-decision, drift result, and provenance completeness.
+decision, drift result, and provenance completeness. The default config uses
+five local `mock-*` targets for repeatable offline compatibility evidence. A
+live third-party evaluation requires external server names and versions to be
+recorded separately.
 Build a judge-facing aggregate evaluation summary:
 
 ```bash

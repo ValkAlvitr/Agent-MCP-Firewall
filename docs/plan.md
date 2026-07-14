@@ -42,8 +42,9 @@ The current repository contains the first runnable competition prototype:
 - Structured decision explanations in traces and MCP responses
 - LangChain, AutoGen, and CrewAI pre-tool payload adapters for the Agent Hook
   runtime
-- Real MCP evaluation and MCP ecosystem evidence artifacts for stdio and
-  Streamable HTTP targets
+- Bundled MCP Compatibility Eval and MCP ecosystem evidence artifacts for
+  repeatable local stdio and Streamable HTTP targets; live third-party version
+  coverage remains a follow-up
 - Memory/RAG recovery report with quarantine/review source status workflow
 - Aggregate evaluation summary with first-tool and full-chain ablation,
   category FP/FN outcomes, coverage, alignment, MCP ecosystem, and recovery

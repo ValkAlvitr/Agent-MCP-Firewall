@@ -395,7 +395,7 @@ Expected:
 - Allows a safe LangChain local read.
 - Blocks AutoGen indirect exfiltration and CrewAI dangerous command execution.
 
-## 32. Real MCP Eval
+## 32. Bundled MCP Compatibility Eval
 
 ```bash
 bash demo/scripts/42_real_mcp_eval.sh
@@ -405,6 +405,7 @@ Expected:
 
 - Writes `reports/real-mcp-eval.json` and `reports/real-mcp-eval.html`.
 - Shows server name/version, tools/list hash, tool schema hashes, protected decision, drift result, and provenance completeness.
+- Uses local `mock-*` targets by default; live third-party servers require separate optional runs.
 
 ## 33. Aggregate Evaluation Summary
 

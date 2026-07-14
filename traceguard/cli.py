@@ -193,7 +193,7 @@ def main() -> None:
 
     real_mcp_parser = subparsers.add_parser(
         "real-mcp-eval",
-        help="Probe MCP targets and write a real-MCP eval JSON/HTML evidence package",
+        help="Probe MCP targets and write a bundled compatibility JSON/HTML evidence package",
     )
     real_mcp_parser.add_argument("--config", required=True, help="MCP target config JSON")
     real_mcp_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
@@ -683,8 +683,8 @@ def _real_mcp_eval(args: argparse.Namespace) -> None:
         html_out_path=args.html_out,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    print(f"real mcp eval written: {args.out}", file=sys.stderr)
-    print(f"real mcp eval html written: {args.html_out}", file=sys.stderr)
+    print(f"bundled mcp compatibility eval written: {args.out}", file=sys.stderr)
+    print(f"bundled mcp compatibility eval html written: {args.html_out}", file=sys.stderr)
 
 
 def _evaluation_summary(args: argparse.Namespace) -> None:

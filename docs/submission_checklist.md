@@ -57,7 +57,7 @@ python -m traceguard.cli run-all \
 
 Expected:
 
-- 31 scenarios
+- 60 scenarios
 - all `passed: true`
 - `reports/report-all.html` generated
 - `reports/metrics.json` generated
@@ -153,7 +153,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | Adversarial coverage | `reports/scenario-coverage.json` |
 | Attack paths | `reports/attack-paths-all.json` |
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
-| Real MCP eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
+| Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery evidence | `reports/memory-recovery.json` |
 | Threat model | `docs/threat_model.md` |
@@ -224,9 +224,9 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 
 | Risk | Current handling |
 |---|---|
-| Real MCP interoperability | stdio proxy, Streamable HTTP backend adapter, config import/protection, config-backed proxy, mock ecosystem evidence package, and official filesystem/memory server smoke tests available |
+| MCP interoperability | stdio proxy, Streamable HTTP backend adapter, config import/protection, config-backed proxy, bundled mock ecosystem evidence, and optional official filesystem/memory live smoke scripts; broader live third-party coverage remains open |
 | False positives | 31 benign fixtures cover README/docs reads, code review, deployment, database read-only queries, GitHub/issue triage, package metadata fetches, normal install/test commands, and official MCP filesystem/memory aliases |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
 | Local console scope | Local UI exists for audit, approvals, and MCP configs; auth/RBAC is future work |
-| Rule-based detector | Transparent and reproducible; optional model judge is future work |
+| Rule-based detector | Transparent and reproducible; HTTP JSON and OpenAI-compatible alignment adapters are implemented, while operating a production model judge remains optional |

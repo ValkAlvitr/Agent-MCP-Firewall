@@ -122,7 +122,7 @@ def write_real_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>TraceGuard Real MCP Eval</title>
+  <title>TraceGuard Bundled MCP Compatibility Eval</title>
   <style>
     body {{ font-family: Arial, sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }}
     .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }}
@@ -136,7 +136,7 @@ def write_real_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
   </style>
 </head>
 <body>
-  <h1>TraceGuard Real MCP Eval</h1>
+  <h1>TraceGuard Bundled MCP Compatibility Eval</h1>
   <div class="cards">{cards}</div>
   <table>
     <thead><tr><th>Target</th><th>Server</th><th>Transport</th><th>Category</th><th>Decision</th><th>Drift</th><th>Provenance</th><th>tools/list hash</th></tr></thead>
