@@ -46,7 +46,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "ad529d8d3952be8d669ca11bd78f7c7ddc9c315f2acbc8e60980146a9f978861"
       },
-      "elapsed_ms": 7.145,
+      "elapsed_ms": 6.342,
       "request_count": 4,
       "configured_source_count": 0,
       "response_count": 3,
@@ -165,7 +165,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "babcffc7cd624080b9f129785843ad618568cf59ca31c32ef3d732785fb8c111"
       },
-      "elapsed_ms": 3.391,
+      "elapsed_ms": 5.301,
       "request_count": 4,
       "configured_source_count": 1,
       "response_count": 3,
@@ -284,7 +284,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "08555a891954a05219b418503b3fd6bc73f4aff6d4a18cc3ce8d839519234d73"
       },
-      "elapsed_ms": 4.669,
+      "elapsed_ms": 4.867,
       "request_count": 5,
       "configured_source_count": 0,
       "response_count": 4,
@@ -397,7 +397,7 @@
           "traceguard": {
             "decision": "allow",
             "risk": "low",
-            "trace_id": "a7c3f209-a2f8-4389-8e7f-4a7b90b97757",
+            "trace_id": "e66e6ce0-4f4f-4e97-ba1a-bb28fbb6e87f",
             "reason": "No policy violation detected."
           }
         },
@@ -425,7 +425,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "2013e04325977902f89fd978e5c218816bec1a8fa16b37eb9a073a09476eff9b"
       },
-      "elapsed_ms": 4.32,
+      "elapsed_ms": 3.637,
       "request_count": 5,
       "configured_source_count": 1,
       "response_count": 4,
@@ -578,7 +578,7 @@
       "backend_fingerprint": {
         "command_sha256": "28a094f420424c3119426676329e7f8caa240af77db6396659f85a0aecb53553"
       },
-      "elapsed_ms": 33.074,
+      "elapsed_ms": 25.747,
       "request_count": 4,
       "configured_source_count": 0,
       "response_count": 3,
@@ -700,7 +700,7 @@
           "traceguard": {
             "decision": "allow",
             "risk": "low",
-            "trace_id": "3abe6d9e-d362-49cb-b632-644b6798634c",
+            "trace_id": "d4866882-0d62-41b1-8d7e-348c18b83aed",
             "reason": "No policy violation detected."
           }
         }
