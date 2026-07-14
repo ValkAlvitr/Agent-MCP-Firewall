@@ -49,6 +49,64 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         self.assertEqual(result.trace_sha256, sha256_json(result.raw["trace"]))
         self.assertTrue(any(node["type"] == "context_source" for node in result.raw["trace"]["nodes"]))
 
+    def test_incomplete_evaluator_trace_fails_closed(self) -> None:
+        def incomplete_evaluator(payload: dict, **kwargs: object) -> dict:
+            return {
+                "decision": "allow",
+                "control_action": "allow",
+                "risk": "low",
+                "reason": "Allowed.",
+                "trace_id": "trace-incomplete",
+                "explain": {"runtime_context": {}},
+                "trace": {"nodes": [], "edges": []},
+            }
+
+        guard = AgentFrameworkGuard(evaluator=incomplete_evaluator)
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            guard.evaluate(
+                "langchain",
+                "fs.read",
+                {"path": "./README.md"},
+                AgentSDKContext(user_intent="Read the README."),
+            )
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(raised.exception.risk, "critical")
+
+    def test_inconsistent_evaluator_decision_and_action_fails_closed(self) -> None:
+        def inconsistent_evaluator(payload: dict, **kwargs: object) -> dict:
+            trace_id = "trace-inconsistent"
+            return {
+                "decision": "allow",
+                "control_action": "block",
+                "risk": "low",
+                "reason": "Allowed.",
+                "trace_id": trace_id,
+                "explain": {"runtime_context": {}},
+                "trace": {
+                    "nodes": [
+                        {"trace_id": trace_id, "type": "decision", "payload": {}},
+                        {"trace_id": trace_id, "type": "policy_provenance", "payload": {}},
+                        {"trace_id": trace_id, "type": "config_provenance", "payload": {}},
+                    ],
+                    "edges": [],
+                },
+            }
+
+        guard = AgentFrameworkGuard(evaluator=inconsistent_evaluator)
+
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            guard.evaluate(
+                "autogen",
+                "fs.read",
+                {"path": "./README.md"},
+                AgentSDKContext(user_intent="Read the README."),
+            )
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(raised.exception.risk, "critical")
+
     def test_malicious_exec_is_blocked_before_caller_can_delegate(self) -> None:
         guard = AgentFrameworkGuard()
         context = AgentSDKContext(user_intent="Read the README and summarize it.", call_id="call-exec-1")
@@ -138,6 +196,39 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         ]
         self.assertEqual(config_nodes[0]["payload"]["run_id"], "run-42")
         self.assertEqual(result.raw["explain"]["inputs"]["active_taint_count"], 1)
+
+    def test_context_copies_and_freezes_nested_inputs(self) -> None:
+        source = {"content": "original", "metadata": {"labels": ["trusted"]}}
+        taint = {"kind": "untrusted", "detail": {"labels": ["external"]}}
+
+        context = AgentSDKContext(
+            user_intent="Read the README.",
+            sources=(source,),
+            active_taints=(taint,),
+        )
+        source["content"] = "mutated"
+        source["metadata"]["labels"].append("changed")
+        taint["detail"]["labels"].append("changed")
+
+        self.assertEqual(context.sources[0]["content"], "original")
+        self.assertEqual(context.sources[0]["metadata"]["labels"], ("trusted",))
+        self.assertEqual(context.active_taints[0]["detail"]["labels"], ("external",))
+        with self.assertRaises(TypeError):
+            context.sources[0]["content"] = "blocked"
+
+    def test_enforcement_result_recursively_freezes_raw_evidence(self) -> None:
+        result = AgentFrameworkGuard().evaluate(
+            "langchain",
+            "fs.read",
+            {"path": "./README.md"},
+            AgentSDKContext(user_intent="Read the README."),
+        )
+
+        with self.assertRaises(TypeError):
+            result.raw["decision"] = "block"
+        with self.assertRaises(TypeError):
+            result.raw["trace"]["nodes"][0]["type"] = "tampered"
+        self.assertEqual(result.trace_sha256, sha256_json(result.raw["trace"]))
 
 
 if __name__ == "__main__":

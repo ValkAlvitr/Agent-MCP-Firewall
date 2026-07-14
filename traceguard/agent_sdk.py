@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from traceguard.agent_hook import evaluate_agent_hook
@@ -15,8 +16,12 @@ class AgentSDKContext:
     agent_id: str = "agent-sdk"
     run_id: str = ""
     call_id: str = ""
-    sources: tuple[dict[str, Any], ...] = ()
-    active_taints: tuple[dict[str, Any], ...] = ()
+    sources: tuple[Mapping[str, Any], ...] = ()
+    active_taints: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sources", tuple(_freeze(source) for source in self.sources))
+        object.__setattr__(self, "active_taints", tuple(_freeze(taint) for taint in self.active_taints))
 
 
 @dataclass(frozen=True)
@@ -29,7 +34,7 @@ class AgentSDKEnforcementResult:
     trace_id: str
     trace_sha256: str
     provenance_complete: bool
-    raw: dict[str, Any]
+    raw: Mapping[str, Any]
 
 
 class TraceGuardBlockedToolCall(RuntimeError):
@@ -57,6 +62,7 @@ class TraceGuardBlockedToolCall(RuntimeError):
 
 
 ApprovalResolver = Callable[[AgentSDKEnforcementResult], bool]
+AgentHookEvaluator = Callable[..., dict[str, Any]]
 
 
 class AgentFrameworkGuard:
@@ -64,9 +70,11 @@ class AgentFrameworkGuard:
         self,
         policy_path: str = "policies/default.yaml",
         approval_resolver: ApprovalResolver | None = None,
+        evaluator: AgentHookEvaluator | None = None,
     ) -> None:
         self.policy_path = policy_path
         self.approval_resolver = approval_resolver
+        self.evaluator = evaluator or evaluate_agent_hook
 
     def evaluate(
         self,
@@ -82,7 +90,7 @@ class AgentFrameworkGuard:
         try:
             normalized_framework, normalized_tool = _validate_inputs(framework, tool_name, arguments, context)
             payload = _agent_hook_payload(normalized_framework, normalized_tool, arguments, context)
-            raw = evaluate_agent_hook(payload, policy_path=self.policy_path)
+            raw = self.evaluator(payload, policy_path=self.policy_path)
             _attach_sdk_runtime_provenance(raw, normalized_framework, context.run_id, context.call_id)
             result = _enforcement_result(normalized_framework, raw)
         except TraceGuardBlockedToolCall:
@@ -144,7 +152,7 @@ def _agent_hook_payload(
     framework_payload = {
         "framework": framework,
         "tool_name": tool_name,
-        "arguments": dict(arguments),
+        "arguments": _thaw(arguments),
         "run_id": context.run_id,
         "call_id": context.call_id,
     }
@@ -156,11 +164,11 @@ def _agent_hook_payload(
         "framework_payload_sha256": sha256_json(framework_payload),
         "run_id": context.run_id,
         "call_id": context.call_id,
-        "sources": list(context.sources),
-        "active_taints": list(context.active_taints),
+        "sources": [_thaw(source) for source in context.sources],
+        "active_taints": [_thaw(taint) for taint in context.active_taints],
         "tool_call": {
             "tool": tool_name,
-            "arguments": dict(arguments),
+            "arguments": _thaw(arguments),
             "agent_id": context.agent_id,
             "call_id": context.call_id,
             "plan_step": context.agent_plan,
@@ -211,16 +219,25 @@ def _enforcement_result(framework: str, raw: dict[str, Any]) -> AgentSDKEnforcem
         raise ValueError("agent hook result is missing trace")
     trace_id = str(raw.get("trace_id") or "")
     trace_sha256 = sha256_json(trace)
+    decision = raw.get("decision")
+    control_action = raw.get("control_action")
+    expected_actions = {"allow": "allow", "ask_user": "confirm", "block": "block"}
+    if decision not in expected_actions or control_action != expected_actions[decision]:
+        raise ValueError("agent hook result has an invalid decision schema")
+    provenance_complete = _provenance_complete(trace, trace_id, trace_sha256, framework)
+    if not provenance_complete:
+        raise ValueError("agent hook result has incomplete provenance")
+    frozen_raw = _freeze(raw)
     return AgentSDKEnforcementResult(
         framework=framework,
-        decision=str(raw["decision"]),
-        control_action=str(raw["control_action"]),
+        decision=decision,
+        control_action=control_action,
         risk=str(raw["risk"]),
         reason=str(raw["reason"]),
         trace_id=trace_id,
         trace_sha256=trace_sha256,
-        provenance_complete=_provenance_complete(trace, trace_id, trace_sha256, framework),
-        raw=raw,
+        provenance_complete=provenance_complete,
+        raw=frozen_raw,
     )
 
 
@@ -256,3 +273,19 @@ def _fail_closed(framework: str, tool_name: str, call_id: str) -> TraceGuardBloc
         trace_id="",
         approval_id="",
     )
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw(item) for item in value]
+    return value
