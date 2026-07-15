@@ -6,6 +6,7 @@ import os
 import threading
 import time
 import unittest
+import weakref
 from unittest.mock import patch
 
 from demo.mock_resilient_http_mcp_server import ResilientHTTPTestServer
@@ -646,6 +647,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
     def test_cleanup_worker_start_failure_is_isolated_from_close(self) -> None:
         backend, stop = self._armed_backend(enqueue_timeout=0.01)
         listener_exchange = _FakeExchange(200, {"content-type": "text/event-stream"})
+        listener_exchange_ref = weakref.ref(listener_exchange)
         with backend._condition:
             backend._listener_exchange = listener_exchange
         backend._publish_event(
@@ -664,7 +666,11 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             )
         self.assertIsInstance(backend.terminal_error, EventQueueOverflow)
         backend.close()
+        del listener_exchange
+        gc.collect()
         self.assertEqual(backend.diagnostics["state"], "closed")
+        self.assertEqual(len(backend._cleanup_workers), 0)
+        self.assertIsNone(listener_exchange_ref())
         self.assertNotIn("sensitive", repr(backend.diagnostics))
 
     def test_stale_generation_cannot_fill_current_event_queue_or_terminal(self) -> None:

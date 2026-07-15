@@ -137,7 +137,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._close_statuses: dict[str, int] = {}
         self._listener_alive_after_close = False
         self._close_deadline: float | None = None
-        self._cleanup_workers: list[threading.Thread] = []
+        self._cleanup_workers: set[threading.Thread] = set()
         self._retired_listeners: list[
             tuple[threading.Thread | None, HTTPExchange | None, threading.Event | None]
         ] = []
@@ -907,7 +907,8 @@ class StreamableHTTPBackend(BackendTransport):
                     thread.join(max(0.0, final_deadline - time.monotonic()))
                 except Exception:
                     self._record_close_error("listener_join")
-            cleanup_workers = list(self._cleanup_workers)
+            with self._state_lock:
+                cleanup_workers = list(self._cleanup_workers)
             if adapter_worker not in cleanup_workers:
                 cleanup_workers.append(adapter_worker)
             for worker in cleanup_workers:
@@ -957,6 +958,9 @@ class StreamableHTTPBackend(BackendTransport):
                 operation()
             except Exception:
                 self._record_close_error(error_stage)
+            finally:
+                with self._state_lock:
+                    self._cleanup_workers.discard(threading.current_thread())
 
         worker = threading.Thread(
             target=run,
@@ -964,10 +968,15 @@ class StreamableHTTPBackend(BackendTransport):
             daemon=True,
         )
         with self._state_lock:
-            self._cleanup_workers.append(worker)
+            self._cleanup_workers.add(worker)
         try:
             worker.start()
         except Exception:
+            with self._state_lock:
+                self._cleanup_workers.discard(worker)
+            worker._target = None
+            worker._args = ()
+            worker._kwargs = {}
             self._record_close_error(error_stage)
         return worker
 
