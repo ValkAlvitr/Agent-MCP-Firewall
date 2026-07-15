@@ -192,7 +192,7 @@ class StreamableHTTPBackend(BackendTransport):
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
         safe_request, body, method, request_id, has_id = _prepare_json_rpc_request(request)
-        deadline = self._monotonic() + self.timeout
+        deadline = self._clock_now() + self.timeout
         with self._request_lock:
             recovered = False
             with self._state_lock:
@@ -209,6 +209,7 @@ class StreamableHTTPBackend(BackendTransport):
                     self._pending_ids.add(request_key)
             try:
                 attempts = 0
+                delivery_confirmed = False
                 while True:
                     attempts += 1
                     try:
@@ -289,6 +290,7 @@ class StreamableHTTPBackend(BackendTransport):
                             response_body=raw,
                             response_headers=response_headers,
                         )
+                    delivery_confirmed = True
                     break
                 content_type = response_headers.get("content-type", "")
                 if raw and _media_type(content_type) not in {
@@ -383,6 +385,19 @@ class StreamableHTTPBackend(BackendTransport):
                         request_key,
                         attempts + 1,
                     )
+            except AmbiguousToolCallError:
+                raise
+            except Exception as exc:
+                if method == "tools/call" and delivery_confirmed:
+                    raise AmbiguousToolCallError(
+                        method=method,
+                        request_id=request_id,
+                        endpoint=self.endpoint,
+                        attempts=attempts,
+                        delivery_state=DeliveryState.SENT,
+                        cause=type(exc),
+                    ) from None
+                raise
             finally:
                 if request_key is not None:
                     with self._state_lock:
@@ -399,6 +414,7 @@ class StreamableHTTPBackend(BackendTransport):
         *,
         peer_address_override: tuple[str, int] | None = None,
     ) -> tuple[int, dict[str, str], tuple[str, int] | None, bytes]:
+        status: int | None = None
         exchange = self._adapter.open(
             "POST",
             self.endpoint,
@@ -408,19 +424,43 @@ class StreamableHTTPBackend(BackendTransport):
         )
         try:
             response_headers = _safe_headers(exchange.headers)
+            status = int(exchange.status)
             with self._state_lock:
                 self._last_response_headers = response_headers
             response_peer_address = getattr(exchange, "peer_address", None)
             if response_peer_address is None:
                 response_peer_address = peer_address_override
             return (
-                int(exchange.status),
+                status,
                 response_headers,
                 response_peer_address,
                 _read_exchange(exchange, self.max_event_bytes),
             )
+        except AmbiguousToolCallError:
+            raise
+        except Exception as exc:
+            if method == "tools/call" and status is not None and 200 <= status < 300:
+                raise AmbiguousToolCallError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    delivery_state=DeliveryState.SENT,
+                    cause=type(exc),
+                ) from None
+            raise
         finally:
-            exchange.close()
+            try:
+                exchange.close()
+            except Exception as exc:
+                if method == "tools/call" and status is not None and 200 <= status < 300:
+                    raise AmbiguousToolCallError(
+                        method=method,
+                        request_id=request_id,
+                        endpoint=self.endpoint,
+                        delivery_state=DeliveryState.SENT,
+                        cause=type(exc),
+                    ) from None
+                raise
 
     def _replay_after_listener_recovery(
         self,
@@ -553,33 +593,62 @@ class StreamableHTTPBackend(BackendTransport):
         if attempts > self.max_retries:
             raise error
         delay = self._retry_delay(attempts, retry_after)
-        remaining = deadline - self._monotonic()
+        try:
+            remaining = deadline - self._clock_now()
+        except (Exception, OverflowError):
+            raise error from None
         if remaining <= 0 or delay >= remaining:
             raise error
         if delay:
             if self._sleeper is time.sleep:
                 self._closing_event.wait(delay)
             else:
-                self._sleeper(delay)
+                try:
+                    self._sleeper(delay)
+                except Exception:
+                    raise error from None
         with self._state_lock:
             self._raise_if_closed(method, request_id)
-        if self._monotonic() >= deadline:
-            raise error
+        try:
+            if self._clock_now() >= deadline:
+                raise error
+        except Exception:
+            raise error from None
 
     def _retry_delay(self, attempts: int, retry_after: str | None = None) -> float:
-        delay = _parse_retry_after(retry_after, self._wall_clock())
+        try:
+            wall_now = float(self._wall_clock())
+        except (Exception, OverflowError):
+            wall_now = math.nan
+        delay = _parse_retry_after(retry_after, wall_now)
         if delay is None:
             delay = self._sse_retry_seconds
-        if delay is None:
-            delay = self.retry_backoff_seconds * (2 ** max(0, attempts - 1))
-        delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, delay))
+        if type(delay) not in {int, float} or not math.isfinite(float(delay)):
+            try:
+                delay = self.retry_backoff_seconds * (2 ** max(0, attempts - 1))
+            except (OverflowError, ValueError):
+                delay = _MAX_RETRY_DELAY_SECONDS
+        try:
+            delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, float(delay)))
+        except (OverflowError, TypeError, ValueError):
+            delay = _MAX_RETRY_DELAY_SECONDS
         if self._jitter is not None:
             try:
                 jittered = self._jitter(delay)
             except TypeError:
-                jittered = self._jitter(delay, attempts)
-            if type(jittered) in {int, float} and math.isfinite(float(jittered)):
-                delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, float(jittered)))
+                try:
+                    jittered = self._jitter(delay, attempts)
+                except Exception:
+                    jittered = None
+            except Exception:
+                jittered = None
+            if type(jittered) in {int, float}:
+                try:
+                    normalized = float(jittered)
+                except (OverflowError, ValueError):
+                    normalized = math.nan
+                if math.isfinite(normalized):
+                    delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, normalized))
         return delay
 
     def _recover_session(self, deadline: float, method: str, request_id: Any) -> None:
@@ -612,6 +681,30 @@ class StreamableHTTPBackend(BackendTransport):
             if old_thread is not None or old_exchange is not None or old_stop is not None:
                 self._retired_listeners.append((old_thread, old_exchange, old_stop))
             self._condition.notify_all()
+        if old_thread is not None and old_thread is not threading.current_thread():
+            old_thread.join(self.listener_join_timeout)
+            if old_thread.is_alive() and old_exchange is not None:
+                try:
+                    old_exchange.close()
+                except Exception:
+                    self._record_close_error("listener_cleanup")
+            if old_thread.is_alive():
+                error = SessionExpiredError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    cause=TimeoutError,
+                )
+                self._set_recovery_terminal(error)
+                raise error
+        elif old_exchange is not None:
+            try:
+                old_exchange.close()
+            except Exception:
+                self._record_close_error("listener_cleanup")
+        candidate_session: str | None = None
+        candidate_peer: tuple[str, int] | None = None
+        committed = False
         try:
             init_body = json.dumps(
                 template, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -639,6 +732,8 @@ class StreamableHTTPBackend(BackendTransport):
             new_session = headers.get("mcp-session-id")
             if "result" not in response or not new_session:
                 raise MCPHTTPProtocolError(method="initialize", request_id=init_id)
+            candidate_session = new_session
+            candidate_peer = peer_address
             if restore_initialized:
                 notification = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
                 notify_status, _headers, _peer, _raw = self._post_once(
@@ -666,6 +761,7 @@ class StreamableHTTPBackend(BackendTransport):
                 method,
                 request_id,
             )
+            committed = True
             self._wait_listener_ready(deadline, method, request_id)
         except BackendClosedError:
             raise
@@ -683,6 +779,9 @@ class StreamableHTTPBackend(BackendTransport):
             )
             self._set_recovery_terminal(error)
             raise error from None
+        finally:
+            if candidate_session is not None and not committed:
+                self._run_bounded_candidate_delete(candidate_session, candidate_peer)
 
     def _set_recovery_terminal(self, error: SessionExpiredError) -> None:
         with self._condition:
@@ -713,7 +812,7 @@ class StreamableHTTPBackend(BackendTransport):
         with self._condition:
             while self._listener_status in {"starting", "reconnecting"}:
                 self._raise_if_closed(method, request_id)
-                remaining = deadline - self._monotonic()
+                remaining = deadline - self._clock_now()
                 if remaining <= 0:
                     raise TimeoutError
                 self._condition.wait(remaining)
@@ -725,9 +824,9 @@ class StreamableHTTPBackend(BackendTransport):
             if self._state is SessionLifecycle.CLOSED:
                 return
             if self._state is SessionLifecycle.CLOSING:
-                deadline = self._monotonic() + self.listener_join_timeout + self.close_timeout
+                deadline = self._clock_now() + self.listener_join_timeout + self.close_timeout
                 while self._state is not SessionLifecycle.CLOSED:
-                    remaining = deadline - self._monotonic()
+                    remaining = deadline - self._clock_now()
                     if remaining <= 0:
                         return
                     self._condition.wait(remaining)
@@ -1089,16 +1188,29 @@ class StreamableHTTPBackend(BackendTransport):
                     ),
                 )
                 return
-            delay = self._retry_delay(attempts, retry_after)
-            with self._condition:
-                if self._is_current_listener(generation, stop):
-                    self._listener_status = "reconnecting"
-                    self._condition.notify_all()
-            if delay:
-                if self._sleeper is time.sleep:
-                    stop.wait(delay)
-                else:
-                    self._sleeper(delay)
+            try:
+                delay = self._retry_delay(attempts, retry_after)
+                with self._condition:
+                    if self._is_current_listener(generation, stop):
+                        self._listener_status = "reconnecting"
+                        self._condition.notify_all()
+                if delay:
+                    if self._sleeper is time.sleep:
+                        stop.wait(delay)
+                    else:
+                        self._sleeper(delay)
+            except Exception as exc:
+                self._set_terminal(
+                    generation,
+                    stop,
+                    RetryBudgetExceeded(
+                        method="GET",
+                        endpoint=self.endpoint,
+                        attempts=attempts,
+                        cause=type(exc),
+                    ),
+                )
+                return
         with self._condition:
             if self._is_current_listener(generation, stop):
                 self._listener_exchange = None
@@ -1119,10 +1231,18 @@ class StreamableHTTPBackend(BackendTransport):
                 self._sse_retry_seconds = min(
                     _MAX_RETRY_DELAY_SECONDS, max(0.0, event.retry_ms / 1000.0)
                 )
+        if is_keepalive(event):
+            with self._condition:
+                if not self._is_current_listener(generation, stop):
+                    return
+                if event.id is not None:
+                    self._last_event_id = event.id or None
+                    if event.id == "":
+                        self._last_dispatched_event_id = None
+            return
+        with self._condition:
             if event.id is not None and event.id == self._last_dispatched_event_id:
                 return
-        if is_keepalive(event):
-            return
         payload = json_rpc_from_event(event)
         _validate_response_object(payload)
         if "id" not in payload:
@@ -1156,7 +1276,7 @@ class StreamableHTTPBackend(BackendTransport):
                 if self._recovery_needed_status is not None:
                     raise _ListenerSessionExpired(self._recovery_needed_status)
                 self._raise_if_unavailable(method, request_id)
-                remaining = deadline - self._monotonic()
+                remaining = deadline - self._clock_now()
                 if remaining <= 0:
                     raise TimeoutError("timed out waiting for MCP HTTP response")
                 self._condition.wait(remaining)
@@ -1192,8 +1312,15 @@ class StreamableHTTPBackend(BackendTransport):
             if status is not None:
                 self._close_statuses[stage] = status
 
+    def _clock_now(self) -> float:
+        try:
+            value = float(self._monotonic())
+        except Exception:
+            return time.monotonic()
+        return value if math.isfinite(value) else time.monotonic()
+
     def _remaining(self, deadline: float, method: str, request_id: Any) -> float:
-        remaining = deadline - self._monotonic()
+        remaining = deadline - self._clock_now()
         if remaining <= 0:
             raise TimeoutError(f"timed out before {method or 'request'}")
         return remaining
@@ -1257,6 +1384,52 @@ class StreamableHTTPBackend(BackendTransport):
                 self._record_close_error("delete", status=error.status)
         except Exception:
             self._record_close_error("delete")
+
+    def _run_bounded_candidate_delete(
+        self,
+        session_id: str,
+        peer_address: tuple[str, int] | None,
+    ) -> None:
+        with self._state_lock:
+            closed = self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}
+            adapter_name = self._adapter.name
+        if not closed:
+            self._run_bounded_delete(session_id, peer_address)
+            return
+        adapter = None
+        exchange = None
+        cancel_event = threading.Event()
+        absolute_deadline = time.monotonic() + self.close_timeout
+        try:
+            adapter = build_http_adapter(adapter_name)
+            exchange = adapter.open_control(
+                "DELETE",
+                self.endpoint,
+                headers={
+                    "MCP-Protocol-Version": self.protocol_version,
+                    "Mcp-Session-Id": session_id,
+                },
+                body=None,
+                timeout=self.close_timeout,
+                cancel_event=cancel_event,
+                absolute_deadline=absolute_deadline,
+                resolved_address=peer_address,
+            )
+            if not 200 <= int(exchange.status) < 300:
+                self._record_close_error("delete", status=int(exchange.status))
+        except Exception:
+            self._record_close_error("delete")
+        finally:
+            if exchange is not None:
+                try:
+                    exchange.close()
+                except Exception:
+                    self._record_close_error("delete")
+            if adapter is not None:
+                try:
+                    adapter.close()
+                except Exception:
+                    self._record_close_error("delete")
 
     def _open_control(
         self,
@@ -1504,9 +1677,12 @@ def _parse_retry_after(value: str | None, wall_now: float) -> float | None:
         return min(numeric, _MAX_RETRY_DELAY_SECONDS)
     try:
         parsed = parsedate_to_datetime(stripped)
+        offset = parsed.utcoffset()
+        if parsed.tzinfo is None or offset is None or offset.total_seconds() != 0:
+            return None
         timestamp = parsed.timestamp()
     except (TypeError, ValueError, OverflowError, OSError):
         return None
-    if not math.isfinite(timestamp):
+    if not math.isfinite(timestamp) or not math.isfinite(wall_now):
         return None
     return min(_MAX_RETRY_DELAY_SECONDS, max(0.0, timestamp - wall_now))

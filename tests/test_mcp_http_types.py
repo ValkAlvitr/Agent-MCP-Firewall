@@ -413,7 +413,7 @@ class MCPHTTPTypeTests(unittest.TestCase):
             {"attempts": "attempts-secret"},
             {"attempts": False},
             {"attempts": -1},
-            {"attempts": 101},
+            {"attempts": 1_000_001},
             {"queue_limit": "queue-secret"},
             {"queue_limit": True},
             {"queue_limit": 0},

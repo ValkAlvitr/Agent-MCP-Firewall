@@ -329,6 +329,11 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                         match = next((item for item in state.events if item[0] == session_id), None)
                         if match is None and not state.stopping:
                             state.condition.wait(0.05)
+                            try:
+                                self.wfile.write(b":" + (b"h" * 65_536) + b"\n\n")
+                                self.wfile.flush()
+                            except OSError:
+                                return
                             continue
                         if state.stopping:
                             return

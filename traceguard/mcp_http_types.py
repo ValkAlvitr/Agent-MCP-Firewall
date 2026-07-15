@@ -49,7 +49,7 @@ _HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _DISPLAYABLE_METHODS = REPLAY_SAFE_METHODS | frozenset(
     {"tools/call", "notifications/initialized", "GET", "POST", "DELETE"}
 )
-_MAX_ATTEMPTS = 100
+_MAX_ATTEMPTS = 1_000_000
 _MAX_QUEUE_LIMIT = 1_000_000
 _MAX_SAFE_JSON_INTEGER = 2**53 - 1
 _INVALID_DIAGNOSTIC_FIELD_MESSAGE = "invalid MCP HTTP diagnostic field"

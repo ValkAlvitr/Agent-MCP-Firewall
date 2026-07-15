@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from demo.mock_resilient_http_mcp_server import ResilientHTTPTestServer
-from traceguard.mcp_http import StreamableHTTPBackend, _parse_http_mcp_payload
+from traceguard.mcp_http import StreamableHTTPBackend, _parse_http_mcp_payload, _parse_retry_after
+from traceguard.mcp_http_sse import SSEEvent
 from traceguard.mcp_http_types import (
     AdapterRequestError,
     AmbiguousToolCallError,
@@ -421,6 +422,110 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertEqual(response["id"], 2)
         self.assertEqual(len(adapter.open_calls), 2)
         self.assertEqual(delays, [0.25])
+
+    def test_tool_2xx_without_valid_matching_jsonrpc_outcome_is_ambiguous(self) -> None:
+        scenarios = (
+            (_FakeExchange(200, {"content-type": "application/json"}, [b"{"]), {}),
+            (
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":"other","result":{}}'],
+                ),
+                {},
+            ),
+            (
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":"call-7","result":{"long":"value"}}'],
+                ),
+                {"max_event_bytes": 8},
+            ),
+            (_FakeExchange(202, {}), {"timeout": 0.01}),
+        )
+        for exchange, kwargs in scenarios:
+            with self.subTest(status=exchange.status, kwargs=kwargs):
+                adapter = _ScriptedRetryAdapter([exchange])
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend("http://safe.invalid/mcp", **kwargs)
+                try:
+                    with self.assertRaises(AmbiguousToolCallError) as caught:
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": "call-7", "method": "tools/call", "params": {}}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.SENT)
+                self.assertEqual(len(adapter.open_calls), 1)
+
+        adapter = _ScriptedRetryAdapter(
+            [
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":"call-7","error":{"code":-1,"message":"failed"}}'],
+                )
+            ]
+        )
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp")
+        try:
+            response = backend.request(
+                {"jsonrpc": "2.0", "id": "call-7", "method": "tools/call", "params": {}}
+            )
+        finally:
+            backend.close()
+        self.assertEqual(response["error"]["code"], -1)
+
+    def test_retry_edge_callbacks_and_attempt_101_remain_structured(self) -> None:
+        adapter = _ScriptedRetryAdapter([_FakeExchange(503, {})] * 101)
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                timeout=100,
+                max_retries=100,
+                retry_backoff_seconds=0,
+                jitter=lambda _delay: 10**10000,
+                wall_clock=lambda: 10**10000,
+            )
+        try:
+            with self.assertRaises(RetryBudgetExceeded) as caught:
+                backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        finally:
+            backend.close()
+        self.assertEqual(caught.exception.attempts, 101)
+
+    def test_sse_keepalive_ids_advance_or_clear_resume_cursor(self) -> None:
+        adapter = _ScriptedRetryAdapter([])
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp")
+        stop = threading.Event()
+        key = ("str", "call-7")
+        with backend._condition:
+            backend._listener_generation = 1
+            backend._listener_stop = stop
+            backend._pending_ids.add(key)
+        payload = '{"jsonrpc":"2.0","id":"call-7","result":{}}'
+        backend._publish_event(1, stop, SSEEvent(data=payload, id="A"))
+        with backend._condition:
+            backend._mailbox.clear()
+        backend._publish_event(1, stop, SSEEvent(data="", id=""))
+        self.assertIsNone(backend._last_event_id)
+        backend._publish_event(1, stop, SSEEvent(data=payload, id="A"))
+        self.assertIn(key, backend._mailbox)
+        backend._publish_event(1, stop, SSEEvent(data="", id="B"))
+        self.assertEqual(backend._last_event_id, "B")
+        backend.close()
+
+    def test_retry_after_http_date_requires_explicit_gmt(self) -> None:
+        wall = 1_735_689_600.0
+        self.assertIsNone(_parse_retry_after("Wed, 01 Jan 2025 00:00:02", wall))
+        self.assertIsNone(_parse_retry_after("Wed, 01 Jan 2025 02:00:02 +0200", wall))
+        self.assertEqual(
+            _parse_retry_after("Wed, 01 Jan 2025 00:00:02 GMT", wall),
+            2.0,
+        )
 
     def test_ambiguous_tool_call_is_never_replayed_or_leaked(self) -> None:
         adapter = _ScriptedRetryAdapter(
@@ -899,6 +1004,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
     def test_failed_initialized_restore_starts_no_listener_and_never_replays(self) -> None:
         for adapter_name in ("httpx", "urllib"):
             with self.subTest(adapter_name=adapter_name):
+                before_deleted = len(self.server.deleted_sessions)
                 before_tool_calls = sum(
                     record["profile"] == "expire-notify-fail"
                     and record["method"] == "POST"
@@ -946,6 +1052,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     self.assertIsNone(backend.session_id)
                     self.assertNotEqual(backend.diagnostics["state"], "active")
                     self.assertEqual(backend.listener_status, "terminal")
+                    self.assertEqual(len(self.server.deleted_sessions), before_deleted + 1)
                 finally:
                     backend.close()
 
@@ -1000,6 +1107,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 self.server.recovery_restore_started.clear()
                 self.server.release_recovery_restore.clear()
                 backend = self._backend("expire-restore-block", adapter_name)
+                before_deleted = len(self.server.deleted_sessions)
                 errors = []
                 _initialize(backend)
                 backend.request(
@@ -1030,6 +1138,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 self.assertIsInstance(errors[0], BackendClosedError)
                 self.assertIsNone(backend.session_id)
                 self.assertEqual(backend.diagnostics["state"], "closed")
+                self.assertEqual(len(self.server.deleted_sessions), before_deleted + 1)
                 recovered_gets = [
                     record
                     for record in self.server.records
