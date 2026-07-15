@@ -26,6 +26,9 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.deleted_sessions: list[str] = []
         self.initialize_count = 0
         self.stopping = False
+        self.release_slow_delete = threading.Event()
+        self.slow_delete_started = threading.Event()
+        self.slow_delete_finished = threading.Event()
         self._server = _Server(("127.0.0.1", 0), _handler_for(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -34,6 +37,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         return self
 
     def __exit__(self, *_args: object) -> None:
+        self.release_slow_delete.set()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()
@@ -140,6 +144,18 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             with state.condition:
                 state.deleted_sessions.append(self.headers.get("Mcp-Session-Id", ""))
                 state.condition.notify_all()
+            if urlparse(self.path).path.strip("/") == "slow-delete":
+                state.slow_delete_started.set()
+                try:
+                    self.connection.sendall(b"HTTP/1.1 204 No Content\r\nX-Slow: ")
+                    while not state.release_slow_delete.wait(0.01):
+                        self.connection.sendall(b"x")
+                    self.connection.sendall(b"\r\nContent-Length: 0\r\n\r\n")
+                except OSError:
+                    pass
+                finally:
+                    state.slow_delete_finished.set()
+                return
             self._send(204, b"")
 
         def _record(self, method: str, body: bytes = b"") -> None:

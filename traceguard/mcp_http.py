@@ -109,6 +109,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._close_errors: set[str] = set()
         self._close_statuses: dict[str, int] = {}
         self._listener_alive_after_close = False
+        self._delete_worker: threading.Thread | None = None
 
     @property
     def session_id(self) -> str | None:
@@ -144,6 +145,7 @@ class StreamableHTTPBackend(BackendTransport):
     @property
     def diagnostics(self) -> dict[str, Any]:
         with self._state_lock:
+            delete_worker = self._delete_worker
             return {
                 "state": self._state.value,
                 "adapter": self._adapter.name,
@@ -159,6 +161,12 @@ class StreamableHTTPBackend(BackendTransport):
                 ),
                 "close_errors": tuple(sorted(self._close_errors)),
                 "close_statuses": dict(self._close_statuses),
+                "delete_worker_alive": (
+                    delete_worker.is_alive() if delete_worker is not None else False
+                ),
+                "delete_worker_daemon": (
+                    delete_worker.daemon if delete_worker is not None else False
+                ),
             }
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -296,12 +304,7 @@ class StreamableHTTPBackend(BackendTransport):
                 except Exception:
                     self._record_close_error("listener_exchange")
             if should_delete:
-                try:
-                    self._delete_session(session_id)
-                except MCPHTTPError as exc:
-                    self._record_close_error("delete", status=exc.status)
-                except Exception:
-                    self._record_close_error("delete")
+                self._run_bounded_delete(session_id)
             try:
                 self._adapter.close()
             except Exception:
@@ -366,9 +369,15 @@ class StreamableHTTPBackend(BackendTransport):
                 old_stop.set()
             self._condition.notify_all()
         if old_exchange is not None:
-            old_exchange.close()
+            try:
+                old_exchange.close()
+            except Exception:
+                self._record_close_error("listener_cleanup")
         if old_thread is not None and old_thread is not threading.current_thread():
-            old_thread.join(self.listener_join_timeout)
+            try:
+                old_thread.join(self.listener_join_timeout)
+            except Exception:
+                self._record_close_error("listener_cleanup")
         stop = threading.Event()
         thread = threading.Thread(
             target=self._listen,
@@ -387,7 +396,20 @@ class StreamableHTTPBackend(BackendTransport):
             self._listener_exchange = None
             self._listener_status = "starting"
             self._listener_alive_after_close = False
-            thread.start()
+            try:
+                thread.start()
+            except Exception as exc:
+                stop.set()
+                self._listener_thread = thread if thread.is_alive() else None
+                error = MCPHTTPProtocolError(
+                    method="GET",
+                    endpoint=self.endpoint,
+                    cause=type(exc),
+                )
+                self._terminal_error = error
+                self._listener_status = "terminal"
+                self._condition.notify_all()
+                raise error
 
     def _listen(self, generation: int, session_id: str, stop: threading.Event) -> None:
         exchange: HTTPExchange | None = None
@@ -566,6 +588,41 @@ class StreamableHTTPBackend(BackendTransport):
                 error = exc
         if error is not None:
             raise error
+
+    def _run_bounded_delete(self, session_id: str) -> None:
+        done = threading.Event()
+        result: dict[str, Exception] = {}
+
+        def delete_worker() -> None:
+            try:
+                self._delete_session(session_id)
+            except Exception as exc:
+                result["error"] = exc
+            finally:
+                done.set()
+
+        thread = threading.Thread(
+            target=delete_worker,
+            name="traceguard-mcp-http-delete",
+            daemon=True,
+        )
+        with self._state_lock:
+            self._delete_worker = thread
+        started = time.monotonic()
+        try:
+            thread.start()
+        except Exception:
+            self._record_close_error("delete")
+            return
+        remaining = max(0.0, self.close_timeout - (time.monotonic() - started))
+        if not done.wait(remaining):
+            self._record_close_error("delete_timeout")
+            return
+        error = result.get("error")
+        if isinstance(error, MCPHTTPError):
+            self._record_close_error("delete", status=error.status)
+        elif error is not None:
+            self._record_close_error("delete")
 
 
 def build_http_proxy(

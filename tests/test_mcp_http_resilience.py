@@ -157,9 +157,14 @@ class _DeleteAdapter:
 class _RotationAdapter:
     name = "fake"
 
-    def __init__(self) -> None:
+    def __init__(self, *, old_close_error: bool = False) -> None:
         self.post_calls = 0
-        self.old_listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
+        self.old_listener = _FakeExchange(
+            200,
+            {"content-type": "text/event-stream"},
+            block=True,
+            close_error=old_close_error,
+        )
         self.old_listener._closed = threading.Event()
         self.new_listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
         self.rotation_response = _BarrierBodyExchange(
@@ -189,7 +194,10 @@ class _RotationAdapter:
         )
 
     def close(self) -> None:
-        self.old_listener.close()
+        try:
+            self.old_listener.close()
+        except RuntimeError:
+            pass
         self.new_listener.close()
 
 
@@ -601,6 +609,43 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertFalse(adapter.delete.iterated)
         self.assertNotIn("delete-body-secret", repr(diagnostics))
 
+    def test_delete_slow_drip_headers_obey_absolute_close_timeout(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                self.server.release_slow_delete.clear()
+                self.server.slow_delete_started.clear()
+                self.server.slow_delete_finished.clear()
+                backend = StreamableHTTPBackend(
+                    self.server.endpoint("slow-delete"),
+                    adapter_name=adapter_name,
+                    timeout=0.3,
+                    close_timeout=0.05,
+                    listener_join_timeout=0.1,
+                )
+                _initialize(backend)
+                session_id = backend.session_id
+                close_thread = threading.Thread(target=backend.close)
+                started = time.monotonic()
+                close_thread.start()
+                self.assertTrue(self.server.slow_delete_started.wait(1))
+                close_thread.join(timeout=0.3)
+                bounded = not close_thread.is_alive()
+                elapsed = time.monotonic() - started
+                self.server.release_slow_delete.set()
+                close_thread.join(timeout=2)
+                self.assertTrue(bounded)
+                self.assertLess(elapsed, 0.3)
+                self.assertFalse(close_thread.is_alive())
+                self.assertEqual(backend.diagnostics["state"], "closed")
+                self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
+                self.assertTrue(backend.diagnostics["delete_worker_daemon"])
+                self.assertTrue(self.server.slow_delete_finished.wait(2))
+                deadline = time.monotonic() + 2
+                while backend.diagnostics["delete_worker_alive"] and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertFalse(backend.diagnostics["delete_worker_alive"])
+                self.assertNotIn(session_id, repr(backend.diagnostics))
+
     def test_session_rotation_clears_terminal_from_old_generation(self) -> None:
         adapter = _RotationAdapter()
         with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
@@ -659,6 +704,56 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             self.assertEqual(rotation_results[0]["id"], 2)
             self.assertIsNone(backend.terminal_error)
             self.assertEqual(backend.session_id, "session-new")
+        finally:
+            backend.close()
+
+    def test_rotation_survives_old_listener_close_exception(self) -> None:
+        adapter = _RotationAdapter(old_close_error=True)
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                listener_join_timeout=0.1,
+            )
+        try:
+            _initialize(backend, 1)
+            adapter.rotation_response.release_body.set()
+            self.assertEqual(_initialize(backend, 2)["id"], 2)
+            deadline = time.monotonic() + 1
+            while backend.listener_status == "starting" and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertIn(backend.listener_status, {"listening", "starting"})
+            self.assertIn("listener_cleanup", backend.diagnostics["close_errors"])
+            self.assertNotIn("sensitive", repr(backend.diagnostics))
+            self.assertEqual(
+                backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["id"],
+                3,
+            )
+        finally:
+            backend.close()
+
+    def test_new_listener_start_failure_sets_terminal_fail_closed(self) -> None:
+        adapter = _RotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp", adapter_name="urllib")
+        try:
+            _initialize(backend, 1)
+            adapter.rotation_response.release_body.set()
+            original_start = threading.Thread.start
+
+            def fail_new_listener_start(thread: threading.Thread) -> None:
+                if thread.name.startswith("traceguard-mcp-http-"):
+                    raise RuntimeError("sensitive listener start")
+                original_start(thread)
+
+            with patch.object(threading.Thread, "start", fail_new_listener_start):
+                with self.assertRaises(MCPHTTPProtocolError) as caught:
+                    _initialize(backend, 2)
+            self.assertNotIn("sensitive", str(caught.exception))
+            self.assertEqual(backend.listener_status, "terminal")
+            self.assertIsInstance(backend.terminal_error, MCPHTTPProtocolError)
+            with self.assertRaises(MCPHTTPProtocolError):
+                backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         finally:
             backend.close()
 
