@@ -6,6 +6,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from traceguard.mcp_http_sse import IncrementalSSEParser, is_keepalive
 from traceguard.mcp_stdio import BackendTransport, MCPStdioProxy
 from traceguard.mcp_proxy import MCPGuardProxy
 
@@ -114,17 +115,12 @@ def _first_sse_json_payload(text: str) -> str | None:
 
 
 def _sse_json_payloads(text: str) -> list[str]:
-    payloads: list[str] = []
-    data_lines: list[str] = []
-    for line in text.splitlines():
-        if line.startswith("data:"):
-            data_lines.append(line[5:].lstrip())
-        elif not line.strip() and data_lines:
-            payloads.append("\n".join(data_lines))
-            data_lines = []
-    if data_lines:
-        payloads.append("\n".join(data_lines))
-    return payloads
+    if type(text) is not str:
+        raise TypeError("text must be a string")
+    parser = IncrementalSSEParser()
+    events = parser.feed(text.encode("utf-8"))
+    events.extend(parser.finalize())
+    return [event.data for event in events if not is_keepalive(event)]
 
 
 def _select_json_rpc_payload(payloads: list[str]) -> dict[str, Any]:
