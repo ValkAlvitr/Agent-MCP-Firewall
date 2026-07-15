@@ -92,7 +92,12 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 self._send(202, b"", session_id=session_id)
                 return
             body = json.dumps(response, ensure_ascii=False).encode("utf-8")
-            self._send(200, body, "application/json", session_id)
+            content_type = {
+                "text-json": "text/plain",
+                "missing-content-type": None,
+                "json-content-type-params": "Application/JSON; Charset=UTF-8",
+            }.get(profile, "application/json")
+            self._send(200, body, content_type, session_id)
 
         def do_GET(self) -> None:
             profile = urlparse(self.path).path.strip("/")
@@ -186,6 +191,12 @@ def _response_for(
 ) -> dict[str, Any]:
     method = request.get("method")
     if method == "initialize":
+        if _profile == "init-error":
+            return {
+                "jsonrpc": "2.0",
+                "id": request["id"],
+                "error": {"code": -32000, "message": "initialization rejected"},
+            }
         result: dict[str, Any] = {
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {}},

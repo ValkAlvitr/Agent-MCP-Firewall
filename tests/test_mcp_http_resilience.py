@@ -3,10 +3,80 @@ from __future__ import annotations
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from demo.mock_resilient_http_mcp_server import ResilientHTTPTestServer
 from traceguard.mcp_http import StreamableHTTPBackend
 from traceguard.mcp_http_types import BackendClosedError, MCPHTTPProtocolError
+
+
+class _FakeExchange:
+    delivery_state = None
+
+    def __init__(
+        self,
+        status: int,
+        headers: dict[str, str],
+        chunks: list[bytes] | None = None,
+        *,
+        block: bool = False,
+        close_error: bool = False,
+        read_error: bool = False,
+    ) -> None:
+        self.status = status
+        self.headers = headers
+        self._chunks = chunks or []
+        self._block = block
+        self._close_error = close_error
+        self._read_error = read_error
+        self._closed = threading.Event()
+
+    def iter_bytes(self):
+        if self._block:
+            self._closed.wait(2)
+            return
+        if self._read_error:
+            raise RuntimeError("sensitive delete body")
+        yield from self._chunks
+
+    def close(self) -> None:
+        self._closed.set()
+        if self._close_error:
+            raise RuntimeError("sensitive exchange close")
+
+
+class _FailingCloseAdapter:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.close_calls = 0
+        self.delete_calls = 0
+        self.post_calls = 0
+        self.listener = _FakeExchange(
+            200,
+            {"content-type": "text/event-stream"},
+            block=True,
+            close_error=True,
+        )
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del headers, body, timeout
+        if method == "GET":
+            return self.listener
+        if method == "DELETE":
+            self.delete_calls += 1
+            return _FakeExchange(204, {}, close_error=True, read_error=True)
+        self.post_calls += 1
+        payload = b'{"jsonrpc":"2.0","id":1,"result":{}}' if self.post_calls == 1 else b""
+        return _FakeExchange(
+            200 if self.post_calls == 1 else 202,
+            {"content-type": "application/json", "mcp-session-id": "fake-session"},
+            [payload],
+        )
+
+    def close(self) -> None:
+        self.close_calls += 1
+        raise RuntimeError("sensitive adapter close")
 
 
 def _initialize(backend: StreamableHTTPBackend, request_id: int = 1):
@@ -62,6 +132,36 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 finally:
                     backend.close()
 
+    def test_pre_initialize_session_header_is_ignored(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                backend = self._backend("rogue-preinit", adapter_name)
+                try:
+                    tools = backend.request({"jsonrpc": "2.0", "id": 9, "method": "tools/list"})
+                    self.assertEqual(tools["id"], 9)
+                    self.assertIsNone(backend.session_id)
+                    self.assertEqual(backend.diagnostics["state"], "new")
+                    self.assertFalse(backend.listener_alive)
+                    self.assertEqual(
+                        sum(record["method"] == "GET" for record in self.server.records),
+                        0,
+                    )
+                finally:
+                    backend.close()
+
+    def test_initialize_error_does_not_activate_response_session(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                backend = self._backend("init-error", adapter_name)
+                try:
+                    response = _initialize(backend)
+                    self.assertIn("error", response)
+                    self.assertIsNone(backend.session_id)
+                    self.assertEqual(backend.diagnostics["state"], "new")
+                    self.assertFalse(backend.listener_alive)
+                finally:
+                    backend.close()
+
     def test_accepted_post_is_completed_by_get_sse(self) -> None:
         for adapter_name in ("httpx", "urllib"):
             with self.subTest(adapter_name=adapter_name):
@@ -86,6 +186,30 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 try:
                     initialized = _initialize(backend)
                     self.assertEqual(initialized["id"], 1)
+                finally:
+                    backend.close()
+
+    def test_success_body_requires_supported_content_type(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            for profile in ("text-json", "missing-content-type"):
+                with self.subTest(adapter_name=adapter_name, profile=profile):
+                    backend = self._backend(profile, adapter_name)
+                    try:
+                        with self.assertRaises(MCPHTTPProtocolError) as caught:
+                            _initialize(backend)
+                        self.assertNotIn(self.server.endpoint(profile), str(caught.exception))
+                        self.assertIsNone(backend.session_id)
+                        self.assertEqual(backend.diagnostics["state"], "new")
+                    finally:
+                        backend.close()
+
+    def test_json_content_type_allows_case_and_parameters(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                backend = self._backend("json-content-type-params", adapter_name)
+                try:
+                    self.assertEqual(_initialize(backend)["id"], 1)
+                    self.assertTrue(backend.session_id)
                 finally:
                     backend.close()
 
@@ -218,6 +342,95 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2)
         self.assertEqual(len(self.server.wait_for_method("DELETE")), 1)
         self.assertEqual(backend.listener_status, "closed")
+        self.assertFalse(backend.listener_alive)
+        self.assertIsNone(backend.session_id)
+        self.assertEqual(backend.diagnostics["state"], "closed")
+        self.assertEqual(backend.diagnostics["mailbox_count"], 0)
+        self.assertEqual(backend.diagnostics["pending_count"], 0)
+
+    def test_close_finalizes_state_when_every_transport_cleanup_stage_raises(self) -> None:
+        adapter = _FailingCloseAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                timeout=0.5,
+                listener_join_timeout=0.2,
+                close_timeout=0.2,
+            )
+        _initialize(backend)
+        deadline = time.monotonic() + 1
+        while not backend.listener_alive and time.monotonic() < deadline:
+            time.sleep(0.01)
+        request_errors: list[BaseException] = []
+
+        def wait_for_response() -> None:
+            try:
+                backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            except BaseException as exc:
+                request_errors.append(exc)
+
+        waiter = threading.Thread(target=wait_for_response)
+        waiter.start()
+        deadline = time.monotonic() + 1
+        while backend.diagnostics["pending_count"] != 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        backend.close()
+        waiter.join(timeout=1)
+        backend.close()
+        self.assertFalse(waiter.is_alive())
+        self.assertEqual(len(request_errors), 1)
+        self.assertIsInstance(request_errors[0], BackendClosedError)
+        self.assertEqual(adapter.close_calls, 1)
+        self.assertEqual(adapter.delete_calls, 1)
+        self.assertIsNone(backend.session_id)
+        self.assertFalse(backend.listener_alive)
+        self.assertEqual(backend.listener_status, "closed")
+        diagnostics = backend.diagnostics
+        self.assertEqual(diagnostics["state"], "closed")
+        self.assertEqual(diagnostics["mailbox_count"], 0)
+        self.assertEqual(diagnostics["pending_count"], 0)
+        self.assertEqual(
+            set(diagnostics["close_errors"]),
+            {"listener_exchange", "delete", "adapter"},
+        )
+        self.assertNotIn("sensitive", repr(diagnostics))
+
+    def test_close_cannot_finish_before_published_listener_thread_starts(self) -> None:
+        adapter = _FailingCloseAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                timeout=0.5,
+                listener_join_timeout=0.2,
+                close_timeout=0.2,
+            )
+        entered_start = threading.Event()
+        release_start = threading.Event()
+        original_start = threading.Thread.start
+
+        def delayed_listener_start(thread: threading.Thread) -> None:
+            if thread.name.startswith("traceguard-mcp-http-"):
+                entered_start.set()
+                release_start.wait(1)
+            original_start(thread)
+
+        initializer = threading.Thread(target=_initialize, args=(backend,))
+        closer = threading.Thread(target=backend.close)
+        with patch.object(threading.Thread, "start", delayed_listener_start):
+            initializer.start()
+            self.assertTrue(entered_start.wait(1))
+            closer.start()
+            time.sleep(0.05)
+            self.assertTrue(closer.is_alive())
+            release_start.set()
+            initializer.join(timeout=1)
+            closer.join(timeout=1)
+        self.assertFalse(initializer.is_alive())
+        self.assertFalse(closer.is_alive())
+        self.assertFalse(backend.listener_alive)
+        self.assertEqual(backend.diagnostics["state"], "closed")
 
 
 if __name__ == "__main__":

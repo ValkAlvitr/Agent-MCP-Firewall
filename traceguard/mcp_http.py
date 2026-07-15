@@ -106,6 +106,8 @@ class StreamableHTTPBackend(BackendTransport):
         self._initialize_template: dict[str, Any] | None = None
         self._initialized_notification_sent = False
         self._delete_started = False
+        self._close_errors: set[str] = set()
+        self._listener_alive_after_close = False
 
     @property
     def session_id(self) -> str | None:
@@ -133,6 +135,12 @@ class StreamableHTTPBackend(BackendTransport):
             return self._terminal_error
 
     @property
+    def listener_alive(self) -> bool:
+        with self._state_lock:
+            thread = self._listener_thread
+            return thread.is_alive() if thread is not None else self._listener_alive_after_close
+
+    @property
     def diagnostics(self) -> dict[str, Any]:
         with self._state_lock:
             return {
@@ -141,12 +149,14 @@ class StreamableHTTPBackend(BackendTransport):
                 "session_id_present": self._session_id is not None,
                 "listener_status": self._listener_status,
                 "listener_generation": self._listener_generation,
+                "listener_alive": self.listener_alive,
                 "pending_count": len(self._pending_ids),
                 "mailbox_count": len(self._mailbox),
                 "initialized_notification_sent": self._initialized_notification_sent,
                 "terminal_error": (
                     type(self._terminal_error).__name__ if self._terminal_error is not None else None
                 ),
+                "close_errors": tuple(sorted(self._close_errors)),
             }
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -187,8 +197,21 @@ class StreamableHTTPBackend(BackendTransport):
                         response_headers=response_headers,
                     )
                 content_type = response_headers.get("content-type", "")
-                response = None if not raw else _parse_http_mcp_payload(
-                    raw, content_type, max_event_bytes=self.max_event_bytes
+                if raw and _media_type(content_type) not in {
+                    "application/json",
+                    "text/event-stream",
+                }:
+                    raise MCPHTTPProtocolError(
+                        method=method,
+                        request_id=request_id,
+                        endpoint=self.endpoint,
+                    )
+                response = (
+                    None
+                    if not raw
+                    else _parse_http_mcp_payload(
+                        raw, content_type, max_event_bytes=self.max_event_bytes
+                    )
                 )
                 if response is not None:
                     _validate_response_object(response)
@@ -202,8 +225,11 @@ class StreamableHTTPBackend(BackendTransport):
                         self._state = SessionLifecycle.ACTIVE
                     if new_session:
                         self._replace_session(new_session)
-                elif new_session and new_session != session_id:
-                    self._replace_session(new_session)
+                else:
+                    with self._state_lock:
+                        accepts_rotation = self._state is SessionLifecycle.ACTIVE
+                    if accepts_rotation and new_session and new_session != session_id:
+                        self._replace_session(new_session)
 
                 if method == "notifications/initialized" and status in {200, 202, 204}:
                     with self._state_lock:
@@ -242,23 +268,42 @@ class StreamableHTTPBackend(BackendTransport):
             self._delete_started = self._delete_started or should_delete
             if stop is not None:
                 stop.set()
-        if exchange is not None:
-            exchange.close()
-        if should_delete:
-            self._delete_session(session_id)
-        self._adapter.close()
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(self.listener_join_timeout)
-        with self._condition:
-            self._session_id = None
-            self._mailbox.clear()
-            self._pending_ids.clear()
-            self._listener_exchange = None
-            self._listener_thread = None
-            self._listener_stop = None
-            self._listener_status = "closed"
-            self._state = SessionLifecycle.CLOSED
             self._condition.notify_all()
+        try:
+            if exchange is not None:
+                try:
+                    exchange.close()
+                except Exception:
+                    self._record_close_error("listener_exchange")
+            if should_delete:
+                try:
+                    self._delete_session(session_id)
+                except Exception:
+                    self._record_close_error("delete")
+            try:
+                self._adapter.close()
+            except Exception:
+                self._record_close_error("adapter")
+            if thread is not None and thread is not threading.current_thread():
+                try:
+                    thread.join(self.listener_join_timeout)
+                except Exception:
+                    self._record_close_error("listener_join")
+        finally:
+            listener_alive = thread is not None and thread.is_alive()
+            if listener_alive:
+                self._record_close_error("listener_join_timeout")
+            with self._condition:
+                self._listener_alive_after_close = listener_alive
+                self._session_id = None
+                self._mailbox.clear()
+                self._pending_ids.clear()
+                self._listener_exchange = None
+                self._listener_thread = None
+                self._listener_stop = None
+                self._listener_status = "closed"
+                self._state = SessionLifecycle.CLOSED
+                self._condition.notify_all()
 
     def _post_headers(self, session_id: str | None) -> dict[str, str]:
         headers = {
@@ -306,7 +351,8 @@ class StreamableHTTPBackend(BackendTransport):
             self._listener_thread = thread
             self._listener_exchange = None
             self._listener_status = "starting"
-        thread.start()
+            self._listener_alive_after_close = False
+            thread.start()
 
     def _listen(self, generation: int, session_id: str, stop: threading.Event) -> None:
         exchange: HTTPExchange | None = None
@@ -338,7 +384,7 @@ class StreamableHTTPBackend(BackendTransport):
                 raise MCPHTTPError(
                     method="GET", endpoint=self.endpoint, status=int(exchange.status)
                 )
-            if "text/event-stream" not in exchange.headers.get("content-type", "").lower():
+            if _media_type(exchange.headers.get("content-type", "")) != "text/event-stream":
                 raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
             parser = IncrementalSSEParser(max_event_bytes=self.max_event_bytes)
             for chunk in exchange.iter_bytes():
@@ -360,7 +406,17 @@ class StreamableHTTPBackend(BackendTransport):
             )
         finally:
             if exchange is not None:
-                exchange.close()
+                try:
+                    exchange.close()
+                except Exception as exc:
+                    if not stop.is_set():
+                        self._set_terminal(
+                            generation,
+                            stop,
+                            MCPHTTPProtocolError(
+                                method="GET", endpoint=self.endpoint, cause=type(exc)
+                            ),
+                        )
             with self._state_lock:
                 if self._is_current_listener(generation, stop):
                     self._listener_exchange = None
@@ -431,6 +487,10 @@ class StreamableHTTPBackend(BackendTransport):
     def _is_current_listener(self, generation: int, stop: threading.Event) -> bool:
         return generation == self._listener_generation and stop is self._listener_stop
 
+    def _record_close_error(self, stage: str) -> None:
+        with self._state_lock:
+            self._close_errors.add(stage)
+
     def _remaining(self, deadline: float, method: str, request_id: Any) -> float:
         remaining = deadline - self._monotonic()
         if remaining <= 0:
@@ -452,8 +512,6 @@ class StreamableHTTPBackend(BackendTransport):
             )
             for _chunk in exchange.iter_bytes():
                 pass
-        except MCPHTTPError:
-            pass
         finally:
             if exchange is not None:
                 exchange.close()
@@ -609,6 +667,12 @@ def _safe_headers(headers: Mapping[str, str]) -> dict[str, str]:
         for key, value in headers.items()
         if str(key).lower() in _PROTOCOL_RESPONSE_HEADERS
     }
+
+
+def _media_type(content_type: str) -> str:
+    if type(content_type) is not str:
+        return ""
+    return content_type.partition(";")[0].strip().lower()
 
 
 def _positive_int(name: str, value: Any) -> int:
