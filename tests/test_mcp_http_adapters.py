@@ -330,6 +330,67 @@ class AdapterContractMixin:
         with self.server.record_lock:
             self.assertEqual(len(self.server.records), initial_count)
 
+    def test_header_values_with_edge_whitespace_are_not_sent(self) -> None:
+        invalid_values = (
+            " leading-secret",
+            "trailing-secret ",
+            "\tleading-secret",
+            "trailing-secret\t",
+        )
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        for value in invalid_values:
+            with self.subTest(value=repr(value)):
+                with self.assertRaises(AdapterRequestError) as caught:
+                    self.adapter.open(
+                        "POST",
+                        self.endpoint + "/post",
+                        headers={"X-Test": value},
+                        body=b"{}",
+                        timeout=1.0,
+                    )
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+                for serialized in (
+                    str(caught.exception),
+                    repr(vars(caught.exception)),
+                    json.dumps(vars(caught.exception), default=str),
+                ):
+                    self.assertNotIn("leading-secret", serialized)
+                    self.assertNotIn("trailing-secret", serialized)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
+
+    def test_unicode_endpoint_components_are_not_sent_or_disclosed(self) -> None:
+        endpoints = (
+            self.endpoint + "/private-snowman-\u2603-path",
+            "http://snowman-\u2603.invalid/private-host-path",
+        )
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        for endpoint in endpoints:
+            with self.subTest(component="path" if endpoint.startswith(self.endpoint) else "host"):
+                with self.assertRaises(AdapterRequestError) as caught:
+                    self.adapter.open(
+                        "GET",
+                        endpoint,
+                        headers={},
+                        body=None,
+                        timeout=1.0,
+                    )
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+                self.assertIsNone(caught.exception.endpoint_fingerprint)
+                for serialized in (
+                    str(caught.exception),
+                    repr(vars(caught.exception)),
+                    json.dumps(vars(caught.exception), default=str),
+                ):
+                    self.assertNotIn("\u2603", serialized)
+                    self.assertNotIn("xn--", serialized)
+                    self.assertNotIn("private-snowman", serialized)
+                    self.assertNotIn("private-host", serialized)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
+
     def test_connection_refusal_is_unknown_and_safely_redacted(self) -> None:
         with self.assertRaises(AdapterRequestError) as caught:
             self.adapter.open(

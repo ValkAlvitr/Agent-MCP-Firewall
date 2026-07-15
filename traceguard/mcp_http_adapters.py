@@ -258,19 +258,22 @@ def _validate_request(
     body: object,
     timeout: object,
 ) -> tuple[str, str, dict[str, str], bytes | None, float]:
+    diagnostic_endpoint: str | None = None
     try:
         if type(method) is not str or method not in _SUPPORTED_METHODS:
             raise ValueError
         if type(endpoint) is not str:
             raise TypeError
+        if any(not "!" <= character <= "~" for character in endpoint):
+            raise ValueError
         parsed_endpoint = urlsplit(endpoint)
         parsed_endpoint.port
         if (
             parsed_endpoint.scheme not in {"http", "https"}
             or parsed_endpoint.hostname is None
-            or any(ord(character) <= 32 or ord(character) == 127 for character in endpoint)
         ):
             raise ValueError
+        diagnostic_endpoint = endpoint
         if not isinstance(headers, Mapping):
             raise TypeError
         safe_headers: dict[str, str] = {}
@@ -283,6 +286,8 @@ def _validate_request(
                 character != "\t" and not " " <= character <= "~"
                 for character in value
             ):
+                raise ValueError
+            if value and (value[0] in " \t" or value[-1] in " \t"):
                 raise ValueError
             safe_headers[key] = value
         if type(body) is bytes:
@@ -297,8 +302,7 @@ def _validate_request(
             raise ValueError
     except Exception as exc:
         safe_method = method if type(method) is str else None
-        safe_endpoint = endpoint if type(endpoint) is str else None
-        _raise_not_sent(safe_method, safe_endpoint, type(exc))
+        _raise_not_sent(safe_method, diagnostic_endpoint, type(exc))
     return method, endpoint, safe_headers, safe_body, float(timeout)
 
 
