@@ -92,6 +92,15 @@ class _Handler(BaseHTTPRequestHandler):
             self.connection.shutdown(socket.SHUT_RDWR)
             self.connection.close()
             return
+        if self.path.startswith("/slow-headers"):
+            with self.server.slow_headers_lock:
+                self.server.slow_headers_received += 1
+                self.server.slow_headers_one_received.set()
+                if self.server.slow_headers_received >= 2:
+                    self.server.slow_headers_two_received.set()
+            if self.server.slow_headers_release.wait(timeout=3):
+                self._respond(200, b"slow headers")
+            return
         if self.path.startswith("/slow"):
             body = b"data: {}\n\n"
             self.send_response(200)
@@ -186,6 +195,11 @@ class AdapterContractMixin:
         cls.server.record_lock = threading.Lock()
         cls.server.slow_started = threading.Event()
         cls.server.slow_release = threading.Event()
+        cls.server.slow_headers_lock = threading.Lock()
+        cls.server.slow_headers_received = 0
+        cls.server.slow_headers_one_received = threading.Event()
+        cls.server.slow_headers_two_received = threading.Event()
+        cls.server.slow_headers_release = threading.Event()
         cls.server.blocking_headers_sent = threading.Event()
         cls.server.blocking_release = threading.Event()
         cls.server.blocking_finished = threading.Event()
@@ -207,6 +221,11 @@ class AdapterContractMixin:
         self.adapter = self.adapter_class()
         self.server.slow_started.clear()
         self.server.slow_release.clear()
+        with self.server.slow_headers_lock:
+            self.server.slow_headers_received = 0
+        self.server.slow_headers_one_received.clear()
+        self.server.slow_headers_two_received.clear()
+        self.server.slow_headers_release.clear()
         self.server.blocking_headers_sent.clear()
         self.server.blocking_release.clear()
         self.server.blocking_finished.clear()
@@ -215,6 +234,7 @@ class AdapterContractMixin:
 
     def tearDown(self) -> None:
         self.server.slow_release.set()
+        self.server.slow_headers_release.set()
         self.server.blocking_release.set()
         self.adapter.close()
 
@@ -695,7 +715,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
         with self.server.record_lock:
             self.assertEqual(len(self.server.records), initial_count)
 
-    def test_closing_consumed_exchange_preserves_reused_blocking_connection(self) -> None:
+    def test_completed_exchange_socket_is_not_reused_by_blocking_request(self) -> None:
         consumed = self._open("GET", "/stream")
         blocking = None
         reader = None
@@ -706,7 +726,12 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
             self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
             with self.server.record_lock:
                 records = list(self.server.records)
-            self.assertEqual(records[-2]["client_port"], records[-1]["client_port"])
+            self.assertNotEqual(records[-2]["client_port"], records[-1]["client_port"])
+            for record in records[-2:]:
+                self.assertNotEqual(
+                    record["headers"].get("connection", "").lower(),
+                    "close",
+                )
 
             read_entered = threading.Event()
             original_iter_bytes = blocking._response.iter_bytes
@@ -730,7 +755,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
 
             consumed.close()
             reader.join(timeout=0.2)
-            self.assertTrue(reader.is_alive(), "closing A interrupted reused connection B")
+            self.assertTrue(reader.is_alive(), "closing A interrupted independent connection B")
 
             self.server.blocking_release.set()
             reader.join(timeout=1)
@@ -745,7 +770,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
                 reader.join(timeout=1)
                 self.assertFalse(reader.is_alive())
 
-    def test_natural_eof_close_race_preserves_connection_for_next_request(self) -> None:
+    def test_natural_eof_close_race_does_not_interrupt_next_request(self) -> None:
         for attempt in range(10):
             with self.subTest(attempt=attempt):
                 with self.server.record_lock:
@@ -795,7 +820,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
                     self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
                     with self.server.record_lock:
                         records = list(self.server.records)
-                    self.assertEqual(records[0]["client_port"], records[1]["client_port"])
+                    self.assertNotEqual(records[0]["client_port"], records[1]["client_port"])
                     blocking_reader.start()
                     consumed.close()
                     blocking_reader.join(timeout=0.05)
@@ -820,6 +845,135 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
                         if thread.ident is not None:
                             thread.join(timeout=1)
                             self.assertFalse(thread.is_alive())
+
+    def test_slow_header_opens_are_concurrent(self) -> None:
+        results: list[object] = []
+
+        def open_slow_headers() -> None:
+            exchange = None
+            try:
+                exchange = self._open("GET", "/slow-headers")
+                results.append(b"".join(exchange.iter_bytes()))
+            except BaseException as exc:
+                results.append(exc)
+            finally:
+                if exchange is not None:
+                    exchange.close()
+
+        openers = [threading.Thread(target=open_slow_headers) for _ in range(2)]
+        try:
+            for opener in openers:
+                opener.start()
+            self.assertTrue(
+                self.server.slow_headers_two_received.wait(timeout=0.75),
+                "slow response headers serialized concurrent opens",
+            )
+            self.server.slow_headers_release.set()
+            for opener in openers:
+                opener.join(timeout=1)
+                self.assertFalse(opener.is_alive())
+            self.assertEqual(results, [b"slow headers", b"slow headers"])
+        finally:
+            self.server.slow_headers_release.set()
+            for opener in openers:
+                opener.join(timeout=1)
+                self.assertFalse(opener.is_alive())
+
+    def test_slow_header_open_does_not_delay_active_exchange_close(self) -> None:
+        active = self._open("GET", "/blocking")
+        self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
+        read_entered = threading.Event()
+        original_iter_bytes = active._response.iter_bytes
+
+        def observed_iter_bytes(*args, **kwargs):
+            read_entered.set()
+            yield from original_iter_bytes(*args, **kwargs)
+
+        active._response.iter_bytes = observed_iter_bytes
+        active_result: list[object] = []
+        slow_result: list[object] = []
+
+        def read_active() -> None:
+            try:
+                active_result.append(b"".join(active.iter_bytes()))
+            except BaseException as exc:
+                active_result.append(exc)
+
+        def open_slow_headers() -> None:
+            exchange = None
+            try:
+                exchange = self._open("GET", "/slow-headers")
+                slow_result.append(b"".join(exchange.iter_bytes()))
+            except BaseException as exc:
+                slow_result.append(exc)
+            finally:
+                if exchange is not None:
+                    exchange.close()
+
+        reader = threading.Thread(target=read_active)
+        opener = threading.Thread(target=open_slow_headers)
+        closer = threading.Thread(target=active.close)
+        try:
+            reader.start()
+            self.assertTrue(read_entered.wait(timeout=1))
+            opener.start()
+            self.assertTrue(self.server.slow_headers_one_received.wait(timeout=1))
+            closer.start()
+            closer.join(timeout=0.5)
+            reader.join(timeout=0.5)
+            self.assertFalse(closer.is_alive(), "active close waited for unrelated headers")
+            self.assertFalse(reader.is_alive(), "active reader was not interrupted")
+            self.assertEqual(len(active_result), 1)
+            if isinstance(active_result[0], BaseException):
+                self.assertIsInstance(active_result[0], AdapterRequestError)
+            self.assertTrue(opener.is_alive())
+            self.server.slow_headers_release.set()
+            opener.join(timeout=1)
+            self.assertFalse(opener.is_alive())
+            self.assertEqual(slow_result, [b"slow headers"])
+        finally:
+            self.server.blocking_release.set()
+            self.server.slow_headers_release.set()
+            active.close()
+            for thread in (reader, opener, closer):
+                if thread.ident is not None:
+                    thread.join(timeout=1)
+                    self.assertFalse(thread.is_alive())
+
+    def test_adapter_close_does_not_wait_for_slow_response_headers(self) -> None:
+        slow_result: list[object] = []
+
+        def open_slow_headers() -> None:
+            exchange = None
+            try:
+                exchange = self._open("GET", "/slow-headers")
+                slow_result.append(b"".join(exchange.iter_bytes()))
+            except BaseException as exc:
+                slow_result.append(exc)
+            finally:
+                if exchange is not None:
+                    exchange.close()
+
+        opener = threading.Thread(target=open_slow_headers)
+        closer = threading.Thread(target=self.adapter.close)
+        try:
+            opener.start()
+            self.assertTrue(self.server.slow_headers_one_received.wait(timeout=1))
+            closer.start()
+            closer.join(timeout=0.5)
+            self.assertFalse(closer.is_alive(), "adapter close waited for response headers")
+            self.server.slow_headers_release.set()
+            opener.join(timeout=1)
+            self.assertFalse(opener.is_alive())
+            self.assertEqual(len(slow_result), 1)
+            if isinstance(slow_result[0], BaseException):
+                self.assertIsInstance(slow_result[0], AdapterRequestError)
+        finally:
+            self.server.slow_headers_release.set()
+            for thread in (opener, closer):
+                if thread.ident is not None:
+                    thread.join(timeout=1)
+                    self.assertFalse(thread.is_alive())
 
 
 class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
