@@ -112,6 +112,48 @@ class _BlockingRecoveryAdapter:
         self.closed.set()
 
 
+class _RecoveryCleanupAdapter:
+    name = "fake"
+
+    def __init__(self, *, stubborn: bool = False) -> None:
+        self.post_calls = 0
+        self.listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
+        if stubborn:
+            self.listener.close = lambda: (_ for _ in ()).throw(RuntimeError("sensitive close"))
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del body, timeout
+        if method == "GET":
+            if headers.get("Mcp-Session-Id") == "session-old":
+                return self.listener
+            return _FakeExchange(405, {})
+        if method == "DELETE":
+            return _FakeExchange(204, {})
+        self.post_calls += 1
+        if self.post_calls == 1:
+            return _FakeExchange(
+                200,
+                {"content-type": "application/json", "mcp-session-id": "session-old"},
+                [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+            )
+        if self.post_calls == 2:
+            return _FakeExchange(410, {})
+        if self.post_calls == 3:
+            return _FakeExchange(
+                200,
+                {"content-type": "application/json", "mcp-session-id": "session-new"},
+                [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+            )
+        return _FakeExchange(
+            200,
+            {"content-type": "application/json", "mcp-session-id": "session-new"},
+            [b'{"jsonrpc":"2.0","id":2,"result":{}}'],
+        )
+
+    def close(self) -> None:
+        self.listener._closed.set()
+
+
 class _FakeClock:
     def __init__(self, now: float = 0.0) -> None:
         self.now = now
@@ -478,6 +520,64 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             backend.close()
         self.assertEqual(response["error"]["code"], -1)
 
+    def test_post_close_error_never_overrides_complete_http_outcome(self) -> None:
+        requests_and_bodies = (
+            (
+                {"jsonrpc": "2.0", "id": "call-7", "method": "tools/call", "params": {}},
+                b'{"jsonrpc":"2.0","id":"call-7","result":{}}',
+            ),
+            (
+                {"jsonrpc": "2.0", "id": "call-7", "method": "tools/call", "params": {}},
+                b'{"jsonrpc":"2.0","id":"call-7","error":{"code":-1,"message":"failed"}}',
+            ),
+            (
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                b'{"jsonrpc":"2.0","id":2,"result":{}}',
+            ),
+        )
+        for request, body in requests_and_bodies:
+            with self.subTest(method=request["method"], body=body):
+                adapter = _ScriptedRetryAdapter(
+                    [
+                        _FakeExchange(
+                            200,
+                            {"content-type": "application/json"},
+                            [body],
+                            close_error=True,
+                        )
+                    ]
+                )
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend("http://safe.invalid/mcp")
+                try:
+                    response = backend.request(request)
+                    self.assertEqual(response["id"], request["id"])
+                    self.assertIn("post_exchange", backend.diagnostics["close_errors"])
+                finally:
+                    backend.close()
+
+        adapter = _ScriptedRetryAdapter(
+            [
+                _FakeExchange(503, {}, close_error=True),
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":2,"result":{}}'],
+                ),
+            ]
+        )
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp", max_retries=1, retry_backoff_seconds=0
+            )
+        try:
+            self.assertEqual(
+                backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["id"],
+                2,
+            )
+        finally:
+            backend.close()
+
     def test_retry_edge_callbacks_and_attempt_101_remain_structured(self) -> None:
         adapter = _ScriptedRetryAdapter([_FakeExchange(503, {})] * 101)
         with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
@@ -823,6 +923,36 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertFalse(thread.is_alive())
         self.assertEqual(len(errors), 1)
         self.assertIsInstance(errors[0], BackendClosedError)
+
+    def test_recovery_closes_old_listener_before_single_deadline_join(self) -> None:
+        for stubborn in (False, True):
+            with self.subTest(stubborn=stubborn):
+                adapter = _RecoveryCleanupAdapter(stubborn=stubborn)
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend(
+                        "http://safe.invalid/mcp", timeout=1, listener_join_timeout=0.05
+                    )
+                try:
+                    _initialize(backend)
+                    deadline = time.monotonic() + 1
+                    while backend.listener_status != "listening" and time.monotonic() < deadline:
+                        time.sleep(0.005)
+                    if stubborn:
+                        with self.assertRaises(SessionExpiredError):
+                            backend.request(
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                            )
+                        self.assertEqual(adapter.post_calls, 2)
+                        self.assertEqual(backend.listener_status, "terminal")
+                    else:
+                        response = backend.request(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                        )
+                        self.assertEqual(response["id"], 2)
+                        self.assertEqual(adapter.post_calls, 4)
+                        self.assertTrue(adapter.listener._closed.is_set())
+                finally:
+                    backend.close()
 
     def test_retry_503_profile_works_with_both_adapters(self) -> None:
         for adapter_name in ("httpx", "urllib"):

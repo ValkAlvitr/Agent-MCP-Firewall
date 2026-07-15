@@ -451,16 +451,8 @@ class StreamableHTTPBackend(BackendTransport):
         finally:
             try:
                 exchange.close()
-            except Exception as exc:
-                if method == "tools/call" and status is not None and 200 <= status < 300:
-                    raise AmbiguousToolCallError(
-                        method=method,
-                        request_id=request_id,
-                        endpoint=self.endpoint,
-                        delivery_state=DeliveryState.SENT,
-                        cause=type(exc),
-                    ) from None
-                raise
+            except Exception:
+                self._record_close_error("post_exchange")
 
     def _replay_after_listener_recovery(
         self,
@@ -681,13 +673,14 @@ class StreamableHTTPBackend(BackendTransport):
             if old_thread is not None or old_exchange is not None or old_stop is not None:
                 self._retired_listeners.append((old_thread, old_exchange, old_stop))
             self._condition.notify_all()
+        cleanup_deadline = time.monotonic() + self.listener_join_timeout
+        if old_exchange is not None:
+            try:
+                old_exchange.close()
+            except Exception:
+                self._record_close_error("listener_cleanup")
         if old_thread is not None and old_thread is not threading.current_thread():
-            old_thread.join(self.listener_join_timeout)
-            if old_thread.is_alive() and old_exchange is not None:
-                try:
-                    old_exchange.close()
-                except Exception:
-                    self._record_close_error("listener_cleanup")
+            old_thread.join(max(0.0, cleanup_deadline - time.monotonic()))
             if old_thread.is_alive():
                 error = SessionExpiredError(
                     method=method,
@@ -697,11 +690,6 @@ class StreamableHTTPBackend(BackendTransport):
                 )
                 self._set_recovery_terminal(error)
                 raise error
-        elif old_exchange is not None:
-            try:
-                old_exchange.close()
-            except Exception:
-                self._record_close_error("listener_cleanup")
         candidate_session: str | None = None
         candidate_peer: tuple[str, int] | None = None
         committed = False
