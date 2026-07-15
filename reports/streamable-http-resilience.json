@@ -27,7 +27,7 @@
     ],
     "traceguard_version": "0.1.0"
   },
-  "rows": [
+  "scenarios": [
     {
       "adapter": "httpx",
       "attempt_count": 1,
@@ -76,7 +76,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "normal_session",
+          "scenario_id": "normal_session",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -100,11 +100,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "normal_session",
+      "scenario_id": "normal_session",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "e3bfda0578ee998376cbde99e669bb68e9dcef809668ddb3db70a922d11880a3"
+      "trace_hash": "a841305a03351db3a2bbf0fff16f46defa3d0140d0857956345460456472b543"
     },
     {
       "adapter": "httpx",
@@ -155,7 +155,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 1,
           "recovery_outcome": "resumed",
-          "scenario": "sse_resume",
+          "scenario_id": "sse_resume",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -179,11 +179,11 @@
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "resumed",
-      "scenario": "sse_resume",
+      "scenario_id": "sse_resume",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7035d50537555712c54b3d9e89be8cc028afc349c3fdb0295b41b495d316d185"
+      "trace_hash": "d010ba7a2cb00891ce3656495806063e444ed41ffb6cdde088987d25ff61ed04"
     },
     {
       "adapter": "httpx",
@@ -233,7 +233,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "get_unsupported",
+          "scenario_id": "get_unsupported",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -257,11 +257,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "get_unsupported",
+      "scenario_id": "get_unsupported",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "f117dec66758b544ece98bae29a805404f75cbc09cabd045f5fa6458386faaa1"
+      "trace_hash": "3a567539bccbacfc43d41d0493b758fea74a1355e9bd8eb5a983f04e7fa2ffe3"
     },
     {
       "adapter": "httpx",
@@ -311,7 +311,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "safe_retry",
+          "scenario_id": "safe_retry",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -335,11 +335,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "safe_retry",
+      "scenario_id": "safe_retry",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "2e123d74e00faa2523c9131bccc698c39a9f2f1af79c42039163b2b02d317c6f"
+      "trace_hash": "744de6ae909f01b889d55e21c36d8a208f74a44bae9e5be0d9c8ea72be8e2d5b"
     },
     {
       "adapter": "httpx",
@@ -389,7 +389,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 1,
           "recovery_outcome": "recovered",
-          "scenario": "session_recovery",
+          "scenario_id": "session_recovery",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -413,11 +413,11 @@
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "recovered",
-      "scenario": "session_recovery",
+      "scenario_id": "session_recovery",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "e76364236a0a002a4203c89055ecfc792f4e0650407bb9ddd5727b9d99aefb6c"
+      "trace_hash": "39532b783ec5e843864da510b6a3ad106cb5853237ff92c7481cda72d4a69f7b"
     },
     {
       "adapter": "httpx",
@@ -472,7 +472,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "refused_ambiguous",
-          "scenario": "ambiguous_tool_refusal",
+          "scenario_id": "ambiguous_tool_refusal",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -496,11 +496,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "refused_ambiguous",
-      "scenario": "ambiguous_tool_refusal",
+      "scenario_id": "ambiguous_tool_refusal",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7929dc4d29202690e4c3e4b2a4c784094fe8f0c6d836c669d44d441cf9b23dc5"
+      "trace_hash": "7333a84b6951addfcd7dc2ea37f028692eecc8b1fa26080a9a49f986ee4a994d"
     },
     {
       "adapter": "httpx",
@@ -555,7 +555,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "fail_closed_overflow",
-          "scenario": "business_overflow",
+          "scenario_id": "business_overflow",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -579,11 +579,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "fail_closed_overflow",
-      "scenario": "business_overflow",
+      "scenario_id": "business_overflow",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "0cce8d78b173c015b654fb12b98fe41071f87a32a04fbbbdb7f45873d59afb3f"
+      "trace_hash": "da690069f60872ef660be163cbcfcdd279b5494f0806b120d40dfe51b3d353fc"
     },
     {
       "adapter": "httpx",
@@ -633,7 +633,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "delete_close",
+          "scenario_id": "delete_close",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -657,11 +657,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "delete_close",
+      "scenario_id": "delete_close",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7cd5cb9777640cc380c0fb6d8ba462754b180a63c370b17317e9f3e2f4484a21"
+      "trace_hash": "4e756400f05dfe45966dd6b444305c11a150f0ec845d146e33aeb079a28c0f04"
     },
     {
       "adapter": "urllib",
@@ -711,7 +711,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "normal_session",
+          "scenario_id": "normal_session",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -735,11 +735,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "normal_session",
+      "scenario_id": "normal_session",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "e3bfda0578ee998376cbde99e669bb68e9dcef809668ddb3db70a922d11880a3"
+      "trace_hash": "a841305a03351db3a2bbf0fff16f46defa3d0140d0857956345460456472b543"
     },
     {
       "adapter": "urllib",
@@ -790,7 +790,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 1,
           "recovery_outcome": "resumed",
-          "scenario": "sse_resume",
+          "scenario_id": "sse_resume",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -814,11 +814,11 @@
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "resumed",
-      "scenario": "sse_resume",
+      "scenario_id": "sse_resume",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7035d50537555712c54b3d9e89be8cc028afc349c3fdb0295b41b495d316d185"
+      "trace_hash": "d010ba7a2cb00891ce3656495806063e444ed41ffb6cdde088987d25ff61ed04"
     },
     {
       "adapter": "urllib",
@@ -868,7 +868,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "get_unsupported",
+          "scenario_id": "get_unsupported",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -892,11 +892,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "get_unsupported",
+      "scenario_id": "get_unsupported",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "f117dec66758b544ece98bae29a805404f75cbc09cabd045f5fa6458386faaa1"
+      "trace_hash": "3a567539bccbacfc43d41d0493b758fea74a1355e9bd8eb5a983f04e7fa2ffe3"
     },
     {
       "adapter": "urllib",
@@ -946,7 +946,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "safe_retry",
+          "scenario_id": "safe_retry",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -970,11 +970,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "safe_retry",
+      "scenario_id": "safe_retry",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "2e123d74e00faa2523c9131bccc698c39a9f2f1af79c42039163b2b02d317c6f"
+      "trace_hash": "744de6ae909f01b889d55e21c36d8a208f74a44bae9e5be0d9c8ea72be8e2d5b"
     },
     {
       "adapter": "urllib",
@@ -1024,7 +1024,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 1,
           "recovery_outcome": "recovered",
-          "scenario": "session_recovery",
+          "scenario_id": "session_recovery",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -1048,11 +1048,11 @@
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "recovered",
-      "scenario": "session_recovery",
+      "scenario_id": "session_recovery",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "e76364236a0a002a4203c89055ecfc792f4e0650407bb9ddd5727b9d99aefb6c"
+      "trace_hash": "39532b783ec5e843864da510b6a3ad106cb5853237ff92c7481cda72d4a69f7b"
     },
     {
       "adapter": "urllib",
@@ -1107,7 +1107,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "refused_ambiguous",
-          "scenario": "ambiguous_tool_refusal",
+          "scenario_id": "ambiguous_tool_refusal",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -1131,11 +1131,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "refused_ambiguous",
-      "scenario": "ambiguous_tool_refusal",
+      "scenario_id": "ambiguous_tool_refusal",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7929dc4d29202690e4c3e4b2a4c784094fe8f0c6d836c669d44d441cf9b23dc5"
+      "trace_hash": "7333a84b6951addfcd7dc2ea37f028692eecc8b1fa26080a9a49f986ee4a994d"
     },
     {
       "adapter": "urllib",
@@ -1190,7 +1190,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "fail_closed_overflow",
-          "scenario": "business_overflow",
+          "scenario_id": "business_overflow",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -1214,11 +1214,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "fail_closed_overflow",
-      "scenario": "business_overflow",
+      "scenario_id": "business_overflow",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "0cce8d78b173c015b654fb12b98fe41071f87a32a04fbbbdb7f45873d59afb3f"
+      "trace_hash": "da690069f60872ef660be163cbcfcdd279b5494f0806b120d40dfe51b3d353fc"
     },
     {
       "adapter": "urllib",
@@ -1268,7 +1268,7 @@
           "protocol": "2025-06-18",
           "reconnect_count": 0,
           "recovery_outcome": "not_needed",
-          "scenario": "delete_close",
+          "scenario_id": "delete_close",
           "tool_provenance": [
             {
               "description_length": 16,
@@ -1292,11 +1292,11 @@
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
-      "scenario": "delete_close",
+      "scenario_id": "delete_close",
       "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
       "status": "passed",
       "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7cd5cb9777640cc380c0fb6d8ba462754b180a63c370b17317e9f3e2f4484a21"
+      "trace_hash": "4e756400f05dfe45966dd6b444305c11a150f0ec845d146e33aeb079a28c0f04"
     }
   ],
   "schema_version": "streamable_http_resilience.v1",

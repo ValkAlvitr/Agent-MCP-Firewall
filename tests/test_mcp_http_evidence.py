@@ -65,8 +65,9 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         })
         self.assertEqual(report["metadata"]["adapters"], ["httpx", "urllib"])
         self.assertEqual(report["metadata"]["scenarios"], list(REQUIRED_SCENARIOS))
+        self.assertEqual(set(report), {"schema_version", "metadata", "scenarios", "summary"})
         self.assertEqual(
-            [(row["adapter"], row["scenario"]) for row in report["rows"]],
+            [(row["adapter"], row["scenario_id"]) for row in report["scenarios"]],
             [(adapter, scenario) for adapter in ("httpx", "urllib") for scenario in REQUIRED_SCENARIOS],
         )
         self.assertEqual(report["summary"]["total"], 16)
@@ -77,13 +78,13 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertEqual(set(report["summary"]["by_scenario"]), set(REQUIRED_SCENARIOS))
 
         required = {
-            "adapter", "scenario", "status", "decision", "attempt_count", "reconnect_count",
+            "adapter", "scenario_id", "status", "decision", "attempt_count", "reconnect_count",
             "recovery_outcome", "close_outcome", "tools_hash", "schema_hash", "trace_hash",
-            "canonical", "drift", "provenance_complete",
+            "canonical", "drift", "provenance_complete", "error",
         }
-        for row in report["rows"]:
-            with self.subTest(adapter=row["adapter"], scenario=row["scenario"]):
-                self.assertTrue(required <= set(row))
+        for row in report["scenarios"]:
+            with self.subTest(adapter=row["adapter"], scenario_id=row["scenario_id"]):
+                self.assertEqual(set(row), required)
                 self.assertEqual(row["status"], "passed")
                 self.assertIn(row["decision"], {"allow", "ask_user", "block"})
                 self.assertIsInstance(row["attempt_count"], int)
@@ -96,7 +97,7 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
                 self.assertFalse(row["drift"]["has_drift"])
                 self.assertTrue(row["provenance_complete"])
 
-        protected = {row["scenario"]: row for row in report["rows"] if row["adapter"] == "httpx"}
+        protected = {row["scenario_id"]: row for row in report["scenarios"] if row["adapter"] == "httpx"}
         self.assertEqual(protected["ambiguous_tool_refusal"]["decision"], "block")
         self.assertEqual(protected["business_overflow"]["decision"], "block")
         self.assertEqual(protected["safe_retry"]["attempt_count"], 2)
@@ -108,20 +109,30 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
             "session_recovery": (2, 1), "ambiguous_tool_refusal": (1, 0),
             "business_overflow": (1, 0), "delete_close": (1, 0),
         }
-        for row in report["rows"]:
+        for row in report["scenarios"]:
             self.assertEqual(
                 (row["attempt_count"], row["reconnect_count"]),
-                expected_counts[row["scenario"]],
+                expected_counts[row["scenario_id"]],
             )
             trace = row["canonical"]["trace"]
             self.assertEqual(trace["guard"]["tool"], trace["decision_tool_provenance"]["tool"])
         self.assertTrue(protected["sse_resume"]["canonical"]["trace"]["checks"]["resume_cursor_sent"])
 
+        def keys(value):
+            if isinstance(value, dict):
+                return set(value).union(*(keys(item) for item in value.values()))
+            if isinstance(value, list):
+                return set().union(*(keys(item) for item in value)) if value else set()
+            return set()
+
+        self.assertNotIn("rows", keys(report))
+        self.assertNotIn("scenario", keys(report))
+
     def test_behavioral_difference_marks_adapter_drift_and_fails_row(self) -> None:
         from traceguard.mcp_http_evidence import _attach_drift
 
         base = {
-            "scenario": "normal_session", "adapter": "httpx", "status": "passed",
+            "scenario_id": "normal_session", "adapter": "httpx", "status": "passed",
             "decision": "allow", "attempt_count": 1, "reconnect_count": 0,
             "recovery_outcome": "not_needed", "close_outcome": "session_deleted",
             "tools_hash": "a" * 64, "schema_hash": "b" * 64, "trace_hash": "c" * 64,
@@ -148,9 +159,9 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         }):
             report = build_streamable_http_resilience_evidence()
 
-        failed = [row for row in report["rows"] if row["status"] == "failed"]
+        failed = [row for row in report["scenarios"] if row["status"] == "failed"]
         self.assertEqual(
-            [(row["adapter"], row["scenario"]) for row in failed],
+            [(row["adapter"], row["scenario_id"]) for row in failed],
             [("httpx", "delete_close"), ("urllib", "delete_close")],
         )
 
@@ -190,8 +201,8 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
             self.assertTrue(html.is_file())
         self.assertEqual(report["summary"]["failed"], 2)
         self.assertFalse(report["summary"]["all_passed"])
-        failed = [row for row in report["rows"] if row["status"] == "failed"]
-        self.assertEqual([(row["adapter"], row["scenario"]) for row in failed], [
+        failed = [row for row in report["scenarios"] if row["status"] == "failed"]
+        self.assertEqual([(row["adapter"], row["scenario_id"]) for row in failed], [
             ("httpx", "safe_retry"), ("urllib", "safe_retry")
         ])
         serialized = json.dumps(report)
@@ -206,8 +217,8 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
             "schema_version": "streamable_http_resilience.v1",
             "metadata": {"fault_server": {"name": "<script>x</script>", "version": "0.2.0"}},
             "summary": {"total": 1, "passed": 0, "failed": 1, "all_passed": False},
-            "rows": [{
-                "adapter": "<httpx>", "scenario": "normal_session", "status": "failed",
+            "scenarios": [{
+                "adapter": "<httpx>", "scenario_id": "normal_session", "status": "failed",
                 "decision": "block", "attempt_count": 1, "reconnect_count": 0,
                 "recovery_outcome": "not_needed", "close_outcome": "closed",
                 "provenance_complete": False,
@@ -239,6 +250,10 @@ class StreamableHTTPResilienceCLITests(unittest.TestCase):
             self.assertTrue(out.is_file())
             self.assertTrue(html.is_file())
             self.assertNotIn("127.0.0.1", completed.stdout + completed.stderr)
+            payload = json.loads(completed.stdout)
+            self.assertEqual(set(payload), {"schema_version", "metadata", "scenarios", "summary"})
+            self.assertTrue(all("scenario_id" in row and "scenario" not in row for row in payload["scenarios"]))
+            self.assertNotIn("rows", payload)
 
         source = Path("traceguard/cli.py").read_text(encoding="utf-8")
         self.assertIn('default="reports/streamable-http-resilience.json"', source)

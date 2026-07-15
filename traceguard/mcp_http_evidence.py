@@ -88,7 +88,7 @@ def build_streamable_http_resilience_evidence(
             },
             "scenarios": list(REQUIRED_SCENARIOS),
         },
-        "rows": rows,
+        "scenarios": rows,
         "summary": _summary(rows),
     }
     if out_path is not None:
@@ -103,10 +103,10 @@ def write_streamable_http_resilience_html(report: dict[str, Any], path: str | Pa
     metadata = report.get("metadata", {})
     fault_server = metadata.get("fault_server", {})
     matrix = []
-    for row in report.get("rows", []):
+    for row in report.get("scenarios", []):
         cells = (
             row.get("adapter", ""),
-            row.get("scenario", ""),
+            row.get("scenario_id", ""),
             row.get("status", ""),
             row.get("decision", ""),
             row.get("attempt_count", ""),
@@ -318,7 +318,7 @@ def _run_row(server: Any, adapter: str, scenario: str, inherited_tools: list[dic
     canonical_tools = _canonical_tools(tools)
     schemas = [{"name": tool["name"], "inputSchema": tool["inputSchema"]} for tool in canonical_tools]
     trace = {
-        "scenario": scenario,
+        "scenario_id": scenario,
         "protocol": DEFAULT_MCP_PROTOCOL_VERSION,
         "attempt_count": attempt_count,
         "reconnect_count": reconnect_count,
@@ -350,7 +350,7 @@ def _run_row(server: Any, adapter: str, scenario: str, inherited_tools: list[dic
     canonical = {"tools": canonical_tools, "schemas": schemas, "trace": trace}
     return {
         "adapter": adapter,
-        "scenario": scenario,
+        "scenario_id": scenario,
         "status": status,
         "decision": guard_trace["decision"],
         "attempt_count": attempt_count,
@@ -466,9 +466,9 @@ def _recovery_outcome(scenario: str, observation: dict[str, Any]) -> str:
 
 
 def _attach_drift(rows: list[dict[str, Any]]) -> None:
-    baselines = {row["scenario"]: row for row in rows if row["adapter"] == "httpx"}
+    baselines = {row["scenario_id"]: row for row in rows if row["adapter"] == "httpx"}
     for row in rows:
-        baseline = baselines[row["scenario"]]
+        baseline = baselines[row["scenario_id"]]
         compared_fields = (
             "decision",
             "attempt_count",
@@ -500,7 +500,10 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         **overall,
         "by_adapter": {adapter: group([row for row in rows if row["adapter"] == adapter]) for adapter in _ADAPTERS},
-        "by_scenario": {scenario: group([row for row in rows if row["scenario"] == scenario]) for scenario in REQUIRED_SCENARIOS},
+        "by_scenario": {
+            scenario: group([row for row in rows if row["scenario_id"] == scenario])
+            for scenario in REQUIRED_SCENARIOS
+        },
     }
 
 
