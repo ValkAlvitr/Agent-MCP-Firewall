@@ -225,6 +225,8 @@ def is_keepalive(event: SSEEvent) -> bool:
         return False
     if event.data == "":
         return True
+    if len(event.data) > _MAX_JSON_BYTES:
+        return False
     first_non_whitespace = next(
         (character for character in event.data if not character.isspace()),
         None,

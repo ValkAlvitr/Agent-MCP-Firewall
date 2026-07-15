@@ -128,6 +128,20 @@ class IncrementalSSEParserTests(unittest.TestCase):
         payload = " " * 300 + '{"type":"keepalive"}' + " " * 300
         self._assert_keepalive_is_filtered(payload)
 
+    def test_keepalive_classification_rejects_oversize_before_scanning(self) -> None:
+        with (
+            patch(
+                "traceguard.mcp_http_sse.next",
+                side_effect=AssertionError("oversize input was scanned"),
+                create=True,
+            ),
+            patch(
+                "traceguard.mcp_http_sse._bounded_json_loads",
+                side_effect=AssertionError("oversize input reached JSON loader"),
+            ),
+        ):
+            self.assertFalse(is_keepalive(SSEEvent(data=" " * 20_000_000)))
+
     def test_id_nul_and_retry_validation_and_clamping(self) -> None:
         parser = IncrementalSSEParser(min_retry_ms=10, max_retry_ms=100)
         events = parser.feed(
