@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import gzip
+import gc
 import importlib
 import ipaddress
 import json
 import math
+import os
 import socket
 import threading
 import time
@@ -1065,6 +1067,194 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
         self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
         resolver.assert_not_called()
 
+    def test_control_cancel_during_connect_sends_no_request_bytes(self) -> None:
+        cancel = threading.Event()
+        connect_entered = threading.Event()
+        release_connect = threading.Event()
+        results: list[object] = []
+        original_connect = socket.socket.connect
+        with self.server.record_lock:
+            initial_records = len(self.server.records)
+
+        def blocked_connect(sock, address) -> None:
+            if address[1] == self.port:
+                connect_entered.set()
+                release_connect.wait(1)
+            original_connect(sock, address)
+
+        def open_control() -> None:
+            try:
+                self.adapter.open_control(
+                    "DELETE",
+                    self.endpoint + "/cancelled-connect",
+                    headers={"Mcp-Session-Id": "request-session"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=cancel,
+                    absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=("127.0.0.1", self.port),
+                )
+            except BaseException as exc:
+                results.append(exc)
+
+        with mock.patch.object(socket.socket, "connect", blocked_connect):
+            opener = threading.Thread(target=open_control)
+            opener.start()
+            self.assertTrue(connect_entered.wait(1))
+            cancel.set()
+            release_connect.set()
+            opener.join(timeout=0.3)
+        self.assertFalse(opener.is_alive())
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], AdapterRequestError)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_records)
+
+    def test_adapter_close_during_control_connect_sends_no_request_bytes(self) -> None:
+        cancel = threading.Event()
+        connect_entered = threading.Event()
+        release_connect = threading.Event()
+        results: list[object] = []
+        original_connect = socket.socket.connect
+        with self.server.record_lock:
+            initial_records = len(self.server.records)
+
+        def blocked_connect(sock, address) -> None:
+            if address[1] == self.port:
+                connect_entered.set()
+                release_connect.wait(1)
+            original_connect(sock, address)
+
+        def open_control() -> None:
+            try:
+                self.adapter.open_control(
+                    "DELETE",
+                    self.endpoint + "/closed-connect",
+                    headers={"Mcp-Session-Id": "request-session"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=cancel,
+                    absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=("127.0.0.1", self.port),
+                )
+            except BaseException as exc:
+                results.append(exc)
+
+        with mock.patch.object(socket.socket, "connect", blocked_connect):
+            opener = threading.Thread(target=open_control)
+            opener.start()
+            self.assertTrue(connect_entered.wait(1))
+            self.adapter.close()
+            release_connect.set()
+            opener.join(timeout=0.3)
+        self.assertFalse(opener.is_alive())
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], AdapterRequestError)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_records)
+
+    def test_control_connect_failure_leaves_no_thread_or_fd(self) -> None:
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        unused_port = probe.getsockname()[1]
+        probe.close()
+        baseline_fds = len(os.listdir("/proc/self/fd"))
+        with self.assertRaises(AdapterRequestError):
+            self.adapter.open_control(
+                "DELETE",
+                self.endpoint + "/connect-failure",
+                headers={"Mcp-Session-Id": "request-session"},
+                body=None,
+                timeout=0.2,
+                cancel_event=threading.Event(),
+                absolute_deadline=time.monotonic() + 0.2,
+                resolved_address=("127.0.0.1", unused_port),
+            )
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            leaked = [
+                thread
+                for thread in threading.enumerate()
+                if thread.name == "traceguard-mcp-http-control-cancel"
+            ]
+            if not leaked:
+                break
+            time.sleep(0.01)
+        self.assertEqual(leaked, [])
+        gc.collect()
+        self.assertLessEqual(len(os.listdir("/proc/self/fd")), baseline_fds + 1)
+
+    def test_https_cancel_during_handshake_sends_no_request_bytes(self) -> None:
+        class FakeSocket:
+            def __init__(self) -> None:
+                self.sent: list[bytes] = []
+
+            def settimeout(self, _timeout) -> None:
+                return
+
+            def connect(self, _address) -> None:
+                return
+
+            def sendall(self, data) -> None:
+                self.sent.append(bytes(data))
+
+            def shutdown(self, _how) -> None:
+                return
+
+            def close(self) -> None:
+                return
+
+        class FakeTLSSocket(FakeSocket):
+            def do_handshake(self) -> None:
+                handshake_entered.set()
+                release_handshake.wait(1)
+
+        cancel = threading.Event()
+        handshake_entered = threading.Event()
+        release_handshake = threading.Event()
+        raw_socket = FakeSocket()
+        tls_socket = FakeTLSSocket()
+        context = mock.Mock()
+        context.wrap_socket.return_value = tls_socket
+        results: list[object] = []
+
+        def open_control() -> None:
+            try:
+                self.adapter.open_control(
+                    "DELETE",
+                    "https://mcp.example/control",
+                    headers={"Mcp-Session-Id": "request-session"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=cancel,
+                    absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=("127.0.0.1", 443),
+                )
+            except BaseException as exc:
+                results.append(exc)
+
+        with mock.patch("traceguard.mcp_http_adapters.socket.socket", return_value=raw_socket), mock.patch(
+            "traceguard.mcp_http_adapters.ssl.create_default_context",
+            return_value=context,
+        ), mock.patch(
+            "traceguard.mcp_http_adapters._shutdown_socket",
+        ):
+            opener = threading.Thread(target=open_control)
+            opener.start()
+            self.assertTrue(handshake_entered.wait(1))
+            cancel.set()
+            release_handshake.set()
+            opener.join(timeout=0.3)
+        self.assertFalse(opener.is_alive())
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], AdapterRequestError)
+        self.assertEqual(tls_socket.sent, [])
+        context.wrap_socket.assert_called_once_with(
+            raw_socket,
+            server_hostname="mcp.example",
+            do_handshake_on_connect=False,
+        )
+
     def test_adapter_close_interrupts_control_slow_drip_response_headers(self) -> None:
         cancel = threading.Event()
         results: list[object] = []
@@ -1114,6 +1304,18 @@ class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
     )
     test_control_open_without_resolved_address_fails_before_dns = (
         HttpxAdapterContractTests.test_control_open_without_resolved_address_fails_before_dns
+    )
+    test_control_cancel_during_connect_sends_no_request_bytes = (
+        HttpxAdapterContractTests.test_control_cancel_during_connect_sends_no_request_bytes
+    )
+    test_adapter_close_during_control_connect_sends_no_request_bytes = (
+        HttpxAdapterContractTests.test_adapter_close_during_control_connect_sends_no_request_bytes
+    )
+    test_https_cancel_during_handshake_sends_no_request_bytes = (
+        HttpxAdapterContractTests.test_https_cancel_during_handshake_sends_no_request_bytes
+    )
+    test_control_connect_failure_leaves_no_thread_or_fd = (
+        HttpxAdapterContractTests.test_control_connect_failure_leaves_no_thread_or_fd
     )
 
     @classmethod
@@ -1253,9 +1455,9 @@ class AdapterLifecycleHelperTests(unittest.TestCase):
 
         fake_socket = mock.Mock()
         with mock.patch(
-            "traceguard.mcp_http_adapters._connect_resolved",
+            "traceguard.mcp_http_adapters.socket.socket",
             return_value=fake_socket,
-        ) as connect:
+        ):
             connection = _PinnedHTTPConnection(
                 "::1",
                 port=8443,
@@ -1263,7 +1465,7 @@ class AdapterLifecycleHelperTests(unittest.TestCase):
                 resolved_address=("2001:db8::7", 9443),
             )
             connection.request("GET", "/mcp", headers={"Accept-Encoding": "identity"})
-        connect.assert_called_once_with(("2001:db8::7", 9443), 1.0)
+        fake_socket.connect.assert_called_once_with(("2001:db8::7", 9443, 0, 0))
         request_bytes = b"".join(call.args[0] for call in fake_socket.sendall.call_args_list)
         self.assertIn(b"Host: [::1]:8443\r\n", request_bytes)
         self.assertNotIn(b"2001:db8::7", request_bytes)
@@ -1276,9 +1478,9 @@ class AdapterLifecycleHelperTests(unittest.TestCase):
         context = mock.Mock()
         context.wrap_socket.return_value = wrapped_socket
         with mock.patch(
-            "traceguard.mcp_http_adapters._connect_resolved",
+            "traceguard.mcp_http_adapters.socket.socket",
             return_value=raw_socket,
-        ) as connect:
+        ):
             connection = _PinnedHTTPSConnection(
                 "mcp.example",
                 port=443,
@@ -1287,11 +1489,13 @@ class AdapterLifecycleHelperTests(unittest.TestCase):
                 resolved_address=("2001:db8::8", 443),
             )
             connection.connect()
-        connect.assert_called_once_with(("2001:db8::8", 443), 1.0)
+        raw_socket.connect.assert_called_once_with(("2001:db8::8", 443, 0, 0))
         context.wrap_socket.assert_called_once_with(
             raw_socket,
             server_hostname="mcp.example",
+            do_handshake_on_connect=False,
         )
+        wrapped_socket.do_handshake.assert_called_once_with()
         self.assertIs(connection.sock, wrapped_socket)
 
     def test_httpx_network_stream_socket_is_interrupted_via_public_accessor(self) -> None:

@@ -572,16 +572,87 @@ class _ControlExchange:
         self._on_close(self)
 
 
-class _PinnedHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, host, port=None, *, timeout, resolved_address) -> None:
-        super().__init__(host, port=port, timeout=timeout)
+class _PinnedConnectionMixin:
+    def _init_control(self, cancel_event, absolute_deadline, resolved_address) -> None:
+        self._cancel_event = cancel_event if cancel_event is not None else threading.Event()
+        self._absolute_deadline = absolute_deadline
         self._resolved_address = resolved_address
+        self._socket_lock = threading.RLock()
+        self._control_cancelled = False
+
+    def cancel(self) -> None:
+        with self._socket_lock:
+            self._control_cancelled = True
+            sock = self.sock
+            self.sock = None
+        _shutdown_socket(sock)
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    def _raise_if_cancelled(self) -> None:
+        if (
+            self._control_cancelled
+            or self._cancel_event.is_set()
+            or time.monotonic() >= self._absolute_deadline
+        ):
+            raise TimeoutError
+
+    def _connect_raw(self) -> socket.socket:
+        address, port = self._resolved_address
+        parsed = ipaddress.ip_address(address)
+        family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        remaining = max(0.001, self._absolute_deadline - time.monotonic())
+        sock.settimeout(min(self.timeout, remaining))
+        try:
+            with self._socket_lock:
+                self._raise_if_cancelled()
+                self.sock = sock
+            target = (address, port, 0, 0) if parsed.version == 6 else (address, port)
+            sock.connect(target)
+            with self._socket_lock:
+                self._raise_if_cancelled()
+                if self.sock is not sock:
+                    raise TimeoutError
+            return sock
+        except Exception:
+            with self._socket_lock:
+                if self.sock is sock:
+                    self.sock = None
+            _shutdown_socket(sock)
+            sock.close()
+            raise
+
+    def send(self, data) -> None:
+        if self.sock is None:
+            self.connect()
+        with self._socket_lock:
+            self._raise_if_cancelled()
+            super().send(data)
+
+
+class _PinnedHTTPConnection(_PinnedConnectionMixin, http.client.HTTPConnection):
+    def __init__(
+        self,
+        host,
+        port=None,
+        *,
+        timeout,
+        resolved_address,
+        cancel_event=None,
+        absolute_deadline=math.inf,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._init_control(cancel_event, absolute_deadline, resolved_address)
 
     def connect(self) -> None:
-        self.sock = _connect_resolved(self._resolved_address, self.timeout)
+        self._connect_raw()
 
 
-class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+class _PinnedHTTPSConnection(_PinnedConnectionMixin, http.client.HTTPSConnection):
     def __init__(
         self,
         host,
@@ -590,33 +661,34 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         timeout,
         context,
         resolved_address,
+        cancel_event=None,
+        absolute_deadline=math.inf,
     ) -> None:
         super().__init__(host, port=port, timeout=timeout, context=context)
-        self._resolved_address = resolved_address
+        self._init_control(cancel_event, absolute_deadline, resolved_address)
 
     def connect(self) -> None:
-        raw_socket = _connect_resolved(self._resolved_address, self.timeout)
-        self.sock = raw_socket
-        self.sock = self._context.wrap_socket(
-            raw_socket,
-            server_hostname=self.host,
-        )
-
-
-def _connect_resolved(resolved_address: tuple[str, int], timeout: float) -> socket.socket:
-    address, port = resolved_address
-    parsed = ipaddress.ip_address(address)
-    family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
-    sock = socket.socket(family, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
-    try:
-        target = (address, port, 0, 0) if parsed.version == 6 else (address, port)
-        sock.connect(target)
-        return sock
-    except Exception:
-        _shutdown_socket(sock)
-        sock.close()
-        raise
+        raw_socket = self._connect_raw()
+        try:
+            with self._socket_lock:
+                self._raise_if_cancelled()
+                if self.sock is not raw_socket:
+                    raise TimeoutError
+                wrapped_socket = self._context.wrap_socket(
+                    raw_socket,
+                    server_hostname=self.host,
+                    do_handshake_on_connect=False,
+                )
+                self.sock = wrapped_socket
+                self._raise_if_cancelled()
+            wrapped_socket.do_handshake()
+            with self._socket_lock:
+                self._raise_if_cancelled()
+                if self.sock is not wrapped_socket:
+                    raise TimeoutError
+        except Exception:
+            self.cancel()
+            raise
 
 
 def _peer_from_socket(sock) -> tuple[str, int] | None:
@@ -692,6 +764,8 @@ def _open_control_exchange(
             timeout=connection_timeout,
             context=ssl.create_default_context(),
             resolved_address=resolved_address,
+            cancel_event=cancel_event,
+            absolute_deadline=absolute_deadline,
         )
     else:
         connection = _PinnedHTTPConnection(
@@ -699,6 +773,8 @@ def _open_control_exchange(
             port=port,
             timeout=connection_timeout,
             resolved_address=resolved_address,
+            cancel_event=cancel_event,
+            absolute_deadline=absolute_deadline,
         )
     finished = threading.Event()
     cancelled = threading.Event()
@@ -750,6 +826,13 @@ def _open_control_exchange(
 
 
 def _cancel_connection(connection) -> None:
+    cancel = getattr(connection, "cancel", None)
+    if callable(cancel):
+        try:
+            cancel()
+        except Exception:
+            pass
+        return
     sock = getattr(connection, "sock", None)
     _shutdown_socket(sock)
     try:
