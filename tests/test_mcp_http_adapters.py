@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import importlib
 import json
 import math
@@ -104,6 +105,50 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/status-503"):
             self._respond(503, b"unavailable", Retry_After="4")
             return
+        if self.path.startswith("/gzip"):
+            body = gzip.compress(b"encoded-body-secret")
+            self._respond(200, body, Content_Encoding="gzip")
+            return
+        if self.path.startswith("/duplicate-session"):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Mcp-Session-Id", "duplicate-session-one")
+            self.send_header("Mcp-Session-Id", "duplicate-session-two")
+            self.end_headers()
+            return
+        if self.path.startswith("/duplicate-content-type"):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Content-Type", "duplicate-content-type-one")
+            self.send_header("Content-Type", "duplicate-content-type-two")
+            self.end_headers()
+            return
+        if self.path.startswith("/duplicate-server"):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Server", "duplicate-server-secret")
+            self.end_headers()
+            return
+        if self.path.startswith("/duplicate-retry"):
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.send_header("Retry-After", "duplicate-retry-one")
+            self.send_header("Retry-After", "duplicate-retry-two")
+            self.end_headers()
+            return
+        if self.path.startswith("/blocking"):
+            self.send_response(200)
+            self.send_header("Content-Length", "32")
+            self.end_headers()
+            self.wfile.flush()
+            self.server.blocking_headers_sent.set()
+            try:
+                if self.server.blocking_release.wait(timeout=3):
+                    self.wfile.write(b"x" * 32)
+                    self.wfile.flush()
+            finally:
+                self.server.blocking_finished.set()
+            return
         self._respond(
             200,
             _STREAM_BODY,
@@ -140,6 +185,9 @@ class AdapterContractMixin:
         cls.server.record_lock = threading.Lock()
         cls.server.slow_started = threading.Event()
         cls.server.slow_release = threading.Event()
+        cls.server.blocking_headers_sent = threading.Event()
+        cls.server.blocking_release = threading.Event()
+        cls.server.blocking_finished = threading.Event()
         cls.port = cls.server.server_address[1]
         cls.endpoint = f"http://127.0.0.1:{cls.port}"
         cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -158,11 +206,15 @@ class AdapterContractMixin:
         self.adapter = self.adapter_class()
         self.server.slow_started.clear()
         self.server.slow_release.clear()
+        self.server.blocking_headers_sent.clear()
+        self.server.blocking_release.clear()
+        self.server.blocking_finished.clear()
         with self.server.record_lock:
             self.server.records.clear()
 
     def tearDown(self) -> None:
         self.server.slow_release.set()
+        self.server.blocking_release.set()
         self.adapter.close()
 
     def _open(self, method: str, path: str, *, body: bytes | None = None):
@@ -200,6 +252,7 @@ class AdapterContractMixin:
         for record in records:
             self.assertEqual(record["headers"]["mcp-session-id"], "request-session")
             self.assertEqual(record["headers"]["authorization"], "Bearer token-secret")
+            self.assertEqual(record["headers"]["accept-encoding"], "identity")
 
     def test_streaming_chunks_are_exact_bytes_and_bounded(self) -> None:
         exchange = self._open("GET", "/stream")
@@ -256,6 +309,170 @@ class AdapterContractMixin:
             self.assertNotIn("authorization", exchange.headers)
         finally:
             exchange.close()
+
+    def test_non_identity_request_encoding_is_rejected_before_send(self) -> None:
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        with self.assertRaises(AdapterRequestError) as caught:
+            self.adapter.open(
+                "GET",
+                self.endpoint + "/stream",
+                headers={"Accept-Encoding": "gzip-request-secret"},
+                body=None,
+                timeout=1.0,
+            )
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+        self.assertNotIn("gzip-request-secret", str(caught.exception))
+        self.assertNotIn("gzip-request-secret", repr(vars(caught.exception)))
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
+
+    def test_explicit_identity_request_encoding_is_normalized(self) -> None:
+        exchange = self.adapter.open(
+            "GET",
+            self.endpoint + "/stream",
+            headers={"accept-encoding": "Identity"},
+            body=None,
+            timeout=1.0,
+        )
+        exchange.close()
+        with self.server.record_lock:
+            record = self.server.records[-1]
+        self.assertEqual(record["headers"]["accept-encoding"], "identity")
+
+    def test_encoded_response_is_rejected_as_sent_before_body_read(self) -> None:
+        with self.assertRaises(AdapterRequestError) as caught:
+            self._open("GET", "/gzip")
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.SENT)
+        for serialized in (str(caught.exception), repr(vars(caught.exception))):
+            self.assertNotIn("gzip", serialized.lower())
+            self.assertNotIn("encoded-body-secret", serialized)
+
+    def test_duplicate_safe_singleton_response_headers_are_rejected(self) -> None:
+        for path, secrets in (
+            ("/duplicate-session", ("duplicate-session-one", "duplicate-session-two")),
+            ("/duplicate-retry", ("duplicate-retry-one", "duplicate-retry-two")),
+            (
+                "/duplicate-content-type",
+                ("duplicate-content-type-one", "duplicate-content-type-two"),
+            ),
+            ("/duplicate-server", ("duplicate-server-secret",)),
+        ):
+            with self.subTest(path=path):
+                with self.assertRaises(AdapterRequestError) as caught:
+                    self._open("GET", path)
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.SENT)
+                for serialized in (str(caught.exception), repr(vars(caught.exception))):
+                    for secret in secrets:
+                        self.assertNotIn(secret, serialized)
+
+    def test_only_one_iterator_may_claim_an_exchange(self) -> None:
+        exchange = self._open("GET", "/stream")
+        first = exchange.iter_bytes()
+        with self.assertRaises(AdapterRequestError) as caught:
+            exchange.iter_bytes()
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.SENT)
+        try:
+            self.assertEqual(b"".join(first), _STREAM_BODY)
+        finally:
+            exchange.close()
+
+    def test_concurrent_iterators_have_exactly_one_winner(self) -> None:
+        exchange = self._open("GET", "/stream")
+        barrier = threading.Barrier(3)
+        results: list[object] = []
+
+        def claim_iterator() -> None:
+            barrier.wait()
+            try:
+                results.append(exchange.iter_bytes())
+            except BaseException as exc:
+                results.append(exc)
+
+        readers = [threading.Thread(target=claim_iterator) for _ in range(2)]
+        try:
+            for reader in readers:
+                reader.start()
+            barrier.wait()
+            for reader in readers:
+                reader.join(timeout=1)
+                self.assertFalse(reader.is_alive())
+            errors = [item for item in results if isinstance(item, BaseException)]
+            self.assertEqual(len(results), 2)
+            self.assertEqual(len(errors), 1)
+            self.assertIsInstance(errors[0], AdapterRequestError)
+            self.assertEqual(errors[0].delivery_state, DeliveryState.SENT)
+        finally:
+            exchange.close()
+
+    def test_active_blocking_read_is_interrupted_by_exchange_and_adapter_close(self) -> None:
+        for close_owner in ("exchange", "adapter"):
+            with self.subTest(close_owner=close_owner):
+                adapter = self.adapter_class()
+                exchange = None
+                reader = None
+                closer = None
+                self.server.blocking_headers_sent.clear()
+                self.server.blocking_release.clear()
+                self.server.blocking_finished.clear()
+                reader_result: list[BaseException] = []
+                try:
+                    exchange = adapter.open(
+                        "GET",
+                        self.endpoint + "/blocking",
+                        headers={},
+                        body=None,
+                        timeout=2.0,
+                    )
+                    self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
+
+                    read_entered = threading.Event()
+                    response = exchange._response
+                    if self.adapter_class.__name__.startswith("Httpx"):
+                        original_iter_bytes = response.iter_bytes
+
+                        def observed_iter_bytes(*args, **kwargs):
+                            read_entered.set()
+                            yield from original_iter_bytes(*args, **kwargs)
+
+                        response.iter_bytes = observed_iter_bytes
+                    else:
+                        original_read = response.read
+
+                        def observed_read(*args, **kwargs):
+                            read_entered.set()
+                            return original_read(*args, **kwargs)
+
+                        response.read = observed_read
+
+                    def read_body() -> None:
+                        try:
+                            list(exchange.iter_bytes())
+                        except BaseException as exc:
+                            reader_result.append(exc)
+
+                    reader = threading.Thread(target=read_body)
+                    reader.start()
+                    self.assertTrue(read_entered.wait(timeout=1))
+                    close = exchange.close if close_owner == "exchange" else adapter.close
+                    closer = threading.Thread(target=close)
+                    closer.start()
+                    closer.join(timeout=0.75)
+                    reader.join(timeout=0.75)
+                    self.assertFalse(closer.is_alive(), "close blocked on active response read")
+                    self.assertFalse(reader.is_alive(), "active response reader was not interrupted")
+                    if reader_result:
+                        self.assertIsInstance(reader_result[0], AdapterRequestError)
+                finally:
+                    self.server.blocking_release.set()
+                    self.assertTrue(self.server.blocking_finished.wait(timeout=1))
+                    if exchange is not None:
+                        exchange.close()
+                    adapter.close()
+                    for thread in (reader, closer):
+                        if thread is not None:
+                            thread.join(timeout=1)
+                            self.assertFalse(thread.is_alive())
 
     def test_invalid_local_inputs_are_not_sent_and_safely_redacted(self) -> None:
         invalid_cases = (
@@ -460,6 +677,23 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
         self.assertFalse(self.adapter._client._trust_env)
         self.assertFalse(self.adapter._client.follow_redirects)
 
+    def test_request_build_failure_is_not_sent_and_redacted(self) -> None:
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        with mock.patch.object(
+            self.adapter._client,
+            "build_request",
+            side_effect=ValueError("build-sensitive-private-path"),
+        ):
+            with self.assertRaises(AdapterRequestError) as caught:
+                self._open("GET", "/private-build-path")
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+        for serialized in (str(caught.exception), repr(vars(caught.exception))):
+            self.assertNotIn("build-sensitive", serialized)
+            self.assertNotIn("private-build", serialized)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
+
 
 class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
     @classmethod
@@ -483,6 +717,22 @@ class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
             getproxies.assert_not_called()
         finally:
             adapter.close()
+
+    def test_request_build_failure_is_not_sent_and_redacted(self) -> None:
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        with mock.patch(
+            "traceguard.mcp_http_adapters.Request",
+            side_effect=ValueError("build-sensitive-private-path"),
+        ):
+            with self.assertRaises(AdapterRequestError) as caught:
+                self._open("GET", "/private-build-path")
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+        for serialized in (str(caught.exception), repr(vars(caught.exception))):
+            self.assertNotIn("build-sensitive", serialized)
+            self.assertNotIn("private-build", serialized)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
 
 
 class AdapterSelectionTests(unittest.TestCase):
@@ -549,6 +799,57 @@ class AdapterSelectionTests(unittest.TestCase):
                 self.assertNotIn("httpcore", str(caught.exception))
                 self.assertIsNone(caught.exception.__context__)
                 self.assertIsNone(caught.exception.__cause__)
+
+    def test_all_other_httpx_import_failures_are_fixed_and_context_free(self) -> None:
+        from traceguard.mcp_http_adapters import HttpxTransportAdapter, build_http_adapter
+
+        factories = (
+            lambda: build_http_adapter("auto"),
+            lambda: build_http_adapter("httpx"),
+            HttpxTransportAdapter,
+        )
+        for error_type in (ImportError, RuntimeError):
+            for factory in factories:
+                with self.subTest(error_type=error_type.__name__, factory=factory):
+                    def broken_import(name: str, package: str | None = None):
+                        if name == "httpx":
+                            raise error_type("import-sensitive-transitive-secret")
+                        return importlib.import_module(name, package)
+
+                    with mock.patch("importlib.import_module", side_effect=broken_import):
+                        with self.assertRaises(RuntimeError) as caught:
+                            factory()
+                    serialized = (str(caught.exception), repr(vars(caught.exception)))
+                    for value in serialized:
+                        self.assertNotIn("import-sensitive", value)
+                        self.assertNotIn("transitive-secret", value)
+                    self.assertIsNone(caught.exception.__context__)
+                    self.assertIsNone(caught.exception.__cause__)
+
+
+class AdapterLifecycleHelperTests(unittest.TestCase):
+    def test_httpx_network_stream_socket_is_interrupted_via_public_accessor(self) -> None:
+        from traceguard.mcp_http_adapters import _discard_httpx_response
+
+        local, peer = socket.socketpair()
+
+        class PublicNetworkStream:
+            def get_extra_info(self, name: str):
+                return local if name == "socket" else None
+
+        class Response:
+            extensions = {"network_stream": PublicNetworkStream()}
+
+            def close(self) -> None:
+                return
+
+        try:
+            peer.settimeout(0.2)
+            _discard_httpx_response(Response())
+            self.assertEqual(peer.recv(1), b"")
+        finally:
+            local.close()
+            peer.close()
 
 
 if __name__ == "__main__":
