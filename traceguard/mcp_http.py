@@ -107,6 +107,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._initialized_notification_sent = False
         self._delete_started = False
         self._close_errors: set[str] = set()
+        self._close_statuses: dict[str, int] = {}
         self._listener_alive_after_close = False
 
     @property
@@ -157,6 +158,7 @@ class StreamableHTTPBackend(BackendTransport):
                     type(self._terminal_error).__name__ if self._terminal_error is not None else None
                 ),
                 "close_errors": tuple(sorted(self._close_errors)),
+                "close_statuses": dict(self._close_statuses),
             }
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -220,16 +222,34 @@ class StreamableHTTPBackend(BackendTransport):
 
                 new_session = response_headers.get("mcp-session-id")
                 if method == "initialize" and response is not None and "result" in response:
-                    with self._state_lock:
-                        self._initialize_template = json.loads(body.decode("utf-8"))
-                        self._state = SessionLifecycle.ACTIVE
                     if new_session:
-                        self._replace_session(new_session)
+                        self._replace_session(
+                            new_session,
+                            initialize_template=json.loads(body.decode("utf-8")),
+                            method=method,
+                            request_id=request_id,
+                        )
+                    else:
+                        with self._condition:
+                            self._raise_if_unavailable(method, request_id)
+                            self._initialize_template = json.loads(body.decode("utf-8"))
+                            self._state = SessionLifecycle.ACTIVE
                 else:
                     with self._state_lock:
-                        accepts_rotation = self._state is SessionLifecycle.ACTIVE
-                    if accepts_rotation and new_session and new_session != session_id:
-                        self._replace_session(new_session)
+                        self._raise_if_closed(method, request_id)
+                        accepts_rotation = (
+                            self._state is SessionLifecycle.ACTIVE
+                            and bool(new_session)
+                            and new_session != session_id
+                        )
+                        if not accepts_rotation and self._terminal_error is not None:
+                            raise self._terminal_error
+                    if accepts_rotation and new_session:
+                        self._replace_session(
+                            new_session,
+                            method=method,
+                            request_id=request_id,
+                        )
 
                 if method == "notifications/initialized" and status in {200, 202, 204}:
                     with self._state_lock:
@@ -278,6 +298,8 @@ class StreamableHTTPBackend(BackendTransport):
             if should_delete:
                 try:
                     self._delete_session(session_id)
+                except MCPHTTPError as exc:
+                    self._record_close_error("delete", status=exc.status)
                 except Exception:
                     self._record_close_error("delete")
             try:
@@ -317,21 +339,32 @@ class StreamableHTTPBackend(BackendTransport):
             self._last_request_headers = {key.lower(): value for key, value in headers.items()}
         return headers
 
-    def _replace_session(self, new_session: str) -> None:
+    def _replace_session(
+        self,
+        new_session: str,
+        *,
+        initialize_template: dict[str, Any] | None = None,
+        method: str = "POST",
+        request_id: Any = None,
+    ) -> None:
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
-        with self._state_lock:
-            if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
-                return
+        with self._condition:
+            self._raise_if_closed(method, request_id)
             if self._session_id == new_session and self._listener_thread is not None:
+                if initialize_template is not None:
+                    self._initialize_template = initialize_template
+                    self._state = SessionLifecycle.ACTIVE
                 return
             old_stop = self._listener_stop
             old_exchange = self._listener_exchange
             old_thread = self._listener_thread
             self._listener_generation += 1
             generation = self._listener_generation
+            self._terminal_error = None
             if old_stop is not None:
                 old_stop.set()
+            self._condition.notify_all()
         if old_exchange is not None:
             old_exchange.close()
         if old_thread is not None and old_thread is not threading.current_thread():
@@ -343,10 +376,12 @@ class StreamableHTTPBackend(BackendTransport):
             name=f"traceguard-mcp-http-{generation}",
             daemon=True,
         )
-        with self._state_lock:
-            if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
-                return
+        with self._condition:
+            self._raise_if_closed(method, request_id)
             self._session_id = new_session
+            if initialize_template is not None:
+                self._initialize_template = initialize_template
+                self._state = SessionLifecycle.ACTIVE
             self._listener_stop = stop
             self._listener_thread = thread
             self._listener_exchange = None
@@ -479,17 +514,22 @@ class StreamableHTTPBackend(BackendTransport):
             self._condition.notify_all()
 
     def _raise_if_unavailable(self, method: str, request_id: Any) -> None:
-        if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
-            raise BackendClosedError(method=method, request_id=request_id, endpoint=self.endpoint)
+        self._raise_if_closed(method, request_id)
         if self._terminal_error is not None:
             raise self._terminal_error
+
+    def _raise_if_closed(self, method: str, request_id: Any) -> None:
+        if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
+            raise BackendClosedError(method=method, request_id=request_id, endpoint=self.endpoint)
 
     def _is_current_listener(self, generation: int, stop: threading.Event) -> bool:
         return generation == self._listener_generation and stop is self._listener_stop
 
-    def _record_close_error(self, stage: str) -> None:
+    def _record_close_error(self, stage: str, *, status: int | None = None) -> None:
         with self._state_lock:
             self._close_errors.add(stage)
+            if status is not None:
+                self._close_statuses[stage] = status
 
     def _remaining(self, deadline: float, method: str, request_id: Any) -> float:
         remaining = deadline - self._monotonic()
@@ -498,23 +538,34 @@ class StreamableHTTPBackend(BackendTransport):
         return remaining
 
     def _delete_session(self, session_id: str) -> None:
-        exchange: HTTPExchange | None = None
+        exchange = self._adapter.open(
+            "DELETE",
+            self.endpoint,
+            headers={
+                "MCP-Protocol-Version": self.protocol_version,
+                "Mcp-Session-Id": session_id,
+            },
+            body=None,
+            timeout=self.close_timeout,
+        )
+        error: Exception | None = None
         try:
-            exchange = self._adapter.open(
-                "DELETE",
-                self.endpoint,
-                headers={
-                    "MCP-Protocol-Version": self.protocol_version,
-                    "Mcp-Session-Id": session_id,
-                },
-                body=None,
-                timeout=self.close_timeout,
-            )
-            for _chunk in exchange.iter_bytes():
-                pass
-        finally:
-            if exchange is not None:
-                exchange.close()
+            status = int(exchange.status)
+            if status < 200 or status >= 300:
+                error = MCPHTTPError(
+                    method="DELETE",
+                    endpoint=self.endpoint,
+                    status=status,
+                )
+        except Exception as exc:
+            error = exc
+        try:
+            exchange.close()
+        except Exception as exc:
+            if error is None:
+                error = exc
+        if error is not None:
+            raise error
 
 
 def build_http_proxy(
@@ -546,9 +597,10 @@ def _parse_http_mcp_payload(
         payload = _select_json_rpc_payload(payloads)
     else:
         try:
-            payload = json.loads(raw.decode("utf-8", errors="strict"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            text = raw.decode("utf-8", errors="strict")
+        except UnicodeDecodeError as exc:
             raise MCPHTTPProtocolError(cause=type(exc)) from None
+        payload = json_rpc_from_event(SSEEvent(data=text))
     if not isinstance(payload, dict):
         raise MCPHTTPProtocolError()
     return payload

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from demo.mock_resilient_http_mcp_server import ResilientHTTPTestServer
-from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.mcp_http import StreamableHTTPBackend, _parse_http_mcp_payload
 from traceguard.mcp_http_types import BackendClosedError, MCPHTTPProtocolError
 
 
@@ -60,7 +60,7 @@ class _FailingCloseAdapter:
         )
 
     def open(self, method, _endpoint, *, headers, body, timeout):
-        del headers, body, timeout
+        del body, timeout
         if method == "GET":
             return self.listener
         if method == "DELETE":
@@ -77,6 +77,120 @@ class _FailingCloseAdapter:
     def close(self) -> None:
         self.close_calls += 1
         raise RuntimeError("sensitive adapter close")
+
+
+class _BarrierBodyExchange(_FakeExchange):
+    def __init__(self, body: bytes, headers: dict[str, str]) -> None:
+        super().__init__(200, headers)
+        self.read_started = threading.Event()
+        self.release_body = threading.Event()
+        self._body = body
+
+    def iter_bytes(self):
+        self.read_started.set()
+        self.release_body.wait(2)
+        yield self._body
+
+
+class _InitializeCloseRaceAdapter:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.response = _BarrierBodyExchange(
+            b'{"jsonrpc":"2.0","id":1,"result":{}}',
+            {"content-type": "application/json", "mcp-session-id": "late-session"},
+        )
+        self.listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
+        self.closed = False
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del headers, body, timeout
+        if method == "POST":
+            return self.response
+        if method == "GET":
+            return self.listener
+        return _FakeExchange(204, {})
+
+    def close(self) -> None:
+        self.closed = True
+        self.listener.close()
+
+
+class _SlowDeleteExchange(_FakeExchange):
+    def __init__(self, status: int, *, close_error: bool = False) -> None:
+        super().__init__(status, {}, close_error=close_error)
+        self.iterated = False
+
+    def iter_bytes(self):
+        self.iterated = True
+        deadline = time.monotonic() + 0.6
+        while time.monotonic() < deadline:
+            yield b"delete-body-secret"
+            time.sleep(0.005)
+
+
+class _DeleteAdapter:
+    name = "fake"
+
+    def __init__(self, delete_status: int, *, delete_close_error: bool = False) -> None:
+        self.post_calls = 0
+        self.delete = _SlowDeleteExchange(delete_status, close_error=delete_close_error)
+        self.closed = False
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del headers, body, timeout
+        if method == "GET":
+            return _FakeExchange(405, {})
+        if method == "DELETE":
+            return self.delete
+        self.post_calls += 1
+        return _FakeExchange(
+            200,
+            {"content-type": "application/json", "mcp-session-id": "delete-session"},
+            [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+        )
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _RotationAdapter:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.post_calls = 0
+        self.old_listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
+        self.old_listener._closed = threading.Event()
+        self.new_listener = _FakeExchange(200, {"content-type": "text/event-stream"}, block=True)
+        self.rotation_response = _BarrierBodyExchange(
+            b'{"jsonrpc":"2.0","id":2,"result":{}}',
+            {"content-type": "application/json", "mcp-session-id": "session-new"},
+        )
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del body, timeout
+        if method == "GET":
+            return self.old_listener if headers.get("Mcp-Session-Id") == "session-old" else self.new_listener
+        if method == "DELETE":
+            return _FakeExchange(204, {})
+        self.post_calls += 1
+        if self.post_calls == 1:
+            return _FakeExchange(
+                200,
+                {"content-type": "application/json", "mcp-session-id": "session-old"},
+                [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+            )
+        if self.post_calls == 2:
+            return self.rotation_response
+        return _FakeExchange(
+            200,
+            {"content-type": "application/json", "mcp-session-id": "session-new"},
+            [b'{"jsonrpc":"2.0","id":3,"result":{}}'],
+        )
+
+    def close(self) -> None:
+        self.old_listener.close()
+        self.new_listener.close()
 
 
 def _initialize(backend: StreamableHTTPBackend, request_id: int = 1):
@@ -431,6 +545,165 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertFalse(closer.is_alive())
         self.assertFalse(backend.listener_alive)
         self.assertEqual(backend.diagnostics["state"], "closed")
+
+    def test_close_wins_initialize_response_commit_race(self) -> None:
+        adapter = _InitializeCloseRaceAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp", adapter_name="urllib")
+        results: list[object] = []
+
+        def initialize() -> None:
+            try:
+                results.append(_initialize(backend))
+            except BaseException as exc:
+                results.append(exc)
+
+        request_thread = threading.Thread(target=initialize)
+        request_thread.start()
+        self.assertTrue(adapter.response.read_started.wait(1))
+        backend.close()
+        adapter.response.release_body.set()
+        request_thread.join(timeout=1)
+        self.assertFalse(request_thread.is_alive())
+        self.assertEqual(len(results), 1)
+        self.assertIsInstance(results[0], BackendClosedError)
+        self.assertEqual(backend.diagnostics["state"], "closed")
+        self.assertIsNone(backend.session_id)
+        self.assertFalse(backend.listener_alive)
+
+    def test_delete_stream_is_not_drained_and_close_remains_bounded(self) -> None:
+        adapter = _DeleteAdapter(204)
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                close_timeout=0.05,
+                listener_join_timeout=0.05,
+            )
+        _initialize(backend)
+        started = time.monotonic()
+        backend.close()
+        self.assertLess(time.monotonic() - started, 0.3)
+        self.assertFalse(adapter.delete.iterated)
+        self.assertTrue(adapter.closed)
+        self.assertEqual(backend.diagnostics["state"], "closed")
+
+    def test_delete_non_success_records_safe_status_and_still_closes(self) -> None:
+        adapter = _DeleteAdapter(500, delete_close_error=True)
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp", adapter_name="urllib")
+        _initialize(backend)
+        backend.close()
+        diagnostics = backend.diagnostics
+        self.assertEqual(diagnostics["state"], "closed")
+        self.assertIn("delete", diagnostics["close_errors"])
+        self.assertEqual(diagnostics["close_statuses"], {"delete": 500})
+        self.assertFalse(adapter.delete.iterated)
+        self.assertNotIn("delete-body-secret", repr(diagnostics))
+
+    def test_session_rotation_clears_terminal_from_old_generation(self) -> None:
+        adapter = _RotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                listener_join_timeout=0.1,
+            )
+        try:
+            _initialize(backend, 1)
+            rotation_results: list[object] = []
+
+            def rotate() -> None:
+                try:
+                    rotation_results.append(_initialize(backend, 2))
+                except BaseException as exc:
+                    rotation_results.append(exc)
+
+            rotation_thread = threading.Thread(target=rotate)
+            rotation_thread.start()
+            self.assertTrue(adapter.rotation_response.read_started.wait(1))
+            adapter.old_listener.close()
+            deadline = time.monotonic() + 1
+            while backend.terminal_error is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertIsInstance(backend.terminal_error, MCPHTTPProtocolError)
+            adapter.rotation_response.release_body.set()
+            rotation_thread.join(timeout=1)
+            self.assertFalse(rotation_thread.is_alive())
+            self.assertEqual(rotation_results[0]["id"], 2)
+            self.assertIsNone(backend.terminal_error)
+            self.assertEqual(backend.session_id, "session-new")
+            self.assertEqual(backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["id"], 3)
+        finally:
+            backend.close()
+
+    def test_old_eof_after_rotation_generation_increment_is_ignored(self) -> None:
+        adapter = _RotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                listener_join_timeout=0.1,
+            )
+        try:
+            _initialize(backend, 1)
+            rotation_results: list[object] = []
+            rotation_thread = threading.Thread(
+                target=lambda: rotation_results.append(_initialize(backend, 2))
+            )
+            rotation_thread.start()
+            self.assertTrue(adapter.rotation_response.read_started.wait(1))
+            adapter.rotation_response.release_body.set()
+            rotation_thread.join(timeout=1)
+            self.assertFalse(rotation_thread.is_alive())
+            self.assertEqual(rotation_results[0]["id"], 2)
+            self.assertIsNone(backend.terminal_error)
+            self.assertEqual(backend.session_id, "session-new")
+        finally:
+            backend.close()
+
+    def test_close_wins_session_rotation_response_commit_race(self) -> None:
+        adapter = _RotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp", adapter_name="urllib")
+        _initialize(backend, 1)
+        rotation_results: list[object] = []
+
+        def rotate() -> None:
+            try:
+                rotation_results.append(_initialize(backend, 2))
+            except BaseException as exc:
+                rotation_results.append(exc)
+
+        rotation_thread = threading.Thread(target=rotate)
+        rotation_thread.start()
+        self.assertTrue(adapter.rotation_response.read_started.wait(1))
+        backend.close()
+        adapter.rotation_response.release_body.set()
+        rotation_thread.join(timeout=1)
+        self.assertFalse(rotation_thread.is_alive())
+        self.assertIsInstance(rotation_results[0], BackendClosedError)
+        self.assertEqual(backend.diagnostics["state"], "closed")
+        self.assertIsNone(backend.session_id)
+        self.assertFalse(backend.listener_alive)
+
+    def test_json_payload_parser_uses_bounded_task2_semantics(self) -> None:
+        invalid_payloads = [
+            b'{"jsonrpc":"2.0","id":1,"result":' + (b"9" * 5000) + b"}",
+            (b'{"jsonrpc":"2.0","id":1,"result":' + (b"[" * 1100) + b"0" + (b"]" * 1100) + b"}"),
+            b'{"jsonrpc":"2.0","id":1,"result":1e400}',
+            b'{"jsonrpc":"2.0","id":1,"result":NaN}',
+            b'{"jsonrpc":"2.0","id":1,"result":Infinity}',
+        ]
+        for raw in invalid_payloads:
+            with self.subTest(size=len(raw)), self.assertRaises(MCPHTTPProtocolError) as caught:
+                _parse_http_mcp_payload(raw, "application/json")
+            self.assertNotIn(raw[:40].decode("ascii"), str(caught.exception))
+        payload = _parse_http_mcp_payload(
+            b'{"jsonrpc":"2.0","id":1,"result":{"ok":true}}',
+            "application/json",
+        )
+        self.assertEqual(payload["result"], {"ok": True})
 
 
 if __name__ == "__main__":
