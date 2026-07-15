@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import importlib
+import http.client
 import math
 import socket
+import ssl
 import string
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from http.client import IncompleteRead
 from typing import Protocol
@@ -57,6 +60,18 @@ class HTTPTransportAdapter(Protocol):
 
     def close(self) -> None: ...
 
+    def open_control(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+        cancel_event: threading.Event,
+        absolute_deadline: float,
+    ) -> HTTPExchange: ...
+
 
 def build_http_adapter(name: str = "auto") -> HTTPTransportAdapter:
     if type(name) is not str or name not in {"auto", "httpx", "urllib"}:
@@ -86,6 +101,67 @@ class HttpxTransportAdapter:
         self._lock = threading.Lock()
         self._closed = False
         self._exchanges: set[_HttpxExchange] = set()
+        self._control_cancels: set[threading.Event] = set()
+
+    def open_control(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+        cancel_event: threading.Event,
+        absolute_deadline: float,
+    ) -> HTTPExchange:
+        return self._open_control(
+            method,
+            endpoint,
+            headers=headers,
+            body=body,
+            timeout=timeout,
+            cancel_event=cancel_event,
+            absolute_deadline=absolute_deadline,
+        )
+
+    def _open_control(self, method, endpoint, **kwargs) -> HTTPExchange:
+        safe_method, safe_endpoint, safe_headers, safe_body, safe_timeout = _validate_request(
+            method, endpoint, kwargs["headers"], kwargs["body"], kwargs["timeout"]
+        )
+        _validate_control_options(
+            safe_method,
+            safe_endpoint,
+            kwargs["cancel_event"],
+            kwargs["absolute_deadline"],
+        )
+        with self._lock:
+            if self._closed:
+                _raise_not_sent(safe_method, safe_endpoint, RuntimeError)
+            self._control_cancels.add(kwargs["cancel_event"])
+        try:
+            exchange = _open_control_exchange(
+                safe_method,
+                safe_endpoint,
+                safe_headers,
+                safe_body,
+                safe_timeout,
+                kwargs["cancel_event"],
+                float(kwargs["absolute_deadline"]),
+                self._forget_exchange,
+            )
+        finally:
+            with self._lock:
+                self._control_cancels.discard(kwargs["cancel_event"])
+        with self._lock:
+            if self._closed:
+                close_exchange = True
+            else:
+                self._exchanges.add(exchange)
+                close_exchange = False
+        if close_exchange:
+            exchange.close()
+            _raise_sent(safe_method, safe_endpoint, RuntimeError)
+        return exchange
 
     def open(
         self,
@@ -144,6 +220,10 @@ class HttpxTransportAdapter:
             self._closed = True
             exchanges = tuple(self._exchanges)
             self._exchanges.clear()
+            control_cancels = tuple(self._control_cancels)
+            self._control_cancels.clear()
+        for cancel_event in control_cancels:
+            cancel_event.set()
         for exchange in exchanges:
             exchange.close()
         self._client.close()
@@ -166,6 +246,53 @@ class UrllibTransportAdapter:
         self._lock = threading.Lock()
         self._closed = False
         self._exchanges: set[_UrllibExchange] = set()
+        self._control_cancels: set[threading.Event] = set()
+
+    def open_control(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout: float,
+        cancel_event: threading.Event,
+        absolute_deadline: float,
+    ) -> HTTPExchange:
+        safe_method, safe_endpoint, safe_headers, safe_body, safe_timeout = _validate_request(
+            method, endpoint, headers, body, timeout
+        )
+        _validate_control_options(
+            safe_method, safe_endpoint, cancel_event, absolute_deadline
+        )
+        with self._lock:
+            if self._closed:
+                _raise_not_sent(safe_method, safe_endpoint, RuntimeError)
+            self._control_cancels.add(cancel_event)
+        try:
+            exchange = _open_control_exchange(
+                safe_method,
+                safe_endpoint,
+                safe_headers,
+                safe_body,
+                safe_timeout,
+                cancel_event,
+                float(absolute_deadline),
+                self._forget_exchange,
+            )
+        finally:
+            with self._lock:
+                self._control_cancels.discard(cancel_event)
+        with self._lock:
+            if self._closed:
+                close_exchange = True
+            else:
+                self._exchanges.add(exchange)
+                close_exchange = False
+        if close_exchange:
+            exchange.close()
+            _raise_sent(safe_method, safe_endpoint, RuntimeError)
+        return exchange
 
     def open(
         self,
@@ -226,7 +353,11 @@ class UrllibTransportAdapter:
             self._closed = True
             exchanges = tuple(self._exchanges)
             self._exchanges.clear()
+            control_cancels = tuple(self._control_cancels)
+            self._control_cancels.clear()
             close = getattr(self._opener, "close", None)
+        for cancel_event in control_cancels:
+            cancel_event.set()
         for exchange in exchanges:
             exchange.close()
         if close is not None:
@@ -356,6 +487,165 @@ class _UrllibExchange:
             self._closed = True
         _discard_urllib_response(self._response)
         self._on_close(self)
+
+
+class _ControlExchange:
+    delivery_state = DeliveryState.SENT
+
+    def __init__(self, response, connection, method: str, endpoint: str, on_close) -> None:
+        self.status = int(response.status)
+        self.headers = _validated_response_headers(response.headers.raw_items())
+        self._response = response
+        self._connection = connection
+        self._method = method
+        self._endpoint = endpoint
+        self._on_close = on_close
+        self._lock = threading.Lock()
+        self._closed = False
+        self._iterator_started = False
+
+    def iter_bytes(self) -> Iterator[bytes]:
+        with self._lock:
+            if self._closed:
+                return iter(())
+            if self._iterator_started:
+                _raise_sent(self._method, self._endpoint, RuntimeError)
+            self._iterator_started = True
+        return self._iterate_bytes()
+
+    def _iterate_bytes(self) -> Iterator[bytes]:
+        while True:
+            with self._lock:
+                if self._closed:
+                    return
+            try:
+                chunk = self._response.read(_CHUNK_BYTES)
+            except Exception as exc:
+                with self._lock:
+                    if self._closed:
+                        return
+                _raise_unknown(self._method, self._endpoint, type(exc))
+            if not chunk:
+                return
+            yield bytes(chunk)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        _cancel_connection(self._connection)
+        try:
+            self._response.close()
+        except Exception:
+            pass
+        self._on_close(self)
+
+
+def _validate_control_options(
+    method: str,
+    endpoint: str,
+    cancel_event: object,
+    absolute_deadline: object,
+) -> None:
+    if (
+        not isinstance(cancel_event, threading.Event)
+        or type(absolute_deadline) not in {int, float}
+        or not math.isfinite(absolute_deadline)
+    ):
+        _raise_not_sent(method, endpoint, ValueError)
+
+
+def _open_control_exchange(
+    method: str,
+    endpoint: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    timeout: float,
+    cancel_event: threading.Event,
+    absolute_deadline: float,
+    on_close,
+) -> HTTPExchange:
+    parsed = urlsplit(endpoint)
+    if parsed.username is not None or parsed.password is not None or parsed.fragment:
+        _raise_not_sent(method, endpoint, ValueError)
+    if cancel_event.is_set() or absolute_deadline <= time.monotonic():
+        _raise_not_sent(method, endpoint, TimeoutError)
+    host = parsed.hostname
+    if host is None:
+        _raise_not_sent(method, endpoint, ValueError)
+    port = parsed.port
+    remaining = max(0.001, absolute_deadline - time.monotonic())
+    connection_timeout = min(timeout, remaining)
+    if parsed.scheme == "https":
+        connection = http.client.HTTPSConnection(
+            host,
+            port=port,
+            timeout=connection_timeout,
+            context=ssl.create_default_context(),
+        )
+    else:
+        connection = http.client.HTTPConnection(
+            host,
+            port=port,
+            timeout=connection_timeout,
+        )
+    finished = threading.Event()
+    cancelled = threading.Event()
+
+    def watch_control() -> None:
+        while not finished.is_set():
+            remaining_seconds = absolute_deadline - time.monotonic()
+            if cancel_event.is_set() or remaining_seconds <= 0:
+                cancelled.set()
+                _cancel_connection(connection)
+                return
+            finished.wait(min(0.01, remaining_seconds))
+
+    watcher = threading.Thread(
+        target=watch_control,
+        name="traceguard-mcp-http-control-cancel",
+        daemon=False,
+    )
+    watcher.start()
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+    except Exception as exc:
+        _cancel_connection(connection)
+        finished.set()
+        watcher.join()
+        _raise_unknown(method, endpoint, type(exc))
+    finished.set()
+    watcher.join()
+    if cancelled.is_set() or cancel_event.is_set() or time.monotonic() > absolute_deadline:
+        try:
+            response.close()
+        except Exception:
+            pass
+        _cancel_connection(connection)
+        _raise_unknown(method, endpoint, TimeoutError)
+    try:
+        return _ControlExchange(response, connection, method, endpoint, on_close)
+    except Exception as exc:
+        try:
+            response.close()
+        except Exception:
+            pass
+        _cancel_connection(connection)
+        _raise_sent(method, endpoint, type(exc))
+
+
+def _cancel_connection(connection) -> None:
+    sock = getattr(connection, "sock", None)
+    _shutdown_socket(sock)
+    try:
+        connection.close()
+    except Exception:
+        return
 
 
 def _validate_request(

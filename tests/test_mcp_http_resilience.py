@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gc
+import os
 import threading
 import time
 import unittest
@@ -159,6 +161,7 @@ class _RotationAdapter:
 
     def __init__(self, *, old_close_error: bool = False) -> None:
         self.post_calls = 0
+        self.get_sessions: list[str] = []
         self.old_listener = _FakeExchange(
             200,
             {"content-type": "text/event-stream"},
@@ -175,6 +178,7 @@ class _RotationAdapter:
     def open(self, method, _endpoint, *, headers, body, timeout):
         del body, timeout
         if method == "GET":
+            self.get_sessions.append(headers.get("Mcp-Session-Id", ""))
             return self.old_listener if headers.get("Mcp-Session-Id") == "session-old" else self.new_listener
         if method == "DELETE":
             return _FakeExchange(204, {})
@@ -198,6 +202,30 @@ class _RotationAdapter:
             self.old_listener.close()
         except RuntimeError:
             pass
+        self.new_listener.close()
+
+
+class _StubbornExchange(_FakeExchange):
+    def __init__(self) -> None:
+        super().__init__(200, {"content-type": "text/event-stream"})
+        self.release = threading.Event()
+
+    def iter_bytes(self):
+        self.release.wait(2)
+        return
+        yield b""
+
+    def close(self) -> None:
+        return
+
+
+class _StubbornRotationAdapter(_RotationAdapter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.old_listener = _StubbornExchange()
+
+    def close(self) -> None:
+        self.old_listener.release.set()
         self.new_listener.close()
 
 
@@ -638,13 +666,75 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 self.assertFalse(close_thread.is_alive())
                 self.assertEqual(backend.diagnostics["state"], "closed")
                 self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
-                self.assertTrue(backend.diagnostics["delete_worker_daemon"])
+                self.assertFalse(backend.diagnostics["delete_worker_alive"])
                 self.assertTrue(self.server.slow_delete_finished.wait(2))
                 deadline = time.monotonic() + 2
                 while backend.diagnostics["delete_worker_alive"] and time.monotonic() < deadline:
                     time.sleep(0.01)
                 self.assertFalse(backend.diagnostics["delete_worker_alive"])
                 self.assertNotIn(session_id, repr(backend.diagnostics))
+
+    def test_close_cancels_listener_slow_drip_response_headers(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                self.server.release_slow_listener.clear()
+                self.server.slow_listener_started.clear()
+                self.server.slow_listener_finished.clear()
+                backend = StreamableHTTPBackend(
+                    self.server.endpoint("slow-listener"),
+                    adapter_name=adapter_name,
+                    timeout=1.0,
+                    close_timeout=0.05,
+                    listener_join_timeout=0.2,
+                )
+                _initialize(backend)
+                self.assertTrue(self.server.slow_listener_started.wait(1))
+                started = time.monotonic()
+                backend.close()
+                elapsed = time.monotonic() - started
+                self.server.release_slow_listener.set()
+                self.assertLess(elapsed, 0.4)
+                self.assertFalse(backend.listener_alive)
+                self.assertEqual(backend.diagnostics["state"], "closed")
+                self.assertTrue(self.server.slow_listener_finished.wait(2))
+
+    def test_control_cancellation_stress_leaves_no_threads_or_fds(self) -> None:
+        baseline_fds = len(os.listdir("/proc/self/fd"))
+        for adapter_name in ("httpx", "urllib"):
+            for _iteration in range(4):
+                self.server.release_slow_delete.clear()
+                self.server.slow_delete_started.clear()
+                self.server.slow_delete_finished.clear()
+                backend = StreamableHTTPBackend(
+                    self.server.endpoint("slow-delete"),
+                    adapter_name=adapter_name,
+                    timeout=0.3,
+                    close_timeout=0.03,
+                    listener_join_timeout=0.1,
+                )
+                _initialize(backend)
+                backend.close()
+                self.server.release_slow_delete.set()
+                self.assertTrue(self.server.slow_delete_finished.wait(1))
+                self.assertFalse(backend.listener_alive)
+                self.assertFalse(backend.diagnostics["delete_worker_alive"])
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            leaked = [
+                thread
+                for thread in threading.enumerate()
+                if thread.name.startswith("traceguard-mcp-http-")
+            ]
+            if not leaked:
+                break
+            time.sleep(0.01)
+        self.assertEqual(leaked, [])
+        gc.collect()
+        deadline = time.monotonic() + 2
+        while len(os.listdir("/proc/self/fd")) > baseline_fds + 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+            gc.collect()
+        self.assertLessEqual(len(os.listdir("/proc/self/fd")), baseline_fds + 4)
 
     def test_session_rotation_clears_terminal_from_old_generation(self) -> None:
         adapter = _RotationAdapter()
@@ -756,6 +846,29 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         finally:
             backend.close()
+
+    def test_rotation_join_timeout_retains_old_listener_and_starts_no_second(self) -> None:
+        adapter = _StubbornRotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                adapter_name="urllib",
+                listener_join_timeout=0.05,
+            )
+        _initialize(backend, 1)
+        deadline = time.monotonic() + 1
+        while backend.listener_status != "listening" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        adapter.rotation_response.release_body.set()
+        with self.assertRaises(MCPHTTPProtocolError):
+            _initialize(backend, 2)
+        self.assertEqual(adapter.get_sessions, ["session-old"])
+        self.assertEqual(backend.session_id, "session-old")
+        self.assertEqual(backend.listener_status, "terminal")
+        self.assertTrue(backend.listener_alive)
+        backend.close()
+        self.assertFalse(backend.listener_alive)
+        self.assertEqual(backend.diagnostics["state"], "closed")
 
     def test_close_wins_session_rotation_response_commit_race(self) -> None:
         adapter = _RotationAdapter()

@@ -29,6 +29,9 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.release_slow_delete = threading.Event()
         self.slow_delete_started = threading.Event()
         self.slow_delete_finished = threading.Event()
+        self.release_slow_listener = threading.Event()
+        self.slow_listener_started = threading.Event()
+        self.slow_listener_finished = threading.Event()
         self._server = _Server(("127.0.0.1", 0), _handler_for(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -38,6 +41,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
 
     def __exit__(self, *_args: object) -> None:
         self.release_slow_delete.set()
+        self.release_slow_listener.set()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()
@@ -106,7 +110,19 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
         def do_GET(self) -> None:
             profile = urlparse(self.path).path.strip("/")
             self._record("GET")
-            if profile == "get-unsupported":
+            if profile == "slow-listener":
+                state.slow_listener_started.set()
+                try:
+                    self.connection.sendall(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+                    while not state.release_slow_listener.wait(0.01):
+                        self.connection.sendall(b"x")
+                    self.connection.sendall(b"\r\nContent-Type: text/event-stream\r\n\r\n")
+                except OSError:
+                    pass
+                finally:
+                    state.slow_listener_finished.set()
+                return
+            if profile in {"get-unsupported", "slow-delete"}:
                 self._send(405, b"")
                 return
             self.send_response(200)

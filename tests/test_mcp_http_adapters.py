@@ -6,6 +6,7 @@ import json
 import math
 import socket
 import threading
+import time
 import unittest
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,6 +101,18 @@ class _Handler(BaseHTTPRequestHandler):
                     self.server.slow_headers_two_received.set()
             if self.server.slow_headers_release.wait(timeout=3):
                 self._respond(200, b"slow headers")
+            return
+        if self.path.startswith("/drip-headers"):
+            self.server.drip_headers_started.set()
+            try:
+                self.connection.sendall(b"HTTP/1.1 200 OK\r\nX-Drip: ")
+                while not self.server.drip_headers_release.wait(0.01):
+                    self.connection.sendall(b"x")
+                self.connection.sendall(b"\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                pass
+            finally:
+                self.server.drip_headers_finished.set()
             return
         if self.path.startswith("/slow"):
             body = b"data: {}\n\n"
@@ -200,6 +213,9 @@ class AdapterContractMixin:
         cls.server.slow_headers_one_received = threading.Event()
         cls.server.slow_headers_two_received = threading.Event()
         cls.server.slow_headers_release = threading.Event()
+        cls.server.drip_headers_started = threading.Event()
+        cls.server.drip_headers_release = threading.Event()
+        cls.server.drip_headers_finished = threading.Event()
         cls.server.blocking_headers_sent = threading.Event()
         cls.server.blocking_release = threading.Event()
         cls.server.blocking_finished = threading.Event()
@@ -226,6 +242,9 @@ class AdapterContractMixin:
         self.server.slow_headers_one_received.clear()
         self.server.slow_headers_two_received.clear()
         self.server.slow_headers_release.clear()
+        self.server.drip_headers_started.clear()
+        self.server.drip_headers_release.clear()
+        self.server.drip_headers_finished.clear()
         self.server.blocking_headers_sent.clear()
         self.server.blocking_release.clear()
         self.server.blocking_finished.clear()
@@ -235,6 +254,7 @@ class AdapterContractMixin:
     def tearDown(self) -> None:
         self.server.slow_release.set()
         self.server.slow_headers_release.set()
+        self.server.drip_headers_release.set()
         self.server.blocking_release.set()
         self.adapter.close()
 
@@ -973,10 +993,93 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
             for thread in (opener, closer):
                 if thread.ident is not None:
                     thread.join(timeout=1)
-                    self.assertFalse(thread.is_alive())
+                self.assertFalse(thread.is_alive())
+
+    def test_control_open_cancel_interrupts_slow_drip_response_headers(self) -> None:
+        cancel = threading.Event()
+        results: list[object] = []
+
+        def open_control() -> None:
+            exchange = None
+            try:
+                exchange = self.adapter.open_control(
+                    "GET",
+                    self.endpoint + "/drip-headers",
+                    headers={"Accept": "text/event-stream"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=cancel,
+                    absolute_deadline=time.monotonic() + 1.0,
+                )
+                results.append(exchange.status)
+            except BaseException as exc:
+                results.append(exc)
+            finally:
+                if exchange is not None:
+                    exchange.close()
+
+        opener = threading.Thread(target=open_control)
+        opener.start()
+        try:
+            self.assertTrue(self.server.drip_headers_started.wait(1))
+            started = time.monotonic()
+            cancel.set()
+            opener.join(timeout=0.3)
+            self.assertFalse(opener.is_alive())
+            self.assertLess(time.monotonic() - started, 0.3)
+            self.assertEqual(len(results), 1)
+            self.assertIsInstance(results[0], AdapterRequestError)
+            self.assertNotIn("drip", str(results[0]))
+        finally:
+            self.server.drip_headers_release.set()
+            opener.join(timeout=1)
+            self.assertFalse(opener.is_alive())
+            self.assertTrue(self.server.drip_headers_finished.wait(1))
+
+    def test_adapter_close_interrupts_control_slow_drip_response_headers(self) -> None:
+        cancel = threading.Event()
+        results: list[object] = []
+
+        def open_control() -> None:
+            try:
+                self.adapter.open_control(
+                    "GET",
+                    self.endpoint + "/drip-headers",
+                    headers={"Accept": "text/event-stream"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=cancel,
+                    absolute_deadline=time.monotonic() + 1.0,
+                )
+            except BaseException as exc:
+                results.append(exc)
+
+        opener = threading.Thread(target=open_control)
+        opener.start()
+        try:
+            self.assertTrue(self.server.drip_headers_started.wait(1))
+            started = time.monotonic()
+            self.adapter.close()
+            opener.join(timeout=0.3)
+            self.assertFalse(opener.is_alive())
+            self.assertLess(time.monotonic() - started, 0.3)
+            self.assertEqual(len(results), 1)
+            self.assertIsInstance(results[0], AdapterRequestError)
+        finally:
+            self.server.drip_headers_release.set()
+            opener.join(timeout=1)
+            self.assertFalse(opener.is_alive())
+            self.assertTrue(self.server.drip_headers_finished.wait(1))
 
 
 class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
+    test_control_open_cancel_interrupts_slow_drip_response_headers = (
+        HttpxAdapterContractTests.test_control_open_cancel_interrupts_slow_drip_response_headers
+    )
+    test_adapter_close_interrupts_control_slow_drip_response_headers = (
+        HttpxAdapterContractTests.test_adapter_close_interrupts_control_slow_drip_response_headers
+    )
+
     @classmethod
     def setUpClass(cls) -> None:
         from traceguard.mcp_http_adapters import UrllibTransportAdapter
