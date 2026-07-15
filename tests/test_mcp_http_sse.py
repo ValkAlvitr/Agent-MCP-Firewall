@@ -10,7 +10,11 @@ from traceguard.mcp_http_sse import (
     is_keepalive,
     json_rpc_from_event,
 )
-from traceguard.mcp_http import _sse_json_payloads
+from traceguard.mcp_http import (
+    _first_sse_json_payload,
+    _parse_http_mcp_payload,
+    _sse_json_payloads,
+)
 from traceguard.mcp_http_types import MCPHTTPProtocolError
 
 
@@ -193,6 +197,36 @@ class IncrementalSSEParserTests(unittest.TestCase):
             IncrementalSSEParser().feed(HostileBytes(b"data: value\n\n"))
         with self.assertRaises(TypeError):
             _sse_json_payloads(HostileStr("data: {}\n\n"))
+
+    def test_buffered_http_sse_rejects_invalid_utf8_without_leaking_data(self) -> None:
+        secret = b"TOP-SECRET-SSE-DATA"
+
+        with self.assertRaises(MCPHTTPProtocolError) as raised:
+            _parse_http_mcp_payload(b"data: \xff" + secret + b"\n\n", "text/event-stream")
+
+        self.assertNotIn(secret.decode("ascii"), str(raised.exception))
+
+    def test_buffered_http_sse_rejects_invalid_json_and_non_objects_safely(self) -> None:
+        secret = "TOP-SECRET-BUSINESS-DATA"
+        streams = [
+            f"data: not-json-{secret}\n\n".encode("utf-8"),
+            f"data: {json.dumps([secret])}\n\n".encode("utf-8"),
+        ]
+
+        for stream in streams:
+            with self.subTest(stream=stream):
+                with self.assertRaises(MCPHTTPProtocolError) as raised:
+                    _parse_http_mcp_payload(stream, "text/event-stream")
+                self.assertNotIn(secret, str(raised.exception))
+
+    def test_buffered_helpers_dispatch_trailing_event_without_blank_line(self) -> None:
+        text = 'data: {"jsonrpc":"2.0"}'
+
+        self.assertEqual(_first_sse_json_payload(text), '{"jsonrpc":"2.0"}')
+        self.assertEqual(
+            _parse_http_mcp_payload(text.encode("utf-8"), "text/event-stream"),
+            {"jsonrpc": "2.0"},
+        )
 
     def test_json_rpc_parser_accepts_response_request_and_notification_objects(self) -> None:
         payloads = [

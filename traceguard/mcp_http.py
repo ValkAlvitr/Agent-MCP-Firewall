@@ -6,7 +6,13 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from traceguard.mcp_http_sse import IncrementalSSEParser, is_keepalive
+from traceguard.mcp_http_sse import (
+    IncrementalSSEParser,
+    SSEEvent,
+    is_keepalive,
+    json_rpc_from_event,
+)
+from traceguard.mcp_http_types import MCPHTTPProtocolError
 from traceguard.mcp_stdio import BackendTransport, MCPStdioProxy
 from traceguard.mcp_proxy import MCPGuardProxy
 
@@ -96,13 +102,13 @@ def build_http_proxy(
 
 
 def _parse_http_mcp_payload(raw: bytes, content_type: str) -> dict[str, Any] | None:
-    text = raw.decode("utf-8", errors="replace")
     if "text/event-stream" in content_type:
-        sse_payloads = _sse_json_payloads(text)
+        sse_payloads = _sse_json_payloads_bytes(raw)
         if not sse_payloads:
             return None
         payload = _select_json_rpc_payload(sse_payloads)
     else:
+        text = raw.decode("utf-8", errors="replace")
         payload = json.loads(text)
     if not isinstance(payload, dict):
         raise ValueError("MCP HTTP response must be a JSON object.")
@@ -117,8 +123,22 @@ def _first_sse_json_payload(text: str) -> str | None:
 def _sse_json_payloads(text: str) -> list[str]:
     if type(text) is not str:
         raise TypeError("text must be a string")
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise MCPHTTPProtocolError(cause=type(exc)) from None
+    return _sse_json_payloads_bytes(raw)
+
+
+def _sse_json_payloads_bytes(
+    raw: bytes,
+    *,
+    dispatch_trailing: bool = True,
+) -> list[str]:
     parser = IncrementalSSEParser()
-    events = parser.feed(text.encode("utf-8"))
+    events = parser.feed(raw)
+    if dispatch_trailing:
+        events.extend(parser.feed(b"\n\n"))
     events.extend(parser.finalize())
     return [event.data for event in events if not is_keepalive(event)]
 
@@ -126,14 +146,12 @@ def _sse_json_payloads(text: str) -> list[str]:
 def _select_json_rpc_payload(payloads: list[str]) -> dict[str, Any]:
     first_payload: dict[str, Any] | None = None
     for raw_payload in payloads:
-        payload = json.loads(raw_payload)
-        if not isinstance(payload, dict):
-            continue
+        payload = json_rpc_from_event(SSEEvent(data=raw_payload))
         first_payload = first_payload or payload
         if payload.get("jsonrpc") == "2.0" or "result" in payload or "error" in payload:
             return payload
     if first_payload is None:
-        raise ValueError("MCP SSE response did not contain a JSON object.")
+        raise MCPHTTPProtocolError()
     return first_payload
 
 
