@@ -32,6 +32,8 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.profile_sessions: dict[str, str] = {}
         self.resume_responses: dict[str, dict[str, Any]] = {}
         self.recovery_order_violations = 0
+        self.recovery_restore_started = threading.Event()
+        self.release_recovery_restore = threading.Event()
         self.stopping = False
         self.release_slow_delete = threading.Event()
         self.slow_delete_started = threading.Event()
@@ -49,6 +51,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
     def __exit__(self, *_args: object) -> None:
         self.release_slow_delete.set()
         self.release_slow_listener.set()
+        self.release_recovery_restore.set()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()
@@ -89,7 +92,11 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 else self.headers.get("Mcp-Session-Id", "session-1")
             )
             method = request.get("method")
-            if profile in {"expire-once", "expire-notify-fail"} and method == "notifications/initialized":
+            if profile in {
+                "expire-once",
+                "expire-notify-fail",
+                "expire-restore-block",
+            } and method == "notifications/initialized":
                 with state.condition:
                     state.profile_counts[("initialized", profile, session_id)] = (
                         state.profile_counts.get(("initialized", profile, session_id), 0) + 1
@@ -98,6 +105,9 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 if profile == "expire-notify-fail" and state.session_ordinals.get(session_id, 1) > 1:
                     self._send(503, b"")
                     return
+                if profile == "expire-restore-block" and state.session_ordinals.get(session_id, 1) > 1:
+                    state.recovery_restore_started.set()
+                    state.release_recovery_restore.wait(2)
             if profile == "ambiguous-delivery" and method == "notifications/initialized":
                 with state.condition:
                     key = ("received", profile, str(method))
@@ -152,7 +162,12 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 if state.session_ordinals.get(session_id, 1) > 1:
                     self._send(503, b"")
                     return
-            if profile in {"expire-once", "expire-twice", "expire-notify-fail"} and request.get("method") == "tools/call":
+            if profile in {
+                "expire-once",
+                "expire-twice",
+                "expire-notify-fail",
+                "expire-restore-block",
+            } and request.get("method") == "tools/call":
                 session_number = state.session_ordinals.get(session_id, 1)
                 expired = profile == "expire-twice" or session_number % 2 == 1
                 if expired:
@@ -232,7 +247,7 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             get_count = state.profile_counts.get(get_key, 0) + 1
             state.profile_counts[get_key] = get_count
             if (
-                profile in {"expire-once", "expire-notify-fail"}
+                profile in {"expire-once", "expire-notify-fail", "expire-restore-block"}
                 and state.session_ordinals.get(listener_session, 1) > 1
                 and not state.profile_counts.get(("initialized", profile, listener_session))
             ):

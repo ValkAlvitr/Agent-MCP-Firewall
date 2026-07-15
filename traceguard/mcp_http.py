@@ -396,6 +396,8 @@ class StreamableHTTPBackend(BackendTransport):
         deadline: float,
         method: str,
         request_id: Any,
+        *,
+        peer_address_override: tuple[str, int] | None = None,
     ) -> tuple[int, dict[str, str], tuple[str, int] | None, bytes]:
         exchange = self._adapter.open(
             "POST",
@@ -408,10 +410,13 @@ class StreamableHTTPBackend(BackendTransport):
             response_headers = _safe_headers(exchange.headers)
             with self._state_lock:
                 self._last_response_headers = response_headers
+            response_peer_address = getattr(exchange, "peer_address", None)
+            if response_peer_address is None:
+                response_peer_address = peer_address_override
             return (
                 int(exchange.status),
                 response_headers,
-                getattr(exchange, "peer_address", None),
+                response_peer_address,
                 _read_exchange(exchange, self.max_event_bytes),
             )
         finally:
@@ -593,6 +598,7 @@ class StreamableHTTPBackend(BackendTransport):
             old_thread = self._listener_thread
             self._state = SessionLifecycle.RECOVERING
             self._listener_generation += 1
+            recovery_generation = self._listener_generation
             if old_stop is not None:
                 old_stop.set()
             self._session_id = None
@@ -633,14 +639,6 @@ class StreamableHTTPBackend(BackendTransport):
             new_session = headers.get("mcp-session-id")
             if "result" not in response or not new_session:
                 raise MCPHTTPProtocolError(method="initialize", request_id=init_id)
-            self._replace_session(
-                new_session,
-                initialize_template=template,
-                peer_address=peer_address,
-                method=method,
-                request_id=request_id,
-                defer_listener=True,
-            )
             if restore_initialized:
                 notification = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
                 notify_status, _headers, _peer, _raw = self._post_once(
@@ -649,6 +647,7 @@ class StreamableHTTPBackend(BackendTransport):
                     deadline,
                     "notifications/initialized",
                     None,
+                    peer_address_override=peer_address,
                 )
                 if notify_status < 200 or notify_status >= 300:
                     raise SessionExpiredError(
@@ -659,11 +658,13 @@ class StreamableHTTPBackend(BackendTransport):
                     )
                 with self._state_lock:
                     self._initialized_notification_sent = True
-            self._replace_session(
+            self._commit_recovered_session(
                 new_session,
-                peer_address=peer_address,
-                method=method,
-                request_id=request_id,
+                peer_address,
+                template,
+                recovery_generation,
+                method,
+                request_id,
             )
             self._wait_listener_ready(deadline, method, request_id)
         except BackendClosedError:
@@ -818,7 +819,6 @@ class StreamableHTTPBackend(BackendTransport):
         peer_address: tuple[str, int] | None = None,
         method: str = "POST",
         request_id: Any = None,
-        defer_listener: bool = False,
     ) -> None:
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
@@ -878,21 +878,6 @@ class StreamableHTTPBackend(BackendTransport):
                     self._listener_status = "terminal"
                     self._condition.notify_all()
                 raise error
-        if defer_listener:
-            with self._condition:
-                self._raise_if_closed(method, request_id)
-                self._session_id = new_session
-                self._session_peer_address = peer_address
-                if initialize_template is not None:
-                    self._initialize_template = initialize_template
-                    self._state = SessionLifecycle.ACTIVE
-                self._listener_stop = None
-                self._listener_thread = None
-                self._listener_exchange = None
-                self._listener_status = "deferred"
-                self._listener_alive_after_close = False
-                self._condition.notify_all()
-            return
         stop = threading.Event()
         thread = threading.Thread(
             target=self._listen,
@@ -926,6 +911,79 @@ class StreamableHTTPBackend(BackendTransport):
                 self._listener_status = "terminal"
                 self._condition.notify_all()
                 raise error
+
+    def _commit_recovered_session(
+        self,
+        new_session: str,
+        peer_address: tuple[str, int] | None,
+        initialize_template: dict[str, Any],
+        recovery_generation: int,
+        method: str,
+        request_id: Any,
+    ) -> None:
+        if type(new_session) is not str or not new_session:
+            raise MCPHTTPProtocolError(method=method, request_id=request_id)
+        if (
+            type(peer_address) is not tuple
+            or len(peer_address) != 2
+            or type(peer_address[0]) is not str
+            or type(peer_address[1]) is not int
+            or not 1 <= peer_address[1] <= 65_535
+        ):
+            raise MCPHTTPProtocolError(method=method, request_id=request_id)
+        try:
+            peer_address = (ipaddress.ip_address(peer_address[0]).compressed, peer_address[1])
+        except ValueError:
+            raise MCPHTTPProtocolError(method=method, request_id=request_id) from None
+        generation = recovery_generation + 1
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._listen,
+            args=(generation, new_session, peer_address, stop),
+            name=f"traceguard-mcp-http-{generation}",
+            daemon=True,
+        )
+        with self._condition:
+            self._raise_if_closed(method, request_id)
+            if (
+                self._state is not SessionLifecycle.RECOVERING
+                or self._listener_generation != recovery_generation
+                or self._session_id is not None
+                or self._listener_thread is not None
+            ):
+                raise MCPHTTPProtocolError(method=method, request_id=request_id)
+            self._listener_generation = generation
+            self._terminal_error = None
+            self._recovery_needed_status = None
+            self._last_event_id = None
+            self._last_dispatched_event_id = None
+            self._sse_retry_seconds = None
+            self._session_id = new_session
+            self._session_peer_address = peer_address
+            self._initialize_template = initialize_template
+            self._state = SessionLifecycle.ACTIVE
+            self._listener_stop = stop
+            self._listener_thread = thread
+            self._listener_exchange = None
+            self._listener_status = "starting"
+            self._listener_alive_after_close = False
+            try:
+                thread.start()
+            except Exception as exc:
+                stop.set()
+                self._session_id = None
+                self._session_peer_address = None
+                self._state = SessionLifecycle.RECOVERING
+                self._listener_stop = None
+                self._listener_thread = thread if thread.is_alive() else None
+                error = MCPHTTPProtocolError(
+                    method="GET", endpoint=self.endpoint, cause=type(exc)
+                )
+                self._terminal_error = error
+                self._listener_status = "terminal"
+                self._condition.notify_all()
+                raise error
+            self._condition.notify_all()
 
     def _listen(
         self,

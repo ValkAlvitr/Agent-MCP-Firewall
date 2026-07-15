@@ -921,7 +921,6 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                                 "params": {},
                             }
                         )
-                    second_session = backend.session_id
                     records = [
                         record
                         for record in self.server.records
@@ -931,7 +930,9 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                         record
                         for record in records
                         if record["method"] == "GET"
-                        and record["headers"].get("mcp-session-id") == second_session
+                        and self.server.session_ordinals.get(
+                            record["headers"].get("mcp-session-id", ""), 1
+                        ) > 1
                     ]
                     tool_calls = [
                         record
@@ -942,8 +943,103 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     ]
                     self.assertFalse(recovered_gets)
                     self.assertEqual(len(tool_calls), before_tool_calls + 1)
+                    self.assertIsNone(backend.session_id)
+                    self.assertNotEqual(backend.diagnostics["state"], "active")
+                    self.assertEqual(backend.listener_status, "terminal")
                 finally:
                     backend.close()
+
+    def test_recovery_candidate_is_never_published_during_initialized_restore(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                self.server.recovery_restore_started.clear()
+                self.server.release_recovery_restore.clear()
+                backend = self._backend("expire-restore-block", adapter_name)
+                results = []
+                errors = []
+                try:
+                    _initialize(backend)
+                    backend.request(
+                        {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                    )
+
+                    def recover() -> None:
+                        try:
+                            results.append(
+                                backend.request(
+                                    {
+                                        "jsonrpc": "2.0",
+                                        "id": "call-7",
+                                        "method": "tools/call",
+                                        "params": {},
+                                    }
+                                )
+                            )
+                        except Exception as exc:
+                            errors.append(exc)
+
+                    thread = threading.Thread(target=recover)
+                    thread.start()
+                    self.assertTrue(self.server.recovery_restore_started.wait(1))
+                    observed = backend.diagnostics
+                    self.assertIsNone(backend.session_id)
+                    self.assertEqual(observed["state"], "recovering")
+                    self.assertNotEqual(observed["listener_status"], "starting")
+                    self.server.release_recovery_restore.set()
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                    self.assertFalse(errors)
+                    self.assertEqual(results[0]["id"], "call-7")
+                finally:
+                    self.server.release_recovery_restore.set()
+                    backend.close()
+
+    def test_close_during_local_initialized_restore_never_commits_candidate(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                self.server.recovery_restore_started.clear()
+                self.server.release_recovery_restore.clear()
+                backend = self._backend("expire-restore-block", adapter_name)
+                errors = []
+                _initialize(backend)
+                backend.request(
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                )
+
+                def recover() -> None:
+                    try:
+                        backend.request(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": "call-7",
+                                "method": "tools/call",
+                                "params": {},
+                            }
+                        )
+                    except Exception as exc:
+                        errors.append(exc)
+
+                thread = threading.Thread(target=recover)
+                thread.start()
+                self.assertTrue(self.server.recovery_restore_started.wait(1))
+                backend.close()
+                self.server.release_recovery_restore.set()
+                thread.join(2)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(len(errors), 1)
+                self.assertIsInstance(errors[0], BackendClosedError)
+                self.assertIsNone(backend.session_id)
+                self.assertEqual(backend.diagnostics["state"], "closed")
+                recovered_gets = [
+                    record
+                    for record in self.server.records
+                    if record["profile"] == "expire-restore-block"
+                    and record["method"] == "GET"
+                    and self.server.session_ordinals.get(
+                        record["headers"].get("mcp-session-id", ""), 1
+                    ) > 1
+                ]
+                self.assertFalse(recovered_gets)
 
     def test_real_delivery_uncertainty_and_not_sent_preflight_for_both_adapters(self) -> None:
         for adapter_name in ("httpx", "urllib"):
