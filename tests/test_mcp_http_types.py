@@ -105,6 +105,18 @@ class MCPHTTPTypeTests(unittest.TestCase):
                 for secret in ("missing", "unsupported", "invalid-port", "alice", "pw", "nfkc"):
                     self.assertNotIn(secret, serialized)
 
+    def test_endpoint_fingerprint_rejects_ipv6_scope_identifiers(self) -> None:
+        types = self._types()
+        empty_path_hash = hashlib.sha256(b"").hexdigest()
+        invalid_fingerprint = {"origin": "invalid://endpoint", "path_sha256": empty_path_hash}
+
+        for scope in ("sk-live-scope", "eth0"):
+            with self.subTest(scope=scope):
+                fingerprint = types.safe_endpoint_fingerprint(f"https://[fe80::1%25{scope}]/mcp")
+                self.assertEqual(fingerprint, invalid_fingerprint)
+                for serialized in (str(fingerprint), repr(fingerprint), json.dumps(fingerprint)):
+                    self.assertNotIn(scope, serialized)
+
     def test_ambiguous_tool_call_message_is_safe(self) -> None:
         types = self._types()
         error = types.AmbiguousToolCallError(
@@ -233,6 +245,108 @@ class MCPHTTPTypeTests(unittest.TestCase):
 
         with self.assertRaises(TypeError):
             types.AdapterRequestError(cause_type="Bearer attacker-controlled-secret")
+
+    def test_only_controlled_methods_and_narrow_string_ids_are_displayed(self) -> None:
+        types = self._types()
+        controlled_methods = set(types.REPLAY_SAFE_METHODS) | {
+            "tools/call",
+            "notifications/initialized",
+            "GET",
+            "POST",
+            "DELETE",
+        }
+        for method in controlled_methods:
+            with self.subTest(method=method):
+                error = types.MCPHTTPError(method=method, request_id="call-1")
+                self.assertEqual(error.method, method)
+                self.assertIn(method, str(error))
+
+        for request_id in ("call-1", "call-9", "request-7"):
+            with self.subTest(request_id=request_id):
+                error = types.MCPHTTPError(method="ping", request_id=request_id)
+                self.assertEqual(error.request_id, request_id)
+
+        bypass_values = (
+            ("vendor/read", "call-1"),
+            ("ping", "sk-live-123456"),
+            ("ping", "eyJhbGciOiJIUzI1NiJ9.payload.signature"),
+            ("ping", "PrivateCredentialValue"),
+            ("ping", "550e8400-e29b-41d4-a716-446655440000"),
+            ("ping", "arbitrary-free-string"),
+        )
+        for method, request_id in bypass_values:
+            with self.subTest(method=method, request_id=request_id):
+                error = types.MCPHTTPError(method=method, request_id=request_id)
+                serialized_forms = (str(error), repr(vars(error)), json.dumps(vars(error), default=str))
+                if method == "vendor/read":
+                    self.assertTrue(error.method.startswith("redacted-sha256:"))
+                    for serialized in serialized_forms:
+                        self.assertNotIn(method, serialized)
+                else:
+                    self.assertTrue(error.request_id.startswith("redacted-sha256:"))
+                    for serialized in serialized_forms:
+                        self.assertNotIn(request_id, serialized)
+
+    def test_diagnostic_fields_reject_invalid_types_and_ranges_without_leaking(self) -> None:
+        types = self._types()
+
+        class MaliciousValue:
+            def __repr__(self) -> str:
+                return "diagnostic-object-secret"
+
+            def __str__(self) -> str:
+                return "diagnostic-object-secret"
+
+        invalid_fields = (
+            {"status": "status-secret"},
+            {"status": True},
+            {"status": 99},
+            {"status": 600},
+            {"attempts": "attempts-secret"},
+            {"attempts": False},
+            {"attempts": -1},
+            {"attempts": 101},
+            {"queue_limit": "queue-secret"},
+            {"queue_limit": True},
+            {"queue_limit": 0},
+            {"queue_limit": 1_000_001},
+            {"delivery_state": "delivery-secret"},
+            {"delivery_state": MaliciousValue()},
+            {"status": MaliciousValue()},
+        )
+        for fields in invalid_fields:
+            field_name = next(iter(fields))
+            with self.subTest(field=field_name):
+                with self.assertRaises(ValueError) as caught:
+                    types.MCPHTTPError(method="ping", request_id="request-7", **fields)
+                self.assertEqual(str(caught.exception), "invalid MCP HTTP diagnostic field")
+                serialized_forms = (
+                    str(caught.exception),
+                    repr(caught.exception),
+                    repr(vars(caught.exception)),
+                    json.dumps(vars(caught.exception), default=str),
+                )
+                for secret in (
+                    "status-secret",
+                    "attempts-secret",
+                    "queue-secret",
+                    "delivery-secret",
+                    "object-secret",
+                ):
+                    for serialized in serialized_forms:
+                        self.assertNotIn(secret, serialized)
+
+        valid = types.MCPHTTPError(
+            method="POST",
+            request_id=7,
+            status=200,
+            attempts=0,
+            queue_limit=1,
+            delivery_state=types.DeliveryState.NOT_SENT,
+        )
+        self.assertEqual(valid.status, 200)
+        self.assertEqual(valid.attempts, 0)
+        self.assertEqual(valid.queue_limit, 1)
 
     def test_tool_arguments_are_discarded_from_error_state_and_message(self) -> None:
         types = self._types()
