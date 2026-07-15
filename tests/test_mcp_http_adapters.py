@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import importlib
+import ipaddress
 import json
 import math
 import socket
@@ -1010,6 +1011,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
                     timeout=1.0,
                     cancel_event=cancel,
                     absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=("127.0.0.1", self.port),
                 )
                 results.append(exchange.status)
             except BaseException as exc:
@@ -1036,6 +1038,33 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
             self.assertFalse(opener.is_alive())
             self.assertTrue(self.server.drip_headers_finished.wait(1))
 
+    def test_exchange_captures_valid_loopback_peer_address(self) -> None:
+        exchange = self._open("POST", "/post", body=b"{}")
+        try:
+            peer = exchange.peer_address
+            self.assertIs(type(peer), tuple)
+            self.assertEqual(len(peer), 2)
+            self.assertTrue(ipaddress.ip_address(peer[0]).is_loopback)
+            self.assertEqual(peer[1], self.port)
+        finally:
+            exchange.close()
+
+    def test_control_open_without_resolved_address_fails_before_dns(self) -> None:
+        with mock.patch("socket.getaddrinfo", side_effect=AssertionError("dns called")) as resolver:
+            with self.assertRaises(AdapterRequestError) as caught:
+                self.adapter.open_control(
+                    "GET",
+                    self.endpoint + "/drip-headers",
+                    headers={"Accept": "text/event-stream"},
+                    body=None,
+                    timeout=1.0,
+                    cancel_event=threading.Event(),
+                    absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=None,
+                )
+        self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+        resolver.assert_not_called()
+
     def test_adapter_close_interrupts_control_slow_drip_response_headers(self) -> None:
         cancel = threading.Event()
         results: list[object] = []
@@ -1050,6 +1079,7 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
                     timeout=1.0,
                     cancel_event=cancel,
                     absolute_deadline=time.monotonic() + 1.0,
+                    resolved_address=("127.0.0.1", self.port),
                 )
             except BaseException as exc:
                 results.append(exc)
@@ -1078,6 +1108,12 @@ class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
     )
     test_adapter_close_interrupts_control_slow_drip_response_headers = (
         HttpxAdapterContractTests.test_adapter_close_interrupts_control_slow_drip_response_headers
+    )
+    test_exchange_captures_valid_loopback_peer_address = (
+        HttpxAdapterContractTests.test_exchange_captures_valid_loopback_peer_address
+    )
+    test_control_open_without_resolved_address_fails_before_dns = (
+        HttpxAdapterContractTests.test_control_open_without_resolved_address_fails_before_dns
     )
 
     @classmethod
@@ -1212,6 +1248,52 @@ class AdapterSelectionTests(unittest.TestCase):
 
 
 class AdapterLifecycleHelperTests(unittest.TestCase):
+    def test_pinned_ipv6_connection_preserves_bracketed_origin_host_header(self) -> None:
+        from traceguard.mcp_http_adapters import _PinnedHTTPConnection
+
+        fake_socket = mock.Mock()
+        with mock.patch(
+            "traceguard.mcp_http_adapters._connect_resolved",
+            return_value=fake_socket,
+        ) as connect:
+            connection = _PinnedHTTPConnection(
+                "::1",
+                port=8443,
+                timeout=1.0,
+                resolved_address=("2001:db8::7", 9443),
+            )
+            connection.request("GET", "/mcp", headers={"Accept-Encoding": "identity"})
+        connect.assert_called_once_with(("2001:db8::7", 9443), 1.0)
+        request_bytes = b"".join(call.args[0] for call in fake_socket.sendall.call_args_list)
+        self.assertIn(b"Host: [::1]:8443\r\n", request_bytes)
+        self.assertNotIn(b"2001:db8::7", request_bytes)
+
+    def test_pinned_https_connection_uses_origin_hostname_for_sni(self) -> None:
+        from traceguard.mcp_http_adapters import _PinnedHTTPSConnection
+
+        raw_socket = mock.Mock()
+        wrapped_socket = mock.Mock()
+        context = mock.Mock()
+        context.wrap_socket.return_value = wrapped_socket
+        with mock.patch(
+            "traceguard.mcp_http_adapters._connect_resolved",
+            return_value=raw_socket,
+        ) as connect:
+            connection = _PinnedHTTPSConnection(
+                "mcp.example",
+                port=443,
+                timeout=1.0,
+                context=context,
+                resolved_address=("2001:db8::8", 443),
+            )
+            connection.connect()
+        connect.assert_called_once_with(("2001:db8::8", 443), 1.0)
+        context.wrap_socket.assert_called_once_with(
+            raw_socket,
+            server_hostname="mcp.example",
+        )
+        self.assertIs(connection.sock, wrapped_socket)
+
     def test_httpx_network_stream_socket_is_interrupted_via_public_accessor(self) -> None:
         from traceguard.mcp_http_adapters import _discard_httpx_response
 

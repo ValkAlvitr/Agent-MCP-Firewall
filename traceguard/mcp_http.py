@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import ipaddress
 import json
 import math
 import threading
@@ -93,6 +94,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._condition = threading.Condition(self._state_lock)
         self._state = SessionLifecycle.NEW
         self._session_id: str | None = None
+        self._session_peer_address: tuple[str, int] | None = None
         self._last_response_headers: dict[str, str] = {}
         self._last_request_headers: dict[str, str] = {}
         self._listener_generation = 0
@@ -190,6 +192,7 @@ class StreamableHTTPBackend(BackendTransport):
                 )
                 try:
                     response_headers = _safe_headers(exchange.headers)
+                    response_peer_address = getattr(exchange, "peer_address", None)
                     with self._state_lock:
                         self._last_response_headers = response_headers
                     raw = _read_exchange(exchange, self.max_event_bytes)
@@ -234,6 +237,7 @@ class StreamableHTTPBackend(BackendTransport):
                         self._replace_session(
                             new_session,
                             initialize_template=json.loads(body.decode("utf-8")),
+                            peer_address=response_peer_address,
                             method=method,
                             request_id=request_id,
                         )
@@ -255,6 +259,7 @@ class StreamableHTTPBackend(BackendTransport):
                     if accepts_rotation and new_session:
                         self._replace_session(
                             new_session,
+                            peer_address=response_peer_address,
                             method=method,
                             request_id=request_id,
                         )
@@ -292,6 +297,7 @@ class StreamableHTTPBackend(BackendTransport):
                 *self._retired_listeners,
             ]
             session_id = self._session_id
+            session_peer_address = self._session_peer_address
             self._listener_status = "stopping"
             should_delete = session_id is not None and not self._delete_started
             self._delete_started = self._delete_started or should_delete
@@ -310,7 +316,7 @@ class StreamableHTTPBackend(BackendTransport):
                 except Exception:
                     self._record_close_error("listener_exchange")
             if should_delete:
-                self._run_bounded_delete(session_id)
+                self._run_bounded_delete(session_id, session_peer_address)
             try:
                 self._adapter.close()
             except Exception:
@@ -339,6 +345,7 @@ class StreamableHTTPBackend(BackendTransport):
             with self._condition:
                 self._listener_alive_after_close = listener_alive
                 self._session_id = None
+                self._session_peer_address = None
                 self._mailbox.clear()
                 self._pending_ids.clear()
                 self._listener_exchange = None
@@ -366,11 +373,24 @@ class StreamableHTTPBackend(BackendTransport):
         new_session: str,
         *,
         initialize_template: dict[str, Any] | None = None,
+        peer_address: tuple[str, int] | None = None,
         method: str = "POST",
         request_id: Any = None,
     ) -> None:
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
+        if (
+            type(peer_address) is not tuple
+            or len(peer_address) != 2
+            or type(peer_address[0]) is not str
+            or type(peer_address[1]) is not int
+            or not 1 <= peer_address[1] <= 65_535
+        ):
+            raise MCPHTTPProtocolError(method=method, request_id=request_id)
+        try:
+            peer_address = (ipaddress.ip_address(peer_address[0]).compressed, peer_address[1])
+        except ValueError:
+            raise MCPHTTPProtocolError(method=method, request_id=request_id) from None
         with self._condition:
             self._raise_if_closed(method, request_id)
             if self._session_id == new_session and self._listener_thread is not None:
@@ -414,13 +434,14 @@ class StreamableHTTPBackend(BackendTransport):
         stop = threading.Event()
         thread = threading.Thread(
             target=self._listen,
-            args=(generation, new_session, stop),
+            args=(generation, new_session, peer_address, stop),
             name=f"traceguard-mcp-http-{generation}",
             daemon=True,
         )
         with self._condition:
             self._raise_if_closed(method, request_id)
             self._session_id = new_session
+            self._session_peer_address = peer_address
             if initialize_template is not None:
                 self._initialize_template = initialize_template
                 self._state = SessionLifecycle.ACTIVE
@@ -444,7 +465,13 @@ class StreamableHTTPBackend(BackendTransport):
                 self._condition.notify_all()
                 raise error
 
-    def _listen(self, generation: int, session_id: str, stop: threading.Event) -> None:
+    def _listen(
+        self,
+        generation: int,
+        session_id: str,
+        peer_address: tuple[str, int],
+        stop: threading.Event,
+    ) -> None:
         exchange: HTTPExchange | None = None
         try:
             exchange = self._open_control(
@@ -458,6 +485,7 @@ class StreamableHTTPBackend(BackendTransport):
                 timeout=self.timeout,
                 cancel_event=stop,
                 absolute_deadline=time.monotonic() + self.timeout,
+                resolved_address=peer_address,
             )
             with self._state_lock:
                 if not self._is_current_listener(generation, stop):
@@ -598,6 +626,7 @@ class StreamableHTTPBackend(BackendTransport):
         session_id: str,
         cancel_event: threading.Event,
         absolute_deadline: float,
+        peer_address: tuple[str, int] | None,
     ) -> None:
         exchange = self._open_control(
             "DELETE",
@@ -609,6 +638,7 @@ class StreamableHTTPBackend(BackendTransport):
             timeout=self.close_timeout,
             cancel_event=cancel_event,
             absolute_deadline=absolute_deadline,
+            resolved_address=peer_address,
         )
         error: Exception | None = None
         try:
@@ -629,11 +659,20 @@ class StreamableHTTPBackend(BackendTransport):
         if error is not None:
             raise error
 
-    def _run_bounded_delete(self, session_id: str) -> None:
+    def _run_bounded_delete(
+        self,
+        session_id: str,
+        peer_address: tuple[str, int] | None,
+    ) -> None:
         cancel_event = threading.Event()
         absolute_deadline = time.monotonic() + self.close_timeout
         try:
-            self._delete_session(session_id, cancel_event, absolute_deadline)
+            self._delete_session(
+                session_id,
+                cancel_event,
+                absolute_deadline,
+                peer_address,
+            )
         except MCPHTTPError as error:
             if time.monotonic() >= absolute_deadline and error.status is None:
                 self._record_close_error("delete_timeout")
@@ -651,7 +690,15 @@ class StreamableHTTPBackend(BackendTransport):
         timeout: float,
         cancel_event: threading.Event,
         absolute_deadline: float,
+        resolved_address: tuple[str, int] | None,
     ) -> HTTPExchange:
+        if (
+            type(resolved_address) is not tuple
+            or len(resolved_address) != 2
+            or type(resolved_address[0]) is not str
+            or type(resolved_address[1]) is not int
+        ):
+            raise MCPHTTPProtocolError(method=method, endpoint=self.endpoint)
         open_control = getattr(self._adapter, "open_control", None)
         if callable(open_control):
             return open_control(
@@ -662,6 +709,7 @@ class StreamableHTTPBackend(BackendTransport):
                 timeout=timeout,
                 cancel_event=cancel_event,
                 absolute_deadline=absolute_deadline,
+                resolved_address=resolved_address,
             )
         return self._adapter.open(
             method,

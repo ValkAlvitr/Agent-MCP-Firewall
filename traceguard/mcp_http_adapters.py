@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import http.client
+import ipaddress
 import math
 import socket
 import ssl
@@ -39,6 +40,7 @@ class HTTPExchange(Protocol):
     status: int
     headers: Mapping[str, str]
     delivery_state: DeliveryState
+    peer_address: tuple[str, int] | None
 
     def iter_bytes(self) -> Iterator[bytes]: ...
 
@@ -70,6 +72,7 @@ class HTTPTransportAdapter(Protocol):
         timeout: float,
         cancel_event: threading.Event,
         absolute_deadline: float,
+        resolved_address: tuple[str, int] | None,
     ) -> HTTPExchange: ...
 
 
@@ -113,6 +116,7 @@ class HttpxTransportAdapter:
         timeout: float,
         cancel_event: threading.Event,
         absolute_deadline: float,
+        resolved_address: tuple[str, int] | None = None,
     ) -> HTTPExchange:
         return self._open_control(
             method,
@@ -122,17 +126,19 @@ class HttpxTransportAdapter:
             timeout=timeout,
             cancel_event=cancel_event,
             absolute_deadline=absolute_deadline,
+            resolved_address=resolved_address,
         )
 
     def _open_control(self, method, endpoint, **kwargs) -> HTTPExchange:
         safe_method, safe_endpoint, safe_headers, safe_body, safe_timeout = _validate_request(
             method, endpoint, kwargs["headers"], kwargs["body"], kwargs["timeout"]
         )
-        _validate_control_options(
+        resolved_address = _validate_control_options(
             safe_method,
             safe_endpoint,
             kwargs["cancel_event"],
             kwargs["absolute_deadline"],
+            kwargs["resolved_address"],
         )
         with self._lock:
             if self._closed:
@@ -147,6 +153,7 @@ class HttpxTransportAdapter:
                 safe_timeout,
                 kwargs["cancel_event"],
                 float(kwargs["absolute_deadline"]),
+                resolved_address,
                 self._forget_exchange,
             )
         finally:
@@ -258,12 +265,17 @@ class UrllibTransportAdapter:
         timeout: float,
         cancel_event: threading.Event,
         absolute_deadline: float,
+        resolved_address: tuple[str, int] | None = None,
     ) -> HTTPExchange:
         safe_method, safe_endpoint, safe_headers, safe_body, safe_timeout = _validate_request(
             method, endpoint, headers, body, timeout
         )
-        _validate_control_options(
-            safe_method, safe_endpoint, cancel_event, absolute_deadline
+        resolved_address = _validate_control_options(
+            safe_method,
+            safe_endpoint,
+            cancel_event,
+            absolute_deadline,
+            resolved_address,
         )
         with self._lock:
             if self._closed:
@@ -278,6 +290,7 @@ class UrllibTransportAdapter:
                 safe_timeout,
                 cancel_event,
                 float(absolute_deadline),
+                resolved_address,
                 self._forget_exchange,
             )
         finally:
@@ -380,6 +393,9 @@ class _HttpxExchange:
     ) -> None:
         self.status = response.status_code
         self.headers = _validated_response_headers(response.headers.multi_items())
+        self._peer_address = _peer_from_socket(
+            _network_stream_socket(response.extensions.get("network_stream"))
+        )
         self._response = response
         self._method = method
         self._endpoint = endpoint
@@ -388,6 +404,10 @@ class _HttpxExchange:
         self._closed = False
         self._iterator_started = False
         self._reader_active = False
+
+    @property
+    def peer_address(self) -> tuple[str, int] | None:
+        return self._peer_address
 
     def iter_bytes(self) -> Iterator[bytes]:
         with self._lock:
@@ -439,6 +459,7 @@ class _UrllibExchange:
         status = getattr(response, "status", None)
         self.status = response.code if status is None else status
         self.headers = _validated_response_headers(_urllib_header_items(response.headers))
+        self._peer_address = _peer_from_socket(_urllib_response_socket(response))
         self._response = response
         self._method = method
         self._endpoint = endpoint
@@ -448,6 +469,10 @@ class _UrllibExchange:
         self._lock = threading.Lock()
         self._closed = False
         self._iterator_started = False
+
+    @property
+    def peer_address(self) -> tuple[str, int] | None:
+        return self._peer_address
 
     def iter_bytes(self) -> Iterator[bytes]:
         with self._lock:
@@ -495,6 +520,7 @@ class _ControlExchange:
     def __init__(self, response, connection, method: str, endpoint: str, on_close) -> None:
         self.status = int(response.status)
         self.headers = _validated_response_headers(response.headers.raw_items())
+        self._peer_address = _peer_from_socket(getattr(connection, "sock", None))
         self._response = response
         self._connection = connection
         self._method = method
@@ -503,6 +529,10 @@ class _ControlExchange:
         self._lock = threading.Lock()
         self._closed = False
         self._iterator_started = False
+
+    @property
+    def peer_address(self) -> tuple[str, int] | None:
+        return self._peer_address
 
     def iter_bytes(self) -> Iterator[bytes]:
         with self._lock:
@@ -542,18 +572,95 @@ class _ControlExchange:
         self._on_close(self)
 
 
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, port=None, *, timeout, resolved_address) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._resolved_address = resolved_address
+
+    def connect(self) -> None:
+        self.sock = _connect_resolved(self._resolved_address, self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(
+        self,
+        host,
+        port=None,
+        *,
+        timeout,
+        context,
+        resolved_address,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout, context=context)
+        self._resolved_address = resolved_address
+
+    def connect(self) -> None:
+        raw_socket = _connect_resolved(self._resolved_address, self.timeout)
+        self.sock = raw_socket
+        self.sock = self._context.wrap_socket(
+            raw_socket,
+            server_hostname=self.host,
+        )
+
+
+def _connect_resolved(resolved_address: tuple[str, int], timeout: float) -> socket.socket:
+    address, port = resolved_address
+    parsed = ipaddress.ip_address(address)
+    family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        target = (address, port, 0, 0) if parsed.version == 6 else (address, port)
+        sock.connect(target)
+        return sock
+    except Exception:
+        _shutdown_socket(sock)
+        sock.close()
+        raise
+
+
+def _peer_from_socket(sock) -> tuple[str, int] | None:
+    if not isinstance(sock, socket.socket):
+        return None
+    try:
+        peer = sock.getpeername()
+        if type(peer) is not tuple or len(peer) < 2:
+            return None
+        address, port = peer[0], peer[1]
+        if type(address) is not str or type(port) is not int or not 1 <= port <= 65_535:
+            return None
+        if "%" in address:
+            return None
+        return ipaddress.ip_address(address).compressed, port
+    except (OSError, TypeError, ValueError):
+        return None
+
+
 def _validate_control_options(
     method: str,
     endpoint: str,
     cancel_event: object,
     absolute_deadline: object,
-) -> None:
+    resolved_address: object,
+) -> tuple[str, int]:
     if (
         not isinstance(cancel_event, threading.Event)
         or type(absolute_deadline) not in {int, float}
         or not math.isfinite(absolute_deadline)
     ):
         _raise_not_sent(method, endpoint, ValueError)
+    try:
+        if type(resolved_address) is not tuple or len(resolved_address) != 2:
+            raise ValueError
+        address, port = resolved_address
+        if type(address) is not str or type(port) is not int or not 1 <= port <= 65_535:
+            raise ValueError
+        if "%" in address:
+            raise ValueError
+        normalized = ipaddress.ip_address(address).compressed
+    except (TypeError, ValueError):
+        _raise_not_sent(method, endpoint, ValueError)
+    return normalized, port
 
 
 def _open_control_exchange(
@@ -564,6 +671,7 @@ def _open_control_exchange(
     timeout: float,
     cancel_event: threading.Event,
     absolute_deadline: float,
+    resolved_address: tuple[str, int],
     on_close,
 ) -> HTTPExchange:
     parsed = urlsplit(endpoint)
@@ -578,17 +686,19 @@ def _open_control_exchange(
     remaining = max(0.001, absolute_deadline - time.monotonic())
     connection_timeout = min(timeout, remaining)
     if parsed.scheme == "https":
-        connection = http.client.HTTPSConnection(
+        connection = _PinnedHTTPSConnection(
             host,
             port=port,
             timeout=connection_timeout,
             context=ssl.create_default_context(),
+            resolved_address=resolved_address,
         )
     else:
-        connection = http.client.HTTPConnection(
+        connection = _PinnedHTTPConnection(
             host,
             port=port,
             timeout=connection_timeout,
+            resolved_address=resolved_address,
         )
     finished = threading.Event()
     cancelled = threading.Event()
@@ -818,16 +928,21 @@ def _httpx_response_is_closed(response) -> bool:
 
 
 def _discard_urllib_response(response) -> None:
-    fp = getattr(response, "fp", None)
-    raw = getattr(fp, "raw", None)
-    sock = getattr(raw, "_sock", None)
-    if sock is None:
-        sock = getattr(fp, "_sock", None)
+    sock = _urllib_response_socket(response)
     _shutdown_socket(sock)
     try:
         response.close()
     except Exception:
         return
+
+
+def _urllib_response_socket(response):
+    fp = getattr(response, "fp", None)
+    raw = getattr(fp, "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is None:
+        sock = getattr(fp, "_sock", None)
+    return sock
 
 
 def _network_stream_socket(stream):

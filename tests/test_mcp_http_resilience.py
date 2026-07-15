@@ -24,6 +24,7 @@ class _FakeExchange:
         block: bool = False,
         close_error: bool = False,
         read_error: bool = False,
+        peer_address: tuple[str, int] | None = ("127.0.0.1", 1),
     ) -> None:
         self.status = status
         self.headers = headers
@@ -32,6 +33,7 @@ class _FakeExchange:
         self._close_error = close_error
         self._read_error = read_error
         self._closed = threading.Event()
+        self.peer_address = peer_address
 
     def iter_bytes(self):
         if self._block:
@@ -227,6 +229,61 @@ class _StubbornRotationAdapter(_RotationAdapter):
     def close(self) -> None:
         self.old_listener.release.set()
         self.new_listener.close()
+
+
+class _PinnedControlAdapter:
+    name = "fake-pinned"
+
+    def __init__(self, peer_address: tuple[str, int], adapter_name: str) -> None:
+        from traceguard.mcp_http_adapters import build_http_adapter
+
+        self._control = build_http_adapter(adapter_name)
+        self._peer_address = peer_address
+        self.resolved_addresses: list[tuple[str, int] | None] = []
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del method, headers, body, timeout
+        return _FakeExchange(
+            200,
+            {"content-type": "application/json", "mcp-session-id": "pinned-session"},
+            [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+            peer_address=self._peer_address,
+        )
+
+    def open_control(self, method, endpoint, **kwargs):
+        self.resolved_addresses.append(kwargs.get("resolved_address"))
+        return self._control.open_control(method, endpoint, **kwargs)
+
+    def close(self) -> None:
+        self._control.close()
+
+
+class _PeerRotationAdapter:
+    name = "fake-peer-rotation"
+
+    def __init__(self) -> None:
+        self.post_calls = 0
+        self.control_calls: list[tuple[str, tuple[str, int] | None]] = []
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del method, headers, body, timeout
+        self.post_calls += 1
+        request_id = self.post_calls
+        session = "peer-session-1" if self.post_calls == 1 else "peer-session-2"
+        peer = ("127.0.0.1", 11_111 if self.post_calls == 1 else 22_222)
+        return _FakeExchange(
+            200,
+            {"content-type": "application/json", "mcp-session-id": session},
+            [f'{{"jsonrpc":"2.0","id":{request_id},"result":{{}}}}'.encode()],
+            peer_address=peer,
+        )
+
+    def open_control(self, method, _endpoint, **kwargs):
+        self.control_calls.append((method, kwargs.get("resolved_address")))
+        return _FakeExchange(405 if method == "GET" else 204, {})
+
+    def close(self) -> None:
+        return
 
 
 def _initialize(backend: StreamableHTTPBackend, request_id: int = 1):
@@ -735,6 +792,54 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             time.sleep(0.01)
             gc.collect()
         self.assertLessEqual(len(os.listdir("/proc/self/fd")), baseline_fds + 4)
+
+    def test_initialized_control_requests_use_pinned_peer_without_dns(self) -> None:
+        peer = ("127.0.0.1", self.server._server.server_address[1])
+        previous_gets = 0
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                adapter = _PinnedControlAdapter(peer, adapter_name)
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend(
+                        self.server.endpoint("get-unsupported"),
+                        adapter_name=adapter_name,
+                        timeout=0.5,
+                        close_timeout=0.2,
+                    )
+                with patch("socket.getaddrinfo", side_effect=AssertionError("resolver called")) as resolver:
+                    _initialize(backend)
+                    previous_gets += 1
+                    self.server.wait_for_method("GET", count=previous_gets)
+                    backend.close()
+                resolver.assert_not_called()
+                self.assertEqual(adapter.resolved_addresses, [peer, peer])
+                diagnostics = backend.diagnostics
+                self.assertNotIn(str(peer), repr(diagnostics))
+                self.assertNotIn("pinned-session", repr(diagnostics))
+
+    def test_session_rotation_rebinds_control_peer_to_new_post_connection(self) -> None:
+        adapter = _PeerRotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp", adapter_name="urllib")
+        _initialize(backend, 1)
+        deadline = time.monotonic() + 1
+        while len(adapter.control_calls) < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        _initialize(backend, 2)
+        deadline = time.monotonic() + 1
+        while len(adapter.control_calls) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        backend.close()
+        self.assertEqual(
+            adapter.control_calls,
+            [
+                ("GET", ("127.0.0.1", 11_111)),
+                ("GET", ("127.0.0.1", 22_222)),
+                ("DELETE", ("127.0.0.1", 22_222)),
+            ],
+        )
+        self.assertNotIn("11111", repr(backend.diagnostics))
+        self.assertNotIn("22222", repr(backend.diagnostics))
 
     def test_session_rotation_clears_terminal_from_old_generation(self) -> None:
         adapter = _RotationAdapter()
