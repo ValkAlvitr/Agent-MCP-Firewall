@@ -216,6 +216,7 @@ def test_mcp_streamable_http_server(
     started = monotonic()
     if not endpoint:
         return {"ok": False, "transport": "streamable_http", "endpoint": endpoint, "error": "Missing endpoint."}
+    backend: StreamableHTTPBackend | None = None
     try:
         backend = StreamableHTTPBackend(endpoint, timeout=timeout_seconds, retry_backoff_seconds=0)
         init_response = backend.request(
@@ -279,6 +280,9 @@ def test_mcp_streamable_http_server(
             "error": str(exc),
             "elapsed_ms": round((monotonic() - started) * 1000, 3),
         }
+    finally:
+        if backend is not None:
+            backend.close()
 
 
 def _http_probe_error(endpoint: str, message: str, response: dict[str, Any], started: float) -> dict[str, Any]:

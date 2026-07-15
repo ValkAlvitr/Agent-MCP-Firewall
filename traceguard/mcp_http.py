@@ -1,32 +1,36 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
-from time import sleep
-from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+import math
+import threading
+import time
+from typing import Any, Callable
 
+from traceguard.mcp_http_adapters import HTTPExchange, build_http_adapter
 from traceguard.mcp_http_sse import (
     IncrementalSSEParser,
     SSEEvent,
     is_keepalive,
     json_rpc_from_event,
 )
-from traceguard.mcp_http_types import MCPHTTPProtocolError
+from traceguard.mcp_http_types import (
+    BackendClosedError,
+    MCPHTTPError,
+    MCPHTTPProtocolError,
+    SessionLifecycle,
+)
 from traceguard.mcp_stdio import BackendTransport, MCPStdioProxy
 from traceguard.mcp_proxy import MCPGuardProxy
 
 
 DEFAULT_MCP_PROTOCOL_VERSION = "2025-06-18"
+_PROTOCOL_RESPONSE_HEADERS = frozenset({"content-type", "mcp-session-id", "retry-after", "server"})
+_MAX_SAFE_JSON_INTEGER = 2**53 - 1
 
 
 class StreamableHTTPBackend(BackendTransport):
-    """MCP Streamable HTTP client backend.
-
-    This implements the request side used by the TraceGuard proxy. It supports
-    JSON responses and the common SSE shape where one event contains a JSON-RPC
-    payload in one or more `data:` lines.
-    """
+    """Synchronous MCP Streamable HTTP transport with one session listener."""
 
     def __init__(
         self,
@@ -36,53 +40,423 @@ class StreamableHTTPBackend(BackendTransport):
         timeout: float = 10.0,
         max_retries: int = 1,
         retry_backoff_seconds: float = 0.1,
+        adapter_name: str = "auto",
+        event_queue_capacity: int = 128,
+        event_enqueue_timeout: float = 0.05,
+        max_event_bytes: int = 1_048_576,
+        listener_join_timeout: float = 1.0,
+        close_timeout: float = 1.0,
+        sleeper: Callable[[float], None] = time.sleep,
+        monotonic_clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
+        jitter: Callable[..., float] | None = None,
     ) -> None:
+        if type(endpoint) is not str or not endpoint:
+            raise ValueError("endpoint must be a non-empty string")
+        if type(protocol_version) is not str or not protocol_version:
+            raise ValueError("protocol_version must be a non-empty string")
+        self.timeout = _positive_number("timeout", timeout)
+        self.max_retries = _bounded_int("max_retries", max_retries, minimum=0, maximum=100)
+        self.retry_backoff_seconds = _nonnegative_number(
+            "retry_backoff_seconds", retry_backoff_seconds
+        )
+        self.event_queue_capacity = _bounded_int(
+            "event_queue_capacity", event_queue_capacity, minimum=1, maximum=1_000_000
+        )
+        self.event_enqueue_timeout = _positive_number(
+            "event_enqueue_timeout", event_enqueue_timeout
+        )
+        self.max_event_bytes = _positive_int("max_event_bytes", max_event_bytes)
+        self.listener_join_timeout = _positive_number(
+            "listener_join_timeout", listener_join_timeout
+        )
+        self.close_timeout = _positive_number("close_timeout", close_timeout)
+        for name, value in (
+            ("sleeper", sleeper),
+            ("monotonic_clock", monotonic_clock),
+            ("wall_clock", wall_clock),
+        ):
+            if not callable(value):
+                raise TypeError(f"{name} must be callable")
+        if jitter is not None and not callable(jitter):
+            raise TypeError("jitter must be callable or None")
+
         self.endpoint = endpoint
         self.protocol_version = protocol_version
-        self.timeout = timeout
-        self.max_retries = max(0, max_retries)
-        self.retry_backoff_seconds = max(0.0, retry_backoff_seconds)
-        self.session_id: str | None = None
-        self.last_response_headers: dict[str, str] = {}
-        self.last_request_headers: dict[str, str] = {}
+        self._adapter = build_http_adapter(adapter_name)
+        self._sleeper = sleeper
+        self._monotonic = monotonic_clock
+        self._wall_clock = wall_clock
+        self._jitter = jitter
+        self._request_lock = threading.Lock()
+        self._state_lock = threading.RLock()
+        self._condition = threading.Condition(self._state_lock)
+        self._state = SessionLifecycle.NEW
+        self._session_id: str | None = None
+        self._last_response_headers: dict[str, str] = {}
+        self._last_request_headers: dict[str, str] = {}
+        self._listener_generation = 0
+        self._listener_stop: threading.Event | None = None
+        self._listener_thread: threading.Thread | None = None
+        self._listener_exchange: HTTPExchange | None = None
+        self._listener_status = "idle"
+        self._terminal_error: MCPHTTPError | None = None
+        self._mailbox: dict[tuple[str, object], dict[str, Any]] = {}
+        self._pending_ids: set[tuple[str, object]] = set()
+        self._initialize_template: dict[str, Any] | None = None
+        self._initialized_notification_sent = False
+        self._delete_started = False
 
-    def request(self, request: dict[str, Any]) -> dict[str, Any] | None:
-        body = json.dumps(request, ensure_ascii=False).encode("utf-8")
+    @property
+    def session_id(self) -> str | None:
+        with self._state_lock:
+            return self._session_id
+
+    @property
+    def last_response_headers(self) -> dict[str, str]:
+        with self._state_lock:
+            return dict(self._last_response_headers)
+
+    @property
+    def last_request_headers(self) -> dict[str, str]:
+        with self._state_lock:
+            return dict(self._last_request_headers)
+
+    @property
+    def listener_status(self) -> str:
+        with self._state_lock:
+            return self._listener_status
+
+    @property
+    def terminal_error(self) -> MCPHTTPError | None:
+        with self._state_lock:
+            return self._terminal_error
+
+    @property
+    def diagnostics(self) -> dict[str, Any]:
+        with self._state_lock:
+            return {
+                "state": self._state.value,
+                "adapter": self._adapter.name,
+                "session_id_present": self._session_id is not None,
+                "listener_status": self._listener_status,
+                "listener_generation": self._listener_generation,
+                "pending_count": len(self._pending_ids),
+                "mailbox_count": len(self._mailbox),
+                "initialized_notification_sent": self._initialized_notification_sent,
+                "terminal_error": (
+                    type(self._terminal_error).__name__ if self._terminal_error is not None else None
+                ),
+            }
+
+    def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
+        safe_request, body, method, request_id, has_id = _prepare_json_rpc_request(request)
+        deadline = self._monotonic() + self.timeout
+        with self._request_lock:
+            with self._state_lock:
+                self._raise_if_unavailable(method, request_id)
+                session_id = self._session_id
+                request_key = _request_id_key(request_id) if has_id else None
+                if request_key is not None and session_id is not None:
+                    self._pending_ids.add(request_key)
+            try:
+                headers = self._post_headers(session_id)
+                exchange = self._adapter.open(
+                    "POST",
+                    self.endpoint,
+                    headers=headers,
+                    body=body,
+                    timeout=self._remaining(deadline, method, request_id),
+                )
+                try:
+                    response_headers = _safe_headers(exchange.headers)
+                    with self._state_lock:
+                        self._last_response_headers = response_headers
+                    raw = _read_exchange(exchange, self.max_event_bytes)
+                    status = int(exchange.status)
+                finally:
+                    exchange.close()
+
+                if status < 200 or status >= 300:
+                    raise MCPHTTPError(
+                        method=method,
+                        request_id=request_id,
+                        endpoint=self.endpoint,
+                        status=status,
+                        response_body=raw,
+                        response_headers=response_headers,
+                    )
+                content_type = response_headers.get("content-type", "")
+                response = None if not raw else _parse_http_mcp_payload(
+                    raw, content_type, max_event_bytes=self.max_event_bytes
+                )
+                if response is not None:
+                    _validate_response_object(response)
+                    if has_id and _request_id_key(response.get("id")) != request_key:
+                        raise MCPHTTPProtocolError(method=method, request_id=request_id)
+
+                new_session = response_headers.get("mcp-session-id")
+                if method == "initialize" and response is not None and "result" in response:
+                    with self._state_lock:
+                        self._initialize_template = json.loads(body.decode("utf-8"))
+                        self._state = SessionLifecycle.ACTIVE
+                    if new_session:
+                        self._replace_session(new_session)
+                elif new_session and new_session != session_id:
+                    self._replace_session(new_session)
+
+                if method == "notifications/initialized" and status in {200, 202, 204}:
+                    with self._state_lock:
+                        self._initialized_notification_sent = True
+                if response is not None:
+                    return response
+                if not has_id:
+                    return None
+                return self._wait_for_response(request_key, deadline, method, request_id)
+            finally:
+                if request_key is not None:
+                    with self._state_lock:
+                        self._pending_ids.discard(request_key)
+                        self._mailbox.pop(request_key, None)
+
+    def close(self) -> None:
+        with self._condition:
+            if self._state is SessionLifecycle.CLOSED:
+                return
+            if self._state is SessionLifecycle.CLOSING:
+                deadline = self._monotonic() + self.listener_join_timeout + self.close_timeout
+                while self._state is not SessionLifecycle.CLOSED:
+                    remaining = deadline - self._monotonic()
+                    if remaining <= 0:
+                        return
+                    self._condition.wait(remaining)
+                return
+            self._state = SessionLifecycle.CLOSING
+            self._listener_generation += 1
+            stop = self._listener_stop
+            thread = self._listener_thread
+            exchange = self._listener_exchange
+            session_id = self._session_id
+            self._listener_status = "stopping"
+            should_delete = session_id is not None and not self._delete_started
+            self._delete_started = self._delete_started or should_delete
+            if stop is not None:
+                stop.set()
+        if exchange is not None:
+            exchange.close()
+        if should_delete:
+            self._delete_session(session_id)
+        self._adapter.close()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(self.listener_join_timeout)
+        with self._condition:
+            self._session_id = None
+            self._mailbox.clear()
+            self._pending_ids.clear()
+            self._listener_exchange = None
+            self._listener_thread = None
+            self._listener_stop = None
+            self._listener_status = "closed"
+            self._state = SessionLifecycle.CLOSED
+            self._condition.notify_all()
+
+    def _post_headers(self, session_id: str | None) -> dict[str, str]:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": self.protocol_version,
         }
-        if self.session_id:
-            headers["Mcp-Session-Id"] = self.session_id
-        self.last_request_headers = {key.lower(): value for key, value in headers.items()}
-        http_request = Request(self.endpoint, data=body, headers=headers, method="POST")
-        attempts = self.max_retries + 1
-        for attempt in range(attempts):
-            try:
-                with urlopen(http_request, timeout=self.timeout) as response:
-                    status = int(response.status)
-                    self.last_response_headers = {key.lower(): value for key, value in response.headers.items()}
-                    session_id = self.last_response_headers.get("mcp-session-id")
-                    if session_id:
-                        self.session_id = session_id
-                    raw = response.read()
-                    if status in {202, 204} or not raw:
-                        return None
-                    content_type = self.last_response_headers.get("content-type", "")
-                    return _parse_http_mcp_payload(raw, content_type)
-            except HTTPError as exc:
-                if exc.code in {429, 503} and attempt + 1 < attempts:
-                    _sleep_before_retry(exc.headers.get("retry-after"), self.retry_backoff_seconds)
-                    continue
-                payload = exc.read().decode("utf-8", errors="replace")
-                raise RuntimeError(f"MCP HTTP backend returned {exc.code}: {payload}") from exc
-            except URLError as exc:
-                if attempt + 1 < attempts:
-                    _sleep_before_retry(None, self.retry_backoff_seconds)
-                    continue
-                raise RuntimeError(f"MCP HTTP backend unavailable: {exc.reason}") from exc
-        return None
+        if session_id is not None:
+            headers["Mcp-Session-Id"] = session_id
+        with self._state_lock:
+            self._last_request_headers = {key.lower(): value for key, value in headers.items()}
+        return headers
+
+    def _replace_session(self, new_session: str) -> None:
+        if type(new_session) is not str or not new_session:
+            raise MCPHTTPProtocolError()
+        with self._state_lock:
+            if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
+                return
+            if self._session_id == new_session and self._listener_thread is not None:
+                return
+            old_stop = self._listener_stop
+            old_exchange = self._listener_exchange
+            old_thread = self._listener_thread
+            self._listener_generation += 1
+            generation = self._listener_generation
+            if old_stop is not None:
+                old_stop.set()
+        if old_exchange is not None:
+            old_exchange.close()
+        if old_thread is not None and old_thread is not threading.current_thread():
+            old_thread.join(self.listener_join_timeout)
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=self._listen,
+            args=(generation, new_session, stop),
+            name=f"traceguard-mcp-http-{generation}",
+            daemon=True,
+        )
+        with self._state_lock:
+            if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
+                return
+            self._session_id = new_session
+            self._listener_stop = stop
+            self._listener_thread = thread
+            self._listener_exchange = None
+            self._listener_status = "starting"
+        thread.start()
+
+    def _listen(self, generation: int, session_id: str, stop: threading.Event) -> None:
+        exchange: HTTPExchange | None = None
+        try:
+            exchange = self._adapter.open(
+                "GET",
+                self.endpoint,
+                headers={
+                    "Accept": "text/event-stream",
+                    "MCP-Protocol-Version": self.protocol_version,
+                    "Mcp-Session-Id": session_id,
+                },
+                body=None,
+                timeout=self.timeout,
+            )
+            with self._state_lock:
+                if not self._is_current_listener(generation, stop):
+                    exchange.close()
+                    return
+                self._listener_exchange = exchange
+                self._listener_status = "listening"
+            if exchange.status in {405, 501}:
+                with self._state_lock:
+                    if self._is_current_listener(generation, stop):
+                        self._listener_status = "unsupported"
+                        self._condition.notify_all()
+                return
+            if exchange.status < 200 or exchange.status >= 300:
+                raise MCPHTTPError(
+                    method="GET", endpoint=self.endpoint, status=int(exchange.status)
+                )
+            if "text/event-stream" not in exchange.headers.get("content-type", "").lower():
+                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+            parser = IncrementalSSEParser(max_event_bytes=self.max_event_bytes)
+            for chunk in exchange.iter_bytes():
+                if stop.is_set():
+                    return
+                for event in parser.feed(chunk):
+                    self._publish_event(generation, stop, event)
+            for event in parser.finalize():
+                self._publish_event(generation, stop, event)
+            if not stop.is_set():
+                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+        except MCPHTTPError as exc:
+            self._set_terminal(generation, stop, exc)
+        except Exception as exc:
+            self._set_terminal(
+                generation,
+                stop,
+                MCPHTTPProtocolError(method="GET", endpoint=self.endpoint, cause=type(exc)),
+            )
+        finally:
+            if exchange is not None:
+                exchange.close()
+            with self._state_lock:
+                if self._is_current_listener(generation, stop):
+                    self._listener_exchange = None
+                    if stop.is_set() and self._listener_status not in {"closed", "unsupported"}:
+                        self._listener_status = "stopped"
+                    self._condition.notify_all()
+
+    def _publish_event(
+        self,
+        generation: int,
+        stop: threading.Event,
+        event: SSEEvent,
+    ) -> None:
+        if is_keepalive(event):
+            return
+        payload = json_rpc_from_event(event)
+        _validate_response_object(payload)
+        if "id" not in payload:
+            raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+        key = _request_id_key(payload["id"])
+        with self._condition:
+            if not self._is_current_listener(generation, stop):
+                return
+            if key not in self._pending_ids:
+                raise MCPHTTPProtocolError(method="GET", request_id=payload["id"], endpoint=self.endpoint)
+            if len(self._mailbox) >= self.event_queue_capacity and key not in self._mailbox:
+                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+            self._mailbox[key] = payload
+            self._condition.notify_all()
+
+    def _wait_for_response(
+        self,
+        key: tuple[str, object],
+        deadline: float,
+        method: str,
+        request_id: Any,
+    ) -> dict[str, Any]:
+        with self._condition:
+            while True:
+                response = self._mailbox.pop(key, None)
+                if response is not None:
+                    return response
+                self._raise_if_unavailable(method, request_id)
+                remaining = deadline - self._monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("timed out waiting for MCP HTTP response")
+                self._condition.wait(remaining)
+
+    def _set_terminal(
+        self,
+        generation: int,
+        stop: threading.Event,
+        error: MCPHTTPError,
+    ) -> None:
+        with self._condition:
+            if not self._is_current_listener(generation, stop):
+                return
+            self._terminal_error = error
+            self._listener_status = "terminal"
+            self._condition.notify_all()
+
+    def _raise_if_unavailable(self, method: str, request_id: Any) -> None:
+        if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
+            raise BackendClosedError(method=method, request_id=request_id, endpoint=self.endpoint)
+        if self._terminal_error is not None:
+            raise self._terminal_error
+
+    def _is_current_listener(self, generation: int, stop: threading.Event) -> bool:
+        return generation == self._listener_generation and stop is self._listener_stop
+
+    def _remaining(self, deadline: float, method: str, request_id: Any) -> float:
+        remaining = deadline - self._monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"timed out before {method or 'request'}")
+        return remaining
+
+    def _delete_session(self, session_id: str) -> None:
+        exchange: HTTPExchange | None = None
+        try:
+            exchange = self._adapter.open(
+                "DELETE",
+                self.endpoint,
+                headers={
+                    "MCP-Protocol-Version": self.protocol_version,
+                    "Mcp-Session-Id": session_id,
+                },
+                body=None,
+                timeout=self.close_timeout,
+            )
+            for _chunk in exchange.iter_bytes():
+                pass
+        except MCPHTTPError:
+            pass
+        finally:
+            if exchange is not None:
+                exchange.close()
 
 
 def build_http_proxy(
@@ -101,17 +475,24 @@ def build_http_proxy(
     )
 
 
-def _parse_http_mcp_payload(raw: bytes, content_type: str) -> dict[str, Any] | None:
-    if "text/event-stream" in content_type:
-        sse_payloads = _sse_json_payloads_bytes(raw)
-        if not sse_payloads:
+def _parse_http_mcp_payload(
+    raw: bytes,
+    content_type: str,
+    *,
+    max_event_bytes: int = 1_048_576,
+) -> dict[str, Any] | None:
+    if "text/event-stream" in content_type.lower():
+        payloads = _sse_json_payloads_bytes(raw, max_event_bytes=max_event_bytes)
+        if not payloads:
             return None
-        payload = _select_json_rpc_payload(sse_payloads)
+        payload = _select_json_rpc_payload(payloads)
     else:
-        text = raw.decode("utf-8", errors="replace")
-        payload = json.loads(text)
+        try:
+            payload = json.loads(raw.decode("utf-8", errors="strict"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise MCPHTTPProtocolError(cause=type(exc)) from None
     if not isinstance(payload, dict):
-        raise ValueError("MCP HTTP response must be a JSON object.")
+        raise MCPHTTPProtocolError()
     return payload
 
 
@@ -134,8 +515,9 @@ def _sse_json_payloads_bytes(
     raw: bytes,
     *,
     dispatch_trailing: bool = True,
+    max_event_bytes: int = 1_048_576,
 ) -> list[str]:
-    parser = IncrementalSSEParser()
+    parser = IncrementalSSEParser(max_event_bytes=max_event_bytes)
     events = parser.feed(raw)
     if dispatch_trailing:
         events.extend(parser.feed(b"\n\n"))
@@ -155,6 +537,114 @@ def _select_json_rpc_payload(payloads: list[str]) -> dict[str, Any]:
     return first_payload
 
 
+def _prepare_json_rpc_request(
+    request: Mapping[str, Any],
+) -> tuple[dict[str, Any], bytes, str, Any, bool]:
+    if not isinstance(request, Mapping) or isinstance(request, (str, bytes, bytearray)):
+        raise TypeError("request must be a mapping")
+    safe_request = dict(request)
+    if safe_request.get("jsonrpc") != "2.0":
+        raise MCPHTTPProtocolError()
+    method = safe_request.get("method")
+    if type(method) is not str or not method:
+        raise MCPHTTPProtocolError()
+    has_id = "id" in safe_request
+    request_id = safe_request.get("id")
+    if has_id and not _valid_json_rpc_id(request_id):
+        raise MCPHTTPProtocolError(method=method)
+    params = safe_request.get("params")
+    if "params" in safe_request and not isinstance(params, (Mapping, list)):
+        raise MCPHTTPProtocolError(method=method, request_id=request_id)
+    try:
+        body = json.dumps(
+            safe_request,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise MCPHTTPProtocolError(method=method, request_id=request_id, cause=type(exc)) from None
+    return safe_request, body, method, request_id, has_id
+
+
+def _validate_response_object(payload: dict[str, Any]) -> None:
+    if payload.get("jsonrpc") != "2.0" or "method" in payload:
+        raise MCPHTTPProtocolError()
+    if "id" not in payload or not _valid_json_rpc_id(payload.get("id")):
+        raise MCPHTTPProtocolError()
+    if ("result" in payload) == ("error" in payload):
+        raise MCPHTTPProtocolError(request_id=payload.get("id"))
+
+
+def _valid_json_rpc_id(value: Any) -> bool:
+    if type(value) is str:
+        return True
+    if type(value) is int:
+        return -_MAX_SAFE_JSON_INTEGER <= value <= _MAX_SAFE_JSON_INTEGER
+    if type(value) is float:
+        return math.isfinite(value) and abs(value) <= _MAX_SAFE_JSON_INTEGER
+    return False
+
+
+def _request_id_key(value: Any) -> tuple[str, object]:
+    if not _valid_json_rpc_id(value):
+        raise MCPHTTPProtocolError()
+    return (type(value).__name__, value)
+
+
+def _read_exchange(exchange: HTTPExchange, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    for chunk in exchange.iter_bytes():
+        size += len(chunk)
+        if size > limit:
+            raise MCPHTTPProtocolError()
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _safe_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    return {
+        str(key).lower(): str(value)
+        for key, value in headers.items()
+        if str(key).lower() in _PROTOCOL_RESPONSE_HEADERS
+    }
+
+
+def _positive_int(name: str, value: Any) -> int:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    if value <= 0:
+        raise ValueError(f"{name} must be positive")
+    return value
+
+
+def _bounded_int(name: str, value: Any, *, minimum: int, maximum: int) -> int:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{name} is outside the supported range")
+    return value
+
+
+def _positive_number(name: str, value: Any) -> float:
+    if type(value) not in {int, float}:
+        raise TypeError(f"{name} must be a number")
+    result = float(value)
+    if not math.isfinite(result) or result <= 0:
+        raise ValueError(f"{name} must be positive and finite")
+    return result
+
+
+def _nonnegative_number(name: str, value: Any) -> float:
+    if type(value) not in {int, float}:
+        raise TypeError(f"{name} must be a number")
+    result = float(value)
+    if not math.isfinite(result) or result < 0:
+        raise ValueError(f"{name} must be nonnegative and finite")
+    return result
+
+
 def _sleep_before_retry(retry_after: str | None, fallback_seconds: float) -> None:
     delay = fallback_seconds
     if retry_after:
@@ -163,4 +653,4 @@ def _sleep_before_retry(retry_after: str | None, fallback_seconds: float) -> Non
         except ValueError:
             delay = fallback_seconds
     if delay:
-        sleep(delay)
+        time.sleep(delay)
