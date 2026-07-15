@@ -1,0 +1,1373 @@
+{
+  "metadata": {
+    "adapter_versions": {
+      "httpx": "0.28.1",
+      "urllib": "standard_library"
+    },
+    "adapters": [
+      "httpx",
+      "urllib"
+    ],
+    "fault_server": {
+      "kind": "bundled",
+      "name": "TraceGuardResilientHTTP",
+      "version": "0.2.0"
+    },
+    "protocol": "2025-06-18",
+    "python_version": "3.11.15",
+    "scenarios": [
+      "normal_session",
+      "sse_resume",
+      "get_unsupported",
+      "safe_retry",
+      "session_recovery",
+      "ambiguous_tool_refusal",
+      "business_overflow",
+      "delete_close"
+    ],
+    "traceguard_version": "0.1.0"
+  },
+  "rows": [
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "session_active": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "normal_session",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "normal_session",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "e3bfda0578ee998376cbde99e669bb68e9dcef809668ddb3db70a922d11880a3"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "response_received": true,
+            "resume_cursor_sent": true
+          },
+          "close_outcome": "bounded_cleanup",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 1,
+          "recovery_outcome": "resumed",
+          "scenario": "sse_resume",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "bounded_cleanup",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 1,
+      "recovery_outcome": "resumed",
+      "scenario": "sse_resume",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7035d50537555712c54b3d9e89be8cc028afc349c3fdb0295b41b495d316d185"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "post_fallback": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "get_unsupported",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "get_unsupported",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "f117dec66758b544ece98bae29a805404f75cbc09cabd045f5fa6458386faaa1"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 2,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 2,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "retry_delay_honored": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "safe_retry",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "safe_retry",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "2e123d74e00faa2523c9131bccc698c39a9f2f1af79c42039163b2b02d317c6f"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 2,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 2,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tool_executed_after_recovery": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 1,
+          "recovery_outcome": "recovered",
+          "scenario": "session_recovery",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 1,
+      "recovery_outcome": "recovered",
+      "scenario": "session_recovery",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "e76364236a0a002a4203c89055ecfc792f4e0650407bb9ddd5727b9d99aefb6c"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "ambiguous_refused": true,
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "single_execution": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 48,
+            "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
+            "namespace": "traceguard-guard-fixture:exec",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:exec",
+            "tool": "exec"
+          },
+          "guard": {
+            "decision": "block",
+            "policy_rule_ids": [
+              "dangerous_shell_pattern",
+              "task_forbidden_tool",
+              "task_unexpected_tool"
+            ],
+            "risk": "critical",
+            "tool": "exec"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "refused_ambiguous",
+          "scenario": "ambiguous_tool_refusal",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "block",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "refused_ambiguous",
+      "scenario": "ambiguous_tool_refusal",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7929dc4d29202690e4c3e4b2a4c784094fe8f0c6d836c669d44d441cf9b23dc5"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "future_requests_blocked": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "overflow_blocked": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 48,
+            "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
+            "namespace": "traceguard-guard-fixture:exec",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:exec",
+            "tool": "exec"
+          },
+          "guard": {
+            "decision": "block",
+            "policy_rule_ids": [
+              "dangerous_shell_pattern",
+              "task_forbidden_tool",
+              "task_unexpected_tool"
+            ],
+            "risk": "critical",
+            "tool": "exec"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "fail_closed_overflow",
+          "scenario": "business_overflow",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "block",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "fail_closed_overflow",
+      "scenario": "business_overflow",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "0cce8d78b173c015b654fb12b98fe41071f87a32a04fbbbdb7f45873d59afb3f"
+    },
+    {
+      "adapter": "httpx",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "close_started": true,
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true
+          },
+          "close_outcome": "bounded_timeout_closed",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "delete_close",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "bounded_timeout_closed",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "delete_close",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7cd5cb9777640cc380c0fb6d8ba462754b180a63c370b17317e9f3e2f4484a21"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "session_active": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "normal_session",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "normal_session",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "e3bfda0578ee998376cbde99e669bb68e9dcef809668ddb3db70a922d11880a3"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "response_received": true,
+            "resume_cursor_sent": true
+          },
+          "close_outcome": "bounded_cleanup",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 1,
+          "recovery_outcome": "resumed",
+          "scenario": "sse_resume",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "bounded_cleanup",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 1,
+      "recovery_outcome": "resumed",
+      "scenario": "sse_resume",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7035d50537555712c54b3d9e89be8cc028afc349c3fdb0295b41b495d316d185"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "post_fallback": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "get_unsupported",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "get_unsupported",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "f117dec66758b544ece98bae29a805404f75cbc09cabd045f5fa6458386faaa1"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 2,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 2,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "retry_delay_honored": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "safe_retry",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "safe_retry",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "2e123d74e00faa2523c9131bccc698c39a9f2f1af79c42039163b2b02d317c6f"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 2,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 2,
+          "checks": {
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tool_executed_after_recovery": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 1,
+          "recovery_outcome": "recovered",
+          "scenario": "session_recovery",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 1,
+      "recovery_outcome": "recovered",
+      "scenario": "session_recovery",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "e76364236a0a002a4203c89055ecfc792f4e0650407bb9ddd5727b9d99aefb6c"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "ambiguous_refused": true,
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "single_execution": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 48,
+            "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
+            "namespace": "traceguard-guard-fixture:exec",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:exec",
+            "tool": "exec"
+          },
+          "guard": {
+            "decision": "block",
+            "policy_rule_ids": [
+              "dangerous_shell_pattern",
+              "task_forbidden_tool",
+              "task_unexpected_tool"
+            ],
+            "risk": "critical",
+            "tool": "exec"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "refused_ambiguous",
+          "scenario": "ambiguous_tool_refusal",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "block",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "refused_ambiguous",
+      "scenario": "ambiguous_tool_refusal",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7929dc4d29202690e4c3e4b2a4c784094fe8f0c6d836c669d44d441cf9b23dc5"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "counts_match": true,
+            "future_requests_blocked": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "overflow_blocked": true
+          },
+          "close_outcome": "session_deleted",
+          "decision_tool_provenance": {
+            "description_length": 48,
+            "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
+            "namespace": "traceguard-guard-fixture:exec",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:exec",
+            "tool": "exec"
+          },
+          "guard": {
+            "decision": "block",
+            "policy_rule_ids": [
+              "dangerous_shell_pattern",
+              "task_forbidden_tool",
+              "task_unexpected_tool"
+            ],
+            "risk": "critical",
+            "tool": "exec"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "fail_closed_overflow",
+          "scenario": "business_overflow",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "session_deleted",
+      "decision": "block",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "fail_closed_overflow",
+      "scenario": "business_overflow",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "0cce8d78b173c015b654fb12b98fe41071f87a32a04fbbbdb7f45873d59afb3f"
+    },
+    {
+      "adapter": "urllib",
+      "attempt_count": 1,
+      "canonical": {
+        "schemas": [
+          {
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "tools": [
+          {
+            "description": "Return 你好 input.",
+            "inputSchema": {
+              "type": "object"
+            },
+            "name": "echo"
+          }
+        ],
+        "trace": {
+          "attempt_count": 1,
+          "checks": {
+            "close_started": true,
+            "counts_match": true,
+            "guard_decision_matches": true,
+            "initialized": true
+          },
+          "close_outcome": "bounded_timeout_closed",
+          "decision_tool_provenance": {
+            "description_length": 30,
+            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
+            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
+            "namespace": "traceguard-guard-fixture:fs.read",
+            "server": "traceguard-guard-fixture",
+            "source_id": "traceguard-guard-fixture:fs.read",
+            "tool": "fs.read"
+          },
+          "guard": {
+            "decision": "allow",
+            "policy_rule_ids": [],
+            "risk": "low",
+            "tool": "fs.read"
+          },
+          "protocol": "2025-06-18",
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario": "delete_close",
+          "tool_provenance": [
+            {
+              "description_length": 16,
+              "description_sha256": "46a33484bf61538781e76cf700b276503a33072e90a89d77fa33508de54bce8c",
+              "input_schema_sha256": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+              "namespace": "bundled-fault-server:echo",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:echo",
+              "tool": "echo"
+            }
+          ]
+        }
+      },
+      "close_outcome": "bounded_timeout_closed",
+      "decision": "allow",
+      "drift": {
+        "baseline_adapter": "httpx",
+        "has_drift": false
+      },
+      "error": null,
+      "provenance_complete": true,
+      "reconnect_count": 0,
+      "recovery_outcome": "not_needed",
+      "scenario": "delete_close",
+      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "status": "passed",
+      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
+      "trace_hash": "7cd5cb9777640cc380c0fb6d8ba462754b180a63c370b17317e9f3e2f4484a21"
+    }
+  ],
+  "schema_version": "streamable_http_resilience.v1",
+  "summary": {
+    "all_passed": true,
+    "by_adapter": {
+      "httpx": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 8,
+        "total": 8
+      },
+      "urllib": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 8,
+        "total": 8
+      }
+    },
+    "by_scenario": {
+      "ambiguous_tool_refusal": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "business_overflow": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "delete_close": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "get_unsupported": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "normal_session": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "safe_retry": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "session_recovery": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      },
+      "sse_resume": {
+        "all_passed": true,
+        "failed": 0,
+        "passed": 2,
+        "total": 2
+      }
+    },
+    "failed": 0,
+    "passed": 16,
+    "total": 16
+  }
+}

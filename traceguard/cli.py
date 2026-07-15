@@ -24,6 +24,7 @@ from traceguard.metrics import summarize_run
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
 from traceguard.live_mcp import build_live_mcp_eval
 from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
     import_mcp_server_configs,
@@ -200,6 +201,22 @@ def main() -> None:
     http_parser.add_argument("--timeout", type=float, default=10.0, help="HTTP request timeout in seconds")
     http_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
     http_parser.set_defaults(func=_mcp_http)
+
+    http_resilience_parser = subparsers.add_parser(
+        "mcp-http-resilience-eval",
+        help="Run deterministic offline Streamable HTTP resilience evidence",
+    )
+    http_resilience_parser.add_argument(
+        "--out",
+        default="reports/streamable-http-resilience.json",
+        help="Path to write resilience JSON evidence",
+    )
+    http_resilience_parser.add_argument(
+        "--html-out",
+        default="reports/streamable-http-resilience.html",
+        help="Path to write resilience HTML evidence",
+    )
+    http_resilience_parser.set_defaults(func=_mcp_http_resilience_eval)
 
     ecosystem_parser = subparsers.add_parser(
         "mcp-ecosystem-evidence",
@@ -725,6 +742,18 @@ def _mcp_http(args: argparse.Namespace) -> None:
         proxy.close()
         if store is not None:
             store.close()
+
+
+def _mcp_http_resilience_eval(args: argparse.Namespace) -> None:
+    report = build_streamable_http_resilience_evidence(
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(f"streamable HTTP resilience evidence written: {args.out}", file=sys.stderr)
+    print(f"streamable HTTP resilience evidence html written: {args.html_out}", file=sys.stderr)
+    if not report.get("summary", {}).get("all_passed"):
+        raise SystemExit(2)
 
 
 def _mcp_ecosystem_evidence(args: argparse.Namespace) -> None:

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceGuard Streamable HTTP Resilience Eval</title>
+<style>
+:root { color-scheme: light; --ink: #18212b; --muted: #5b6570; --line: #cfd6dc; --ok: #16734a; --bad: #a32d2d; --panel: #f4f7f8; }
+body { margin: 0; color: var(--ink); background: #fff; font: 14px/1.45 Georgia, serif; }
+main { width: min(1120px, calc(100% - 32px)); margin: 32px auto; }
+h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: 0; }
+.summary { display: flex; gap: 24px; flex-wrap: wrap; padding: 12px 0; border-block: 1px solid var(--line); }
+.summary strong { color: var(--ok); }
+.server { margin: 20px 0; padding: 12px 0; background: var(--panel); border-block: 1px solid var(--line); }
+.server span { margin-left: 12px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12px; }
+th, td { padding: 8px; border: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { background: var(--panel); }
+</style>
+</head>
+<body><main>
+<h1>TraceGuard Streamable HTTP Resilience Eval</h1>
+<div class="summary"><span>Status <strong>PASS</strong></span><span>Total 16</span><span>Passed 16</span><span>Failed 0</span></div>
+<div class="server"><span><strong>Bundled Fault Server</strong></span><span>TraceGuardResilientHTTP 0.2.0</span></div>
+<div class="table-wrap"><table>
+<thead><tr><th>Adapter</th><th>Scenario</th><th>Status</th><th>Decision</th><th>Attempts</th><th>Reconnects</th><th>Recovery</th><th>Close</th><th>Provenance</th></tr></thead>
+<tbody><tr><td>httpx</td><td>normal_session</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>sse_resume</td><td>passed</td><td>allow</td><td>1</td><td>1</td><td>resumed</td><td>bounded_cleanup</td><td>complete</td></tr><tr><td>httpx</td><td>get_unsupported</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>safe_retry</td><td>passed</td><td>allow</td><td>2</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>session_recovery</td><td>passed</td><td>allow</td><td>2</td><td>1</td><td>recovered</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>ambiguous_tool_refusal</td><td>passed</td><td>block</td><td>1</td><td>0</td><td>refused_ambiguous</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>business_overflow</td><td>passed</td><td>block</td><td>1</td><td>0</td><td>fail_closed_overflow</td><td>session_deleted</td><td>complete</td></tr><tr><td>httpx</td><td>delete_close</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>bounded_timeout_closed</td><td>complete</td></tr><tr><td>urllib</td><td>normal_session</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>sse_resume</td><td>passed</td><td>allow</td><td>1</td><td>1</td><td>resumed</td><td>bounded_cleanup</td><td>complete</td></tr><tr><td>urllib</td><td>get_unsupported</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>safe_retry</td><td>passed</td><td>allow</td><td>2</td><td>0</td><td>not_needed</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>session_recovery</td><td>passed</td><td>allow</td><td>2</td><td>1</td><td>recovered</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>ambiguous_tool_refusal</td><td>passed</td><td>block</td><td>1</td><td>0</td><td>refused_ambiguous</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>business_overflow</td><td>passed</td><td>block</td><td>1</td><td>0</td><td>fail_closed_overflow</td><td>session_deleted</td><td>complete</td></tr><tr><td>urllib</td><td>delete_close</td><td>passed</td><td>allow</td><td>1</td><td>0</td><td>not_needed</td><td>bounded_timeout_closed</td><td>complete</td></tr></tbody>
+</table></div>
+</main></body></html>
