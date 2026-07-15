@@ -46,6 +46,7 @@ class _Handler(BaseHTTPRequestHandler):
                 {
                     "method": self.command,
                     "path": self.path,
+                    "client_port": self.client_address[1],
                     "headers": {name.lower(): value for name, value in self.headers.items()},
                     "body": body,
                 }
@@ -693,6 +694,132 @@ class HttpxAdapterContractTests(AdapterContractMixin, unittest.TestCase):
             self.assertNotIn("private-build", serialized)
         with self.server.record_lock:
             self.assertEqual(len(self.server.records), initial_count)
+
+    def test_closing_consumed_exchange_preserves_reused_blocking_connection(self) -> None:
+        consumed = self._open("GET", "/stream")
+        blocking = None
+        reader = None
+        self.assertEqual(b"".join(consumed.iter_bytes()), _STREAM_BODY)
+        self.assertTrue(consumed._response.is_closed)
+        try:
+            blocking = self._open("GET", "/blocking")
+            self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
+            with self.server.record_lock:
+                records = list(self.server.records)
+            self.assertEqual(records[-2]["client_port"], records[-1]["client_port"])
+
+            read_entered = threading.Event()
+            original_iter_bytes = blocking._response.iter_bytes
+
+            def observed_iter_bytes(*args, **kwargs):
+                read_entered.set()
+                yield from original_iter_bytes(*args, **kwargs)
+
+            blocking._response.iter_bytes = observed_iter_bytes
+            reader_result: list[object] = []
+
+            def read_body() -> None:
+                try:
+                    reader_result.append(b"".join(blocking.iter_bytes()))
+                except BaseException as exc:
+                    reader_result.append(exc)
+
+            reader = threading.Thread(target=read_body)
+            reader.start()
+            self.assertTrue(read_entered.wait(timeout=1))
+
+            consumed.close()
+            reader.join(timeout=0.2)
+            self.assertTrue(reader.is_alive(), "closing A interrupted reused connection B")
+
+            self.server.blocking_release.set()
+            reader.join(timeout=1)
+            self.assertFalse(reader.is_alive())
+            self.assertEqual(reader_result, [b"x" * 32])
+        finally:
+            self.server.blocking_release.set()
+            consumed.close()
+            if blocking is not None:
+                blocking.close()
+            if reader is not None:
+                reader.join(timeout=1)
+                self.assertFalse(reader.is_alive())
+
+    def test_natural_eof_close_race_preserves_connection_for_next_request(self) -> None:
+        for attempt in range(10):
+            with self.subTest(attempt=attempt):
+                with self.server.record_lock:
+                    self.server.records.clear()
+                self.server.blocking_headers_sent.clear()
+                self.server.blocking_release.clear()
+                self.server.blocking_finished.clear()
+                finishing = threading.Event()
+                allow_eof = threading.Event()
+                consumed = self._open("GET", "/status-503")
+                blocking = None
+                original_iter_bytes = consumed._response.iter_bytes
+
+                def paused_before_eof(*args, **kwargs):
+                    iterator = iter(original_iter_bytes(*args, **kwargs))
+                    try:
+                        yield next(iterator)
+                    except StopIteration:
+                        return
+                    finishing.set()
+                    allow_eof.wait(timeout=1)
+                    yield from iterator
+
+                consumed._response.iter_bytes = paused_before_eof
+                reader_result: list[object] = []
+                blocking_result: list[object] = []
+
+                def finish_read() -> None:
+                    try:
+                        reader_result.append(b"".join(consumed.iter_bytes()))
+                    except BaseException as exc:
+                        reader_result.append(exc)
+
+                def read_blocking() -> None:
+                    try:
+                        blocking_result.append(b"".join(blocking.iter_bytes()))
+                    except BaseException as exc:
+                        blocking_result.append(exc)
+
+                reader = threading.Thread(target=finish_read)
+                blocking_reader = threading.Thread(target=read_blocking)
+                try:
+                    reader.start()
+                    self.assertTrue(finishing.wait(timeout=1))
+                    self.assertTrue(consumed._response.is_closed)
+                    blocking = self._open("GET", "/blocking")
+                    self.assertTrue(self.server.blocking_headers_sent.wait(timeout=1))
+                    with self.server.record_lock:
+                        records = list(self.server.records)
+                    self.assertEqual(records[0]["client_port"], records[1]["client_port"])
+                    blocking_reader.start()
+                    consumed.close()
+                    blocking_reader.join(timeout=0.05)
+                    self.assertTrue(
+                        blocking_reader.is_alive(),
+                        "closing A interrupted B during the natural-EOF race",
+                    )
+                    allow_eof.set()
+                    self.server.blocking_release.set()
+                    for thread in (reader, blocking_reader):
+                        thread.join(timeout=1)
+                        self.assertFalse(thread.is_alive())
+                    self.assertEqual(reader_result, [b"unavailable"])
+                    self.assertEqual(blocking_result, [b"x" * 32])
+                finally:
+                    allow_eof.set()
+                    self.server.blocking_release.set()
+                    consumed.close()
+                    if blocking is not None:
+                        blocking.close()
+                    for thread in (reader, blocking_reader):
+                        if thread.ident is not None:
+                            thread.join(timeout=1)
+                            self.assertFalse(thread.is_alive())
 
 
 class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):

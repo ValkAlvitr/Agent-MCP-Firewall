@@ -16,6 +16,7 @@ from traceguard.mcp_http_types import AdapterRequestError, DeliveryState
 
 
 _CHUNK_BYTES = 65_536
+_READER_FINISH_GRACE_SECONDS = 0.02
 _SAFE_RESPONSE_HEADERS = frozenset(
     {"content-type", "mcp-session-id", "retry-after", "server"}
 )
@@ -84,6 +85,7 @@ class HttpxTransportAdapter:
             ),
         )
         self._lock = threading.Lock()
+        self._network_lock = threading.Lock()
         self._closed = False
         self._exchanges: set[_HttpxExchange] = set()
 
@@ -113,7 +115,8 @@ class HttpxTransportAdapter:
         except Exception as exc:
             _raise_not_sent(safe_method, safe_endpoint, type(exc))
         try:
-            response = self._client.send(request, stream=True)
+            with self._network_lock:
+                response = self._client.send(request, stream=True)
         except Exception as exc:
             _raise_unknown(safe_method, safe_endpoint, type(exc))
         try:
@@ -122,6 +125,7 @@ class HttpxTransportAdapter:
                 safe_method,
                 safe_endpoint,
                 self._forget_exchange,
+                self._network_lock,
             )
         except Exception as exc:
             _discard_httpx_response(response)
@@ -146,7 +150,8 @@ class HttpxTransportAdapter:
             self._exchanges.clear()
         for exchange in exchanges:
             exchange.close()
-        self._client.close()
+        with self._network_lock:
+            self._client.close()
 
     def _forget_exchange(self, exchange: _HttpxExchange) -> None:
         with self._lock:
@@ -240,16 +245,26 @@ class UrllibTransportAdapter:
 class _HttpxExchange:
     delivery_state = DeliveryState.SENT
 
-    def __init__(self, response, method: str, endpoint: str, on_close) -> None:
+    def __init__(
+        self,
+        response,
+        method: str,
+        endpoint: str,
+        on_close,
+        network_lock,
+    ) -> None:
         self.status = response.status_code
         self.headers = _validated_response_headers(response.headers.multi_items())
         self._response = response
         self._method = method
         self._endpoint = endpoint
         self._on_close = on_close
+        self._network_lock = network_lock
         self._lock = threading.Lock()
         self._closed = False
         self._iterator_started = False
+        self._reader_active = False
+        self._reader_finished = threading.Event()
 
     def iter_bytes(self) -> Iterator[bytes]:
         with self._lock:
@@ -261,6 +276,11 @@ class _HttpxExchange:
         return self._iterate_bytes()
 
     def _iterate_bytes(self) -> Iterator[bytes]:
+        with self._lock:
+            if self._closed:
+                return
+            self._reader_active = True
+            self._reader_finished.clear()
         try:
             for chunk in self._response.iter_bytes(chunk_size=_CHUNK_BYTES):
                 with self._lock:
@@ -273,13 +293,35 @@ class _HttpxExchange:
                 if self._closed:
                     return
             _raise_unknown(self._method, self._endpoint, type(exc))
+        finally:
+            with self._lock:
+                self._reader_active = False
+                self._reader_finished.set()
 
     def close(self) -> None:
         with self._lock:
             if self._closed:
                 return
             self._closed = True
-        _discard_httpx_response(self._response)
+            reader_active = self._reader_active
+        if reader_active:
+            with self._network_lock:
+                response_closed = _httpx_response_is_closed(self._response)
+                if not response_closed:
+                    reader_finished = self._reader_finished.wait(
+                        timeout=_READER_FINISH_GRACE_SECONDS
+                    )
+                    with self._lock:
+                        reader_active = self._reader_active
+                    response_closed = _httpx_response_is_closed(self._response)
+                else:
+                    reader_finished = False
+                if not reader_finished and reader_active and not response_closed:
+                    _discard_httpx_response(self._response)
+                else:
+                    _close_httpx_response(self._response)
+        else:
+            _close_httpx_response(self._response)
         self._on_close(self)
 
 
@@ -492,10 +534,21 @@ def _discard_httpx_response(response) -> None:
     except Exception:
         stream = None
     _shutdown_socket(_network_stream_socket(stream))
+    _close_httpx_response(response)
+
+
+def _close_httpx_response(response) -> None:
     try:
         response.close()
     except Exception:
         return
+
+
+def _httpx_response_is_closed(response) -> bool:
+    try:
+        return response.is_closed is True
+    except Exception:
+        return False
 
 
 def _discard_urllib_response(response) -> None:
