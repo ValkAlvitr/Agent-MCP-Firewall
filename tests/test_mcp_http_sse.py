@@ -118,6 +118,16 @@ class IncrementalSSEParserTests(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertFalse(is_keepalive(event))
 
+    def test_keepalive_classification_decodes_escaped_type_key(self) -> None:
+        self._assert_keepalive_is_filtered('{"t\\u0079pe":"keepalive"}')
+
+    def test_keepalive_classification_decodes_escaped_type_value(self) -> None:
+        self._assert_keepalive_is_filtered('{"type":"keep\\u0061live"}')
+
+    def test_keepalive_classification_allows_large_json_whitespace(self) -> None:
+        payload = " " * 300 + '{"type":"keepalive"}' + " " * 300
+        self._assert_keepalive_is_filtered(payload)
+
     def test_id_nul_and_retry_validation_and_clamping(self) -> None:
         parser = IncrementalSSEParser(min_retry_ms=10, max_retry_ms=100)
         events = parser.feed(
@@ -357,6 +367,16 @@ class IncrementalSSEParserTests(unittest.TestCase):
     def _parse(stream: bytes) -> list[SSEEvent]:
         parser = IncrementalSSEParser()
         return parser.feed(stream) + parser.finalize()
+
+    def _assert_keepalive_is_filtered(self, keepalive_payload: str) -> None:
+        business_payload = '{"jsonrpc":"2.0","id":"business","result":{}}'
+        self.assertTrue(is_keepalive(SSEEvent(data=keepalive_payload)))
+        self.assertEqual(
+            _sse_json_payloads(
+                f"data: {keepalive_payload}\n\ndata: {business_payload}\n\n"
+            ),
+            [business_payload],
+        )
 
 
 if __name__ == "__main__":

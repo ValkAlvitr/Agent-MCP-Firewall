@@ -16,7 +16,6 @@ _MAX_JSON_BYTES = 1_048_576
 _MAX_JSON_DEPTH = 128
 _MAX_JSON_INTEGER_DIGITS = 256
 _MAX_JSON_FLOAT_CHARS = 128
-_MAX_KEEPALIVE_JSON_CHARS = 256
 
 
 @dataclass(frozen=True)
@@ -226,12 +225,11 @@ def is_keepalive(event: SSEEvent) -> bool:
         return False
     if event.data == "":
         return True
-    if len(event.data) > _MAX_KEEPALIVE_JSON_CHARS or '"type"' not in event.data:
-        return False
-    known_values = '"keepalive"' in event.data or (
-        event.event in {"ping", "keepalive"} and '"ping"' in event.data
+    first_non_whitespace = next(
+        (character for character in event.data if not character.isspace()),
+        None,
     )
-    if not known_values:
+    if first_non_whitespace != "{":
         return False
     try:
         payload = _bounded_json_loads(event.data)
