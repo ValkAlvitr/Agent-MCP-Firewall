@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from email.utils import parsedate_to_datetime
 import ipaddress
 import json
 import math
@@ -16,10 +17,16 @@ from traceguard.mcp_http_sse import (
     json_rpc_from_event,
 )
 from traceguard.mcp_http_types import (
+    AdapterRequestError,
+    AmbiguousToolCallError,
     BackendClosedError,
+    DeliveryState,
     MCPHTTPError,
     MCPHTTPProtocolError,
+    RetryBudgetExceeded,
+    SessionExpiredError,
     SessionLifecycle,
+    is_replay_safe,
 )
 from traceguard.mcp_stdio import BackendTransport, MCPStdioProxy
 from traceguard.mcp_proxy import MCPGuardProxy
@@ -28,6 +35,13 @@ from traceguard.mcp_proxy import MCPGuardProxy
 DEFAULT_MCP_PROTOCOL_VERSION = "2025-06-18"
 _PROTOCOL_RESPONSE_HEADERS = frozenset({"content-type", "mcp-session-id", "retry-after", "server"})
 _MAX_SAFE_JSON_INTEGER = 2**53 - 1
+_RETRYABLE_HTTP_STATUSES = frozenset({408, 425, 429, 502, 503, 504})
+_MAX_RETRY_DELAY_SECONDS = 30.0
+
+
+class _ListenerSessionExpired(Exception):
+    def __init__(self, status: int) -> None:
+        self.status = status
 
 
 class StreamableHTTPBackend(BackendTransport):
@@ -92,6 +106,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._request_lock = threading.Lock()
         self._state_lock = threading.RLock()
         self._condition = threading.Condition(self._state_lock)
+        self._closing_event = threading.Event()
         self._state = SessionLifecycle.NEW
         self._session_id: str | None = None
         self._session_peer_address: tuple[str, int] | None = None
@@ -107,6 +122,10 @@ class StreamableHTTPBackend(BackendTransport):
         self._pending_ids: set[tuple[str, object]] = set()
         self._initialize_template: dict[str, Any] | None = None
         self._initialized_notification_sent = False
+        self._recovery_needed_status: int | None = None
+        self._sse_retry_seconds: float | None = None
+        self._last_event_id: str | None = None
+        self._last_dispatched_event_id: str | None = None
         self._delete_started = False
         self._close_errors: set[str] = set()
         self._close_statuses: dict[str, int] = {}
@@ -175,6 +194,13 @@ class StreamableHTTPBackend(BackendTransport):
         safe_request, body, method, request_id, has_id = _prepare_json_rpc_request(request)
         deadline = self._monotonic() + self.timeout
         with self._request_lock:
+            recovered = False
+            with self._state_lock:
+                self._raise_if_unavailable(method, request_id)
+                recovery_needed = self._recovery_needed_status is not None
+            if recovery_needed:
+                self._recover_session(deadline, method, request_id)
+                recovered = True
             with self._state_lock:
                 self._raise_if_unavailable(method, request_id)
                 session_id = self._session_id
@@ -182,33 +208,88 @@ class StreamableHTTPBackend(BackendTransport):
                 if request_key is not None and session_id is not None:
                     self._pending_ids.add(request_key)
             try:
-                headers = self._post_headers(session_id)
-                exchange = self._adapter.open(
-                    "POST",
-                    self.endpoint,
-                    headers=headers,
-                    body=body,
-                    timeout=self._remaining(deadline, method, request_id),
-                )
-                try:
-                    response_headers = _safe_headers(exchange.headers)
-                    response_peer_address = getattr(exchange, "peer_address", None)
-                    with self._state_lock:
-                        self._last_response_headers = response_headers
-                    raw = _read_exchange(exchange, self.max_event_bytes)
-                    status = int(exchange.status)
-                finally:
-                    exchange.close()
+                attempts = 0
+                while True:
+                    attempts += 1
+                    try:
+                        status, response_headers, response_peer_address, raw = self._post_once(
+                            body, session_id, deadline, method, request_id
+                        )
+                    except AdapterRequestError as exc:
+                        if method == "tools/call" and exc.delivery_state in {
+                            DeliveryState.SENT,
+                            DeliveryState.UNKNOWN,
+                        }:
+                            raise AmbiguousToolCallError(
+                                method=method,
+                                request_id=request_id,
+                                endpoint=self.endpoint,
+                                attempts=attempts,
+                                delivery_state=exc.delivery_state,
+                                cause=type(exc),
+                            ) from None
+                        retryable = exc.delivery_state is DeliveryState.NOT_SENT or (
+                            exc.delivery_state in {DeliveryState.SENT, DeliveryState.UNKNOWN}
+                            and is_replay_safe(safe_request)
+                        )
+                        if not retryable:
+                            raise
+                        self._retry_or_raise(
+                            deadline,
+                            attempts,
+                            method,
+                            request_id,
+                            delivery_state=exc.delivery_state,
+                            cause=type(exc),
+                        )
+                        continue
 
-                if status < 200 or status >= 300:
-                    raise MCPHTTPError(
-                        method=method,
-                        request_id=request_id,
-                        endpoint=self.endpoint,
-                        status=status,
-                        response_body=raw,
-                        response_headers=response_headers,
-                    )
+                    if status < 200 or status >= 300:
+                        if status in {404, 410} and session_id is not None:
+                            if method == "initialize" or recovered:
+                                error = SessionExpiredError(
+                                    method=method,
+                                    request_id=request_id,
+                                    endpoint=self.endpoint,
+                                    status=status,
+                                    attempts=attempts,
+                                )
+                                self._set_recovery_terminal(error)
+                                raise error
+                            self._recover_session(deadline, method, request_id)
+                            session_id = self.session_id
+                            recovered = True
+                            continue
+                        if status in _RETRYABLE_HTTP_STATUSES:
+                            if method == "tools/call":
+                                raise AmbiguousToolCallError(
+                                    method=method,
+                                    request_id=request_id,
+                                    endpoint=self.endpoint,
+                                    status=status,
+                                    attempts=attempts,
+                                    delivery_state=DeliveryState.SENT,
+                                )
+                            if is_replay_safe(safe_request):
+                                self._retry_or_raise(
+                                    deadline,
+                                    attempts,
+                                    method,
+                                    request_id,
+                                    status=status,
+                                    response_headers=response_headers,
+                                    retry_after=response_headers.get("retry-after"),
+                                )
+                                continue
+                        raise MCPHTTPError(
+                            method=method,
+                            request_id=request_id,
+                            endpoint=self.endpoint,
+                            status=status,
+                            response_body=raw,
+                            response_headers=response_headers,
+                        )
+                    break
                 content_type = response_headers.get("content-type", "")
                 if raw and _media_type(content_type) not in {
                     "application/json",
@@ -271,12 +352,365 @@ class StreamableHTTPBackend(BackendTransport):
                     return response
                 if not has_id:
                     return None
-                return self._wait_for_response(request_key, deadline, method, request_id)
+                try:
+                    return self._wait_for_response(request_key, deadline, method, request_id)
+                except _ListenerSessionExpired as expiry:
+                    if method == "tools/call":
+                        raise AmbiguousToolCallError(
+                            method=method,
+                            request_id=request_id,
+                            endpoint=self.endpoint,
+                            status=expiry.status,
+                            attempts=attempts,
+                            delivery_state=DeliveryState.SENT,
+                        ) from None
+                    if recovered or not is_replay_safe(safe_request):
+                        error = SessionExpiredError(
+                            method=method,
+                            request_id=request_id,
+                            endpoint=self.endpoint,
+                            status=expiry.status,
+                            attempts=attempts,
+                        )
+                        self._set_recovery_terminal(error)
+                        raise error
+                    self._recover_session(deadline, method, request_id)
+                    return self._replay_after_listener_recovery(
+                        body,
+                        deadline,
+                        method,
+                        request_id,
+                        request_key,
+                        attempts + 1,
+                    )
             finally:
                 if request_key is not None:
                     with self._state_lock:
                         self._pending_ids.discard(request_key)
                         self._mailbox.pop(request_key, None)
+
+    def _post_once(
+        self,
+        body: bytes,
+        session_id: str | None,
+        deadline: float,
+        method: str,
+        request_id: Any,
+    ) -> tuple[int, dict[str, str], tuple[str, int] | None, bytes]:
+        exchange = self._adapter.open(
+            "POST",
+            self.endpoint,
+            headers=self._post_headers(session_id),
+            body=body,
+            timeout=self._remaining(deadline, method, request_id),
+        )
+        try:
+            response_headers = _safe_headers(exchange.headers)
+            with self._state_lock:
+                self._last_response_headers = response_headers
+            return (
+                int(exchange.status),
+                response_headers,
+                getattr(exchange, "peer_address", None),
+                _read_exchange(exchange, self.max_event_bytes),
+            )
+        finally:
+            exchange.close()
+
+    def _replay_after_listener_recovery(
+        self,
+        body: bytes,
+        deadline: float,
+        method: str,
+        request_id: Any,
+        request_key: tuple[str, object],
+        attempts: int,
+    ) -> dict[str, Any]:
+        session_id = self.session_id
+        while True:
+            try:
+                status, headers, peer_address, raw = self._post_once(
+                    body, session_id, deadline, method, request_id
+                )
+            except AdapterRequestError as exc:
+                if exc.delivery_state not in {
+                    DeliveryState.NOT_SENT,
+                    DeliveryState.SENT,
+                    DeliveryState.UNKNOWN,
+                }:
+                    raise
+                self._retry_or_raise(
+                    deadline,
+                    attempts,
+                    method,
+                    request_id,
+                    delivery_state=exc.delivery_state,
+                    cause=type(exc),
+                )
+                attempts += 1
+                continue
+            if status in {404, 410}:
+                error = SessionExpiredError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    status=status,
+                    attempts=attempts,
+                )
+                self._set_recovery_terminal(error)
+                raise error
+            if status in _RETRYABLE_HTTP_STATUSES:
+                self._retry_or_raise(
+                    deadline,
+                    attempts,
+                    method,
+                    request_id,
+                    status=status,
+                    response_headers=headers,
+                    retry_after=headers.get("retry-after"),
+                )
+                attempts += 1
+                continue
+            if status < 200 or status >= 300:
+                raise MCPHTTPError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    status=status,
+                    response_body=raw,
+                    response_headers=headers,
+                )
+            content_type = headers.get("content-type", "")
+            if raw and _media_type(content_type) not in {
+                "application/json",
+                "text/event-stream",
+            }:
+                raise MCPHTTPProtocolError(
+                    method=method, request_id=request_id, endpoint=self.endpoint
+                )
+            response = (
+                None
+                if not raw
+                else _parse_http_mcp_payload(
+                    raw, content_type, max_event_bytes=self.max_event_bytes
+                )
+            )
+            if response is not None:
+                _validate_response_object(response)
+                if _request_id_key(response.get("id")) != request_key:
+                    raise MCPHTTPProtocolError(method=method, request_id=request_id)
+            new_session = headers.get("mcp-session-id")
+            if new_session and new_session != session_id:
+                self._replace_session(
+                    new_session,
+                    peer_address=peer_address,
+                    method=method,
+                    request_id=request_id,
+                )
+            if response is not None:
+                return response
+            try:
+                return self._wait_for_response(request_key, deadline, method, request_id)
+            except _ListenerSessionExpired as expiry:
+                error = SessionExpiredError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    status=expiry.status,
+                    attempts=attempts,
+                )
+                self._set_recovery_terminal(error)
+                raise error
+
+    def _retry_or_raise(
+        self,
+        deadline: float,
+        attempts: int,
+        method: str,
+        request_id: Any,
+        *,
+        status: int | None = None,
+        delivery_state: DeliveryState | None = None,
+        cause: type[BaseException] | None = None,
+        response_headers: Mapping[str, str] | None = None,
+        retry_after: str | None = None,
+    ) -> None:
+        error = RetryBudgetExceeded(
+            method=method,
+            request_id=request_id,
+            endpoint=self.endpoint,
+            status=status,
+            attempts=attempts,
+            delivery_state=delivery_state,
+            cause=cause,
+            response_headers=response_headers,
+        )
+        if attempts > self.max_retries:
+            raise error
+        delay = self._retry_delay(attempts, retry_after)
+        remaining = deadline - self._monotonic()
+        if remaining <= 0 or delay >= remaining:
+            raise error
+        if delay:
+            if self._sleeper is time.sleep:
+                self._closing_event.wait(delay)
+            else:
+                self._sleeper(delay)
+        with self._state_lock:
+            self._raise_if_closed(method, request_id)
+        if self._monotonic() >= deadline:
+            raise error
+
+    def _retry_delay(self, attempts: int, retry_after: str | None = None) -> float:
+        delay = _parse_retry_after(retry_after, self._wall_clock())
+        if delay is None:
+            delay = self._sse_retry_seconds
+        if delay is None:
+            delay = self.retry_backoff_seconds * (2 ** max(0, attempts - 1))
+        delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, delay))
+        if self._jitter is not None:
+            try:
+                jittered = self._jitter(delay)
+            except TypeError:
+                jittered = self._jitter(delay, attempts)
+            if type(jittered) in {int, float} and math.isfinite(float(jittered)):
+                delay = min(_MAX_RETRY_DELAY_SECONDS, max(0.0, float(jittered)))
+        return delay
+
+    def _recover_session(self, deadline: float, method: str, request_id: Any) -> None:
+        with self._condition:
+            self._raise_if_closed(method, request_id)
+            template = self._initialize_template
+            restore_initialized = self._initialized_notification_sent
+            if template is None:
+                error = SessionExpiredError(
+                    method=method, request_id=request_id, endpoint=self.endpoint
+                )
+                self._set_recovery_terminal(error)
+                raise error
+            old_stop = self._listener_stop
+            old_exchange = self._listener_exchange
+            old_thread = self._listener_thread
+            self._state = SessionLifecycle.RECOVERING
+            self._listener_generation += 1
+            if old_stop is not None:
+                old_stop.set()
+            self._session_id = None
+            self._session_peer_address = None
+            self._listener_stop = None
+            self._listener_exchange = None
+            self._listener_thread = None
+            self._listener_status = "recovering"
+            self._terminal_error = None
+            self._recovery_needed_status = None
+            if old_thread is not None or old_exchange is not None or old_stop is not None:
+                self._retired_listeners.append((old_thread, old_exchange, old_stop))
+            self._condition.notify_all()
+        try:
+            init_body = json.dumps(
+                template, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            ).encode("utf-8")
+            init_id = template.get("id")
+            status, headers, peer_address, raw = self._post_once(
+                init_body, None, deadline, "initialize", init_id
+            )
+            if status < 200 or status >= 300:
+                raise SessionExpiredError(
+                    method=method,
+                    request_id=request_id,
+                    endpoint=self.endpoint,
+                    status=status,
+                )
+            content_type = headers.get("content-type", "")
+            response = _parse_http_mcp_payload(
+                raw, content_type, max_event_bytes=self.max_event_bytes
+            )
+            if response is None:
+                raise MCPHTTPProtocolError(method="initialize")
+            _validate_response_object(response)
+            if _request_id_key(response.get("id")) != _request_id_key(init_id):
+                raise MCPHTTPProtocolError(method="initialize", request_id=init_id)
+            new_session = headers.get("mcp-session-id")
+            if "result" not in response or not new_session:
+                raise MCPHTTPProtocolError(method="initialize", request_id=init_id)
+            self._replace_session(
+                new_session,
+                initialize_template=template,
+                peer_address=peer_address,
+                method=method,
+                request_id=request_id,
+            )
+            self._wait_listener_ready(deadline, method, request_id)
+            if restore_initialized:
+                notification = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
+                notify_status, _headers, _peer, _raw = self._post_once(
+                    notification,
+                    new_session,
+                    deadline,
+                    "notifications/initialized",
+                    None,
+                )
+                if notify_status < 200 or notify_status >= 300:
+                    raise SessionExpiredError(
+                        method=method,
+                        request_id=request_id,
+                        endpoint=self.endpoint,
+                        status=notify_status,
+                    )
+                with self._state_lock:
+                    self._initialized_notification_sent = True
+        except BackendClosedError:
+            raise
+        except SessionExpiredError as error:
+            self._set_recovery_terminal(error)
+            raise
+        except Exception as exc:
+            with self._state_lock:
+                self._raise_if_closed(method, request_id)
+            error = SessionExpiredError(
+                method=method,
+                request_id=request_id,
+                endpoint=self.endpoint,
+                cause=type(exc),
+            )
+            self._set_recovery_terminal(error)
+            raise error from None
+
+    def _set_recovery_terminal(self, error: SessionExpiredError) -> None:
+        with self._condition:
+            if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
+                return
+            self._terminal_error = error
+            self._recovery_needed_status = None
+            self._listener_status = "terminal"
+            self._condition.notify_all()
+
+    def _mark_recovery_needed(
+        self,
+        generation: int,
+        stop: threading.Event,
+        status: int,
+    ) -> None:
+        with self._condition:
+            if not self._is_current_listener(generation, stop):
+                return
+            self._state = SessionLifecycle.RECOVERING
+            self._recovery_needed_status = status
+            self._terminal_error = None
+            self._listener_status = "recovery-needed"
+            stop.set()
+            self._condition.notify_all()
+
+    def _wait_listener_ready(self, deadline: float, method: str, request_id: Any) -> None:
+        with self._condition:
+            while self._listener_status in {"starting", "reconnecting"}:
+                self._raise_if_closed(method, request_id)
+                remaining = deadline - self._monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                self._condition.wait(remaining)
+            if self._terminal_error is not None:
+                raise self._terminal_error
 
     def close(self) -> None:
         with self._condition:
@@ -291,6 +725,7 @@ class StreamableHTTPBackend(BackendTransport):
                     self._condition.wait(remaining)
                 return
             self._state = SessionLifecycle.CLOSING
+            self._closing_event.set()
             self._listener_generation += 1
             listeners = [
                 (self._listener_thread, self._listener_exchange, self._listener_stop),
@@ -404,6 +839,10 @@ class StreamableHTTPBackend(BackendTransport):
             self._listener_generation += 1
             generation = self._listener_generation
             self._terminal_error = None
+            self._recovery_needed_status = None
+            self._last_event_id = None
+            self._last_dispatched_event_id = None
+            self._sse_retry_seconds = None
             if old_stop is not None:
                 old_stop.set()
             if old_thread is not None or old_exchange is not None or old_stop is not None:
@@ -472,76 +911,119 @@ class StreamableHTTPBackend(BackendTransport):
         peer_address: tuple[str, int],
         stop: threading.Event,
     ) -> None:
-        exchange: HTTPExchange | None = None
-        try:
-            exchange = self._open_control(
-                "GET",
-                headers={
+        attempts = 0
+        while not stop.is_set():
+            attempts += 1
+            exchange: HTTPExchange | None = None
+            retry_after: str | None = None
+            retry_error: MCPHTTPError | None = None
+            try:
+                headers = {
                     "Accept": "text/event-stream",
                     "MCP-Protocol-Version": self.protocol_version,
                     "Mcp-Session-Id": session_id,
-                },
-                body=None,
-                timeout=self.timeout,
-                cancel_event=stop,
-                absolute_deadline=time.monotonic() + self.timeout,
-                resolved_address=peer_address,
-            )
-            with self._state_lock:
-                if not self._is_current_listener(generation, stop):
-                    exchange.close()
-                    return
-                self._listener_exchange = exchange
-                self._listener_status = "listening"
-            if exchange.status in {405, 501}:
+                }
                 with self._state_lock:
-                    if self._is_current_listener(generation, stop):
-                        self._listener_status = "unsupported"
-                        self._condition.notify_all()
-                return
-            if exchange.status < 200 or exchange.status >= 300:
-                raise MCPHTTPError(
-                    method="GET", endpoint=self.endpoint, status=int(exchange.status)
+                    if self._last_event_id is not None:
+                        headers["Last-Event-ID"] = self._last_event_id
+                exchange = self._open_control(
+                    "GET",
+                    headers=headers,
+                    body=None,
+                    timeout=self.timeout,
+                    cancel_event=stop,
+                    absolute_deadline=time.monotonic() + self.timeout,
+                    resolved_address=peer_address,
                 )
-            if _media_type(exchange.headers.get("content-type", "")) != "text/event-stream":
-                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
-            parser = IncrementalSSEParser(max_event_bytes=self.max_event_bytes)
-            for chunk in exchange.iter_bytes():
-                if stop.is_set():
-                    return
-                for event in parser.feed(chunk):
-                    self._publish_event(generation, stop, event)
-            for event in parser.finalize():
-                self._publish_event(generation, stop, event)
-            if not stop.is_set():
-                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
-        except MCPHTTPError as exc:
-            self._set_terminal(generation, stop, exc)
-        except Exception as exc:
-            self._set_terminal(
-                generation,
-                stop,
-                MCPHTTPProtocolError(method="GET", endpoint=self.endpoint, cause=type(exc)),
-            )
-        finally:
-            if exchange is not None:
-                try:
-                    exchange.close()
-                except Exception as exc:
-                    if not stop.is_set():
-                        self._set_terminal(
-                            generation,
-                            stop,
-                            MCPHTTPProtocolError(
-                                method="GET", endpoint=self.endpoint, cause=type(exc)
-                            ),
-                        )
-            with self._state_lock:
-                if self._is_current_listener(generation, stop):
-                    self._listener_exchange = None
-                    if stop.is_set() and self._listener_status not in {"closed", "unsupported"}:
-                        self._listener_status = "stopped"
+                response_headers = _safe_headers(exchange.headers)
+                retry_after = response_headers.get("retry-after")
+                with self._state_lock:
+                    if not self._is_current_listener(generation, stop):
+                        exchange.close()
+                        return
+                    self._listener_exchange = exchange
+                    self._listener_status = "listening"
                     self._condition.notify_all()
+                status = int(exchange.status)
+                if status in {405, 501}:
+                    with self._condition:
+                        if self._is_current_listener(generation, stop):
+                            self._listener_status = "unsupported"
+                            self._condition.notify_all()
+                    return
+                if status in {404, 410}:
+                    self._mark_recovery_needed(generation, stop, status)
+                    return
+                if status < 200 or status >= 300:
+                    error = MCPHTTPError(method="GET", endpoint=self.endpoint, status=status)
+                    if status not in _RETRYABLE_HTTP_STATUSES:
+                        raise error
+                    retry_error = error
+                else:
+                    if _media_type(exchange.headers.get("content-type", "")) != "text/event-stream":
+                        raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+                    parser = IncrementalSSEParser(max_event_bytes=self.max_event_bytes)
+                    for chunk in exchange.iter_bytes():
+                        if stop.is_set():
+                            return
+                        for event in parser.feed(chunk):
+                            self._publish_event(generation, stop, event)
+                    for event in parser.finalize():
+                        self._publish_event(generation, stop, event)
+                    if not stop.is_set():
+                        retry_error = MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+            except AdapterRequestError as exc:
+                retry_error = exc
+            except MCPHTTPError as exc:
+                self._set_terminal(generation, stop, exc)
+                return
+            except Exception as exc:
+                retry_error = MCPHTTPProtocolError(
+                    method="GET", endpoint=self.endpoint, cause=type(exc)
+                )
+            finally:
+                if exchange is not None:
+                    try:
+                        exchange.close()
+                    except Exception as exc:
+                        if retry_error is None and not stop.is_set():
+                            retry_error = MCPHTTPProtocolError(
+                                method="GET", endpoint=self.endpoint, cause=type(exc)
+                            )
+                with self._condition:
+                    if self._is_current_listener(generation, stop):
+                        self._listener_exchange = None
+                        self._condition.notify_all()
+            if stop.is_set():
+                break
+            if attempts > self.max_retries:
+                self._set_terminal(
+                    generation,
+                    stop,
+                    RetryBudgetExceeded(
+                        method="GET",
+                        endpoint=self.endpoint,
+                        attempts=attempts,
+                        status=retry_error.status if retry_error is not None else None,
+                    ),
+                )
+                return
+            delay = self._retry_delay(attempts, retry_after)
+            with self._condition:
+                if self._is_current_listener(generation, stop):
+                    self._listener_status = "reconnecting"
+                    self._condition.notify_all()
+            if delay:
+                if self._sleeper is time.sleep:
+                    stop.wait(delay)
+                else:
+                    self._sleeper(delay)
+        with self._condition:
+            if self._is_current_listener(generation, stop):
+                self._listener_exchange = None
+                if self._listener_status not in {"closed", "unsupported"}:
+                    self._listener_status = "stopped"
+                self._condition.notify_all()
 
     def _publish_event(
         self,
@@ -549,6 +1031,15 @@ class StreamableHTTPBackend(BackendTransport):
         stop: threading.Event,
         event: SSEEvent,
     ) -> None:
+        with self._condition:
+            if not self._is_current_listener(generation, stop):
+                return
+            if event.retry_ms is not None:
+                self._sse_retry_seconds = min(
+                    _MAX_RETRY_DELAY_SECONDS, max(0.0, event.retry_ms / 1000.0)
+                )
+            if event.id is not None and event.id == self._last_dispatched_event_id:
+                return
         if is_keepalive(event):
             return
         payload = json_rpc_from_event(event)
@@ -564,6 +1055,9 @@ class StreamableHTTPBackend(BackendTransport):
             if len(self._mailbox) >= self.event_queue_capacity and key not in self._mailbox:
                 raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
             self._mailbox[key] = payload
+            if event.id is not None:
+                self._last_dispatched_event_id = event.id
+                self._last_event_id = event.id or None
             self._condition.notify_all()
 
     def _wait_for_response(
@@ -578,6 +1072,8 @@ class StreamableHTTPBackend(BackendTransport):
                 response = self._mailbox.pop(key, None)
                 if response is not None:
                     return response
+                if self._recovery_needed_status is not None:
+                    raise _ListenerSessionExpired(self._recovery_needed_status)
                 self._raise_if_unavailable(method, request_id)
                 remaining = deadline - self._monotonic()
                 if remaining <= 0:
@@ -913,12 +1409,23 @@ def _nonnegative_number(name: str, value: Any) -> float:
     return result
 
 
-def _sleep_before_retry(retry_after: str | None, fallback_seconds: float) -> None:
-    delay = fallback_seconds
-    if retry_after:
-        try:
-            delay = max(0.0, float(retry_after))
-        except ValueError:
-            delay = fallback_seconds
-    if delay:
-        time.sleep(delay)
+def _parse_retry_after(value: str | None, wall_now: float) -> float | None:
+    if type(value) is not str or not value.strip():
+        return None
+    stripped = value.strip()
+    try:
+        numeric = float(stripped)
+    except (ValueError, OverflowError):
+        numeric = None
+    if numeric is not None:
+        if not math.isfinite(numeric) or numeric < 0:
+            return None
+        return min(numeric, _MAX_RETRY_DELAY_SECONDS)
+    try:
+        parsed = parsedate_to_datetime(stripped)
+        timestamp = parsed.timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    if not math.isfinite(timestamp):
+        return None
+    return min(_MAX_RETRY_DELAY_SECONDS, max(0.0, timestamp - wall_now))

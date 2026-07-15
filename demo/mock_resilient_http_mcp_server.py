@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 from collections import deque
@@ -25,6 +26,11 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.events: deque[tuple[str, dict[str, Any]]] = deque()
         self.deleted_sessions: list[str] = []
         self.initialize_count = 0
+        self.executed_tool_calls = 0
+        self.profile_counts: dict[tuple[str, ...], int] = {}
+        self.session_ordinals: dict[str, int] = {}
+        self.profile_sessions: dict[str, str] = {}
+        self.resume_responses: dict[str, dict[str, Any]] = {}
         self.stopping = False
         self.release_slow_delete = threading.Event()
         self.slow_delete_started = threading.Event()
@@ -72,14 +78,65 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             request = json.loads(raw.decode("utf-8"))
             profile = urlparse(self.path).path.strip("/")
+            profile_instance = self.path.lstrip("/")
             self._record("POST", raw)
+            count = state.profile_counts.get((profile, "POST"), 0) + 1
+            state.profile_counts[(profile, "POST")] = count
             session_id = (
-                _session_for(state, request)
+                _session_for(state, profile_instance, request)
                 if request.get("method") == "initialize"
                 else self.headers.get("Mcp-Session-Id", "session-1")
             )
             if "id" not in request:
+                if profile == "listener-expire":
+                    with state.condition:
+                        state.profile_counts[("listener-ready", session_id)] = 1
+                        state.condition.notify_all()
                 self._send(202, b"", session_id=session_id)
+                return
+            if profile == "retry-503" and request.get("method") == "tools/list":
+                retry_key = ("retry", profile, session_id)
+                retry_count = state.profile_counts.get(retry_key, 0)
+                state.profile_counts[retry_key] = retry_count + 1
+                if retry_count == 0:
+                    self._send(503, b"", retry_after="0.01")
+                    return
+            if profile == "retry-after-date" and request.get("method") == "tools/list":
+                retry_key = ("retry", profile, session_id)
+                retry_count = state.profile_counts.get(retry_key, 0)
+                state.profile_counts[retry_key] = retry_count + 1
+                if retry_count == 0:
+                    self._send(
+                        503,
+                        b"",
+                        retry_after="Wed, 01 Jan 2025 00:00:02 GMT",
+                    )
+                    return
+            if profile == "reinit-fail" and request.get("method") == "initialize":
+                if state.session_ordinals.get(session_id, 1) > 1:
+                    self._send(503, b"")
+                    return
+            if profile in {"expire-once", "expire-twice"} and request.get("method") == "tools/call":
+                session_number = state.session_ordinals.get(session_id, 1)
+                expired = profile == "expire-twice" or session_number % 2 == 1
+                if expired:
+                    self._send(410, b"")
+                    return
+                with state.condition:
+                    state.executed_tool_calls += 1
+            if profile == "reinit-fail" and request.get("method") == "tools/list":
+                self._send(410, b"")
+                return
+            if profile == "ambiguous-tool" and request.get("method") == "tools/call":
+                with state.condition:
+                    state.executed_tool_calls += 1
+                    state.condition.notify_all()
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
                 return
             response = _response_for(state, profile, request)
             if profile == "post-sse":
@@ -93,6 +150,22 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                     response["id"] = "wrong-request-id"
                 with state.condition:
                     state.events.append((session_id, response))
+                    state.condition.notify_all()
+                self._send(202, b"", session_id=session_id)
+                return
+            if profile == "disconnect-resume" and request.get("method") != "initialize":
+                with state.condition:
+                    state.events.append((session_id, response))
+                    state.condition.notify_all()
+                self._send(202, b"", session_id=session_id)
+                return
+            if profile == "listener-expire" and request.get("method") != "initialize":
+                if request.get("method") == "tools/call":
+                    with state.condition:
+                        state.executed_tool_calls += 1
+                with state.condition:
+                    state.events.append((session_id, response))
+                    state.profile_counts[("listener-ready", session_id)] = 1
                     state.condition.notify_all()
                 self._send(202, b"", session_id=session_id)
                 return
@@ -110,6 +183,10 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
         def do_GET(self) -> None:
             profile = urlparse(self.path).path.strip("/")
             self._record("GET")
+            listener_session = self.headers.get("Mcp-Session-Id", "")
+            get_key = ("listener", profile, listener_session)
+            get_count = state.profile_counts.get(get_key, 0) + 1
+            state.profile_counts[get_key] = get_count
             if profile == "slow-listener":
                 state.slow_listener_started.set()
                 try:
@@ -124,6 +201,45 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 return
             if profile in {"get-unsupported", "slow-delete"}:
                 self._send(405, b"")
+                return
+            if profile == "listener-exhaust":
+                self._send(503, b"")
+                return
+            if profile == "listener-expire":
+                session_number = state.session_ordinals.get(listener_session, 1)
+                if session_number % 2 == 1:
+                    with state.condition:
+                        while (
+                            not state.profile_counts.get(("listener-ready", listener_session))
+                            and not state.stopping
+                        ):
+                            state.condition.wait(0.05)
+                        if state.stopping:
+                            return
+                    self._send(410, b"")
+                    return
+            if profile == "disconnect-resume":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                if get_count == 1:
+                    with state.condition:
+                        while not state.events and not state.stopping:
+                            state.condition.wait(0.05)
+                        if state.stopping:
+                            return
+                        _session, response = state.events.popleft()
+                    state.resume_responses[listener_session] = response
+                else:
+                    response = state.resume_responses[listener_session]
+                payload = json.dumps(response, ensure_ascii=False)
+                self.wfile.write(f"id: event-1\nretry: 10\ndata: {payload}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                if get_count == 1:
+                    self.close_connection = True
+                    return
+                while not state.stopping:
+                    time.sleep(0.01)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -179,6 +295,7 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 state.records.append(
                     {
                         "method": method,
+                        "profile": urlparse(self.path).path.strip("/"),
                         "headers": {key.lower(): value for key, value in self.headers.items()},
                         "body": bytes(body),
                     }
@@ -191,12 +308,15 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             body: bytes,
             content_type: str | None = None,
             session_id: str | None = None,
+            retry_after: str | None = None,
         ) -> None:
             self.send_response(status)
             if content_type:
                 self.send_header("Content-Type", content_type)
             if session_id:
                 self.send_header("Mcp-Session-Id", session_id)
+            if retry_after is not None:
+                self.send_header("Retry-After", retry_after)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             if body:
@@ -208,11 +328,27 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
     return Handler
 
 
-def _session_for(state: ResilientHTTPTestServer, request: dict[str, Any]) -> str:
+def _session_for(
+    state: ResilientHTTPTestServer,
+    profile: str,
+    request: dict[str, Any],
+) -> str:
     if request.get("method") == "initialize":
         with state.condition:
             state.initialize_count += 1
-            return f"session-{state.initialize_count}"
+            profile_key = ("initialize", profile)
+            previous_session = state.profile_sessions.get(profile)
+            previous_ordinal = state.profile_counts.get(profile_key, 0)
+            ordinal = (
+                1
+                if previous_session is None or previous_session in state.deleted_sessions
+                else previous_ordinal + 1
+            )
+            state.profile_counts[profile_key] = ordinal
+            session_id = f"session-{state.initialize_count}"
+            state.session_ordinals[session_id] = ordinal
+            state.profile_sessions[profile] = session_id
+            return session_id
     return str(request.get("_session", "")) or "session-1"
 
 
@@ -245,6 +381,9 @@ def _response_for(
             ]
         }
     else:
+        if method == "tools/call":
+            result = {"content": [{"type": "text", "text": "executed"}]}
+            return {"jsonrpc": "2.0", "id": request["id"], "result": result}
         result = {}
     return {"jsonrpc": "2.0", "id": request["id"], "result": result}
 
