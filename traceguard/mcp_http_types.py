@@ -51,7 +51,9 @@ _DISPLAYABLE_METHODS = REPLAY_SAFE_METHODS | frozenset(
 )
 _MAX_ATTEMPTS = 100
 _MAX_QUEUE_LIMIT = 1_000_000
+_MAX_SAFE_JSON_INTEGER = 2**53 - 1
 _INVALID_DIAGNOSTIC_FIELD_MESSAGE = "invalid MCP HTTP diagnostic field"
+_INVALID_REQUEST_ID_MARKER = "<redacted-invalid-id>"
 
 
 def is_replay_safe(request: Mapping[str, Any]) -> bool:
@@ -170,11 +172,13 @@ def _cause_type_name(cause: BaseException | type[BaseException] | None) -> str |
 
 
 def _is_valid_json_rpc_id(request_id: Any) -> bool:
-    if isinstance(request_id, bool) or request_id is None:
-        return False
-    if isinstance(request_id, (str, int)):
+    if type(request_id) is str:
         return True
-    return isinstance(request_id, float) and math.isfinite(request_id)
+    if type(request_id) is int:
+        return -_MAX_SAFE_JSON_INTEGER <= request_id <= _MAX_SAFE_JSON_INTEGER
+    if type(request_id) is float:
+        return math.isfinite(request_id) and abs(request_id) <= _MAX_SAFE_JSON_INTEGER
+    return False
 
 
 def _safe_method(value: str | None) -> str | None:
@@ -188,15 +192,13 @@ def _safe_method(value: str | None) -> str | None:
 def _safe_request_id(request_id: Any) -> Any:
     if request_id is None:
         return None
-    if isinstance(request_id, str):
+    if not _is_valid_json_rpc_id(request_id):
+        return _INVALID_REQUEST_ID_MARKER
+    if type(request_id) is str:
         if _DISPLAYABLE_REQUEST_ID_PATTERN.fullmatch(request_id):
             return request_id
         return _redacted_value(request_id)
-    if isinstance(request_id, bool):
-        return _redacted_value(request_id)
-    if isinstance(request_id, int) or isinstance(request_id, float) and math.isfinite(request_id):
-        return request_id
-    return _redacted_value(request_id)
+    return request_id
 
 
 def _redacted_value(value: Any) -> str:

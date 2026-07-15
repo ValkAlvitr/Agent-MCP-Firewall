@@ -69,6 +69,54 @@ class MCPHTTPTypeTests(unittest.TestCase):
             with self.subTest(request_id=request_id):
                 self.assertFalse(types.is_replay_safe({"id": request_id, "method": "ping"}))
 
+    def test_numeric_request_ids_reject_subclasses_and_values_outside_safe_integer_range(self) -> None:
+        types = self._types()
+        max_safe_integer = 2**53 - 1
+
+        class MaliciousInt(int):
+            def __str__(self) -> str:
+                return "Authorization Bearer int-subclass-secret"
+
+            def __format__(self, format_spec: str) -> str:
+                return "Authorization Bearer int-subclass-secret"
+
+        class MaliciousFloat(float):
+            def __str__(self) -> str:
+                return "Authorization Bearer float-subclass-secret"
+
+            def __format__(self, format_spec: str) -> str:
+                return "Authorization Bearer float-subclass-secret"
+
+        for request_id in (
+            MaliciousInt(7),
+            MaliciousFloat(7.0),
+            max_safe_integer + 1,
+            -(max_safe_integer + 1),
+            10**5000,
+            -(10**5000),
+            float(max_safe_integer + 1),
+            -float(max_safe_integer + 1),
+        ):
+            with self.subTest(request_id_type=type(request_id).__name__):
+                self.assertFalse(types.is_replay_safe({"id": request_id, "method": "ping"}))
+                error = types.MCPHTTPError(method="ping", request_id=request_id)
+                self.assertEqual(error.request_id, "<redacted-invalid-id>")
+                for serialized in (str(error), repr(vars(error)), json.dumps(vars(error), default=str)):
+                    self.assertNotIn("Authorization", serialized)
+                    self.assertNotIn("Bearer", serialized)
+                    self.assertNotIn("subclass-secret", serialized)
+
+        for request_id in (
+            max_safe_integer,
+            -max_safe_integer,
+            float(max_safe_integer),
+            -float(max_safe_integer),
+        ):
+            with self.subTest(valid_boundary=request_id):
+                self.assertTrue(types.is_replay_safe({"id": request_id, "method": "ping"}))
+                error = types.MCPHTTPError(method="ping", request_id=request_id)
+                self.assertEqual(error.request_id, request_id)
+
     def test_safe_endpoint_fingerprint_omits_sensitive_url_components(self) -> None:
         types = self._types()
 
