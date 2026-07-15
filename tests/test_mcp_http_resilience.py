@@ -564,6 +564,68 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             waiter.join(timeout=1)
             backend.close()
 
+    def test_closing_preempts_overflow_and_matching_response_for_waiter(self) -> None:
+        backend, stop = self._armed_backend(enqueue_timeout=0.01)
+        release_waiter = threading.Event()
+        adapter_close_started = threading.Event()
+        release_adapter_close = threading.Event()
+        outcomes: list[object] = []
+
+        def stalled_adapter_close() -> None:
+            adapter_close_started.set()
+            release_adapter_close.wait(1)
+
+        backend._adapter.close = stalled_adapter_close
+        backend._publish_event(
+            1,
+            stop,
+            SSEEvent(data='{"jsonrpc":"2.0","id":"call-1","result":{}}'),
+        )
+        backend._publish_event(
+            1,
+            stop,
+            SSEEvent(data='{"jsonrpc":"2.0","method":"notifications/progress"}'),
+        )
+        overflow = backend.terminal_error
+        self.assertIsInstance(overflow, EventQueueOverflow)
+
+        def wait_for_response() -> None:
+            release_waiter.wait(1)
+            try:
+                outcomes.append(
+                    backend._wait_for_response(
+                        ("str", "call-1"),
+                        time.monotonic() + 1,
+                        "tools/list",
+                        "call-1",
+                    )
+                )
+            except BaseException as exc:
+                outcomes.append(exc)
+
+        waiter = threading.Thread(target=wait_for_response)
+        closer = threading.Thread(target=backend.close)
+        waiter.start()
+        closer.start()
+        try:
+            self.assertTrue(adapter_close_started.wait(1))
+            self.assertEqual(backend.diagnostics["state"], "closing")
+            release_waiter.set()
+            waiter.join(timeout=1)
+            self.assertFalse(waiter.is_alive())
+            self.assertEqual(len(outcomes), 1)
+            self.assertIsInstance(outcomes[0], BackendClosedError)
+            with self.assertRaises(BackendClosedError):
+                backend._raise_if_unavailable("tools/list", "call-2")
+        finally:
+            release_waiter.set()
+            release_adapter_close.set()
+            waiter.join(timeout=1)
+            closer.join(timeout=1)
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(backend.diagnostics["state"], "closed")
+        self.assertEqual(backend.diagnostics["queue_depth"], 0)
+
     def test_close_interrupts_business_producer_wait(self) -> None:
         backend, stop = self._armed_backend(enqueue_timeout=1.0)
         first = '{"jsonrpc":"2.0","id":1,"result":{}}'

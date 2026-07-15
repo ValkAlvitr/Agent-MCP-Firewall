@@ -1366,9 +1366,9 @@ class StreamableHTTPBackend(BackendTransport):
     ) -> dict[str, Any]:
         with self._condition:
             while True:
+                self._raise_if_closed(method, request_id)
                 if self._terminal_error is not None:
                     raise self._terminal_error
-                self._raise_if_closed(method, request_id)
                 for index, (generation, response_key, response) in enumerate(self._event_queue):
                     if generation == self._listener_generation and response_key == key:
                         del self._event_queue[index]
