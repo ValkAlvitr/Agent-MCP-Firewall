@@ -736,18 +736,95 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 self.assertEqual(response["id"], 2)
                 self.assertEqual(delays, [0.01])
 
+    def test_real_retry_sequence_applies_exponential_clamp_and_jitter_for_both_adapters(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                clock = _FakeClock()
+                jitter_inputs = []
+
+                def jitter(delay: float) -> float:
+                    jitter_inputs.append(delay)
+                    return delay / 2
+
+                backend = self._backend(
+                    "retry-sequence",
+                    adapter_name,
+                    timeout=60,
+                    max_retries=2,
+                    retry_backoff_seconds=20,
+                    sleeper=clock.sleep,
+                    monotonic_clock=clock.monotonic,
+                    jitter=jitter,
+                )
+                try:
+                    _initialize(backend)
+                    response = backend.request(
+                        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                    )
+                finally:
+                    backend.close()
+                self.assertEqual(response["id"], 2)
+                self.assertEqual(jitter_inputs, [20.0, 30.0])
+                self.assertEqual(clock.sleeps, [10.0, 15.0])
+
+    def test_real_retry_deadline_and_exhaustion_are_bounded_for_both_adapters(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name, case="deadline"):
+                clock = _FakeClock()
+                backend = self._backend(
+                    "retry-deadline",
+                    adapter_name,
+                    timeout=0.5,
+                    max_retries=3,
+                    sleeper=clock.sleep,
+                    monotonic_clock=clock.monotonic,
+                )
+                try:
+                    _initialize(backend)
+                    with self.assertRaises(RetryBudgetExceeded) as caught:
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(caught.exception.attempts, 1)
+                self.assertEqual(clock.sleeps, [])
+
+            with self.subTest(adapter_name=adapter_name, case="exhaust"):
+                clock = _FakeClock()
+                backend = self._backend(
+                    "retry-exhaust",
+                    adapter_name,
+                    timeout=2,
+                    max_retries=1,
+                    retry_backoff_seconds=0.25,
+                    sleeper=clock.sleep,
+                    monotonic_clock=clock.monotonic,
+                )
+                try:
+                    _initialize(backend)
+                    with self.assertRaises(RetryBudgetExceeded) as caught:
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(caught.exception.attempts, 2)
+                self.assertEqual(clock.sleeps, [0.25])
+
     def test_listener_resumes_with_last_event_id_and_deduplicates_replay(self) -> None:
         for adapter_name in ("httpx", "urllib"):
             with self.subTest(adapter_name=adapter_name):
                 previous_gets = sum(
                     record["method"] == "GET" for record in self.server.records
                 )
+                delays = []
                 backend = self._backend(
                     "disconnect-resume",
                     adapter_name,
                     max_retries=2,
                     retry_backoff_seconds=0,
-                    sleeper=lambda _delay: None,
+                    sleeper=delays.append,
                 )
                 try:
                     _initialize(backend)
@@ -758,6 +835,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     gets = self.server.wait_for_method("GET", count=previous_gets + 2)
                     self.assertEqual(response["id"], 2)
                     self.assertEqual(gets[-1]["headers"]["last-event-id"], "event-1")
+                    self.assertEqual(delays, [0.01])
                     self.assertEqual(backend.diagnostics["listener_generation"], generation)
                     self.assertIsNone(backend.terminal_error)
                 finally:
@@ -767,6 +845,12 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         for adapter_name in ("httpx", "urllib"):
             with self.subTest(adapter_name=adapter_name):
                 initial_initialize_count = self.server.initialize_count
+                initial_tool_count = self.server.executed_tool_calls
+                initial_initialized_count = sum(
+                    count
+                    for key, count in self.server.profile_counts.items()
+                    if key[:2] == ("initialized", "expire-once")
+                )
                 backend = self._backend("expire-once", adapter_name, retry_backoff_seconds=0)
                 try:
                     _initialize(backend)
@@ -781,14 +865,141 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     )
                     self.assertEqual(response["result"]["content"][0]["text"], "executed")
                     self.assertEqual(self.server.initialize_count, initial_initialize_count + 2)
-                    initialized = [
-                        json.loads(record["body"])["method"]
+                    self.assertEqual(self.server.executed_tool_calls, initial_tool_count + 1)
+                    initialized_count = sum(
+                        count
+                        for key, count in self.server.profile_counts.items()
+                        if key[:2] == ("initialized", "expire-once")
+                    )
+                    self.assertEqual(initialized_count, initial_initialized_count + 2)
+                    records = [
+                        record
                         for record in self.server.records
-                        if record["method"] == "POST" and record["body"]
+                        if record["profile"] == "expire-once"
                     ]
-                    self.assertGreaterEqual(initialized.count("notifications/initialized"), 2)
+                    methods = [
+                        json.loads(record["body"])["method"]
+                        if record["method"] == "POST" and record["body"]
+                        else record["method"]
+                        for record in records
+                    ]
+                    second_initialize = len(methods) - 1 - methods[::-1].index("initialize")
+                    restored_initialized = methods.index(
+                        "notifications/initialized", second_initialize + 1
+                    )
+                    recovered_get = methods.index("GET", second_initialize + 1)
+                    replay = methods.index("tools/call", second_initialize + 1)
+                    self.assertLess(second_initialize, restored_initialized)
+                    self.assertLess(restored_initialized, recovered_get)
+                    self.assertLess(recovered_get, replay)
+                    self.assertEqual(self.server.recovery_order_violations, 0)
                 finally:
                     backend.close()
+
+    def test_failed_initialized_restore_starts_no_listener_and_never_replays(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                before_tool_calls = sum(
+                    record["profile"] == "expire-notify-fail"
+                    and record["method"] == "POST"
+                    and bool(record["body"])
+                    and json.loads(record["body"]).get("method") == "tools/call"
+                    for record in self.server.records
+                )
+                backend = self._backend("expire-notify-fail", adapter_name, max_retries=0)
+                try:
+                    _initialize(backend)
+                    backend.request(
+                        {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                    )
+                    with self.assertRaises(SessionExpiredError):
+                        backend.request(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": "call-7",
+                                "method": "tools/call",
+                                "params": {},
+                            }
+                        )
+                    second_session = backend.session_id
+                    records = [
+                        record
+                        for record in self.server.records
+                        if record["profile"] == "expire-notify-fail"
+                    ]
+                    recovered_gets = [
+                        record
+                        for record in records
+                        if record["method"] == "GET"
+                        and record["headers"].get("mcp-session-id") == second_session
+                    ]
+                    tool_calls = [
+                        record
+                        for record in records
+                        if record["method"] == "POST"
+                        and record["body"]
+                        and json.loads(record["body"]).get("method") == "tools/call"
+                    ]
+                    self.assertFalse(recovered_gets)
+                    self.assertEqual(len(tool_calls), before_tool_calls + 1)
+                finally:
+                    backend.close()
+
+    def test_real_delivery_uncertainty_and_not_sent_preflight_for_both_adapters(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name, delivery="unknown-tool"):
+                before = self.server.executed_tool_calls
+                backend = self._backend("ambiguous-delivery", adapter_name, max_retries=2)
+                try:
+                    _initialize(backend)
+                    with self.assertRaises(AmbiguousToolCallError):
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": "call-7", "method": "tools/call", "params": {}}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(self.server.executed_tool_calls, before + 1)
+
+            with self.subTest(adapter_name=adapter_name, delivery="unknown-notification"):
+                before_notifications = self.server.profile_counts.get(
+                    ("received", "ambiguous-delivery", "notifications/initialized"), 0
+                )
+                backend = self._backend("ambiguous-delivery", adapter_name, max_retries=2)
+                try:
+                    _initialize(backend)
+                    with self.assertRaises(AdapterRequestError):
+                        backend.request(
+                            {"jsonrpc": "2.0", "method": "notifications/initialized"}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(
+                    self.server.profile_counts.get(
+                        ("received", "ambiguous-delivery", "notifications/initialized")
+                    ),
+                    before_notifications + 1,
+                )
+
+            with self.subTest(adapter_name=adapter_name, delivery="not-sent"):
+                clock = _FakeClock()
+                backend = StreamableHTTPBackend(
+                    self.server.endpoint("preflight") + "/private-\u2603",
+                    adapter_name=adapter_name,
+                    timeout=2,
+                    max_retries=1,
+                    retry_backoff_seconds=0,
+                    sleeper=clock.sleep,
+                    monotonic_clock=clock.monotonic,
+                )
+                try:
+                    with self.assertRaises(RetryBudgetExceeded) as caught:
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                        )
+                finally:
+                    backend.close()
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+                self.assertEqual(caught.exception.attempts, 2)
 
     def test_second_post_expiry_is_terminal(self) -> None:
         backend = self._backend("expire-twice", "urllib", retry_backoff_seconds=0)

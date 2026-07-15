@@ -639,8 +639,8 @@ class StreamableHTTPBackend(BackendTransport):
                 peer_address=peer_address,
                 method=method,
                 request_id=request_id,
+                defer_listener=True,
             )
-            self._wait_listener_ready(deadline, method, request_id)
             if restore_initialized:
                 notification = b'{"jsonrpc":"2.0","method":"notifications/initialized"}'
                 notify_status, _headers, _peer, _raw = self._post_once(
@@ -659,6 +659,13 @@ class StreamableHTTPBackend(BackendTransport):
                     )
                 with self._state_lock:
                     self._initialized_notification_sent = True
+            self._replace_session(
+                new_session,
+                peer_address=peer_address,
+                method=method,
+                request_id=request_id,
+            )
+            self._wait_listener_ready(deadline, method, request_id)
         except BackendClosedError:
             raise
         except SessionExpiredError as error:
@@ -811,6 +818,7 @@ class StreamableHTTPBackend(BackendTransport):
         peer_address: tuple[str, int] | None = None,
         method: str = "POST",
         request_id: Any = None,
+        defer_listener: bool = False,
     ) -> None:
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
@@ -870,6 +878,21 @@ class StreamableHTTPBackend(BackendTransport):
                     self._listener_status = "terminal"
                     self._condition.notify_all()
                 raise error
+        if defer_listener:
+            with self._condition:
+                self._raise_if_closed(method, request_id)
+                self._session_id = new_session
+                self._session_peer_address = peer_address
+                if initialize_template is not None:
+                    self._initialize_template = initialize_template
+                    self._state = SessionLifecycle.ACTIVE
+                self._listener_stop = None
+                self._listener_thread = None
+                self._listener_exchange = None
+                self._listener_status = "deferred"
+                self._listener_alive_after_close = False
+                self._condition.notify_all()
+            return
         stop = threading.Event()
         thread = threading.Thread(
             target=self._listen,

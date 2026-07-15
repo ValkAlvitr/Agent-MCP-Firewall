@@ -31,6 +31,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.session_ordinals: dict[str, int] = {}
         self.profile_sessions: dict[str, str] = {}
         self.resume_responses: dict[str, dict[str, Any]] = {}
+        self.recovery_order_violations = 0
         self.stopping = False
         self.release_slow_delete = threading.Event()
         self.slow_delete_started = threading.Event()
@@ -87,6 +88,28 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 if request.get("method") == "initialize"
                 else self.headers.get("Mcp-Session-Id", "session-1")
             )
+            method = request.get("method")
+            if profile in {"expire-once", "expire-notify-fail"} and method == "notifications/initialized":
+                with state.condition:
+                    state.profile_counts[("initialized", profile, session_id)] = (
+                        state.profile_counts.get(("initialized", profile, session_id), 0) + 1
+                    )
+                    state.condition.notify_all()
+                if profile == "expire-notify-fail" and state.session_ordinals.get(session_id, 1) > 1:
+                    self._send(503, b"")
+                    return
+            if profile == "ambiguous-delivery" and method == "notifications/initialized":
+                with state.condition:
+                    key = ("received", profile, str(method))
+                    state.profile_counts[key] = state.profile_counts.get(key, 0) + 1
+                    state.condition.notify_all()
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                return
             if "id" not in request:
                 if profile == "listener-expire":
                     with state.condition:
@@ -112,11 +135,24 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                         retry_after="Wed, 01 Jan 2025 00:00:02 GMT",
                     )
                     return
+            if profile == "retry-sequence" and method == "tools/list":
+                retry_key = ("retry", profile, session_id)
+                retry_count = state.profile_counts.get(retry_key, 0)
+                state.profile_counts[retry_key] = retry_count + 1
+                if retry_count < 2:
+                    self._send(503, b"")
+                    return
+            if profile == "retry-deadline" and method == "tools/list":
+                self._send(503, b"", retry_after="1")
+                return
+            if profile == "retry-exhaust" and method == "tools/list":
+                self._send(503, b"")
+                return
             if profile == "reinit-fail" and request.get("method") == "initialize":
                 if state.session_ordinals.get(session_id, 1) > 1:
                     self._send(503, b"")
                     return
-            if profile in {"expire-once", "expire-twice"} and request.get("method") == "tools/call":
+            if profile in {"expire-once", "expire-twice", "expire-notify-fail"} and request.get("method") == "tools/call":
                 session_number = state.session_ordinals.get(session_id, 1)
                 expired = profile == "expire-twice" or session_number % 2 == 1
                 if expired:
@@ -127,9 +163,17 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             if profile == "reinit-fail" and request.get("method") == "tools/list":
                 self._send(410, b"")
                 return
-            if profile == "ambiguous-tool" and request.get("method") == "tools/call":
+            if (
+                profile == "ambiguous-tool" and method == "tools/call"
+            ) or (
+                profile == "ambiguous-delivery" and method == "tools/call"
+            ):
                 with state.condition:
-                    state.executed_tool_calls += 1
+                    state.profile_counts[("received", profile, str(method))] = (
+                        state.profile_counts.get(("received", profile, str(method)), 0) + 1
+                    )
+                    if method == "tools/call":
+                        state.executed_tool_calls += 1
                     state.condition.notify_all()
                 self.close_connection = True
                 try:
@@ -187,6 +231,16 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             get_key = ("listener", profile, listener_session)
             get_count = state.profile_counts.get(get_key, 0) + 1
             state.profile_counts[get_key] = get_count
+            if (
+                profile in {"expire-once", "expire-notify-fail"}
+                and state.session_ordinals.get(listener_session, 1) > 1
+                and not state.profile_counts.get(("initialized", profile, listener_session))
+            ):
+                with state.condition:
+                    state.recovery_order_violations += 1
+                    state.condition.notify_all()
+                self._send(409, b"")
+                return
             if profile == "slow-listener":
                 state.slow_listener_started.set()
                 try:
@@ -199,7 +253,13 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 finally:
                     state.slow_listener_finished.set()
                 return
-            if profile in {"get-unsupported", "slow-delete"}:
+            if profile in {
+                "get-unsupported",
+                "slow-delete",
+                "retry-sequence",
+                "retry-deadline",
+                "retry-exhaust",
+            }:
                 self._send(405, b"")
                 return
             if profile == "listener-exhaust":
