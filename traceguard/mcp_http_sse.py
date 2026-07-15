@@ -3,12 +3,20 @@ from __future__ import annotations
 import codecs
 from dataclasses import dataclass
 import json
+import math
 from typing import Any
 
 from traceguard.mcp_http_types import MCPHTTPProtocolError
 
 
 _MAX_FIELD_PREFIX_BYTES = len("retry: ".encode("utf-8"))
+_MAX_DECODE_CHUNK_BYTES = 4096
+_MAX_UTF8_SEQUENCE_BYTES = 4
+_MAX_JSON_BYTES = 1_048_576
+_MAX_JSON_DEPTH = 128
+_MAX_JSON_INTEGER_DIGITS = 256
+_MAX_JSON_FLOAT_CHARS = 128
+_MAX_KEEPALIVE_JSON_CHARS = 256
 
 
 @dataclass(frozen=True)
@@ -35,6 +43,11 @@ class IncrementalSSEParser:
             raise ValueError("min_retry_ms must not exceed max_retry_ms")
 
         self._max_event_bytes = max_event_bytes
+        self._max_line_bytes = max_event_bytes + _MAX_FIELD_PREFIX_BYTES
+        self._decode_chunk_bytes = min(
+            _MAX_DECODE_CHUNK_BYTES,
+            self._max_line_bytes + _MAX_UTF8_SEQUENCE_BYTES,
+        )
         self._min_retry_ms = min_retry_ms
         self._max_retry_ms = max_retry_ms
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
@@ -50,14 +63,18 @@ class IncrementalSSEParser:
         if type(chunk) is bytes:
             safe_chunk = chunk
         elif type(chunk) is bytearray:
-            safe_chunk = bytes(chunk)
+            safe_chunk = chunk
         else:
             raise TypeError("chunk must be bytes or bytearray")
-        try:
-            text = self._decoder.decode(safe_chunk, final=False)
-        except UnicodeDecodeError as exc:
-            raise MCPHTTPProtocolError(cause=type(exc)) from None
-        return self._consume(text)
+        events: list[SSEEvent] = []
+        for offset in range(0, len(safe_chunk), self._decode_chunk_bytes):
+            piece = safe_chunk[offset : offset + self._decode_chunk_bytes]
+            try:
+                text = self._decoder.decode(piece, final=False)
+            except UnicodeDecodeError as exc:
+                raise MCPHTTPProtocolError(cause=type(exc)) from None
+            events.extend(self._consume(text))
+        return events
 
     def finalize(self) -> list[SSEEvent]:
         if self._finalized:
@@ -74,22 +91,43 @@ class IncrementalSSEParser:
 
     def _consume(self, text: str) -> list[SSEEvent]:
         events: list[SSEEvent] = []
-        for character in text:
-            if self._after_cr:
-                self._after_cr = False
-                if character == "\n":
-                    continue
-            if character == "\r":
-                self._finish_line(events)
-                self._after_cr = True
-            elif character == "\n":
-                self._finish_line(events)
-            else:
-                self._line_bytes += len(character.encode("utf-8"))
-                if self._line_bytes > self._max_event_bytes + _MAX_FIELD_PREFIX_BYTES:
-                    raise MCPHTTPProtocolError()
-                self._line.append(character)
+        offset = 0
+        if self._after_cr:
+            self._after_cr = False
+            if text.startswith("\n"):
+                offset = 1
+
+        while offset < len(text):
+            cr_index = text.find("\r", offset)
+            lf_index = text.find("\n", offset)
+            delimiter_indexes = [index for index in (cr_index, lf_index) if index >= 0]
+            if not delimiter_indexes:
+                self._append_line_fragment(text[offset:])
+                break
+
+            delimiter_index = min(delimiter_indexes)
+            self._append_line_fragment(text[offset:delimiter_index])
+            self._finish_line(events)
+            offset = delimiter_index + 1
+            if text[delimiter_index] == "\r":
+                if offset < len(text):
+                    if text[offset] == "\n":
+                        offset += 1
+                else:
+                    self._after_cr = True
         return events
+
+    def _append_line_fragment(self, fragment: str) -> None:
+        if not fragment:
+            return
+        try:
+            fragment_bytes = len(fragment.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise MCPHTTPProtocolError(cause=type(exc)) from None
+        if self._line_bytes + fragment_bytes > self._max_line_bytes:
+            raise MCPHTTPProtocolError()
+        self._line.append(fragment)
+        self._line_bytes += fragment_bytes
 
     def _finish_line(self, events: list[SSEEvent]) -> None:
         line = "".join(self._line)
@@ -188,9 +226,16 @@ def is_keepalive(event: SSEEvent) -> bool:
         return False
     if event.data == "":
         return True
+    if len(event.data) > _MAX_KEEPALIVE_JSON_CHARS or '"type"' not in event.data:
+        return False
+    known_values = '"keepalive"' in event.data or (
+        event.event in {"ping", "keepalive"} and '"ping"' in event.data
+    )
+    if not known_values:
+        return False
     try:
-        payload: Any = json.loads(event.data)
-    except (json.JSONDecodeError, TypeError, ValueError):
+        payload = _bounded_json_loads(event.data)
+    except MCPHTTPProtocolError:
         return False
     if type(payload) is not dict:
         return False
@@ -202,13 +247,81 @@ def is_keepalive(event: SSEEvent) -> bool:
 def json_rpc_from_event(event: SSEEvent) -> dict[str, Any]:
     if type(event) is not SSEEvent or type(event.data) is not str:
         raise MCPHTTPProtocolError()
-    try:
-        payload = json.loads(event.data)
-    except (json.JSONDecodeError, TypeError, ValueError) as exc:
-        raise MCPHTTPProtocolError(cause=type(exc)) from None
+    payload = _bounded_json_loads(event.data)
     if type(payload) is not dict:
         raise MCPHTTPProtocolError()
     return payload
+
+
+def _bounded_json_loads(data: str) -> Any:
+    if type(data) is not str:
+        raise MCPHTTPProtocolError()
+    try:
+        if len(data) > _MAX_JSON_BYTES:
+            raise ValueError("JSON input is too large")
+        if len(data.encode("utf-8")) > _MAX_JSON_BYTES:
+            raise ValueError("JSON input is too large")
+        _validate_json_depth(data)
+        return json.loads(
+            data,
+            parse_int=_parse_bounded_int,
+            parse_float=_parse_bounded_float,
+            parse_constant=_reject_json_constant,
+        )
+    except (
+        json.JSONDecodeError,
+        OverflowError,
+        RecursionError,
+        TypeError,
+        UnicodeError,
+        ValueError,
+    ) as exc:
+        raise MCPHTTPProtocolError(cause=type(exc)) from None
+
+
+def _validate_json_depth(data: str) -> None:
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in data:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > _MAX_JSON_DEPTH:
+                raise ValueError("JSON nesting is too deep")
+        elif character in "]}":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("invalid JSON nesting")
+
+
+def _parse_bounded_int(value: str) -> int:
+    digits = value[1:] if value.startswith("-") else value
+    if len(digits) > _MAX_JSON_INTEGER_DIGITS:
+        raise ValueError("JSON integer is too long")
+    return int(value)
+
+
+def _parse_bounded_float(value: str) -> float:
+    if len(value) > _MAX_JSON_FLOAT_CHARS:
+        raise ValueError("JSON float is too long")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("JSON float must be finite")
+    return parsed
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("non-standard JSON constant")
 
 
 def _require_positive_int(name: str, value: int) -> None:

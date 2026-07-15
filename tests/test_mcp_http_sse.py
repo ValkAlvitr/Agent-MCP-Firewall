@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import codecs
 from dataclasses import FrozenInstanceError
 import json
 import unittest
+from unittest.mock import patch
 
 from traceguard.mcp_http_sse import (
     IncrementalSSEParser,
@@ -178,6 +180,31 @@ class IncrementalSSEParserTests(unittest.TestCase):
             with self.subTest(stream=stream), self.assertRaises(MCPHTTPProtocolError):
                 IncrementalSSEParser(max_event_bytes=4).feed(stream)
 
+    def test_large_unterminated_chunk_is_decoded_and_buffered_in_bounded_parts(self) -> None:
+        decoder_factory = codecs.getincrementaldecoder("utf-8")
+        decoded_sizes: list[int] = []
+
+        class RecordingDecoder:
+            def __init__(self, *, errors: str) -> None:
+                self._decoder = decoder_factory(errors=errors)
+
+            def decode(self, chunk: bytes, final: bool = False) -> str:
+                decoded_sizes.append(len(chunk))
+                return self._decoder.decode(chunk, final=final)
+
+        with patch(
+            "traceguard.mcp_http_sse.codecs.getincrementaldecoder",
+            return_value=RecordingDecoder,
+        ):
+            parser = IncrementalSSEParser(max_event_bytes=16)
+            with self.assertRaises(MCPHTTPProtocolError):
+                parser.feed(b"x" * 3_000_000)
+
+        self.assertLessEqual(max(decoded_sizes), 4096)
+        self.assertLess(sum(decoded_sizes), 1024)
+        self.assertLessEqual(parser._line_bytes, 23)
+        self.assertLessEqual(len(parser._line), 2)
+
     def test_string_and_byte_subclasses_are_not_invoked(self) -> None:
         class HostileStr(str):
             def encode(self, *args: object, **kwargs: object) -> bytes:
@@ -237,6 +264,64 @@ class IncrementalSSEParserTests(unittest.TestCase):
         for payload in payloads:
             with self.subTest(payload=payload):
                 self.assertEqual(json_rpc_from_event(SSEEvent(data=payload)), json.loads(payload))
+
+    def test_json_loader_bounds_nesting_and_ignores_brackets_in_strings(self) -> None:
+        deeply_nested = '{"jsonrpc":"2.0","result":' + "[" * 2000 + "0" + "]" * 2000 + "}"
+        with self.assertRaises(MCPHTTPProtocolError) as raised:
+            json_rpc_from_event(SSEEvent(data=deeply_nested))
+        self.assertNotIn("[[[[", str(raised.exception))
+
+        brackets_in_string = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 'escaped quote: "' + "[" * 2000 + "}" * 2000,
+                "result": {},
+            }
+        )
+        self.assertEqual(
+            json_rpc_from_event(SSEEvent(data=brackets_in_string))["result"],
+            {},
+        )
+        self.assertFalse(is_keepalive(SSEEvent(event="ping", data=deeply_nested)))
+
+    def test_json_loader_bounds_numbers_and_rejects_non_finite_values(self) -> None:
+        accepted_integer = "9" * 256
+        self.assertEqual(
+            json_rpc_from_event(
+                SSEEvent(data=f'{{"jsonrpc":"2.0","id":{accepted_integer},"result":{{}}}}')
+            )["id"],
+            int(accepted_integer),
+        )
+
+        invalid_values = [
+            "9" * 257,
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            "1e999",
+            "0." + "1" * 129,
+        ]
+        for value in invalid_values:
+            with self.subTest(value=value), self.assertRaises(MCPHTTPProtocolError):
+                json_rpc_from_event(
+                    SSEEvent(data=f'{{"jsonrpc":"2.0","id":1,"result":{value}}}')
+                )
+
+        self.assertFalse(is_keepalive(SSEEvent(data='{"type":"keepalive","x":NaN}')))
+
+    def test_json_loader_bounds_total_utf8_bytes(self) -> None:
+        data = '{"jsonrpc":"2.0","result":"' + "x" * 1_048_576 + '"}'
+        with self.assertRaises(MCPHTTPProtocolError):
+            json_rpc_from_event(SSEEvent(data=data))
+
+    def test_buffered_http_sse_converts_excessive_json_depth_to_protocol_error(self) -> None:
+        secret = "DEEP-SECRET"
+        payload = '{"jsonrpc":"2.0","result":' + "[" * 2000 + f'"{secret}"' + "]" * 2000 + "}"
+        stream = f"data: {payload}\n\n".encode("utf-8")
+
+        with self.assertRaises(MCPHTTPProtocolError) as raised:
+            _parse_http_mcp_payload(stream, "text/event-stream")
+        self.assertNotIn(secret, str(raised.exception))
 
     def test_finalize_discards_partial_event_and_rejects_incomplete_utf8(self) -> None:
         complete = IncrementalSSEParser()
