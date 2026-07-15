@@ -1366,6 +1366,9 @@ class StreamableHTTPBackend(BackendTransport):
     ) -> dict[str, Any]:
         with self._condition:
             while True:
+                if self._terminal_error is not None:
+                    raise self._terminal_error
+                self._raise_if_closed(method, request_id)
                 for index, (generation, response_key, response) in enumerate(self._event_queue):
                     if generation == self._listener_generation and response_key == key:
                         del self._event_queue[index]
@@ -1373,7 +1376,6 @@ class StreamableHTTPBackend(BackendTransport):
                         return response
                 if self._recovery_needed_status is not None:
                     raise _ListenerSessionExpired(self._recovery_needed_status)
-                self._raise_if_unavailable(method, request_id)
                 remaining = deadline - self._clock_now()
                 if remaining <= 0:
                     raise TimeoutError("timed out waiting for MCP HTTP response")

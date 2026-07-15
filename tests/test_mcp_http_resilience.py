@@ -524,6 +524,46 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         finally:
             backend.close()
 
+    def test_overflow_preempts_matching_response_waiting_in_queue(self) -> None:
+        backend, stop = self._armed_backend(enqueue_timeout=0.02)
+        key = ("str", "call-1")
+        matching = '{"jsonrpc":"2.0","id":"call-1","result":{"value":"ignored"}}'
+        second = '{"jsonrpc":"2.0","method":"notifications/progress","params":{}}'
+        release_waiter = threading.Event()
+        outcomes: list[object] = []
+
+        def wait_for_matching_response() -> None:
+            release_waiter.wait(1)
+            try:
+                outcomes.append(
+                    backend._wait_for_response(
+                        key, time.monotonic() + 1, "tools/list", "call-1"
+                    )
+                )
+            except BaseException as exc:
+                outcomes.append(exc)
+
+        waiter = threading.Thread(target=wait_for_matching_response)
+        waiter.start()
+        try:
+            backend._publish_event(1, stop, SSEEvent(data=matching, id="business-1"))
+            backend._publish_event(1, stop, SSEEvent(data=second, id="business-2"))
+            overflow = backend.terminal_error
+            self.assertIsInstance(overflow, EventQueueOverflow)
+            release_waiter.set()
+            waiter.join(timeout=1)
+            self.assertFalse(waiter.is_alive())
+            self.assertEqual(len(outcomes), 1)
+            self.assertIs(outcomes[0], overflow)
+            self.assertEqual(backend.diagnostics["queue_depth"], 1)
+            with self.assertRaises(EventQueueOverflow) as future:
+                backend._raise_if_unavailable("tools/list", "call-2")
+            self.assertIs(future.exception, overflow)
+        finally:
+            release_waiter.set()
+            waiter.join(timeout=1)
+            backend.close()
+
     def test_close_interrupts_business_producer_wait(self) -> None:
         backend, stop = self._armed_backend(enqueue_timeout=1.0)
         first = '{"jsonrpc":"2.0","id":1,"result":{}}'
