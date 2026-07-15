@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
+import math
+import re
 from enum import Enum
 from typing import Any, Mapping
 from urllib.parse import urlsplit
@@ -33,18 +36,36 @@ REPLAY_SAFE_METHODS = frozenset(
     }
 )
 
+_EMPTY_PATH_SHA256 = hashlib.sha256(b"").hexdigest()
+_INVALID_ENDPOINT_FINGERPRINT = {
+    "origin": "invalid://endpoint",
+    "path_sha256": _EMPTY_PATH_SHA256,
+}
+_SAFE_RESPONSE_HEADER_NAMES = frozenset({"content-type", "retry-after"})
+_SAFE_CONTEXT_PATTERN = re.compile(r"^[A-Za-z0-9_.:/-]*$")
+_SAFE_CAUSE_TYPE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_SENSITIVE_CONTEXT_PATTERN = re.compile(r"authorization|bearer|cookie|password|secret|token", re.IGNORECASE)
+_HOST_LABEL_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
 
 def is_replay_safe(request: Mapping[str, Any]) -> bool:
-    return "id" in request and request.get("method") in REPLAY_SAFE_METHODS
+    return _is_valid_json_rpc_id(request.get("id")) and request.get("method") in REPLAY_SAFE_METHODS
 
 
 def safe_endpoint_fingerprint(endpoint: str) -> dict[str, str]:
-    parsed = urlsplit(endpoint)
-    scheme = parsed.scheme.lower()
-    hostname = (parsed.hostname or "").lower()
-    origin = f"{scheme}://{hostname}"
-    path_sha256 = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()
-    return {"origin": origin, "path_sha256": path_sha256}
+    try:
+        parsed = urlsplit(endpoint)
+        scheme = parsed.scheme.lower()
+        hostname = parsed.hostname
+        parsed.port  # Validate malformed and out-of-range ports without retaining them.
+        if scheme not in {"http", "https"} or not hostname:
+            return dict(_INVALID_ENDPOINT_FINGERPRINT)
+        safe_hostname, is_ipv6 = _safe_hostname(hostname)
+        origin_host = f"[{safe_hostname}]" if is_ipv6 else safe_hostname
+        path_sha256 = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()
+        return {"origin": f"{scheme}://{origin_host}", "path_sha256": path_sha256}
+    except (TypeError, ValueError, UnicodeError):
+        return dict(_INVALID_ENDPOINT_FINGERPRINT)
 
 
 class MCPHTTPError(RuntimeError):
@@ -62,24 +83,24 @@ class MCPHTTPError(RuntimeError):
         session_id: str | None = None,
         last_event_id: str | None = None,
         cause: BaseException | type[BaseException] | None = None,
-        cause_type: str | None = None,
         response_body: str | bytes | None = None,
         response_headers: Mapping[str, str] | None = None,
         tool_args: Mapping[str, Any] | None = None,
         queue_limit: int | None = None,
     ) -> None:
-        self.method = method
-        self.request_id = request_id
+        self.method = _safe_context_value(method)
+        self.request_id = _safe_request_id(request_id)
         self.status = status
         self.attempts = attempts
         self.delivery_state = delivery_state
-        self.session_id = session_id
-        self.last_event_id = last_event_id
+        self.has_session_id = session_id is not None
+        self.has_last_event_id = last_event_id is not None
         self.endpoint_fingerprint = safe_endpoint_fingerprint(endpoint) if endpoint is not None else None
         self.endpoint = self.endpoint_fingerprint
-        self.cause_type = cause_type or _cause_type_name(cause)
-        self.response_body = response_body
-        self.response_headers = dict(response_headers) if response_headers is not None else None
+        self.cause_type = _cause_type_name(cause)
+        self.has_response_body = response_body is not None
+        self.has_response_headers = response_headers is not None
+        self.response_header_names = _safe_response_header_names(response_headers)
         self.has_tool_args = tool_args is not None
         self.queue_limit = queue_limit
         super().__init__(self._safe_message())
@@ -135,4 +156,79 @@ def _cause_type_name(cause: BaseException | type[BaseException] | None) -> str |
     if cause is None:
         return None
     cause_class = cause if isinstance(cause, type) else type(cause)
-    return cause_class.__name__
+    name = cause_class.__name__
+    if _SAFE_CAUSE_TYPE_PATTERN.fullmatch(name) and not _SENSITIVE_CONTEXT_PATTERN.search(name):
+        return name
+    return f"RedactedErrorType-sha256:{_sha256_text(name)}"
+
+
+def _is_valid_json_rpc_id(request_id: Any) -> bool:
+    if isinstance(request_id, bool) or request_id is None:
+        return False
+    if isinstance(request_id, (str, int)):
+        return True
+    return isinstance(request_id, float) and math.isfinite(request_id)
+
+
+def _safe_context_value(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if (
+        isinstance(value, str)
+        and len(value) <= 128
+        and _SAFE_CONTEXT_PATTERN.fullmatch(value)
+        and not _SENSITIVE_CONTEXT_PATTERN.search(value)
+    ):
+        return value
+    return f"redacted-sha256:{_safe_value_hash(value)}"
+
+
+def _safe_request_id(request_id: Any) -> Any:
+    if request_id is None:
+        return None
+    if isinstance(request_id, str):
+        return _safe_context_value(request_id)
+    if isinstance(request_id, bool):
+        return f"redacted-sha256:{_safe_value_hash(request_id)}"
+    if isinstance(request_id, int) or isinstance(request_id, float) and math.isfinite(request_id):
+        return request_id
+    return f"redacted-sha256:{_safe_value_hash(request_id)}"
+
+
+def _safe_value_hash(value: Any) -> str:
+    if isinstance(value, str):
+        material = value
+    elif isinstance(value, (bool, int, float, type(None))):
+        material = f"{type(value).__name__}:{value}"
+    else:
+        material = f"type:{type(value).__module__}.{type(value).__qualname__}"
+    return _sha256_text(material)
+
+
+def _safe_response_header_names(headers: Mapping[str, str] | None) -> tuple[str, ...]:
+    if headers is None:
+        return ()
+    names = {
+        name.lower()
+        for name in headers
+        if isinstance(name, str) and name.lower() in _SAFE_RESPONSE_HEADER_NAMES
+    }
+    return tuple(sorted(names))
+
+
+def _safe_hostname(hostname: str) -> tuple[str, bool]:
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        ascii_hostname = hostname.encode("idna").decode("ascii").lower()
+        if len(ascii_hostname) > 253:
+            raise ValueError("invalid endpoint hostname")
+        labels = ascii_hostname.removesuffix(".").split(".")
+        if not labels or any(not _HOST_LABEL_PATTERN.fullmatch(label) for label in labels):
+            raise ValueError("invalid endpoint hostname")
+        return ascii_hostname, False
+    return address.compressed, address.version == 6
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
