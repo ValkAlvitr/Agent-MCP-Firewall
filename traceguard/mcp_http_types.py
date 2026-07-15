@@ -80,7 +80,7 @@ class MCPHTTPError(RuntimeError):
         self.cause_type = cause_type or _cause_type_name(cause)
         self.response_body = response_body
         self.response_headers = dict(response_headers) if response_headers is not None else None
-        self.tool_args = dict(tool_args) if tool_args is not None else None
+        self.has_tool_args = tool_args is not None
         self.queue_limit = queue_limit
         super().__init__(self._safe_message())
 

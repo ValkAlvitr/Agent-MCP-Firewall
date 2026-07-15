@@ -149,6 +149,22 @@ class MCPHTTPTypeTests(unittest.TestCase):
         self.assertEqual(errors[2].response_headers, {"authorization": "Bearer header-sensitive"})
         self.assertEqual(errors[3].queue_limit, 32)
 
+    def test_tool_arguments_are_discarded_from_error_state_and_message(self) -> None:
+        types = self._types()
+        tool_secret = "tool-argument-sensitive"
+
+        error = types.AmbiguousToolCallError(
+            method="tools/call",
+            request_id="call-9",
+            endpoint="https://example.test/mcp",
+            delivery_state=types.DeliveryState.UNKNOWN,
+            tool_args={"authorization": f"Bearer {tool_secret}"},
+        )
+
+        self.assertTrue(error.has_tool_args)
+        self.assertNotIn(tool_secret, str(error))
+        self.assertNotIn(tool_secret, repr(vars(error)))
+
 
 if __name__ == "__main__":
     unittest.main()
