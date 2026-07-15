@@ -9,6 +9,7 @@ import unittest
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
+from urllib.request import ProxyHandler
 
 from traceguard.mcp_http_types import AdapterRequestError, DeliveryState
 
@@ -291,6 +292,44 @@ class AdapterContractMixin:
                 self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
                 self._assert_safe_error(caught.exception)
 
+    def test_invalid_header_syntax_is_not_sent_or_disclosed(self) -> None:
+        invalid_headers = (
+            {"X-Test": "snowman-\u2603-value-secret"},
+            {"X-Test": "safe\r\nX-Injected: crlf-value-secret"},
+            {"Bad Name": "illegal-name-value-secret"},
+            {"X-Snowman-\u2603": "unicode-name-value-secret"},
+        )
+        with self.server.record_lock:
+            initial_count = len(self.server.records)
+        for headers in invalid_headers:
+            with self.subTest(headers=tuple(headers)):
+                with self.assertRaises(AdapterRequestError) as caught:
+                    self.adapter.open(
+                        "POST",
+                        self.endpoint + "/post",
+                        headers=headers,
+                        body=b"{}",
+                        timeout=1.0,
+                    )
+                self.assertEqual(caught.exception.delivery_state, DeliveryState.NOT_SENT)
+                serialized = (
+                    str(caught.exception),
+                    repr(vars(caught.exception)),
+                    json.dumps(vars(caught.exception), default=str),
+                )
+                for secret in (
+                    "snowman",
+                    "value-secret",
+                    "crlf",
+                    "Injected",
+                    "illegal-name",
+                    "unicode-name",
+                ):
+                    for value in serialized:
+                        self.assertNotIn(secret, value)
+        with self.server.record_lock:
+            self.assertEqual(len(self.server.records), initial_count)
+
     def test_connection_refusal_is_unknown_and_safely_redacted(self) -> None:
         with self.assertRaises(AdapterRequestError) as caught:
             self.adapter.open(
@@ -369,6 +408,21 @@ class UrllibAdapterContractTests(AdapterContractMixin, unittest.TestCase):
         cls.adapter_class = UrllibTransportAdapter
         super().setUpClass()
 
+    def test_opener_ignores_environment_proxy_discovery(self) -> None:
+        with mock.patch(
+            "urllib.request.getproxies",
+            return_value={"http": "http://proxy.invalid:8080"},
+        ) as getproxies, mock.patch(
+            "traceguard.mcp_http_adapters.ProxyHandler",
+            wraps=ProxyHandler,
+        ) as proxy_handler:
+            adapter = self.adapter_class()
+        try:
+            proxy_handler.assert_called_once_with({})
+            getproxies.assert_not_called()
+        finally:
+            adapter.close()
+
 
 class AdapterSelectionTests(unittest.TestCase):
     def test_explicit_and_unknown_adapter_selection(self) -> None:
@@ -413,6 +467,27 @@ class AdapterSelectionTests(unittest.TestCase):
                 build_http_adapter("httpx")
         self.assertIn("install", str(caught.exception).lower())
         self.assertNotIn("sensitive", str(caught.exception).lower())
+        self.assertIsNone(caught.exception.__context__)
+        self.assertIsNone(caught.exception.__cause__)
+
+    def test_transitive_httpx_import_failure_never_silently_falls_back(self) -> None:
+        from traceguard.mcp_http_adapters import build_http_adapter
+
+        def broken_httpx(name: str, package: str | None = None):
+            if name == "httpx":
+                raise ModuleNotFoundError("transitive-sensitive", name="httpcore")
+            return importlib.import_module(name, package)
+
+        for adapter_name in ("auto", "httpx"):
+            with self.subTest(adapter_name=adapter_name):
+                with mock.patch("importlib.import_module", side_effect=broken_httpx):
+                    with self.assertRaises(RuntimeError) as caught:
+                        build_http_adapter(adapter_name)
+                self.assertIn("install", str(caught.exception).lower())
+                self.assertNotIn("transitive-sensitive", str(caught.exception))
+                self.assertNotIn("httpcore", str(caught.exception))
+                self.assertIsNone(caught.exception.__context__)
+                self.assertIsNone(caught.exception.__cause__)
 
 
 if __name__ == "__main__":

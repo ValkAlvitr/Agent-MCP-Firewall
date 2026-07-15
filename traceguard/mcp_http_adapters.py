@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import math
+import string
 import threading
 from collections.abc import Iterator, Mapping
 from http.client import IncompleteRead
@@ -18,6 +19,9 @@ _SAFE_RESPONSE_HEADERS = frozenset(
     {"content-type", "mcp-session-id", "retry-after", "server"}
 )
 _SUPPORTED_METHODS = frozenset({"GET", "POST", "DELETE"})
+_HEADER_NAME_CHARACTERS = frozenset(
+    string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~"
+)
 
 
 class HTTPExchange(Protocol):
@@ -51,13 +55,16 @@ def build_http_adapter(name: str = "auto") -> HTTPTransportAdapter:
         raise ValueError("unknown HTTP adapter")
     if name == "urllib":
         return UrllibTransportAdapter()
+    httpx_unavailable = False
     try:
         importlib.import_module("httpx")
-    except ModuleNotFoundError:
-        if name == "auto":
+    except ModuleNotFoundError as exc:
+        if name == "auto" and exc.name == "httpx":
             return UrllibTransportAdapter()
+        httpx_unavailable = True
+    if httpx_unavailable:
         raise RuntimeError(
-            "httpx adapter is unavailable; install the project HTTP dependencies"
+            "httpx adapter is unavailable; reinstall the project HTTP dependencies"
         ) from None
     return HttpxTransportAdapter()
 
@@ -270,6 +277,13 @@ def _validate_request(
         for key, value in headers.items():
             if type(key) is not str or type(value) is not str:
                 raise TypeError
+            if not key or any(character not in _HEADER_NAME_CHARACTERS for character in key):
+                raise ValueError
+            if any(
+                character != "\t" and not " " <= character <= "~"
+                for character in value
+            ):
+                raise ValueError
             safe_headers[key] = value
         if type(body) is bytes:
             safe_body = body
