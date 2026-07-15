@@ -57,10 +57,17 @@ _INVALID_REQUEST_ID_MARKER = "<redacted-invalid-id>"
 
 
 def is_replay_safe(request: Mapping[str, Any]) -> bool:
-    return _is_valid_json_rpc_id(request.get("id")) and request.get("method") in REPLAY_SAFE_METHODS
+    method = request.get("method")
+    return (
+        _is_valid_json_rpc_id(request.get("id"))
+        and type(method) is str
+        and method in REPLAY_SAFE_METHODS
+    )
 
 
 def safe_endpoint_fingerprint(endpoint: str) -> dict[str, str]:
+    if type(endpoint) is not str:
+        return dict(_INVALID_ENDPOINT_FINGERPRINT)
     try:
         parsed = urlsplit(endpoint)
         scheme = parsed.scheme.lower()
@@ -184,7 +191,7 @@ def _is_valid_json_rpc_id(request_id: Any) -> bool:
 def _safe_method(value: str | None) -> str | None:
     if value is None:
         return None
-    if isinstance(value, str) and value in _DISPLAYABLE_METHODS:
+    if type(value) is str and value in _DISPLAYABLE_METHODS:
         return value
     return _redacted_value(value)
 
@@ -208,7 +215,7 @@ def _redacted_value(value: Any) -> str:
 
 
 def _safe_value_hash(value: Any) -> str:
-    if isinstance(value, str):
+    if type(value) is str:
         material = value
     elif isinstance(value, (bool, int, float, type(None))):
         material = f"{type(value).__name__}:{value}"
@@ -220,11 +227,13 @@ def _safe_value_hash(value: Any) -> str:
 def _safe_response_header_names(headers: Mapping[str, str] | None) -> tuple[str, ...]:
     if headers is None:
         return ()
-    names = {
-        name.lower()
-        for name in headers
-        if isinstance(name, str) and name.lower() in _SAFE_RESPONSE_HEADER_NAMES
-    }
+    names: set[str] = set()
+    for name, value in headers.items():
+        if type(name) is not str or type(value) is not str:
+            continue
+        normalized_name = name.lower()
+        if normalized_name in _SAFE_RESPONSE_HEADER_NAMES:
+            names.add(normalized_name)
     return tuple(sorted(names))
 
 

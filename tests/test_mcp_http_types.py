@@ -335,6 +335,66 @@ class MCPHTTPTypeTests(unittest.TestCase):
                     for serialized in serialized_forms:
                         self.assertNotIn(request_id, serialized)
 
+    def test_subclassed_method_and_response_header_strings_are_rejected(self) -> None:
+        types = self._types()
+
+        class MaliciousMethod(str):
+            def __str__(self) -> str:
+                return "Authorization Bearer method-subclass-secret"
+
+            def __format__(self, format_spec: str) -> str:
+                return "Authorization Bearer method-subclass-secret"
+
+            def encode(self, encoding: str = "utf-8", errors: str = "strict") -> bytes:
+                raise AssertionError("method-subclass-secret encode called")
+
+        method = MaliciousMethod("ping")
+        self.assertFalse(types.is_replay_safe({"id": "request-7", "method": method}))
+        method_error = types.MCPHTTPError(method=method, request_id="request-7")
+        self.assertTrue(method_error.method.startswith("redacted-sha256:"))
+
+        class StatefulHeaderKey(str):
+            calls = 0
+
+            def lower(self) -> str:
+                type(self).calls += 1
+                if type(self).calls == 1:
+                    return "content-type"
+                return "header-key-subclass-secret"
+
+        class MaliciousHeaderValue(str):
+            def __str__(self) -> str:
+                return "Authorization Bearer header-value-subclass-secret"
+
+            def __format__(self, format_spec: str) -> str:
+                return "Authorization Bearer header-value-subclass-secret"
+
+            def lower(self) -> str:
+                return "header-value-subclass-secret"
+
+        header_error = types.MCPHTTPProtocolError(
+            method="ping",
+            request_id="request-7",
+            response_headers={
+                StatefulHeaderKey("ignored"): "safe",
+                "content-type": MaliciousHeaderValue("application/json"),
+                "retry-after": "1",
+            },
+        )
+        self.assertEqual(StatefulHeaderKey.calls, 0)
+        self.assertEqual(header_error.response_header_names, ("retry-after",))
+
+        for error in (method_error, header_error):
+            for serialized in (str(error), repr(vars(error)), json.dumps(vars(error), default=str)):
+                for secret in (
+                    "method-subclass-secret",
+                    "header-key-subclass-secret",
+                    "header-value-subclass-secret",
+                    "Authorization",
+                    "Bearer",
+                ):
+                    self.assertNotIn(secret, serialized)
+
     def test_diagnostic_fields_reject_invalid_types_and_ranges_without_leaking(self) -> None:
         types = self._types()
 
