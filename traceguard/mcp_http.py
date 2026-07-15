@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping
 from email.utils import parsedate_to_datetime
 import ipaddress
@@ -21,6 +22,7 @@ from traceguard.mcp_http_types import (
     AmbiguousToolCallError,
     BackendClosedError,
     DeliveryState,
+    EventQueueOverflow,
     MCPHTTPError,
     MCPHTTPProtocolError,
     RetryBudgetExceeded,
@@ -118,8 +120,12 @@ class StreamableHTTPBackend(BackendTransport):
         self._listener_exchange: HTTPExchange | None = None
         self._listener_status = "idle"
         self._terminal_error: MCPHTTPError | None = None
-        self._mailbox: dict[tuple[str, object], dict[str, Any]] = {}
+        self._event_queue: deque[
+            tuple[int, tuple[str, object] | None, dict[str, Any]]
+        ] = deque()
         self._pending_ids: set[tuple[str, object]] = set()
+        self._dropped_keepalives = 0
+        self._business_overflows = 0
         self._initialize_template: dict[str, Any] | None = None
         self._initialized_notification_sent = False
         self._recovery_needed_status: int | None = None
@@ -130,6 +136,8 @@ class StreamableHTTPBackend(BackendTransport):
         self._close_errors: set[str] = set()
         self._close_statuses: dict[str, int] = {}
         self._listener_alive_after_close = False
+        self._close_deadline: float | None = None
+        self._cleanup_workers: list[threading.Thread] = []
         self._retired_listeners: list[
             tuple[threading.Thread | None, HTTPExchange | None, threading.Event | None]
         ] = []
@@ -172,6 +180,13 @@ class StreamableHTTPBackend(BackendTransport):
     @property
     def diagnostics(self) -> dict[str, Any]:
         with self._state_lock:
+            listener_count = sum(
+                thread is not None and thread.is_alive()
+                for thread in [
+                    self._listener_thread,
+                    *(thread for thread, _exchange, _stop in self._retired_listeners),
+                ]
+            )
             return {
                 "state": self._state.value,
                 "adapter": self._adapter.name,
@@ -180,14 +195,26 @@ class StreamableHTTPBackend(BackendTransport):
                 "listener_generation": self._listener_generation,
                 "listener_alive": self.listener_alive,
                 "pending_count": len(self._pending_ids),
-                "mailbox_count": len(self._mailbox),
+                "mailbox_count": len(self._event_queue),
+                "queue_depth": len(self._event_queue),
+                "queue_capacity": self.event_queue_capacity,
+                "dropped_keepalives": self._dropped_keepalives,
+                "business_overflows": self._business_overflows,
+                "listener_count": listener_count,
+                "retired_listener_count": len(self._retired_listeners),
+                "cleanup_worker_count": sum(
+                    worker.is_alive() for worker in self._cleanup_workers
+                ),
                 "initialized_notification_sent": self._initialized_notification_sent,
                 "terminal_error": (
                     type(self._terminal_error).__name__ if self._terminal_error is not None else None
                 ),
                 "close_errors": tuple(sorted(self._close_errors)),
                 "close_statuses": dict(self._close_statuses),
-                "delete_worker_alive": False,
+                "delete_worker_alive": any(
+                    worker.name == "traceguard-mcp-http-delete" and worker.is_alive()
+                    for worker in self._cleanup_workers
+                ),
             }
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -400,9 +427,9 @@ class StreamableHTTPBackend(BackendTransport):
                 raise
             finally:
                 if request_key is not None:
-                    with self._state_lock:
+                    with self._condition:
                         self._pending_ids.discard(request_key)
-                        self._mailbox.pop(request_key, None)
+                        self._condition.notify_all()
 
     def _post_once(
         self,
@@ -646,6 +673,7 @@ class StreamableHTTPBackend(BackendTransport):
     def _recover_session(self, deadline: float, method: str, request_id: Any) -> None:
         with self._condition:
             self._raise_if_closed(method, request_id)
+            self._raise_if_queue_cannot_rotate()
             template = self._initialize_template
             restore_initialized = self._initialized_notification_sent
             if template is None:
@@ -808,18 +836,25 @@ class StreamableHTTPBackend(BackendTransport):
                 raise self._terminal_error
 
     def close(self) -> None:
+        close_started = time.monotonic()
         with self._condition:
             if self._state is SessionLifecycle.CLOSED:
                 return
             if self._state is SessionLifecycle.CLOSING:
-                deadline = self._clock_now() + self.listener_join_timeout + self.close_timeout
+                deadline = self._close_deadline or (
+                    close_started + self.listener_join_timeout + self.close_timeout
+                )
                 while self._state is not SessionLifecycle.CLOSED:
-                    remaining = deadline - self._clock_now()
+                    remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         return
                     self._condition.wait(remaining)
                 return
             self._state = SessionLifecycle.CLOSING
+            self._close_deadline = (
+                close_started + self.close_timeout + self.listener_join_timeout
+            )
+            final_deadline = self._close_deadline
             self._closing_event.set()
             self._listener_generation += 1
             listeners = [
@@ -841,16 +876,24 @@ class StreamableHTTPBackend(BackendTransport):
                 if exchange is None or id(exchange) in closed_exchanges:
                     continue
                 closed_exchanges.add(id(exchange))
-                try:
-                    exchange.close()
-                except Exception:
-                    self._record_close_error("listener_exchange")
+                self._start_cleanup_worker(
+                    "listener-close",
+                    exchange.close,
+                    error_stage="listener_exchange",
+                )
             if should_delete:
-                self._run_bounded_delete(session_id, session_peer_address)
-            try:
-                self._adapter.close()
-            except Exception:
-                self._record_close_error("adapter")
+                self._run_bounded_delete(
+                    session_id,
+                    session_peer_address,
+                    absolute_deadline=min(
+                        final_deadline, close_started + self.close_timeout
+                    ),
+                )
+            adapter_worker = self._start_cleanup_worker(
+                "adapter-close",
+                self._adapter.close,
+                error_stage="adapter",
+            )
             joined_threads: set[int] = set()
             for thread, _exchange, _stop in listeners:
                 if (
@@ -860,11 +903,20 @@ class StreamableHTTPBackend(BackendTransport):
                 ):
                     continue
                 joined_threads.add(id(thread))
-                deadline = time.monotonic() + self.listener_join_timeout
                 try:
-                    thread.join(max(0.0, deadline - time.monotonic()))
+                    thread.join(max(0.0, final_deadline - time.monotonic()))
                 except Exception:
                     self._record_close_error("listener_join")
+            cleanup_workers = list(self._cleanup_workers)
+            if adapter_worker not in cleanup_workers:
+                cleanup_workers.append(adapter_worker)
+            for worker in cleanup_workers:
+                if worker is threading.current_thread() or worker.ident is None:
+                    continue
+                try:
+                    worker.join(max(0.0, final_deadline - time.monotonic()))
+                except Exception:
+                    self._record_close_error("cleanup_join")
         finally:
             listener_alive = any(
                 thread is not None and thread.is_alive()
@@ -876,8 +928,15 @@ class StreamableHTTPBackend(BackendTransport):
                 self._listener_alive_after_close = listener_alive
                 self._session_id = None
                 self._session_peer_address = None
-                self._mailbox.clear()
+                self._event_queue.clear()
                 self._pending_ids.clear()
+                self._terminal_error = None
+                self._recovery_needed_status = None
+                self._last_event_id = None
+                self._last_dispatched_event_id = None
+                self._sse_retry_seconds = None
+                self._initialize_template = None
+                self._initialized_notification_sent = False
                 self._listener_exchange = None
                 self._listener_thread = None
                 self._listener_stop = None
@@ -885,6 +944,32 @@ class StreamableHTTPBackend(BackendTransport):
                 self._listener_status = "closed"
                 self._state = SessionLifecycle.CLOSED
                 self._condition.notify_all()
+
+    def _start_cleanup_worker(
+        self,
+        label: str,
+        operation: Callable[[], None],
+        *,
+        error_stage: str,
+    ) -> threading.Thread:
+        def run() -> None:
+            try:
+                operation()
+            except Exception:
+                self._record_close_error(error_stage)
+
+        worker = threading.Thread(
+            target=run,
+            name=f"traceguard-mcp-http-{label}",
+            daemon=True,
+        )
+        with self._state_lock:
+            self._cleanup_workers.append(worker)
+        try:
+            worker.start()
+        except Exception:
+            self._record_close_error(error_stage)
+        return worker
 
     def _post_headers(self, session_id: str | None) -> dict[str, str]:
         headers = {
@@ -928,6 +1013,7 @@ class StreamableHTTPBackend(BackendTransport):
                     self._initialize_template = initialize_template
                     self._state = SessionLifecycle.ACTIVE
                 return
+            self._raise_if_queue_cannot_rotate()
             old_stop = self._listener_stop
             old_exchange = self._listener_exchange
             old_thread = self._listener_thread
@@ -1032,6 +1118,7 @@ class StreamableHTTPBackend(BackendTransport):
         )
         with self._condition:
             self._raise_if_closed(method, request_id)
+            self._raise_if_queue_cannot_rotate()
             if (
                 self._state is not SessionLifecycle.RECOVERING
                 or self._listener_generation != recovery_generation
@@ -1154,6 +1241,7 @@ class StreamableHTTPBackend(BackendTransport):
                     try:
                         exchange.close()
                     except Exception as exc:
+                        self._record_close_error("listener_cleanup")
                         if retry_error is None and not stop.is_set():
                             retry_error = MCPHTTPProtocolError(
                                 method="GET", endpoint=self.endpoint, cause=type(exc)
@@ -1202,7 +1290,7 @@ class StreamableHTTPBackend(BackendTransport):
         with self._condition:
             if self._is_current_listener(generation, stop):
                 self._listener_exchange = None
-                if self._listener_status not in {"closed", "unsupported"}:
+                if self._listener_status not in {"closed", "terminal", "unsupported"}:
                     self._listener_status = "stopped"
                 self._condition.notify_all()
 
@@ -1221,8 +1309,10 @@ class StreamableHTTPBackend(BackendTransport):
                 )
         if is_keepalive(event):
             with self._condition:
-                if not self._is_current_listener(generation, stop):
+                if not self._is_current_listener(generation, stop) or stop.is_set():
                     return
+                if len(self._event_queue) >= self.event_queue_capacity:
+                    self._dropped_keepalives += 1
                 if event.id is not None:
                     self._last_event_id = event.id or None
                     if event.id == "":
@@ -1232,18 +1322,36 @@ class StreamableHTTPBackend(BackendTransport):
             if event.id is not None and event.id == self._last_dispatched_event_id:
                 return
         payload = json_rpc_from_event(event)
-        _validate_response_object(payload)
-        if "id" not in payload:
-            raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
-        key = _request_id_key(payload["id"])
+        key = _stream_response_key(payload)
+        enqueue_deadline = time.monotonic() + self.event_enqueue_timeout
         with self._condition:
-            if not self._is_current_listener(generation, stop):
+            while len(self._event_queue) >= self.event_queue_capacity:
+                if not self._is_current_listener(generation, stop) or stop.is_set():
+                    return
+                remaining = enqueue_deadline - time.monotonic()
+                if remaining <= 0:
+                    if not isinstance(self._terminal_error, EventQueueOverflow):
+                        self._business_overflows += 1
+                        self._terminal_error = EventQueueOverflow(
+                            method="GET",
+                            endpoint=self.endpoint,
+                            queue_limit=self.event_queue_capacity,
+                        )
+                        self._listener_status = "terminal"
+                        exchange = self._listener_exchange
+                        if exchange is not None:
+                            self._start_cleanup_worker(
+                                "overflow-listener-close",
+                                exchange.close,
+                                error_stage="listener_exchange",
+                            )
+                    stop.set()
+                    self._condition.notify_all()
+                    return
+                self._condition.wait(remaining)
+            if not self._is_current_listener(generation, stop) or stop.is_set():
                 return
-            if key not in self._pending_ids:
-                raise MCPHTTPProtocolError(method="GET", request_id=payload["id"], endpoint=self.endpoint)
-            if len(self._mailbox) >= self.event_queue_capacity and key not in self._mailbox:
-                raise MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
-            self._mailbox[key] = payload
+            self._event_queue.append((generation, key, payload))
             if event.id is not None:
                 self._last_dispatched_event_id = event.id
                 self._last_event_id = event.id or None
@@ -1258,9 +1366,11 @@ class StreamableHTTPBackend(BackendTransport):
     ) -> dict[str, Any]:
         with self._condition:
             while True:
-                response = self._mailbox.pop(key, None)
-                if response is not None:
-                    return response
+                for index, (generation, response_key, response) in enumerate(self._event_queue):
+                    if generation == self._listener_generation and response_key == key:
+                        del self._event_queue[index]
+                        self._condition.notify_all()
+                        return response
                 if self._recovery_needed_status is not None:
                     raise _ListenerSessionExpired(self._recovery_needed_status)
                 self._raise_if_unavailable(method, request_id)
@@ -1286,6 +1396,30 @@ class StreamableHTTPBackend(BackendTransport):
         self._raise_if_closed(method, request_id)
         if self._terminal_error is not None:
             raise self._terminal_error
+
+    def _raise_if_queue_cannot_rotate(self) -> None:
+        if isinstance(self._terminal_error, EventQueueOverflow):
+            raise self._terminal_error
+        if not self._event_queue:
+            return
+        error = EventQueueOverflow(
+            method="GET",
+            endpoint=self.endpoint,
+            queue_limit=self.event_queue_capacity,
+        )
+        self._business_overflows += 1
+        self._terminal_error = error
+        self._listener_status = "terminal"
+        if self._listener_stop is not None:
+            self._listener_stop.set()
+        if self._listener_exchange is not None:
+            self._start_cleanup_worker(
+                "overflow-listener-close",
+                self._listener_exchange.close,
+                error_stage="listener_exchange",
+            )
+        self._condition.notify_all()
+        raise error
 
     def _raise_if_closed(self, method: str, request_id: Any) -> None:
         if self._state in {SessionLifecycle.CLOSING, SessionLifecycle.CLOSED}:
@@ -1355,23 +1489,38 @@ class StreamableHTTPBackend(BackendTransport):
         self,
         session_id: str,
         peer_address: tuple[str, int] | None,
+        *,
+        absolute_deadline: float | None = None,
     ) -> None:
         cancel_event = threading.Event()
-        absolute_deadline = time.monotonic() + self.close_timeout
-        try:
-            self._delete_session(
-                session_id,
-                cancel_event,
-                absolute_deadline,
-                peer_address,
-            )
-        except MCPHTTPError as error:
-            if time.monotonic() >= absolute_deadline and error.status is None:
-                self._record_close_error("delete_timeout")
-            else:
-                self._record_close_error("delete", status=error.status)
-        except Exception:
-            self._record_close_error("delete")
+        deadline = absolute_deadline or (time.monotonic() + self.close_timeout)
+
+        def delete() -> None:
+            try:
+                self._delete_session(
+                    session_id,
+                    cancel_event,
+                    deadline,
+                    peer_address,
+                )
+            except MCPHTTPError as error:
+                if time.monotonic() >= deadline and error.status is None:
+                    self._record_close_error("delete_timeout")
+                else:
+                    self._record_close_error("delete", status=error.status)
+            except Exception:
+                self._record_close_error("delete")
+
+        worker = self._start_cleanup_worker(
+            "delete",
+            delete,
+            error_stage="delete",
+        )
+        if worker.ident is not None:
+            worker.join(max(0.0, deadline - time.monotonic()))
+        if worker.is_alive():
+            cancel_event.set()
+            self._record_close_error("delete_timeout")
 
     def _run_bounded_candidate_delete(
         self,
@@ -1574,6 +1723,26 @@ def _validate_response_object(payload: dict[str, Any]) -> None:
         raise MCPHTTPProtocolError()
     if ("result" in payload) == ("error" in payload):
         raise MCPHTTPProtocolError(request_id=payload.get("id"))
+
+
+def _stream_response_key(payload: dict[str, Any]) -> tuple[str, object] | None:
+    """Validate a stream event and return its response owner, if it has one."""
+    if not payload or payload.get("jsonrpc") != "2.0":
+        return None
+    if "method" in payload:
+        method = payload.get("method")
+        if type(method) is not str or not method:
+            raise MCPHTTPProtocolError(method="GET")
+        if "id" in payload and not _valid_json_rpc_id(payload.get("id")):
+            raise MCPHTTPProtocolError(method="GET")
+        params = payload.get("params")
+        if "params" in payload and not isinstance(params, (Mapping, list)):
+            raise MCPHTTPProtocolError(method="GET")
+        return None
+    if any(field in payload for field in ("id", "result", "error")):
+        _validate_response_object(payload)
+        return _request_id_key(payload["id"])
+    return None
 
 
 def _valid_json_rpc_id(value: Any) -> bool:

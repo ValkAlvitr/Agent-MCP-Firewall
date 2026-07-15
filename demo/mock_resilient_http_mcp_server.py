@@ -41,6 +41,8 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.release_slow_listener = threading.Event()
         self.slow_listener_started = threading.Event()
         self.slow_listener_finished = threading.Event()
+        self.pressure_filled = threading.Event()
+        self.release_pressure = threading.Event()
         self._server = _Server(("127.0.0.1", 0), _handler_for(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -52,6 +54,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.release_slow_delete.set()
         self.release_slow_listener.set()
         self.release_recovery_restore.set()
+        self.release_pressure.set()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()
@@ -198,6 +201,13 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 self.connection.close()
                 return
             response = _response_for(state, profile, request)
+            if profile in {"keepalive-pressure", "business-pressure"} and method != "initialize":
+                with state.condition:
+                    state.events.append((session_id, response))
+                    state.condition.notify_all()
+                state.release_pressure.wait(2)
+                self._send(202, b"", session_id=session_id)
+                return
             if profile == "post-sse":
                 data = json.dumps(response, ensure_ascii=False)
                 body = f": keepalive\n\nevent: message\ndata: {data}\n\n".encode("utf-8")
@@ -313,6 +323,49 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 if get_count == 1:
                     self.close_connection = True
                     return
+                while not state.stopping:
+                    time.sleep(0.01)
+                return
+            if profile in {"keepalive-pressure", "business-pressure"}:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with state.condition:
+                    match = next(
+                        (item for item in state.events if item[0] == listener_session),
+                        None,
+                    )
+                    while match is None and not state.stopping:
+                        state.condition.wait(0.01)
+                        match = next(
+                            (item for item in state.events if item[0] == listener_session),
+                            None,
+                        )
+                    if state.stopping:
+                        return
+                    state.events.remove(match)
+                    _session, response = match
+                first = json.dumps(response, ensure_ascii=False)
+                self.wfile.write(f"id: business-1\ndata: {first}\n\n".encode("utf-8"))
+                if profile == "keepalive-pressure":
+                    for index in range(32):
+                        self.wfile.write(f"id: keepalive-{index}\n: pressure\n\n".encode("utf-8"))
+                else:
+                    notification = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "method": "notifications/progress",
+                            "params": {"progress": 1},
+                        },
+                        separators=(",", ":"),
+                    )
+                    self.wfile.write(
+                        f"id: business-2\ndata: {notification}\n\n".encode("utf-8")
+                    )
+                self.wfile.write(b":" + (b"p" * 65_536) + b"\n\n")
+                self.wfile.flush()
+                state.pressure_filled.set()
                 while not state.stopping:
                     time.sleep(0.01)
                 return
