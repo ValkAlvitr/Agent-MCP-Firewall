@@ -1970,6 +1970,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                         and json.loads(record["body"]).get("method") == "tools/list"
                     ]
                     self.assertEqual(len(calls), before_calls + 2)
+                    self.assertEqual(backend.diagnostics["retired_listener_count"], 0)
+                    self.assertEqual(backend.diagnostics["listener_count"], 1)
                 finally:
                     backend.close()
 
@@ -2645,6 +2647,52 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertNotIn("11111", repr(backend.diagnostics))
         self.assertNotIn("22222", repr(backend.diagnostics))
 
+    def test_many_successful_rotations_prune_retired_listener_ownership(self) -> None:
+        for adapter_name in ("httpx", "urllib"):
+            with self.subTest(adapter_name=adapter_name):
+                baseline_fds = len(os.listdir("/proc/self/fd"))
+                record_start = len(self.server.records)
+                backend = self._backend("rotation-stress", adapter_name, timeout=1.0)
+                _initialize(backend, 1)
+                try:
+                    for request_id in range(2, 52):
+                        self.assertEqual(_initialize(backend, request_id)["id"], request_id)
+                        deadline = time.monotonic() + 1
+                        while time.monotonic() < deadline:
+                            diagnostics = backend.diagnostics
+                            if (
+                                diagnostics["listener_status"] == "listening"
+                                and diagnostics["cleanup_worker_count"] == 0
+                            ):
+                                break
+                            time.sleep(0.002)
+                        diagnostics = backend.diagnostics
+                        self.assertEqual(diagnostics["retired_listener_count"], 0)
+                        self.assertEqual(diagnostics["listener_count"], 1)
+                        self.assertEqual(diagnostics["cleanup_worker_count"], 0)
+                        self.assertLessEqual(len(os.listdir("/proc/self/fd")), baseline_fds + 8)
+
+                    started = time.monotonic()
+                    backend.close()
+                    self.assertLess(time.monotonic() - started, 0.3)
+                finally:
+                    backend.close()
+
+                records = self.server.records[record_start:]
+                self.assertEqual(sum(record["method"] == "DELETE" for record in records), 1)
+                self.assertEqual(backend.diagnostics["retired_listener_count"], 0)
+                self.assertEqual(backend.diagnostics["listener_count"], 0)
+                self.assertEqual(backend.diagnostics["cleanup_worker_count"], 0)
+                self.assertEqual(backend._owned_threads_snapshot(), ())
+                deadline = time.monotonic() + 1
+                while (
+                    len(os.listdir("/proc/self/fd")) > baseline_fds + 4
+                    and time.monotonic() < deadline
+                ):
+                    gc.collect()
+                    time.sleep(0.01)
+                self.assertLessEqual(len(os.listdir("/proc/self/fd")), baseline_fds + 4)
+
     def test_session_rotation_clears_terminal_from_old_generation(self) -> None:
         adapter = _RotationAdapter()
         with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
@@ -2723,6 +2771,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertIn(backend.listener_status, {"listening", "starting"})
             self.assertIn("listener_cleanup", backend.diagnostics["close_errors"])
+            self.assertEqual(backend.diagnostics["retired_listener_count"], 1)
             self.assertNotIn("sensitive", repr(backend.diagnostics))
             self.assertEqual(
                 backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["id"],
@@ -2741,7 +2790,10 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             original_start = threading.Thread.start
 
             def fail_new_listener_start(thread: threading.Thread) -> None:
-                if thread.name.startswith("traceguard-mcp-http-"):
+                if (
+                    thread.name.startswith("traceguard-mcp-http-")
+                    and thread.name.removeprefix("traceguard-mcp-http-").isdigit()
+                ):
                     raise RuntimeError("sensitive listener start")
                 original_start(thread)
 
@@ -2751,6 +2803,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             self.assertNotIn("sensitive", str(caught.exception))
             self.assertEqual(backend.listener_status, "terminal")
             self.assertIsInstance(backend.terminal_error, MCPHTTPProtocolError)
+            self.assertEqual(backend.diagnostics["retired_listener_count"], 0)
             with self.assertRaises(MCPHTTPProtocolError):
                 backend.request({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         finally:
@@ -2774,6 +2827,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertEqual(adapter.get_sessions, ["session-old"])
         self.assertEqual(backend.session_id, "session-old")
         self.assertEqual(backend.listener_status, "terminal")
+        self.assertEqual(backend.diagnostics["retired_listener_count"], 1)
         self.assertTrue(backend.listener_alive)
         backend.close()
         self.assertFalse(backend.listener_alive)

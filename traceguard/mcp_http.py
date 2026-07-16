@@ -687,6 +687,7 @@ class StreamableHTTPBackend(BackendTransport):
         return delay
 
     def _recover_session(self, deadline: float, method: str, request_id: Any) -> None:
+        retired_listener = None
         with self._condition:
             self._raise_if_closed(method, request_id)
             self._raise_if_queue_cannot_rotate()
@@ -715,12 +716,25 @@ class StreamableHTTPBackend(BackendTransport):
             self._terminal_error = None
             self._recovery_needed_status = None
             if old_thread is not None or old_exchange is not None or old_stop is not None:
-                self._retired_listeners.append((old_thread, old_exchange, old_stop))
+                retired_listener = (old_thread, old_exchange, old_stop)
+                self._retired_listeners.append(retired_listener)
             self._condition.notify_all()
+        close_completed = threading.Event()
+        join_completed = threading.Event()
+        if old_exchange is None:
+            close_completed.set()
         if old_exchange is not None:
+            def close_retired_exchange() -> None:
+                old_exchange.close()
+                close_completed.set()
+                if retired_listener is not None:
+                    self._prune_released_retired_listener(
+                        retired_listener, close_completed, join_completed
+                    )
+
             self._start_cleanup_worker(
                 "recovery-listener-close",
-                old_exchange.close,
+                close_retired_exchange,
                 error_stage="listener_cleanup",
             )
         if old_thread is not None and old_thread is not threading.current_thread():
@@ -730,6 +744,7 @@ class StreamableHTTPBackend(BackendTransport):
                     max(0.0, deadline - self._clock_now()),
                 )
             )
+            join_completed.set()
             if old_thread.is_alive():
                 error = SessionExpiredError(
                     method=method,
@@ -739,6 +754,12 @@ class StreamableHTTPBackend(BackendTransport):
                 )
                 self._set_recovery_terminal(error)
                 raise error
+        elif old_thread is None:
+            join_completed.set()
+        if retired_listener is not None:
+            self._prune_released_retired_listener(
+                retired_listener, close_completed, join_completed
+            )
         candidate_session: str | None = None
         candidate_peer: tuple[str, int] | None = None
         committed = False
@@ -1002,6 +1023,28 @@ class StreamableHTTPBackend(BackendTransport):
             self._record_close_error(error_stage)
         return worker
 
+    def _prune_released_retired_listener(
+        self,
+        retired: tuple[
+            threading.Thread | None,
+            HTTPExchange | None,
+            threading.Event | None,
+        ],
+        close_completed: threading.Event,
+        join_completed: threading.Event,
+    ) -> None:
+        if not close_completed.is_set() or not join_completed.is_set():
+            return
+        thread = retired[0]
+        if thread is not None and thread.is_alive():
+            return
+        with self._condition:
+            for index, candidate in enumerate(self._retired_listeners):
+                if candidate is retired:
+                    del self._retired_listeners[index]
+                    self._condition.notify_all()
+                    return
+
     def _post_headers(self, session_id: str | None) -> dict[str, str]:
         headers = {
             "Content-Type": "application/json",
@@ -1024,6 +1067,7 @@ class StreamableHTTPBackend(BackendTransport):
         request_id: Any = None,
         deadline: float | None = None,
     ) -> None:
+        retired_listener = None
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
         if (
@@ -1059,15 +1103,28 @@ class StreamableHTTPBackend(BackendTransport):
             if old_stop is not None:
                 old_stop.set()
             if old_thread is not None or old_exchange is not None or old_stop is not None:
-                self._retired_listeners.append((old_thread, old_exchange, old_stop))
+                retired_listener = (old_thread, old_exchange, old_stop)
+                self._retired_listeners.append(retired_listener)
             self._condition.notify_all()
         cleanup_deadline = (
             deadline if deadline is not None else self._clock_now() + self.listener_join_timeout
         )
+        close_completed = threading.Event()
+        join_completed = threading.Event()
+        if old_exchange is None:
+            close_completed.set()
         if old_exchange is not None:
+            def close_retired_exchange() -> None:
+                old_exchange.close()
+                close_completed.set()
+                if retired_listener is not None:
+                    self._prune_released_retired_listener(
+                        retired_listener, close_completed, join_completed
+                    )
+
             self._start_cleanup_worker(
                 "rotation-listener-close",
-                old_exchange.close,
+                close_retired_exchange,
                 error_stage="listener_cleanup",
             )
         if old_thread is not None and old_thread is not threading.current_thread():
@@ -1078,6 +1135,7 @@ class StreamableHTTPBackend(BackendTransport):
                         max(0.0, cleanup_deadline - self._clock_now()),
                     )
                 )
+                join_completed.set()
             except Exception:
                 self._record_close_error("listener_cleanup")
             if old_thread.is_alive():
@@ -1092,6 +1150,12 @@ class StreamableHTTPBackend(BackendTransport):
                     self._listener_status = "terminal"
                     self._condition.notify_all()
                 raise error
+        elif old_thread is None:
+            join_completed.set()
+        if retired_listener is not None:
+            self._prune_released_retired_listener(
+                retired_listener, close_completed, join_completed
+            )
         if self._clock_now() >= cleanup_deadline:
             with self._condition:
                 error = MCPHTTPProtocolError(
