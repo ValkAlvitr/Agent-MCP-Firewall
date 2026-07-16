@@ -34,6 +34,84 @@ def current_reviewer_doc_paths() -> tuple[str, ...]:
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
+    def test_live_matrix_is_v2_with_exact_six_categories_and_targets(self):
+        config = json.loads((ROOT / "demo/live_mcp_targets.json").read_text())
+        report = json.loads(
+            (ROOT / "reports/live-third-party-mcp-eval.json").read_text()
+        )
+        expected = {
+            "official-filesystem": ("filesystem", "2026.7.10"),
+            "official-memory": ("memory", "2026.7.4"),
+            "mcp-server-fetch": ("fetch", "2026.7.10"),
+            "playwright-browser": ("browser", "0.0.78"),
+            "sqlite-database": ("database", "2025.4.25"),
+            "github-issues": ("developer_tools", "v1.6.0"),
+        }
+        self.assertEqual(config["schema_version"], "live_mcp_targets.v2")
+        self.assertEqual(
+            {
+                target["name"]: (target["category"], target["requested_version"])
+                for target in config["targets"]
+            },
+            expected,
+        )
+        self.assertEqual(len({row["category"] for row in config["targets"]}), 6)
+        github = next(row for row in config["targets"] if row["name"] == "github-issues")
+        self.assertFalse(github["required"])
+        self.assertEqual(github["required_env"], ["GITHUB_PERSONAL_ACCESS_TOKEN"])
+        self.assertEqual(
+            github["image_digest"],
+            "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3",
+        )
+        self.assertEqual(report["schema_version"], "live_third_party_mcp_eval.v2")
+        self.assertEqual(report["summary"]["passed_count"], 6)
+        self.assertEqual(report["summary"]["failed_count"], 0)
+        self.assertEqual(report["summary"]["skipped_count"], 0)
+        self.assertEqual(report["summary"]["category_count"], 6)
+        self.assertTrue(report["summary"]["all_passed"])
+
+    def test_live_matrix_docs_record_pins_credentials_and_execution_contract(self):
+        docs = "\n".join(
+            (ROOT / path).read_text()
+            for path in (
+                "README.md",
+                "docs/test_flow.md",
+                "docs/scoring_matrix.md",
+                "docs/submission_checklist.md",
+                "docs/submission_archive_manifest.md",
+            )
+        )
+        for claim in (
+            "live_mcp_targets.v2",
+            "live_third_party_mcp_eval.v2",
+            "filesystem",
+            "memory",
+            "fetch",
+            "browser",
+            "database",
+            "developer_tools",
+            "@modelcontextprotocol/server-filesystem@2026.7.10",
+            "@modelcontextprotocol/server-memory@2026.7.4",
+            "mcp-server-fetch==2026.7.10",
+            "@playwright/mcp@0.0.78",
+            "mcp-server-sqlite==2025.4.25",
+            "ghcr.io/github/github-mcp-server:v1.6.0",
+            "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3",
+            ".env.live-mcp",
+            "chmod 600 .env.live-mcp",
+            "python -m traceguard.cli live-mcp-eval",
+            "bash demo/scripts/43_live_third_party_mcp_eval.sh",
+            "6/6",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, docs)
+        self.assertRegex(
+            docs,
+            r"(?is)GitHub.{0,500}optional.{0,500}(?:missing|absent).{0,200}(?:credential|Docker).{0,500}(?:credential|token).{0,200}present.{0,300}(?:hard|failure|fail)",
+        )
+        self.assertIn("Bundled MCP Compatibility Eval", docs)
+        self.assertIn("separate", docs)
+
     def test_current_handoff_uses_actual_workspace_path(self):
         handoff = (ROOT / "HANDOFF_2026-07-14.md").read_text()
         self.assertIn("/home/lt/innovation", handoff)

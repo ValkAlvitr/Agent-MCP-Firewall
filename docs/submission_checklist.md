@@ -15,7 +15,7 @@ Use this checklist before packaging or submitting the project.
 | Test flow document | `docs/test_flow.md` | Present |
 | Demo scripts | `demo/scripts/*.sh`, `demo/run_all_demos.sh` | Present |
 | MCP ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` | Present |
-| Live third-party MCP evidence | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, 3/3 passed |
+| Live third-party MCP evidence | `traceguard/live_mcp.py`, `traceguard/live_mcp_credentials.py`, `traceguard/live_mcp_fixtures.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, schema v2, 6/6 passed |
 | SDK-native agent framework evidence | `demo/scripts/44_native_agent_sdk_hooks.sh`, `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` | Present |
 | Bundled Fault Server Resilience evidence | `demo/scripts/45_streamable_http_resilience.sh`, `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` | Present, 16/16 passed |
 | Packaging script | `package_submission.sh` | Present |
@@ -120,6 +120,23 @@ Run the separate networked live matrix when npm/PyPI access is available:
 ```bash
 bash demo/scripts/43_live_third_party_mcp_eval.sh
 ```
+
+The exact `live_mcp_targets.v2` pins are
+`@modelcontextprotocol/server-filesystem@2026.7.10`,
+`@modelcontextprotocol/server-memory@2026.7.4`,
+`mcp-server-fetch==2026.7.10`, `@playwright/mcp@0.0.78`,
+`mcp-server-sqlite==2025.4.25`, and
+`ghcr.io/github/github-mcp-server:v1.6.0` at
+`sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3`.
+The categories are filesystem, memory, fetch, browser, database, and
+developer_tools. The `live_third_party_mcp_eval.v2` report is 6/6.
+
+For GitHub, the optional root `.env.live-mcp` must be mode-restricted with
+`chmod 600 .env.live-mcp`; never print, commit, or archive it. GitHub is
+optional only for a missing credential or unavailable Docker. Once the
+credential is present and Docker is available, execution failure is hard. Direct CLI execution uses
+`python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json
+--env-file .env.live-mcp`; script 43 remains excluded from the offline suite.
 
 Optional real MCP server smoke test when Node.js and npm network access are available:
 
@@ -248,13 +265,15 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 - Keep generated `reports/report-all.html` if allowed by submission rules, because it is useful for offline review.
 - If generated reports should not be submitted, regenerate them with `bash demo/scripts/01_replay_all.sh`.
 - Generate the archive with `bash package_submission.sh` after `bash run_checks.sh`.
-- `data/traceguard.db` is optional generated audit data and can be regenerated.
+- Runtime `*.db` and `*.sqlite*` files are generated state and must not enter the archive.
+- Browser profiles/caches, container state, `.env.live-mcp`, and other secret
+  `.env.*` files must not enter the archive; `demo/.env.sample` remains bundled.
 
 ## 6. Final Risk Check
 
 | Risk | Current handling |
 |---|---|
-| MCP interoperability | Five bundled mock targets cover two transports; three pinned live stdio packages cover filesystem, memory, and fetch with 3/3 passed; credentialed and hosted vendor breadth remains open |
+| MCP interoperability | Five bundled mock targets remain independent offline evidence; the separate live v2 matrix covers six exact categories/targets with 6/6 passed; hosted Streamable HTTP vendor breadth remains open |
 | False positives | 31 benign fixtures cover README/docs reads, code review, deployment, database read-only queries, GitHub/issue triage, package metadata fetches, normal install/test commands, and official MCP filesystem/memory aliases |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |

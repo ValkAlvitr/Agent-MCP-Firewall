@@ -30,6 +30,8 @@ required_files=(
   reports/real-mcp-eval.json
   reports/real-mcp-eval.html
   traceguard/live_mcp.py
+  traceguard/live_mcp_credentials.py
+  traceguard/live_mcp_fixtures.py
   demo/live_mcp_targets.json
   demo/scripts/43_live_third_party_mcp_eval.sh
   reports/live-third-party-mcp-eval.json
@@ -69,11 +71,32 @@ then
   exit 1
 fi
 
-extra_files=()
-if [ "${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1" ] && [ -f data/traceguard.db ]
-then
-  extra_files+=(data/traceguard.db)
-fi
+exclude_args=(
+  --exclude='.env.live-mcp'
+  --exclude='*.db'
+  --exclude='*.sqlite*'
+  --exclude='.cache'
+  --exclude='.docker'
+  --exclude='cache'
+  --exclude='caches'
+  --exclude='browser-profile'
+  --exclude='browser-profiles'
+  --exclude='browser_profile'
+  --exclude='browser_profiles'
+  --exclude='container-state'
+  --exclude='container_state'
+  --exclude='containers'
+  --exclude='ms-playwright'
+)
+
+while IFS= read -r -d '' env_path
+do
+  relative_path="${env_path#./}"
+  if [ "${relative_path}" != "demo/.env.sample" ]
+  then
+    exclude_args+=("--exclude=${relative_path}")
+  fi
+done < <(find traceguard policies scenarios tests demo docs -name '.env*' -print0)
 
 tar \
   --sort=name \
@@ -87,6 +110,7 @@ tar \
   --exclude='dist' \
   --exclude='.git' \
   --exclude='.pytest_cache' \
+  "${exclude_args[@]}" \
   -cf - \
   SUBMISSION.md \
   README.md \
@@ -99,7 +123,6 @@ tar \
   tests \
   demo \
   docs \
-  "${extra_files[@]}" \
   reports/report-all.html \
   reports/trace-all.json \
   reports/attack-paths-all.json \

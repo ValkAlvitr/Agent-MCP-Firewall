@@ -30,10 +30,25 @@ class DemoScriptTests(unittest.TestCase):
     @staticmethod
     def _copy_submission_tree(destination: Path) -> Path:
         root = destination / "submission"
+
+        def ignore_secrets(directory: str, names: list[str]) -> set[str]:
+            ignored = set(
+                shutil.ignore_patterns(
+                    ".git", "dist", "__pycache__", "*.pyc", ".pytest_cache"
+                )(directory, names)
+            )
+            ignored.update(
+                name
+                for name in names
+                if (name == ".env" or name.startswith(".env."))
+                and name != ".env.sample"
+            )
+            return ignored
+
         shutil.copytree(
             Path.cwd(),
             root,
-            ignore=shutil.ignore_patterns(".git", "dist", "__pycache__", "*.pyc", ".pytest_cache"),
+            ignore=ignore_secrets,
         )
         return root
 
@@ -192,6 +207,20 @@ class DemoScriptTests(unittest.TestCase):
             ),
         )
 
+    def test_live_mcp_evidence_archive_group_is_exact(self) -> None:
+        self.assertEqual(
+            REQUIRED_ARCHIVE_GROUPS["live_mcp_evidence"],
+            (
+                "traceguard/live_mcp.py",
+                "traceguard/live_mcp_credentials.py",
+                "traceguard/live_mcp_fixtures.py",
+                "demo/live_mcp_targets.json",
+                "demo/scripts/43_live_third_party_mcp_eval.sh",
+                "reports/live-third-party-mcp-eval.json",
+                "reports/live-third-party-mcp-eval.html",
+            ),
+        )
+
     def test_demo_scripts_are_executable(self) -> None:
         scripts = [
             Path("run_checks.sh"),
@@ -270,6 +299,8 @@ class DemoScriptTests(unittest.TestCase):
             "reports/real-mcp-eval.json",
             "reports/real-mcp-eval.html",
             "traceguard/live_mcp.py",
+            "traceguard/live_mcp_credentials.py",
+            "traceguard/live_mcp_fixtures.py",
             "demo/live_mcp_targets.json",
             "demo/scripts/43_live_third_party_mcp_eval.sh",
             "reports/live-third-party-mcp-eval.json",
@@ -292,8 +323,7 @@ class DemoScriptTests(unittest.TestCase):
             "reports/streamable-http-resilience.html",
         }
         self.assertTrue(expected.issubset(set(required_files)))
-        self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
-        self.assertIn('"${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1"', script)
+        self.assertNotIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
         self.assertIn("submission-archive-audit", script)
         missing = [path for path in sorted(required_files) if not Path(path).is_file()]
         self.assertEqual(missing, [])
@@ -351,7 +381,6 @@ class DemoScriptTests(unittest.TestCase):
             for paths in REQUIRED_ARCHIVE_GROUPS.values()
             for path in paths
         )
-        self.assertEqual(len(required), 56)
         self.assertEqual(
             {path: counts[path] for path in required if counts[path] != 1},
             {},
@@ -401,9 +430,19 @@ class DemoScriptTests(unittest.TestCase):
 
         self.assertEqual(hashlib.sha256(canonical_archive.read_bytes()).hexdigest(), canonical_digest)
         self.assertTrue(report["ok"], report)
-        self.assertEqual(report["required_group_count"], 10)
-        self.assertEqual(report["required_file_count"], 56)
-        self.assertEqual(report["required_membership_count"], 57)
+        required_paths = tuple(
+            dict.fromkeys(
+                path
+                for paths in REQUIRED_ARCHIVE_GROUPS.values()
+                for path in paths
+            )
+        )
+        self.assertEqual(report["required_group_count"], len(REQUIRED_ARCHIVE_GROUPS))
+        self.assertEqual(report["required_file_count"], len(required_paths))
+        self.assertEqual(
+            report["required_membership_count"],
+            sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values()),
+        )
         self.assertEqual(report["missing_required"], [])
         self.assertEqual(report["forbidden_present"], [])
         self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
@@ -483,6 +522,56 @@ class DemoScriptTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 2)
             self.assertIn("traceguard_submission_archive_audit.v1", result.stdout)
+
+    def test_submission_archive_excludes_secrets_and_runtime_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            generated = {
+                "demo/.env.live-mcp": "placeholder",
+                "demo/.env.local": "placeholder",
+                "demo/runtime.sqlite": "runtime",
+                "demo/runtime.sqlite-wal": "runtime",
+                "demo/runtime.db": "runtime",
+                "demo/browser-profile/state.json": "runtime",
+                "demo/.cache/browser.bin": "runtime",
+                "demo/container-state/meta.json": "runtime",
+            }
+            for relative, content in generated.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+
+            archive = self._package_copy(root, tmp_path, "safe")
+            with tarfile.open(archive, "r:gz") as tar:
+                names = {member.name.rstrip("/") for member in tar.getmembers()}
+
+        self.assertIn("demo/.env.sample", names)
+        self.assertTrue(set(generated).isdisjoint(names))
+
+    def test_submission_archive_audit_rejects_secret_and_runtime_patterns(self) -> None:
+        forbidden = (
+            ".env.live-mcp",
+            "demo/.env.production",
+            "demo/runtime.sqlite3",
+            "demo/runtime.sqlite-wal",
+            "demo/runtime.db",
+            "demo/browser-profile/state.json",
+            "demo/.cache/browser.bin",
+            "demo/container-state/meta.json",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "unsafe.tar.gz"
+            source = Path(tmp) / "entry"
+            source.write_text("placeholder", encoding="utf-8")
+            with tarfile.open(archive, "w:gz") as tar:
+                for name in forbidden:
+                    tar.add(source, arcname=name)
+
+            report = audit_submission_archive(archive)
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["forbidden_present"], list(forbidden))
 
     def test_external_alignment_scorecard_writes_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

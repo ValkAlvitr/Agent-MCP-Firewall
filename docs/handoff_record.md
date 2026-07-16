@@ -132,3 +132,48 @@
 - 目前系统偏强工程实现，文档里需要明确“产品形态”与“比赛形态”之间的映射。
 - 需要持续控制新增功能范围，避免把主线稀释成杂项集合。
 - 最终提交时要确保 demo、文档、测试、打包脚本一致。
+
+## 2026-07-17 Phase 1.3 六类别 Live MCP 证据与提交归档
+
+### 本阶段事实
+
+- 六类别实现提交链可概括为：`10f11ba` 扩展 browser/database/GitHub
+  targets，`62ceec2`、`af7ce47`、`98d1617` 加固 runtime、凭据和报告发布，
+  `ef6ed85` 固化六类别 live evidence，`1dc2d27`、`47ad822` 收紧 Docker
+  cleanup 失败语义。
+- `live_mcp_targets.v2` 包含且仅包含 filesystem、memory、fetch、browser、
+  database、developer_tools 六类；最终提交的
+  `live_third_party_mcp_eval.v2` 证据为 6/6 passed、0 failed、0 skipped。
+- GitHub 只在缺少凭据或 Docker 不可用时作为 optional skip；凭据存在后，
+  pull/digest/probe/policy/backend/cleanup 失败均为 hard failure。
+- 首次 live fetch 曾出现一次瞬时 fetch 抖动。该次单独抖动不作为最终失败；
+  最终连续两次正式证据均通过，以时间较后的提交证据为准。script 43 保持
+  networked-only，不进入 offline suite，也未在本归档阶段重新联网执行。
+- focused docs/archive suite 为 37 tests；完整 unittest 为 619 tests，全部
+  通过。`run_checks.sh` 同样通过 619 tests、60/60 scenario replay 及全部
+  offline demos，并明确 skip script 43。
+- 最终 archive audit 计数为 275 entries、10 required groups、58 unique
+  required files、59 group memberships；`ok: true`，无 missing required 或
+  forbidden members。`live_mcp_evidence` 精确包含 runner、manifest、script、
+  JSON/HTML reports、`live_mcp_credentials.py` 与 `live_mcp_fixtures.py`。
+- 安全边界：根 `.env.live-mcp`、其他 secret `.env.*`、`*.db`、
+  `*.sqlite*`、browser profiles/caches 与 container state 均不得进入 git 或
+  archive；`demo/.env.sample` 是无秘密的文档样例，继续保留。
+
+### 可复核摘要
+
+- Archive audit JSON SHA-256：
+  `f0795f4eec0b3ca44c0078fedc67a1e3474ad8a403ad4c83ecc1033322f2ec78`。
+- Live JSON SHA-256：
+  `c96069f1cab664130ec0494a267c45dd08a72ba1c9e780f74e031a1b7c01066a`。
+- Live HTML SHA-256：
+  `484fec42f421517889d02f49dc7b32bcb9647009c1f72e35573d81f2fe4c2f9d`。
+- Archive SHA-256 由归档外部的 `dist/SHA256SUMS` 唯一记录；不把 archive
+  自身摘要嵌入 archive 内部，避免自引用导致摘要立即失效。
+
+### 下一阶段顺序
+
+1. Phase 1.4：在不降低凭据脱敏、digest pin 和 hard-failure 语义的前提下，
+   增加 hosted Streamable HTTP vendor 证据。
+2. 扩充 live MCP/Agent customer-style benign traces。
+3. 推进 authenticated multi-user SOC/RBAC，再继续外部 judge 校准。

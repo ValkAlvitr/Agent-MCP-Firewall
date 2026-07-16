@@ -108,19 +108,44 @@ decision, drift result, and provenance completeness. The default config uses
 five local `mock-*` targets for repeatable offline compatibility evidence. A
 live third-party evaluation requires external server names and versions to be
 recorded separately.
-Build the credential-free Live Third-Party MCP Eval artifact:
+Build the Live Third-Party MCP Eval artifact:
 
 ```bash
 bash demo/scripts/43_live_third_party_mcp_eval.sh
 ```
 
 This writes `reports/live-third-party-mcp-eval.json` and
-`reports/live-third-party-mcp-eval.html`. The version-pinned matrix runs the
-official filesystem server `2026.7.10`, official memory server `2026.7.4`, and
-PyPI fetch server `2026.7.10`; it records resolved package versions, MCP
-serverInfo, tool hashes, guarded decisions, drift, and provenance. This script
-requires network/package-manager access and is intentionally excluded from
-`run_checks.sh`.
+`reports/live-third-party-mcp-eval.html`. Config schema
+`live_mcp_targets.v2` defines exactly six categories and targets:
+filesystem (`@modelcontextprotocol/server-filesystem@2026.7.10`), memory
+(`@modelcontextprotocol/server-memory@2026.7.4`), fetch
+(`mcp-server-fetch==2026.7.10`), browser (`@playwright/mcp@0.0.78`), database
+(`mcp-server-sqlite==2025.4.25`), and developer_tools
+(`ghcr.io/github/github-mcp-server:v1.6.0`) pinned to OCI digest
+`sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3`.
+The committed `live_third_party_mcp_eval.v2` JSON/HTML evidence records 6/6
+passed, exact resolved versions, MCP serverInfo, tool hashes, guarded
+decisions, drift, provenance, requiredness, credential state, and status.
+
+GitHub is optional only when its credential is missing or Docker is
+unavailable; either condition is reported as skipped. Once the credential is
+present and Docker is available, any probe, pull, digest, policy, or backend
+failure is a hard failure and makes `all_passed` false. The optional root credential file is named
+`.env.live-mcp`; create it without printing its contents and run
+`chmod 600 .env.live-mcp`. The script passes it through `--env-file` without
+shell loading it. Never commit or archive this file, and never place a token
+value in documentation or logs. The equivalent direct CLI command is:
+
+```bash
+python -m traceguard.cli live-mcp-eval \
+  --config demo/live_mcp_targets.json \
+  --env-file .env.live-mcp \
+  --out reports/live-third-party-mcp-eval.json \
+  --html-out reports/live-third-party-mcp-eval.html
+```
+
+This script requires network/package-manager access and is intentionally
+excluded from `run_checks.sh`; script 43 is not an offline demo.
 
 Build the deterministic Bundled Fault Server Resilience artifact:
 
@@ -404,7 +429,7 @@ scenarios/
 
 ## Near-Term Roadmap
 
-1. Expand the three-target live matrix to credentialed GitHub/database/browser servers and hosted Streamable HTTP vendors.
+1. Add hosted Streamable HTTP vendors while preserving the six-category live matrix evidence contract.
 2. Add customer-style benign traces from live MCP/Agent workflows.
 3. Add authenticated multi-user SOC mode and RBAC.
 4. Continue external model-assisted semantic judging and calibration.

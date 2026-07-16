@@ -71,6 +71,8 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "live_mcp_evidence": (
         "traceguard/live_mcp.py",
+        "traceguard/live_mcp_credentials.py",
+        "traceguard/live_mcp_fixtures.py",
         "demo/live_mcp_targets.json",
         "demo/scripts/43_live_third_party_mcp_eval.sh",
         "reports/live-third-party-mcp-eval.json",
@@ -87,6 +89,40 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
 }
 
 FORBIDDEN_ARCHIVE_PREFIXES = ("data/", ".git/", "dist/")
+FORBIDDEN_ARCHIVE_DIRECTORY_NAMES = frozenset(
+    {
+        ".cache",
+        ".docker",
+        "browser-profile",
+        "browser-profiles",
+        "browser_profile",
+        "browser_profiles",
+        "cache",
+        "caches",
+        "container-state",
+        "container_state",
+        "containers",
+        "ms-playwright",
+    }
+)
+
+
+def _is_forbidden_archive_entry(entry: str) -> bool:
+    normalized = entry.removeprefix("./").rstrip("/")
+    if any(
+        normalized == prefix.rstrip("/") or normalized.startswith(prefix)
+        for prefix in FORBIDDEN_ARCHIVE_PREFIXES
+    ):
+        return True
+    parts = tuple(part for part in normalized.split("/") if part)
+    if any(part in FORBIDDEN_ARCHIVE_DIRECTORY_NAMES for part in parts):
+        return True
+    if not parts:
+        return False
+    name = parts[-1]
+    if (name == ".env" or name.startswith(".env.")) and name != ".env.sample":
+        return True
+    return name.endswith(".db") or ".sqlite" in name
 
 
 def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path | None = None) -> dict[str, Any]:
@@ -114,7 +150,7 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
     forbidden_present = [
         entry
         for entry in entries
-        if any(entry == prefix.rstrip("/") or entry.startswith(prefix) for prefix in FORBIDDEN_ARCHIVE_PREFIXES)
+        if _is_forbidden_archive_entry(entry)
     ]
     report = {
         "schema_version": "traceguard_submission_archive_audit.v1",

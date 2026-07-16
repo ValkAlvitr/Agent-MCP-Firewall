@@ -234,10 +234,28 @@ bash demo/scripts/43_live_third_party_mcp_eval.sh
 Expected result:
 
 - `reports/live-third-party-mcp-eval.json` and `.html` are written.
-- Official filesystem `2026.7.10`, official memory `2026.7.4`, and PyPI fetch `2026.7.10` resolve and execute through stdio.
-- Filesystem read/write decisions are allow/block; memory read/poison-write decisions are allow/block; public fetch is allow.
-- Three targets report clean drift, complete provenance, and nonempty tools/list plus schema hashes.
-- The networked script is not part of `run_checks.sh`; unit tests use injected fakes.
+- Config schema `live_mcp_targets.v2` contains exactly six targets/categories:
+  filesystem (`@modelcontextprotocol/server-filesystem@2026.7.10`), memory
+  (`@modelcontextprotocol/server-memory@2026.7.4`), fetch
+  (`mcp-server-fetch==2026.7.10`), browser (`@playwright/mcp@0.0.78`), database
+  (`mcp-server-sqlite==2025.4.25`), and developer_tools
+  (`ghcr.io/github/github-mcp-server:v1.6.0`) at digest
+  `sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3`.
+- The committed `live_third_party_mcp_eval.v2` report records 6/6 passed with
+  `required`, `credential_state`, `status`, resolved provenance, drift, guarded
+  decision outcomes, and backend invariants for every target.
+- GitHub is optional only while its credential is missing or Docker is
+  unavailable. With the credential present and Docker available, any GitHub
+  execution failure is a hard failure, not a skip.
+- The optional root file is `.env.live-mcp`; set its mode with
+  `chmod 600 .env.live-mcp`. Do not shell-load, print, commit, or archive it,
+  and never record token values.
+- Direct CLI: `python -m traceguard.cli live-mcp-eval --config
+  demo/live_mcp_targets.json --env-file .env.live-mcp --out
+  reports/live-third-party-mcp-eval.json --html-out
+  reports/live-third-party-mcp-eval.html`.
+- The networked script 43 is not part of `run_checks.sh`; unit tests use
+  injected fakes and the committed report is reviewable offline.
 
 ## 3i. Bundled Fault Server Resilience
 

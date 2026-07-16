@@ -20,10 +20,11 @@ dist/traceguard-mcp-submission-audit.json
 
 By default the archive contains source, scenarios, demos, docs, tests, and
 generated JSON/HTML evidence artifacts. Runtime SQLite audit data is
-regenerable and is excluded unless `TRACEGUARD_INCLUDE_AUDIT_DB=1` is set when
-running `package_submission.sh`.
+regenerable and is always excluded.
 The audit sidecar records required evidence coverage and verifies that runtime
-state such as `data/` is absent from the default archive.
+state such as `data/`, `*.db`, `*.sqlite*`, browser profiles/caches, container
+state, `.env.live-mcp`, and secret `.env.*` files is absent. The documented
+fake `demo/.env.sample` remains present.
 
 Core reviewer entrypoints:
 
@@ -67,7 +68,7 @@ Implementation highlights:
 | Bundled fault server and demo | `demo/mock_resilient_http_mcp_server.py`, `demo/scripts/45_streamable_http_resilience.sh` |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` |
 | Bundled MCP Compatibility Eval | `traceguard/mcp_ecosystem.py`, `demo/scripts/42_real_mcp_eval.sh` |
-| Live Third-Party MCP Eval | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `demo/scripts/43_live_third_party_mcp_eval.sh` |
+| Live Third-Party MCP Eval | `traceguard/live_mcp.py`, `traceguard/live_mcp_credentials.py`, `traceguard/live_mcp_fixtures.py`, `demo/live_mcp_targets.json`, `demo/scripts/43_live_third_party_mcp_eval.sh` |
 | Agent Hook | `traceguard/agent_hook.py` |
 | Agent framework payload adapters | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
 | SDK-native LangChain/LangGraph and AutoGen wrappers | `traceguard/agent_sdk.py`, `traceguard/langchain_hook.py`, `traceguard/autogen_hook.py`, `demo/scripts/44_native_agent_sdk_hooks.sh` |
@@ -103,8 +104,23 @@ recovery, ambiguous tools/list refusal, bounded queue, and bounded close.
 Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live
 Third-Party are separate evidence classes; bundled fault evidence is not live.
 
+The Live Third-Party group uses `live_mcp_targets.v2` and the committed
+`live_third_party_mcp_eval.v2` 6/6 report. Its exact six categories/pins are
+filesystem (`@modelcontextprotocol/server-filesystem@2026.7.10`), memory
+(`@modelcontextprotocol/server-memory@2026.7.4`), fetch
+(`mcp-server-fetch==2026.7.10`), browser (`@playwright/mcp@0.0.78`), database
+(`mcp-server-sqlite==2025.4.25`), and developer_tools
+(`ghcr.io/github/github-mcp-server:v1.6.0`) at
+`sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3`.
+GitHub is optional only for a missing credential or unavailable Docker; with
+the credential present and Docker available, execution failure is hard. Use root `.env.live-mcp` with
+`chmod 600 .env.live-mcp`, never print/archive it, and run either
+`bash demo/scripts/43_live_third_party_mcp_eval.sh` or
+`python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json`.
+Script 43 is excluded from the offline suite.
+
 Archive audit counts distinguish unique files from group membership: the 10
-required groups contain 56 unique required files and 57 memberships because
+required groups contain 58 unique required files and 59 memberships because
 `traceguard/mcp_http.py` intentionally belongs to both `mcp_runtime` and
 `streamable_http_resilience`. `missing_required` is the stable, first-seen
 unique file list; each group retains its own required/present/missing counts.
