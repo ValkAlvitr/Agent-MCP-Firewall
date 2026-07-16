@@ -123,15 +123,20 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 )
             row["image_digest"] = digest
         else:
-            launcher = " ".join([command, *args])
             version_pin = (
                 f"{package_name}@{version}"
                 if ecosystem == "npm"
                 else f"{package_name}=={version}"
             )
-            if version_pin not in launcher:
+            valid_launcher = (
+                command == "npx" and args[:2] == ["-y", version_pin]
+                if ecosystem == "npm"
+                else command == "uvx"
+                and args[:3] == ["--from", version_pin, package_name]
+            )
+            if not valid_launcher:
                 raise ValueError(
-                    f"Live MCP target {name} launcher must contain exact package version {version_pin}."
+                    f"Live MCP target {name} launcher must execute exact package version {version_pin}."
                 )
 
         if row.get("category") == "database" and args.count("{sqlite_db_path}") != 1:
@@ -613,6 +618,8 @@ def _evaluate_target(
             }
         if cleanup_error is not None:
             row["cleanup_error"] = cleanup_error
+            if row["status"] == "passed":
+                row["status"] = "failed"
         return row
     except Exception as exc:
         row = {
@@ -1114,7 +1121,8 @@ def _evidence_complete(
             and len(str(row.get("description_hash") or "")) == 64
             for row in hashes
         )
-        and drift.get("checked")
+        and drift.get("checked") is True
+        and drift.get("has_drift") is False
         and evidence.get("provenance_complete")
     )
     if require_backend_invariants:

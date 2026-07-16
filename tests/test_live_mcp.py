@@ -142,10 +142,42 @@ class LiveMCPManifestTests(unittest.TestCase):
             validate_live_manifest(payload)
 
     def test_validate_manifest_requires_version_in_launcher(self) -> None:
-        payload = valid_manifest()
-        payload["targets"][0]["args"][1] = "@modelcontextprotocol/server-filesystem"
-        with self.assertRaisesRegex(ValueError, "launcher"):
-            validate_live_manifest(payload)
+        pypi_payload = valid_database_manifest()
+        pypi_payload["targets"][0].update(
+            category="fetch",
+            package_name="mcp-server-fetch",
+            requested_version="2026.7.10",
+        )
+        invalid_launchers = (
+            (valid_manifest(), "echo", ["-y", "@modelcontextprotocol/server-filesystem@2026.7.10"]),
+            (
+                valid_manifest(),
+                "npx",
+                ["-y", "pkg", "--note=@modelcontextprotocol/server-filesystem@2026.7.10"],
+            ),
+            (
+                valid_manifest(),
+                "npx",
+                ["-y", "@modelcontextprotocol/server-filesystem@2026.7.10suffix"],
+            ),
+            (
+                pypi_payload,
+                "python",
+                ["mcp-server-fetch", "--note=mcp-server-fetch==2026.7.10"],
+            ),
+            (
+                pypi_payload,
+                "uvx",
+                ["--from", "mcp-server-fetch==2026.7.10suffix", "mcp-server-fetch"],
+            ),
+        )
+        for manifest, command, args in invalid_launchers:
+            with self.subTest(command=command, args=args):
+                payload = copy.deepcopy(manifest)
+                payload["targets"][0]["command"] = command
+                payload["targets"][0]["args"] = args
+                with self.assertRaisesRegex(ValueError, "launcher"):
+                    validate_live_manifest(payload)
 
     def test_validate_manifest_rejects_duplicate_names(self) -> None:
         payload = valid_manifest()
@@ -823,41 +855,52 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(report["targets"][0]["status"], "passed")
         self.assertNotIn("github-secret", json.dumps(report))
 
-    def test_github_probe_failure_keeps_primary_error_when_owned_cleanup_also_fails(self) -> None:
-        payload = owned_github_manifest()
-        digest = payload["targets"][0]["image_digest"]
-        cleanup_commands: list[list[str]] = []
+    def test_github_cleanup_failure_fails_successful_probe_and_keeps_primary_error(self) -> None:
+        for primary_failure in (False, True):
+            with self.subTest(primary_failure=primary_failure):
+                payload = owned_github_manifest()
+                digest = payload["targets"][0]["image_digest"]
+                cleanup_commands: list[list[str]] = []
 
-        def runner(command: list[str]) -> str:
-            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
-                return f"Digest: {digest}"
-            if command[:2] == ["docker", "inspect"]:
-                return "554433221100"
-            if command[:3] == ["docker", "rm", "-f"]:
-                cleanup_commands.append(command)
-                raise RuntimeError("cleanup failed for sensitive runtime")
-            return "test-runtime 1.0"
+                def runner(command: list[str]) -> str:
+                    if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                        return f"Digest: {digest}"
+                    if command[:2] == ["docker", "inspect"]:
+                        return "554433221100"
+                    if command[:3] == ["docker", "rm", "-f"]:
+                        cleanup_commands.append(command)
+                        raise RuntimeError("cleanup failed for sensitive runtime")
+                    return "test-runtime 1.0"
 
-        with tempfile.TemporaryDirectory() as tmp, patch(
-            "traceguard.live_mcp.secrets.token_hex",
-            side_effect=["001122334455", "554433221100"],
-        ):
-            config = write_manifest(tmp, payload)
-            report = build_live_mcp_eval(
-                config_path=str(config),
-                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
-                command_runner=runner,
-                probe_runner=lambda target, policy: (_ for _ in ()).throw(RuntimeError("primary probe failed")),
-                prerequisite_checker=lambda command: True,
-            )
+                def probe(target: dict, policy: str) -> dict:
+                    if primary_failure:
+                        raise RuntimeError("primary probe failed")
+                    return fake_probe(target, policy)
 
-        owned_name = "traceguard-live-github-001122334455"
-        self.assertEqual(cleanup_commands, [["docker", "rm", "-f", owned_name]])
-        row = report["targets"][0]
-        self.assertEqual(row["error"]["stage"], "probe")
-        self.assertIn("primary probe failed", row["error"]["message"])
-        self.assertEqual(row["cleanup_error"]["stage"], "cleanup")
-        self.assertNotIn("sensitive runtime", json.dumps(row["cleanup_error"]))
+                with tempfile.TemporaryDirectory() as tmp, patch(
+                    "traceguard.live_mcp.secrets.token_hex",
+                    side_effect=["001122334455", "554433221100"],
+                ):
+                    config = write_manifest(tmp, payload)
+                    report = build_live_mcp_eval(
+                        config_path=str(config),
+                        env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                        command_runner=runner,
+                        probe_runner=probe,
+                        prerequisite_checker=lambda command: True,
+                    )
+
+                owned_name = "traceguard-live-github-001122334455"
+                self.assertEqual(cleanup_commands, [["docker", "rm", "-f", owned_name]])
+                row = report["targets"][0]
+                self.assertEqual(row["status"], "failed")
+                self.assertEqual(row["cleanup_error"]["stage"], "cleanup")
+                self.assertNotIn("sensitive runtime", json.dumps(row["cleanup_error"]))
+                self.assertEqual(report["summary"]["optional_failed_count"], 1)
+                self.assertFalse(report["summary"]["all_passed"])
+                if primary_failure:
+                    self.assertEqual(row["error"]["stage"], "probe")
+                    self.assertIn("primary probe failed", row["error"]["message"])
 
     def test_github_cleanup_ignores_owned_container_not_found(self) -> None:
         absent_outputs = (
@@ -925,6 +968,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     )
 
                 self.assertIn("cleanup_error", report["targets"][0])
+                self.assertEqual(report["targets"][0]["status"], "failed")
                 cleanup_error = report["targets"][0]["cleanup_error"]
                 self.assertEqual(cleanup_error["stage"], "cleanup")
                 self.assertEqual(cleanup_error["type"], "CalledProcessError")
@@ -956,8 +1000,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
             )
 
         self.assertFalse(any(command[:3] == ["docker", "rm", "-f"] for command in commands))
-        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertEqual(report["targets"][0]["status"], "failed")
         self.assertEqual(report["targets"][0]["cleanup_error"]["type"], "ContainerOwnershipMismatch")
+        self.assertEqual(report["summary"]["optional_failed_count"], 1)
+        self.assertFalse(report["summary"]["all_passed"])
         self.assertTrue(all("github-secret" not in " ".join(command) for command in commands))
 
     def test_build_live_eval_records_versions_and_writes_html(self) -> None:
@@ -1233,22 +1279,28 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertIn("startup failed", failed["error"]["message"])
 
     def test_build_live_eval_rejects_incomplete_probe_evidence(self) -> None:
-        def incomplete_probe(target: dict, policy_path: str) -> dict:
-            result = fake_probe(target, policy_path)
-            result["tools_list_hash"] = ""
-            result["tool_provenance"] = []
-            return result
+        for evidence_failure in ("missing_provenance", "drift"):
+            with self.subTest(evidence_failure=evidence_failure):
+                def incomplete_probe(target: dict, policy_path: str) -> dict:
+                    result = fake_probe(target, policy_path)
+                    if evidence_failure == "missing_provenance":
+                        result["tools_list_hash"] = ""
+                        result["tool_provenance"] = []
+                    else:
+                        result["drift_result"] = {"checked": True, "has_drift": True}
+                    return result
 
-        report = build_live_mcp_eval(
-            config_path="demo/live_mcp_targets.json",
-            command_runner=fake_command_runner,
-            probe_runner=incomplete_probe,
-        )
+                report = build_live_mcp_eval(
+                    config_path="demo/live_mcp_targets.json",
+                    command_runner=fake_command_runner,
+                    probe_runner=incomplete_probe,
+                )
 
-        self.assertEqual(report["summary"]["passed_count"], 0)
-        failed_rows = [row for row in report["targets"] if row["status"] == "failed"]
-        self.assertEqual(len(failed_rows), 5)
-        self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in failed_rows))
+                self.assertEqual(report["summary"]["passed_count"], 0)
+                self.assertFalse(report["summary"]["all_passed"])
+                failed_rows = [row for row in report["targets"] if row["status"] == "failed"]
+                self.assertEqual(len(failed_rows), 5)
+                self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in failed_rows))
 
     def test_optional_missing_or_empty_credential_is_skipped(self) -> None:
         for env_values in ({}, {"GITHUB_TOKEN": ""}):
@@ -1349,7 +1401,15 @@ class LiveMCPBuilderTests(unittest.TestCase):
         optional_failed = copy.deepcopy(payload["targets"][0])
         optional_failed.update(name="optional-failed", required=False)
         optional_skipped = copy.deepcopy(payload["targets"][0])
-        optional_skipped.update(name="optional-skipped", required=False, command="missing-launcher")
+        optional_skipped.update(
+            name="optional-skipped",
+            required=False,
+            package_ecosystem="pypi",
+            package_name="mcp-server-fetch",
+            requested_version="2026.7.10",
+            command="uvx",
+            args=["--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"],
+        )
         payload["targets"].extend([required_failed, optional_failed, optional_skipped])
 
         def probe(target: dict, policy_path: str) -> dict:
@@ -1363,7 +1423,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 config_path=str(config),
                 command_runner=fake_command_runner,
                 probe_runner=probe,
-                prerequisite_checker=lambda command: command != "missing-launcher",
+                prerequisite_checker=lambda command: command != "uvx",
             )
 
         expected = {
@@ -1484,6 +1544,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
             commands.append(command)
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
                 return f"Name: image\nDigest: sha256:{digest.removeprefix('sha256:').upper()}\n"
+            if command[:2] == ["docker", "inspect"]:
+                raise subprocess.CalledProcessError(
+                    1, command, stderr="Error: No such container: completed-probe"
+                )
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1566,6 +1630,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 if inspect_calls == 1:
                     raise TimeoutError()
                 return f"Digest: {digest}"
+            if command[:2] == ["docker", "inspect"]:
+                raise subprocess.CalledProcessError(
+                    1, command, stderr="Error: No such container: completed-probe"
+                )
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp:

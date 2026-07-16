@@ -109,7 +109,9 @@ FORBIDDEN_ARCHIVE_DIRECTORY_NAMES = frozenset(
 
 
 def _is_forbidden_archive_entry(entry: str) -> bool:
-    normalized = entry.removeprefix("./").rstrip("/")
+    normalized = "/".join(
+        part for part in entry.rstrip("/").split("/") if part != "."
+    )
     if any(
         normalized == prefix.rstrip("/") or normalized.startswith(prefix)
         for prefix in FORBIDDEN_ARCHIVE_PREFIXES
@@ -132,6 +134,8 @@ def _unsafe_name_reasons(name: str) -> list[str]:
         reasons.append("empty_or_dot_name")
     if "\\" in name:
         reasons.append("backslash_in_name")
+    if "." in name.split("/"):
+        reasons.append("dot_segment")
     path = PurePosixPath(name)
     if path.is_absolute():
         reasons.append("absolute_name")

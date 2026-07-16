@@ -541,6 +541,8 @@ class DemoScriptTests(unittest.TestCase):
                     ("", tarfile.REGTYPE, ""),
                     (".", tarfile.REGTYPE, ""),
                     ("docs/../escape.txt", tarfile.REGTYPE, ""),
+                    ("././data/secret.txt", tarfile.REGTYPE, ""),
+                    ("./././data/deeper-secret.txt", tarfile.REGTYPE, ""),
                     (r"docs\escape.txt", tarfile.REGTYPE, ""),
                     ("runtime.pipe", tarfile.FIFOTYPE, ""),
                     ("runtime.device", tarfile.CHRTYPE, ""),
@@ -572,11 +574,15 @@ class DemoScriptTests(unittest.TestCase):
                     "",
                     ".",
                     "docs/../escape.txt",
+                    "././data/secret.txt",
+                    "./././data/deeper-secret.txt",
                     r"docs\escape.txt",
                     "runtime.pipe",
                     "runtime.device",
                 },
             )
+            self.assertIn("././data/secret.txt", unsafe_report["forbidden_present"])
+            self.assertIn("./././data/deeper-secret.txt", unsafe_report["forbidden_present"])
             self.assertNotIn("/host/private/credential", encoded_report)
             self.assertNotIn("../outside", encoded_report)
 
