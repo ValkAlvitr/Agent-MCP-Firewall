@@ -41,6 +41,15 @@ required_files=(
   demo/scripts/44_native_agent_sdk_hooks.sh
   reports/agent-framework-integration.json
   reports/agent-framework-integration.html
+  traceguard/mcp_http.py
+  traceguard/mcp_http_types.py
+  traceguard/mcp_http_sse.py
+  traceguard/mcp_http_adapters.py
+  traceguard/mcp_http_evidence.py
+  demo/mock_resilient_http_mcp_server.py
+  demo/scripts/45_streamable_http_resilience.sh
+  reports/streamable-http-resilience.json
+  reports/streamable-http-resilience.html
 )
 
 missing_files=()
@@ -109,6 +118,8 @@ tar \
   reports/live-third-party-mcp-eval.html \
   reports/agent-framework-integration.json \
   reports/agent-framework-integration.html \
+  reports/streamable-http-resilience.json \
+  reports/streamable-http-resilience.html \
   | gzip -n > "${ARCHIVE}"
 
 echo "submission archive written: ${ARCHIVE}"

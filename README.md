@@ -24,7 +24,7 @@ This first version focuses on the competition scoring path:
 - benchmark metrics for scenario replay
 - latency and trace-coverage metrics for replay evaluation
 - MCP stdio lifecycle forwarding for `initialize`, notifications, and `ping`
-- Streamable HTTP MCP backend forwarding for JSON-RPC POST flows, including session header preservation, retry handling, JSON responses, and multi-event SSE response parsing
+- Streamable HTTP MCP transport with an httpx default and urllib fallback, POST/GET/DELETE session lifecycle, resumable SSE via `Last-Event-ID`, protocol retry/session recovery, ambiguous tools/list refusal, and bounded queue/bounded close behavior
 - official filesystem/memory MCP tool-name normalization and optional real-server smoke tests
 - SQLite audit storage and a local Web Console
 - Pending Approval workflow for `ask_user` decisions
@@ -67,6 +67,7 @@ python -m traceguard.cli run-scenario read_then_blind_exfiltration --policy poli
 python -m traceguard.cli mcp-ecosystem-evidence --config demo/mcp_ecosystem_targets.json
 python -m traceguard.cli real-mcp-eval --config demo/mcp_ecosystem_targets.json
 python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json
+python -m traceguard.cli mcp-http-resilience-eval
 python -m traceguard.cli evaluation-summary
 python -m traceguard.cli memory-recovery-report
 python -m unittest discover -s tests -v
@@ -120,6 +121,24 @@ PyPI fetch server `2026.7.10`; it records resolved package versions, MCP
 serverInfo, tool hashes, guarded decisions, drift, and provenance. This script
 requires network/package-manager access and is intentionally excluded from
 `run_checks.sh`.
+
+Build the deterministic Bundled Fault Server Resilience artifact:
+
+```bash
+bash demo/scripts/45_streamable_http_resilience.sh
+```
+
+The bundled offline server exercises both the httpx default and urllib
+fallback across POST/GET/DELETE session lifecycle, SSE resume with
+`Last-Event-ID`, protocol retry, session recovery, ambiguous tools/list
+refusal, business overflow through a bounded queue, and bounded close. The
+`streamable_http_resilience.v1` JSON/HTML reports record 16/16 passing rows,
+canonical hashes, and provenance complete results for reviewer recomputation.
+
+Evidence labels are intentionally separate: Bundled MCP Compatibility covers
+repeatable target breadth, Bundled Fault Server Resilience covers deterministic
+transport faults, and Live Third-Party covers the networked pinned package
+matrix. The bundled fault server is not live third-party evidence.
 Build a judge-facing aggregate evaluation summary:
 
 ```bash

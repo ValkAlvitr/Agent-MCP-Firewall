@@ -54,6 +54,64 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("Bundled MCP Compatibility Eval", reviewer_docs)
         self.assertIn("live third-party", reviewer_docs)
 
+    def test_offline_runner_executes_resilience_and_only_skips_live_network_demo(self):
+        runner = (ROOT / "demo/run_all_demos.sh").read_text()
+        self.assertIn("45_streamable_http_resilience.sh", runner)
+        skipped_scripts = re.findall(
+            r'basename "\$\{script\}"\)" = "([^"]+\.sh)"', runner
+        )
+        self.assertEqual(skipped_scripts, ["43_live_third_party_mcp_eval.sh"])
+
+    def test_streamable_http_docs_describe_protocol_and_evidence_contract(self):
+        reviewer_docs = "\n".join(
+            (ROOT / path).read_text() for path in current_reviewer_doc_paths()
+        )
+        required_claims = (
+            "httpx default",
+            "urllib fallback",
+            "POST/GET/DELETE",
+            "Last-Event-ID",
+            "protocol retry",
+            "session recovery",
+            "ambiguous tools/list refusal",
+            "bounded queue",
+            "bounded close",
+            "streamable_http_resilience.v1",
+            "16/16",
+            "canonical hashes",
+            "provenance complete",
+            "Bundled MCP Compatibility",
+            "Bundled Fault Server Resilience",
+            "Live Third-Party",
+        )
+        for claim in required_claims:
+            with self.subTest(claim=claim):
+                self.assertIn(claim, reviewer_docs)
+        self.assertNotIn("Live Bundled Fault Server Resilience", reviewer_docs)
+        self.assertNotIn("Bundled Fault Server Resilience Live", reviewer_docs)
+        self.assertNotIn("buffered POST only", reviewer_docs)
+
+    def test_resilience_report_has_reviewer_verifiable_schema_hashes_and_provenance(self):
+        report = json.loads(
+            (ROOT / "reports/streamable-http-resilience.json").read_text()
+        )
+        self.assertEqual(report["schema_version"], "streamable_http_resilience.v1")
+        self.assertEqual(report["summary"]["passed"], 16)
+        self.assertEqual(report["summary"]["total"], 16)
+        self.assertTrue(report["summary"]["all_passed"])
+        self.assertEqual(len(report["scenarios"]), 16)
+        for row in report["scenarios"]:
+            with self.subTest(adapter=row["adapter"], scenario=row["scenario_id"]):
+                self.assertTrue(row["provenance_complete"])
+                for field in (
+                    "tools_hash",
+                    "schema_hash",
+                    "trace_hash",
+                    "behavior_hash",
+                    "envelope_hash",
+                ):
+                    self.assertRegex(row[field], r"^[0-9a-f]{64}$")
+
     def test_legacy_handoff_is_marked_cumulative(self):
         legacy = (ROOT / "docs/handoff_record.md").read_text()
         self.assertIn("累计记录", legacy)

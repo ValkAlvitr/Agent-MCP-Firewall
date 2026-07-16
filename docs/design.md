@@ -32,7 +32,7 @@ The prototype supports these operating modes:
 2. MCP stdio proxy mode for runtime interception of `tools/list` and `tools/call`.
 3. Local Web Console mode backed by SQLite audit storage.
 4. Config-backed stdio proxy mode that launches from saved MCP Server inventory.
-5. Streamable HTTP MCP backend mode for JSON-RPC POST forwarding through the same guard path.
+5. Streamable HTTP MCP mode with an httpx default and urllib fallback, POST/GET/DELETE session lifecycle, `Last-Event-ID` SSE resume, protocol retry/session recovery, ambiguous tools/list refusal, and bounded queue/bounded close behavior through the same guard path.
 6. MCP ecosystem evidence mode for batch probing stdio and Streamable HTTP targets.
 7. Version-pinned live third-party MCP evaluation with per-target failure isolation.
 
@@ -52,6 +52,7 @@ The prototype supports these operating modes:
 | Real MCP compatibility | `traceguard/tooling.py` normalizes official filesystem, memory, fetch, and browser-style MCP tool names into TraceGuard capabilities; `traceguard/mcp_http.py` adds Streamable HTTP backend forwarding with session headers, retry handling, and JSON/SSE parsing. |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py` probes stdio and Streamable HTTP targets and writes `mcp_ecosystem_evidence.v1` with transport/category coverage, tools/list provenance, decisions, and trace integrity. |
 | Live third-party evidence | `traceguard/live_mcp.py` runs three pinned npm/PyPI MCP packages and writes separate `live_third_party_mcp_eval.v1` JSON/HTML evidence. |
+| Bundled fault resilience | `traceguard/mcp_http_evidence.py` drives the bundled fault server and writes `streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passing rows, canonical hashes, and provenance complete. |
 | Product operability | `traceguard/store.py` persists sessions/events/results/approvals/MCP server configs into SQLite; `traceguard/server.py` exposes a local console. |
 
 ## 3. Core Components
@@ -344,7 +345,8 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
 
 ## 5. Current Limitations
 
-- The proxy supports line-delimited JSON-RPC stdio and a Streamable HTTP JSON-RPC backend adapter with session headers, retry handling, JSON responses, and multi-event SSE response parsing.
+- The proxy supports line-delimited JSON-RPC stdio and Streamable HTTP via the httpx default or urllib fallback. Its protocol contract covers POST/GET/DELETE sessions, resumable SSE with `Last-Event-ID`, protocol retry and session recovery, ambiguous tools/list refusal, bounded queue backpressure, and bounded close.
+- Reviewer evidence uses three non-overlapping labels: Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live Third-Party. The bundled fault server is deterministic offline evidence, not a live vendor claim.
 - Policy config is JSON-compatible YAML; full YAML syntax is intentionally avoided to keep the prototype dependency-free.
 - Detection is transparent rule-based rather than model-assisted.
 - The HTML report is a local static report; the Web Console is local-only and not a multi-user SOC UI.

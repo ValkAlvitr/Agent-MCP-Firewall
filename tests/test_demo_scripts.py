@@ -64,6 +64,22 @@ class DemoScriptTests(unittest.TestCase):
             ),
         )
 
+    def test_streamable_http_resilience_archive_group_is_exact(self) -> None:
+        self.assertEqual(
+            REQUIRED_ARCHIVE_GROUPS["streamable_http_resilience"],
+            (
+                "traceguard/mcp_http.py",
+                "traceguard/mcp_http_types.py",
+                "traceguard/mcp_http_sse.py",
+                "traceguard/mcp_http_adapters.py",
+                "traceguard/mcp_http_evidence.py",
+                "demo/mock_resilient_http_mcp_server.py",
+                "demo/scripts/45_streamable_http_resilience.sh",
+                "reports/streamable-http-resilience.json",
+                "reports/streamable-http-resilience.html",
+            ),
+        )
+
     def test_demo_scripts_are_executable(self) -> None:
         scripts = [
             Path("run_checks.sh"),
@@ -112,6 +128,7 @@ class DemoScriptTests(unittest.TestCase):
             Path("demo/scripts/42_real_mcp_eval.sh"),
             Path("demo/scripts/43_live_third_party_mcp_eval.sh"),
             Path("demo/scripts/44_native_agent_sdk_hooks.sh"),
+            Path("demo/scripts/45_streamable_http_resilience.sh"),
             Path("demo/optional/real_filesystem_mcp_smoke.sh"),
             Path("demo/optional/real_memory_mcp_smoke.sh"),
             Path("demo/run_all_demos.sh"),
@@ -154,11 +171,22 @@ class DemoScriptTests(unittest.TestCase):
             "demo/scripts/44_native_agent_sdk_hooks.sh",
             "reports/agent-framework-integration.json",
             "reports/agent-framework-integration.html",
+            "traceguard/mcp_http.py",
+            "traceguard/mcp_http_types.py",
+            "traceguard/mcp_http_sse.py",
+            "traceguard/mcp_http_adapters.py",
+            "traceguard/mcp_http_evidence.py",
+            "demo/mock_resilient_http_mcp_server.py",
+            "demo/scripts/45_streamable_http_resilience.sh",
+            "reports/streamable-http-resilience.json",
+            "reports/streamable-http-resilience.html",
         }
         self.assertTrue(expected.issubset(required_files))
         tar_inputs = script.split("tar \\", 1)[1]
         self.assertIn("reports/agent-framework-integration.json", tar_inputs)
         self.assertIn("reports/agent-framework-integration.html", tar_inputs)
+        self.assertIn("reports/streamable-http-resilience.json", tar_inputs)
+        self.assertIn("reports/streamable-http-resilience.html", tar_inputs)
         self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
         self.assertIn('"${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1"', script)
         self.assertIn("submission-archive-audit", script)
@@ -203,6 +231,7 @@ class DemoScriptTests(unittest.TestCase):
             "package_submission.sh",
             "demo/run_all_demos.sh",
             "demo/scripts/44_native_agent_sdk_hooks.sh",
+            "demo/scripts/45_streamable_http_resilience.sh",
         ):
             with self.subTest(script=script):
                 self.assertEqual(members[script].mode & 0o777, 0o755)
@@ -240,6 +269,8 @@ class DemoScriptTests(unittest.TestCase):
                 env=env,
             )
             self.assertTrue(audit.is_file())
+            audit_payload = json.loads(audit.read_text(encoding="utf-8"))
+            self.assertEqual(audit_payload["archive_path"], archive.name)
             report = audit_submission_archive(archive)
 
         self.assertEqual(hashlib.sha256(canonical_archive.read_bytes()).hexdigest(), canonical_digest)
@@ -249,6 +280,7 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
         self.assertEqual(report["groups"]["agent_hook"]["missing"], [])
         self.assertEqual(report["groups"]["agent_sdk_native"]["missing"], [])
+        self.assertEqual(report["groups"]["streamable_http_resilience"]["missing"], [])
         self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
         self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
         self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])

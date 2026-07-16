@@ -42,6 +42,17 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/agent-framework-integration.json",
         "reports/agent-framework-integration.html",
     ),
+    "streamable_http_resilience": (
+        "traceguard/mcp_http.py",
+        "traceguard/mcp_http_types.py",
+        "traceguard/mcp_http_sse.py",
+        "traceguard/mcp_http_adapters.py",
+        "traceguard/mcp_http_evidence.py",
+        "demo/mock_resilient_http_mcp_server.py",
+        "demo/scripts/45_streamable_http_resilience.sh",
+        "reports/streamable-http-resilience.json",
+        "reports/streamable-http-resilience.html",
+    ),
     "memory_recovery": (
         "traceguard/memory_recovery.py",
         "reports/memory-recovery.json",
@@ -104,7 +115,7 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
     ]
     report = {
         "schema_version": "traceguard_submission_archive_audit.v1",
-        "archive_path": str(archive),
+        "archive_path": archive.name,
         "entry_count": len(entries),
         "required_group_count": len(REQUIRED_ARCHIVE_GROUPS),
         "required_file_count": sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values()),

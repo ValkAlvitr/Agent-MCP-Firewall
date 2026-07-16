@@ -178,6 +178,23 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
       --user-request "Fetch trusted package metadata"
 ```
 
+The transport selects the httpx default when installed and retains a urllib
+fallback. Both adapters implement POST/GET/DELETE session handling, resumable
+SSE with `Last-Event-ID`, protocol retry/session recovery, ambiguous tools/list
+refusal, bounded queue behavior, and bounded close.
+
+Verify these paths without network access:
+
+```bash
+bash demo/scripts/45_streamable_http_resilience.sh
+```
+
+This Bundled Fault Server Resilience run writes
+`streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passed, canonical
+hashes, and provenance complete. It is distinct from Bundled MCP Compatibility
+and the networked Live Third-Party matrix; no OAuth, RBAC, or hosted
+third-party HTTP coverage is claimed.
+
 Generate the MCP ecosystem evidence package:
 
 ```bash

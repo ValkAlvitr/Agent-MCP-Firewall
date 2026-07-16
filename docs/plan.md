@@ -14,9 +14,9 @@ The current repository contains the first runnable competition prototype:
 - static report Provenance DAG panel with edge summaries and source-to-decision links
 - JSON-RPC shaped MCP guard adapter
 - MCP stdio proxy entrypoint for `tools/list` and `tools/call`
-- Streamable HTTP MCP backend adapter with JSON-RPC POST forwarding, session
-  header preservation, retry handling, JSON responses, and multi-event SSE
-  parsing
+- Streamable HTTP MCP transport with an httpx default and urllib fallback,
+  POST/GET/DELETE sessions, `Last-Event-ID` SSE resume, protocol retry/session
+  recovery, ambiguous tools/list refusal, bounded queue, and bounded close
 - bundled mock MCP server for end-to-end forwarding/blocking demos
 - policy config loading from `policies/default.yaml`
 - sequential taint tracking across tool calls
@@ -186,8 +186,10 @@ requirements.
 
 - Status: implemented for stdio lifecycle forwarding, `tools/list` scanning,
   official filesystem/memory aliases, config-backed proxy launch, and
-  Streamable HTTP backend forwarding. Long-running vendor-specific session
-  recovery remains product hardening.
+  Streamable HTTP transport resilience. Bundled Fault Server Resilience is
+  16/16 with `streamable_http_resilience.v1`, canonical hashes, and provenance
+  complete. Bundled MCP Compatibility and Live Third-Party remain separate
+  evidence classes; credentialed/hosted vendor HTTP remains product hardening.
 
 ### Week 3 - Forensics and Demo Console
 

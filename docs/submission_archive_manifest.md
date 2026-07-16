@@ -51,6 +51,7 @@ Primary evidence artifacts:
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
+| Bundled Fault Server Resilience | `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery | `reports/memory-recovery.json` |
@@ -62,7 +63,8 @@ Implementation highlights:
 |---|---|
 | Runtime policy pipeline | `traceguard/runtime.py`, `traceguard/policies.py`, `traceguard/dsl_policy.py` |
 | MCP stdio proxy | `traceguard/mcp_stdio.py`, `traceguard/mcp_proxy.py` |
-| Streamable HTTP MCP adapter | `traceguard/mcp_http.py` |
+| Streamable HTTP MCP transport | `traceguard/mcp_http.py`, `traceguard/mcp_http_types.py`, `traceguard/mcp_http_sse.py`, `traceguard/mcp_http_adapters.py`, `traceguard/mcp_http_evidence.py` |
+| Bundled fault server and demo | `demo/mock_resilient_http_mcp_server.py`, `demo/scripts/45_streamable_http_resilience.sh` |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` |
 | Bundled MCP Compatibility Eval | `traceguard/mcp_ecosystem.py`, `demo/scripts/42_real_mcp_eval.sh` |
 | Live Third-Party MCP Eval | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `demo/scripts/43_live_third_party_mcp_eval.sh` |
@@ -91,3 +93,12 @@ The evidence records exact resolved versions: `langchain 1.3.13`, `langgraph
 bounds in `pyproject.toml` are compatibility declarations, not a lock or a
 claim that every allowed version was tested. A fresh install can resolve newer
 patches and must rerun the native evidence command and full tests.
+
+The audit also exposes the exact `streamable_http_resilience` required group.
+Its Bundled Fault Server Resilience report uses schema
+`streamable_http_resilience.v1` and records 16/16 passed, canonical hashes, and
+provenance complete for the httpx default and urllib fallback. Coverage includes
+POST/GET/DELETE sessions, `Last-Event-ID` SSE resume, protocol retry/session
+recovery, ambiguous tools/list refusal, bounded queue, and bounded close.
+Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live
+Third-Party are separate evidence classes; bundled fault evidence is not live.

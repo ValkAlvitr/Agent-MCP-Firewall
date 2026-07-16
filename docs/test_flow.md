@@ -239,6 +239,22 @@ Expected result:
 - Three targets report clean drift, complete provenance, and nonempty tools/list plus schema hashes.
 - The networked script is not part of `run_checks.sh`; unit tests use injected fakes.
 
+## 3i. Bundled Fault Server Resilience
+
+Run the deterministic offline transport fault matrix:
+
+```bash
+bash demo/scripts/45_streamable_http_resilience.sh
+```
+
+Expected result:
+
+- The httpx default and urllib fallback each pass eight scenarios, 16/16 total.
+- POST/GET/DELETE session lifecycle, SSE resume with `Last-Event-ID`, protocol retry, session recovery, ambiguous tools/list refusal, bounded queue overflow, and bounded close are exercised.
+- `reports/streamable-http-resilience.json` has schema `streamable_http_resilience.v1`; JSON and HTML expose canonical hashes and provenance complete results.
+- The script runs in the offline suite. Only `43_live_third_party_mcp_eval.sh` is skipped for network access.
+- Evidence labels remain distinct: Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live Third-Party. The bundled fault server is not live evidence.
+
 ## 3h. Aggregate Evaluation Summary
 
 Generate a judge-facing summary across replay metrics, threat model coverage,

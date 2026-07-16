@@ -29,7 +29,8 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 | 策略引擎 | `traceguard/policies.py`, `policies/default.yaml` |
 | 敏感数据 taint 跟踪 | `traceguard/taint.py` |
 | MCP stdio proxy | `traceguard/mcp_stdio.py`, `traceguard/mcp_proxy.py` |
-| Streamable HTTP MCP adapter | `traceguard/mcp_http.py` |
+| Streamable HTTP MCP transport | `traceguard/mcp_http.py`, `traceguard/mcp_http_types.py`, `traceguard/mcp_http_sse.py`, `traceguard/mcp_http_adapters.py` |
+| Bundled Fault Server Resilience evidence | `traceguard/mcp_http_evidence.py`, `demo/scripts/45_streamable_http_resilience.sh`, `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | 官方 MCP 工具名映射 | `traceguard/tooling.py` |
 | 指标与报告 | `traceguard/metrics.py`, `traceguard/reporting.py` |
 | SQLite 审计存储 | `traceguard/store.py` |
@@ -103,7 +104,7 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 21. Web Console 提供 Policy Simulator，可用模板 dry-run 工具调用，并对比 baseline/candidate 策略差异。
 22. 模拟输入可保存为 `scenarios/drafts` 草稿，并支持校验后晋升为正式 fixture。
 23. 对抗样本覆盖多语言、Unicode、拆分、长上下文、语义伪装等核心绕过类型，并输出覆盖矩阵。
-24. 新增 Streamable HTTP MCP transport adapter，支持 JSON-RPC POST、session header 保留、重试、JSON 响应和多事件 SSE 响应解析。
+24. Streamable HTTP MCP transport 使用 httpx default 与 urllib fallback，覆盖 POST/GET/DELETE session、`Last-Event-ID` SSE resume、protocol retry、session recovery、ambiguous tools/list refusal、bounded queue 与 bounded close。
 25. Agent Hook 增加 LangChain、AutoGen、CrewAI payload adapter，把真实框架 pre-tool callback 归一化到同一 runtime。
 26. `AgentFrameworkGuard` 为 LangChain/LangGraph `ToolNode` 和 AutoGen `FunctionTool` 提供 SDK-native 工具执行前门禁；runtime provenance 完整记录精确 framework version 与非空 agent/run/call identity，evidence 发布可独立复算的 canonical trace hash；`demo/scripts/44_native_agent_sdk_hooks.sh` 生成 `reports/agent-framework-integration.json` 与 `reports/agent-framework-integration.html`。Existing payload adapters remain separate; CrewAI remains payload-only。
 27. MCP 生态证据包覆盖 stdio 与 Streamable HTTP 目标，包含 fetch/browser、database、GitHub issue、filesystem 等类别。
@@ -121,6 +122,7 @@ python -m unittest discover -s tests -v
 python -m traceguard.cli run-all --scenarios-dir scenarios/fixtures --policy policies/default.yaml
 bash demo/scripts/39_mcp_ecosystem_evidence.sh
 bash demo/scripts/42_real_mcp_eval.sh
+bash demo/scripts/45_streamable_http_resilience.sh
 bash demo/scripts/44_native_agent_sdk_hooks.sh
 bash demo/scripts/40_evaluation_summary.sh
 bash demo/scripts/29_memory_recovery_showcase.sh
@@ -212,7 +214,8 @@ bash demo/optional/real_memory_mcp_smoke.sh
 
 ## 7. 已知限制
 
-- Streamable HTTP MCP adapter 已覆盖 JSON-RPC POST、session header 保留、重试、JSON 响应和多事件 SSE 响应解析；更复杂的长连接恢复、会话续传和供应商扩展仍需后续实测扩展。
+- `streamable_http_resilience.v1` 离线报告以 Bundled Fault Server Resilience 标识，16/16 rows 通过并记录 canonical hashes 与 provenance complete；它不冒充 Live Third-Party 证据。
+- 三类证据边界明确：Bundled MCP Compatibility 验证本地 target 兼容性，Bundled Fault Server Resilience 验证确定性 transport fault，Live Third-Party 验证联网固定版本包。OAuth、RBAC、credentialed/hosted third-party HTTP vendor 仍不在已验证范围。
 - 默认检测器是透明规则型；可插拔外部 alignment judge 已支持 HTTP JSON / OpenAI-compatible 接入，但离线核心检查默认使用本地 provider。
 - 已有本地控制台，但还不是带权限、告警和团队协作的完整 SOC 控制台。
 - 真实生态证据已覆盖 fetch/browser/database/GitHub/filesystem 风格 smoke targets；更多第三方 server 版本矩阵仍需持续扩展。

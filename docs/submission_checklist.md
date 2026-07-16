@@ -17,6 +17,7 @@ Use this checklist before packaging or submitting the project.
 | MCP ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` | Present |
 | Live third-party MCP evidence | `traceguard/live_mcp.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, 3/3 passed |
 | SDK-native agent framework evidence | `demo/scripts/44_native_agent_sdk_hooks.sh`, `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` | Present |
+| Bundled Fault Server Resilience evidence | `demo/scripts/45_streamable_http_resilience.sh`, `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` | Present, 16/16 passed |
 | Packaging script | `package_submission.sh` | Present |
 | Optional real MCP smoke tests | `demo/optional/real_filesystem_mcp_smoke.sh`, `demo/optional/real_memory_mcp_smoke.sh` | Present |
 | Presentation guide | `docs/presentation.md` | Present |
@@ -111,6 +112,7 @@ bash demo/scripts/41_agent_framework_hooks.sh
 bash demo/scripts/42_real_mcp_eval.sh
 bash demo/scripts/40_evaluation_summary.sh
 bash demo/scripts/44_native_agent_sdk_hooks.sh
+bash demo/scripts/45_streamable_http_resilience.sh
 ```
 
 Run the separate networked live matrix when npm/PyPI access is available:
@@ -164,6 +166,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
+| Bundled Fault Server Resilience | `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery evidence | `reports/memory-recovery.json` |
@@ -174,6 +177,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | Policy config | `policies/default.yaml` |
 | MCP proxy code | `traceguard/mcp_stdio.py`, `traceguard/mcp_proxy.py` |
 | Streamable HTTP and ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mock_streamable_http_mcp_server.py` |
+| Streamable HTTP resilience implementation | `traceguard/mcp_http_types.py`, `traceguard/mcp_http_sse.py`, `traceguard/mcp_http_adapters.py`, `traceguard/mcp_http_evidence.py`, `demo/mock_resilient_http_mcp_server.py` |
 | Aggregate evaluation summary | `traceguard/evaluation.py`, `demo/scripts/40_evaluation_summary.sh` |
 | Memory/RAG recovery closure | `traceguard/memory_recovery.py`, `scenarios/fixtures/rag_document_poisoning_retrieval.json`, `demo/scripts/29_memory_recovery_showcase.sh` |
 | MCP config import/protection/install/restore | `traceguard/mcp_config.py` |
@@ -186,6 +190,14 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | Audit store and console | `traceguard/store.py`, `traceguard/server.py` |
 | Submission archive script | `package_submission.sh` |
 | Submission archive audit | `traceguard/submission_archive.py`, `dist/traceguard-mcp-submission-audit.json` |
+
+The Streamable HTTP reviewer gate requires httpx default plus urllib fallback,
+POST/GET/DELETE sessions, `Last-Event-ID` SSE resume, protocol retry/session
+recovery, ambiguous tools/list refusal, bounded queue/bounded close, and a
+`streamable_http_resilience.v1` report with 16/16 passed, canonical hashes, and
+provenance complete. Keep Bundled MCP Compatibility, Bundled Fault Server
+Resilience, and Live Third-Party evidence labels separate; the fault server is
+not live evidence.
 
 ## 4. Demo Order Recommendation
 

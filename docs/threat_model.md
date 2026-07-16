@@ -140,4 +140,5 @@ Areas for future hardening:
   smoke targets.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
-- Vendor-specific long-running Streamable HTTP session recovery.
+- Authenticated hosted-vendor Streamable HTTP extensions beyond the bundled
+  protocol retry, session recovery, and SSE resume matrix.
