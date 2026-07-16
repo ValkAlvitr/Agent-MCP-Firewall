@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from traceguard import cli
+from traceguard import cli, live_mcp
 from traceguard.live_mcp import (
     _atomic_write_text,
     build_live_mcp_eval,
@@ -1035,6 +1035,89 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     _atomic_write_text(destination, "new-report")
             self.assertEqual(destination.read_bytes(), b"old-report")
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_report_pair_staging_failure_preserves_both_destinations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_bytes(b"old-json")
+            html_path.write_bytes(b"old-html")
+            original_write = live_mcp._write_text_and_sync
+            calls = 0
+
+            def fail_second_write(file_handle: object, text: str) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("html staging failed")
+                original_write(file_handle, text)
+
+            with patch("traceguard.live_mcp._write_text_and_sync", side_effect=fail_second_write):
+                with self.assertRaisesRegex(OSError, "html staging failed"):
+                    build_live_mcp_eval(
+                        config_path="demo/live_mcp_targets.json",
+                        out_path=str(json_path),
+                        html_out_path=str(html_path),
+                        command_runner=fake_command_runner,
+                        probe_runner=fake_probe,
+                    )
+            self.assertEqual(json_path.read_bytes(), b"old-json")
+            self.assertEqual(html_path.read_bytes(), b"old-html")
+            self.assertEqual(list(Path(tmp).glob(".*.tmp")), [])
+
+    def test_report_pair_second_replace_failure_rolls_back_both_destinations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_bytes(b"old-json")
+            html_path.write_bytes(b"old-html")
+            original_replace = live_mcp.os.replace
+            calls = 0
+
+            def fail_second_replace(source: object, destination: object) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("html replace failed")
+                original_replace(source, destination)
+
+            with patch("traceguard.live_mcp.os.replace", side_effect=fail_second_replace):
+                with self.assertRaisesRegex(OSError, "html replace failed"):
+                    build_live_mcp_eval(
+                        config_path="demo/live_mcp_targets.json",
+                        out_path=str(json_path),
+                        html_out_path=str(html_path),
+                        command_runner=fake_command_runner,
+                        probe_runner=fake_probe,
+                    )
+            self.assertEqual(json_path.read_bytes(), b"old-json")
+            self.assertEqual(html_path.read_bytes(), b"old-html")
+            self.assertEqual(list(Path(tmp).glob(".*.tmp")), [])
+
+    def test_atomic_write_fsyncs_parent_directory_after_replace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "report.json"
+            original_open = live_mcp.os.open
+            original_fsync = live_mcp.os.fsync
+            directory_fds: list[int] = []
+            fsynced_fds: list[int] = []
+
+            def recording_open(path: object, flags: int, *args: object) -> int:
+                descriptor = original_open(path, flags, *args)
+                if Path(path) == destination.parent:
+                    directory_fds.append(descriptor)
+                return descriptor
+
+            def recording_fsync(descriptor: int) -> None:
+                fsynced_fds.append(descriptor)
+                original_fsync(descriptor)
+
+            with patch("traceguard.live_mcp.os.open", side_effect=recording_open), patch(
+                "traceguard.live_mcp.os.fsync", side_effect=recording_fsync
+            ):
+                _atomic_write_text(destination, "new-report")
+            self.assertTrue(directory_fds)
+            self.assertTrue(set(directory_fds).issubset(fsynced_fds))
 
     def test_build_live_eval_preserves_other_rows_when_one_probe_fails(self) -> None:
         def failing_probe(target: dict, policy_path: str) -> dict:

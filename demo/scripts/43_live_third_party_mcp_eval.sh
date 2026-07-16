@@ -15,12 +15,19 @@ if [[ -f .env.live-mcp ]]; then
   args+=(--env-file .env.live-mcp)
 fi
 
+stdout_file="$(mktemp "${TMPDIR:-/tmp}/traceguard-live-mcp.XXXXXX")"
+chmod 600 "$stdout_file"
+trap 'rm -f "$stdout_file"' EXIT
+
 set +e
-python -m traceguard.cli "${args[@]}" >/tmp/traceguard-live-third-party-mcp-eval.stdout
+python -m traceguard.cli "${args[@]}" >"$stdout_file"
 status="$?"
 set -e
 
-python - "${out}" <<'PY'
+parse_status=1
+if [[ -s "$stdout_file" ]]; then
+  set +e
+  python - "$stdout_file" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -53,7 +60,13 @@ print(json.dumps(
     indent=2,
 ))
 PY
+  parse_status="$?"
+  set -e
+fi
 
 echo "live third-party mcp eval written: ${out}" >&2
 echo "live third-party mcp eval html written: ${html_out}" >&2
-exit "${status}"
+if [[ "${status}" -ne 0 ]]; then
+  exit "${status}"
+fi
+exit "${parse_status}"

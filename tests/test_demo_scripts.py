@@ -70,11 +70,97 @@ class DemoScriptTests(unittest.TestCase):
         self.assertIn("args+=(--env-file .env.live-mcp)", script)
         self.assertIn('python -m traceguard.cli "${args[@]}"', script)
         self.assertIn('status="$?"', script)
+        self.assertIn('stdout_file="$(mktemp "${TMPDIR:-/tmp}/traceguard-live-mcp.XXXXXX")"', script)
+        self.assertIn('chmod 600 "$stdout_file"', script)
+        self.assertIn("trap 'rm -f \"$stdout_file\"' EXIT", script)
+        self.assertIn('>"$stdout_file"', script)
+        self.assertIn('if [[ -s "$stdout_file" ]]; then', script)
+        self.assertIn('python - "$stdout_file"', script)
+        self.assertNotIn("/tmp/traceguard-live-third-party-mcp-eval.stdout", script)
+        self.assertNotIn('python - "${out}"', script)
         self.assertIn('"required": target["required"]', script)
         self.assertIn('"credential": target["credential_state"]', script)
         self.assertIn('"status": target["status"]', script)
         self.assertNotRegex(script, r"(?m)^\s*(?:source|\.)\s+[^\n]*\.env")
         self.assertNotRegex(script, r"(?m)^\s*(?:cat|echo)\s+[^\n]*(?:\.env|PAT)")
+
+    def test_live_demo_preserves_cli_failure_and_ignores_stale_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_python = fake_bin / "python"
+            fake_python.write_text(
+                "#!/usr/bin/env bash\n"
+                "if [[ \"$1\" == \"-m\" ]]; then\n"
+                "  printf '%s' \"${FAKE_CLI_STDOUT:-}\"\n"
+                "  exit \"${FAKE_CLI_STATUS:-0}\"\n"
+                "fi\n"
+                "exec \"$REAL_PYTHON\" \"$@\"\n",
+                encoding="utf-8",
+            )
+            fake_python.chmod(0o755)
+            stdout_dir = root / "stdout"
+            stdout_dir.mkdir()
+            stale_report = root / "stale.json"
+            stale_report.write_text('{"secret": "STALE_REPORT_MUST_NOT_PRINT"}', encoding="utf-8")
+            result = subprocess.run(
+                [
+                    "bash", "demo/scripts/43_live_third_party_mcp_eval.sh",
+                    str(stale_report), str(root / "report.html"),
+                ],
+                cwd=Path.cwd(),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                    "REAL_PYTHON": os.sys.executable,
+                    "FAKE_CLI_STATUS": "2",
+                    "TMPDIR": str(stdout_dir),
+                },
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("STALE_REPORT_MUST_NOT_PRINT", result.stdout)
+            self.assertEqual(list(stdout_dir.iterdir()), [])
+
+    def test_live_demo_returns_parse_failure_after_successful_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_python = fake_bin / "python"
+            fake_python.write_text(
+                "#!/usr/bin/env bash\n"
+                "if [[ \"$1\" == \"-m\" ]]; then\n"
+                "  printf 'not-json'\n"
+                "  exit 0\n"
+                "fi\n"
+                "exec \"$REAL_PYTHON\" \"$@\"\n",
+                encoding="utf-8",
+            )
+            fake_python.chmod(0o755)
+            stdout_dir = root / "stdout"
+            stdout_dir.mkdir()
+            result = subprocess.run(
+                [
+                    "bash", "demo/scripts/43_live_third_party_mcp_eval.sh",
+                    str(root / "report.json"), str(root / "report.html"),
+                ],
+                cwd=Path.cwd(),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                    "REAL_PYTHON": os.sys.executable,
+                    "TMPDIR": str(stdout_dir),
+                },
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(list(stdout_dir.iterdir()), [])
 
     def test_native_agent_sdk_archive_group_is_exact(self) -> None:
         self.assertEqual(
