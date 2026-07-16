@@ -16,6 +16,20 @@ class _Server(ThreadingHTTPServer):
     block_on_close = True
     allow_reuse_address = True
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._owned_threads_lock = threading.Lock()
+        self._owned_threads: set[threading.Thread] = set()
+        super().__init__(*args, **kwargs)
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        with self._owned_threads_lock:
+            self._owned_threads.add(threading.current_thread())
+        super().process_request_thread(request, client_address)
+
+    def owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
+        with self._owned_threads_lock:
+            return tuple(self._owned_threads)
+
     def handle_error(self, _request: object, _client_address: object) -> None:
         return
 
@@ -77,6 +91,9 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
                     raise AssertionError(f"timed out waiting for {method}")
                 self.condition.wait(remaining)
             return [record for record in self.records if record["method"] == method]
+
+    def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
+        return (self._thread, *self._server.owned_threads_snapshot())
 
 
 def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]:

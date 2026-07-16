@@ -63,6 +63,33 @@ class _LeakOneOwnedThreadServer:
     def __getattr__(self, name: str):
         return getattr(self._server, name)
 
+    def _owned_threads_snapshot(self):
+        return (*self._server._owned_threads_snapshot(), self.leaked_thread)
+
+
+class _ConcurrentUnrelatedThreadServer:
+    def __init__(self) -> None:
+        self._server = ResilientHTTPTestServer()
+        self.release_unrelated = threading.Event()
+        self.unrelated_thread = threading.Thread(
+            target=self.release_unrelated.wait,
+            name="traceguard-mcp-http-unrelated-concurrent",
+        )
+
+    def __enter__(self):
+        self._server.__enter__()
+        self.unrelated_thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self._server.__exit__(*args)
+
+    def __getattr__(self, name: str):
+        return getattr(self._server, name)
+
+    def _owned_threads_snapshot(self):
+        return self._server._owned_threads_snapshot()
+
 
 class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
     def test_default_report_runs_fixed_matrix_with_recomputable_hashes(self) -> None:
@@ -258,6 +285,23 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertFalse(any(name.startswith("traceguard-mcp-http") for name in names), names)
         self.assertFalse(any("process_request_thread" in name.lower() for name in names), names)
 
+    def test_backend_and_fault_server_retain_owned_thread_history(self) -> None:
+        from traceguard.mcp_http import StreamableHTTPBackend
+        from traceguard.mcp_http_evidence import _initialize
+
+        server = ResilientHTTPTestServer()
+        with server:
+            backend = StreamableHTTPBackend(server.endpoint("json"), adapter_name="urllib")
+            _initialize(backend)
+            backend.close()
+
+        backend_threads = backend._owned_threads_snapshot()
+        server_threads = server._owned_threads_snapshot()
+        self.assertTrue(backend_threads)
+        self.assertTrue(server_threads)
+        self.assertTrue(all(not thread.is_alive() for thread in backend_threads))
+        self.assertTrue(all(not thread.is_alive() for thread in server_threads))
+
     def test_preexisting_http_named_thread_is_not_attributed_to_build(self) -> None:
         from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
 
@@ -290,6 +334,19 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertTrue(all(row["error"] == {
             "stage": "cleanup", "type": "BackgroundThreadLeak"
         } for row in report["scenarios"]))
+
+    def test_concurrent_unrelated_http_named_thread_is_not_attributed_to_build(self) -> None:
+        from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
+
+        server = _ConcurrentUnrelatedThreadServer()
+        try:
+            report = build_streamable_http_resilience_evidence(server_factory=lambda: server)
+        finally:
+            server.release_unrelated.set()
+            server.unrelated_thread.join(timeout=1)
+
+        self.assertTrue(report["summary"]["all_passed"])
+        self.assertEqual(report["summary"]["passed"], 16)
 
     def test_nondecision_tool_provenance_tamper_fails_and_stays_envelope_bound(self) -> None:
         from traceguard.mcp_http_evidence import _envelope_matches, build_streamable_http_resilience_evidence

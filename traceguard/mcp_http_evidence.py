@@ -62,22 +62,24 @@ def build_streamable_http_resilience_evidence(
     html_out_path: str | Path | None = None,
     server_factory: Callable[[], AbstractContextManager[Any]] | None = None,
 ) -> dict[str, Any]:
-    baseline_threads = frozenset(threading.enumerate())
     factory = server_factory or _default_server_factory
     rows: list[dict[str, Any]] = []
+    row_threads: list[tuple[threading.Thread, ...]] = []
     with factory() as server:
         for adapter in _ADAPTERS:
             for scenario in REQUIRED_SCENARIOS:
-                rows.append(_run_row(server, adapter, scenario))
+                row, owned_threads = _run_row(server, adapter, scenario)
+                rows.append(row)
+                row_threads.append(owned_threads)
+    server_threads = _owned_threads_snapshot(server)
 
     _attach_drift(rows)
-    leaked_threads = _active_http_threads(baseline_threads)
-    if leaked_threads:
+    for row, owned_threads in zip(rows, row_threads):
+        if any(thread.is_alive() for thread in owned_threads):
+            _mark_cleanup_failed(row)
+    if any(thread.is_alive() for thread in server_threads):
         for row in rows:
-            row["status"] = "failed"
-            row["error"] = {"stage": "cleanup", "type": "BackgroundThreadLeak"}
-            row["provenance_complete"] = False
-            _finalize_envelope(row)
+            _mark_cleanup_failed(row)
     report = {
         "schema_version": "streamable_http_resilience.v1",
         "metadata": {
@@ -167,11 +169,16 @@ th {{ background: var(--panel); }}
     _atomic_write_text(Path(path), document)
 
 
-def _run_row(server: Any, adapter: str, scenario: str) -> dict[str, Any]:
+def _run_row(
+    server: Any,
+    adapter: str,
+    scenario: str,
+) -> tuple[dict[str, Any], tuple[threading.Thread, ...]]:
     profile = _PROFILE_BY_SCENARIO[scenario]
     observation: dict[str, Any] = {}
     tools: list[dict[str, Any]] = []
     backend: StreamableHTTPBackend | None = None
+    owned_threads: set[threading.Thread] = set()
     record_start = len(server.records)
     protected = scenario in {"ambiguous_tool_refusal", "business_overflow"}
     decision_tool_name = "exec" if protected else "fs.read"
@@ -297,6 +304,7 @@ def _run_row(server: Any, adapter: str, scenario: str) -> dict[str, Any]:
                     errors.append(exc)
 
             requester = threading.Thread(target=request_under_pressure, daemon=True)
+            owned_threads.add(requester)
             requester.start()
             if not server.pressure_filled.wait(1):
                 raise TimeoutError
@@ -362,6 +370,7 @@ def _run_row(server: Any, adapter: str, scenario: str) -> dict[str, Any]:
                     target=backend.close,
                     name="traceguard-evidence-close",
                 )
+                owned_threads.add(close_thread)
                 close_thread.start()
                 try:
                     _wait_for(lambda: backend.diagnostics["state"] == "closing")
@@ -380,6 +389,8 @@ def _run_row(server: Any, adapter: str, scenario: str) -> dict[str, Any]:
         observation["cleanup_complete"] = (
             _wait_backend_quiescent(backend) if backend is not None else False
         )
+        if backend is not None:
+            owned_threads.update(backend._owned_threads_snapshot())
 
     records = server.records[record_start:]
     attempt_count, reconnect_count = _counts(records, scenario)
@@ -465,7 +476,7 @@ def _run_row(server: Any, adapter: str, scenario: str) -> dict[str, Any]:
         "error": safe_error,
     }
     _finalize_envelope(row)
-    return row
+    return row, tuple(owned_threads)
 
 
 def _provenance_is_complete(
@@ -532,19 +543,18 @@ def _wait_backend_quiescent(backend: StreamableHTTPBackend, timeout: float = 1.0
     return True
 
 
-def _active_http_threads(
-    baseline: frozenset[threading.Thread] = frozenset(),
-) -> list[str]:
-    return [
-        thread.name
-        for thread in threading.enumerate()
-        if thread not in baseline
-        and (
-            thread.name.startswith("traceguard-mcp-http")
-            or thread.name.startswith("traceguard-evidence-")
-            or "process_request_thread" in thread.name.lower()
-        )
-    ]
+def _owned_threads_snapshot(owner: Any) -> tuple[threading.Thread, ...]:
+    snapshot = getattr(owner, "_owned_threads_snapshot", None)
+    if not callable(snapshot):
+        return ()
+    return tuple(thread for thread in snapshot() if isinstance(thread, threading.Thread))
+
+
+def _mark_cleanup_failed(row: dict[str, Any]) -> None:
+    row["status"] = "failed"
+    row["error"] = {"stage": "cleanup", "type": "BackgroundThreadLeak"}
+    row["provenance_complete"] = False
+    _finalize_envelope(row)
 
 
 def _initialize(backend: StreamableHTTPBackend) -> dict[str, Any]:

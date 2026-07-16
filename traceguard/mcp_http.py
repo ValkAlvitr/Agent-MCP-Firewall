@@ -138,6 +138,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._listener_alive_after_close = False
         self._close_deadline: float | None = None
         self._cleanup_workers: set[threading.Thread] = set()
+        self._owned_threads: set[threading.Thread] = set()
         self._retired_listeners: list[
             tuple[threading.Thread | None, HTTPExchange | None, threading.Event | None]
         ] = []
@@ -216,6 +217,10 @@ class StreamableHTTPBackend(BackendTransport):
                     for worker in self._cleanup_workers
                 ),
             }
+
+    def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
+        with self._state_lock:
+            return tuple(self._owned_threads)
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
         safe_request, body, method, request_id, has_id = _prepare_json_rpc_request(request)
@@ -969,6 +974,7 @@ class StreamableHTTPBackend(BackendTransport):
         )
         with self._state_lock:
             self._cleanup_workers.add(worker)
+            self._owned_threads.add(worker)
         try:
             worker.start()
         except Exception:
@@ -1069,6 +1075,7 @@ class StreamableHTTPBackend(BackendTransport):
         )
         with self._condition:
             self._raise_if_closed(method, request_id)
+            self._owned_threads.add(thread)
             self._session_id = new_session
             self._session_peer_address = peer_address
             if initialize_template is not None:
@@ -1135,6 +1142,7 @@ class StreamableHTTPBackend(BackendTransport):
                 or self._listener_thread is not None
             ):
                 raise MCPHTTPProtocolError(method=method, request_id=request_id)
+            self._owned_threads.add(thread)
             self._listener_generation = generation
             self._terminal_error = None
             self._recovery_needed_status = None
