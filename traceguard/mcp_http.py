@@ -356,6 +356,7 @@ class StreamableHTTPBackend(BackendTransport):
                             peer_address=response_peer_address,
                             method=method,
                             request_id=request_id,
+                            deadline=deadline,
                         )
                     else:
                         with self._condition:
@@ -378,6 +379,7 @@ class StreamableHTTPBackend(BackendTransport):
                             peer_address=response_peer_address,
                             method=method,
                             request_id=request_id,
+                            deadline=deadline,
                         )
 
                 if method == "notifications/initialized" and status in {200, 202, 204}:
@@ -421,6 +423,13 @@ class StreamableHTTPBackend(BackendTransport):
             except AmbiguousToolCallError:
                 raise
             except Exception as exc:
+                with self._state_lock:
+                    listener_protocol_terminal = (
+                        isinstance(exc, MCPHTTPProtocolError)
+                        and exc is self._terminal_error
+                    )
+                if listener_protocol_terminal:
+                    raise
                 if method == "tools/call" and delivery_confirmed:
                     raise AmbiguousToolCallError(
                         method=method,
@@ -463,12 +472,12 @@ class StreamableHTTPBackend(BackendTransport):
             response_peer_address = getattr(exchange, "peer_address", None)
             if response_peer_address is None:
                 response_peer_address = peer_address_override
-            return (
-                status,
-                response_headers,
-                response_peer_address,
-                _read_exchange(exchange, self.max_event_bytes),
+            raw = (
+                _read_exchange(exchange, self.max_event_bytes)
+                if 200 <= status < 300
+                else b""
             )
+            return status, response_headers, response_peer_address, raw
         except AmbiguousToolCallError:
             raise
         except Exception as exc:
@@ -576,6 +585,7 @@ class StreamableHTTPBackend(BackendTransport):
                     peer_address=peer_address,
                     method=method,
                     request_id=request_id,
+                    deadline=deadline,
                 )
             if response is not None:
                 return response
@@ -707,14 +717,19 @@ class StreamableHTTPBackend(BackendTransport):
             if old_thread is not None or old_exchange is not None or old_stop is not None:
                 self._retired_listeners.append((old_thread, old_exchange, old_stop))
             self._condition.notify_all()
-        cleanup_deadline = time.monotonic() + self.listener_join_timeout
         if old_exchange is not None:
-            try:
-                old_exchange.close()
-            except Exception:
-                self._record_close_error("listener_cleanup")
+            self._start_cleanup_worker(
+                "recovery-listener-close",
+                old_exchange.close,
+                error_stage="listener_cleanup",
+            )
         if old_thread is not None and old_thread is not threading.current_thread():
-            old_thread.join(max(0.0, cleanup_deadline - time.monotonic()))
+            old_thread.join(
+                min(
+                    self.listener_join_timeout,
+                    max(0.0, deadline - self._clock_now()),
+                )
+            )
             if old_thread.is_alive():
                 error = SessionExpiredError(
                     method=method,
@@ -1007,6 +1022,7 @@ class StreamableHTTPBackend(BackendTransport):
         peer_address: tuple[str, int] | None = None,
         method: str = "POST",
         request_id: Any = None,
+        deadline: float | None = None,
     ) -> None:
         if type(new_session) is not str or not new_session:
             raise MCPHTTPProtocolError()
@@ -1045,14 +1061,23 @@ class StreamableHTTPBackend(BackendTransport):
             if old_thread is not None or old_exchange is not None or old_stop is not None:
                 self._retired_listeners.append((old_thread, old_exchange, old_stop))
             self._condition.notify_all()
+        cleanup_deadline = (
+            deadline if deadline is not None else self._clock_now() + self.listener_join_timeout
+        )
         if old_exchange is not None:
-            try:
-                old_exchange.close()
-            except Exception:
-                self._record_close_error("listener_cleanup")
+            self._start_cleanup_worker(
+                "rotation-listener-close",
+                old_exchange.close,
+                error_stage="listener_cleanup",
+            )
         if old_thread is not None and old_thread is not threading.current_thread():
             try:
-                old_thread.join(self.listener_join_timeout)
+                old_thread.join(
+                    min(
+                        self.listener_join_timeout,
+                        max(0.0, cleanup_deadline - self._clock_now()),
+                    )
+                )
             except Exception:
                 self._record_close_error("listener_cleanup")
             if old_thread.is_alive():
@@ -1067,6 +1092,15 @@ class StreamableHTTPBackend(BackendTransport):
                     self._listener_status = "terminal"
                     self._condition.notify_all()
                 raise error
+        if self._clock_now() >= cleanup_deadline:
+            with self._condition:
+                error = MCPHTTPProtocolError(
+                    method="GET", endpoint=self.endpoint, cause=TimeoutError
+                )
+                self._terminal_error = error
+                self._listener_status = "terminal"
+                self._condition.notify_all()
+            raise error
         stop = threading.Event()
         thread = threading.Thread(
             target=self._listen,
@@ -1343,6 +1377,20 @@ class StreamableHTTPBackend(BackendTransport):
         key = _stream_response_key(payload)
         enqueue_deadline = time.monotonic() + self.event_enqueue_timeout
         with self._condition:
+            if key is not None and key not in self._pending_ids:
+                error = MCPHTTPProtocolError(method="GET", endpoint=self.endpoint)
+                self._terminal_error = error
+                self._listener_status = "terminal"
+                exchange = self._listener_exchange
+                if exchange is not None:
+                    self._start_cleanup_worker(
+                        "unknown-response-listener-close",
+                        exchange.close,
+                        error_stage="listener_exchange",
+                    )
+                stop.set()
+                self._condition.notify_all()
+                return
             while len(self._event_queue) >= self.event_queue_capacity:
                 if not self._is_current_listener(generation, stop) or stop.is_set():
                     return

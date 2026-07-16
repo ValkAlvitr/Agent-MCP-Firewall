@@ -73,7 +73,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
             "Last-Event-ID",
             "protocol retry",
             "session recovery",
-            "ambiguous tools/list refusal",
+            "ambiguous `tools/call` refusal",
             "bounded queue",
             "bounded close",
             "streamable_http_resilience.v1",

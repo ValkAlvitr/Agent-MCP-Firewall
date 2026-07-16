@@ -47,9 +47,11 @@ class _FakeExchange:
         self._close_error = close_error
         self._read_error = read_error
         self._closed = threading.Event()
+        self.read_count = 0
         self.peer_address = peer_address
 
     def iter_bytes(self):
+        self.read_count += 1
         if self._block:
             self._closed.wait(2)
             return
@@ -365,6 +367,30 @@ class _StubbornExchange(_FakeExchange):
         return
 
 
+class _SlowCloseExchange(_FakeExchange):
+    def __init__(self, delay: float = 0.15) -> None:
+        super().__init__(200, {"content-type": "text/event-stream"}, block=True)
+        self.delay = delay
+        self.close_finished = threading.Event()
+
+    def close(self) -> None:
+        time.sleep(self.delay)
+        super().close()
+        self.close_finished.set()
+
+
+class _DeadlineRecoveryAdapter(_RecoveryCleanupAdapter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.listener = _SlowCloseExchange()
+
+
+class _DeadlineRotationAdapter(_RotationAdapter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.old_listener = _SlowCloseExchange()
+
+
 class _StubbornRotationAdapter(_RotationAdapter):
     def __init__(self) -> None:
         super().__init__()
@@ -465,6 +491,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         first = '{"jsonrpc":"2.0","id":"call-1","result":{"secret":"first"}}'
         second = '{"jsonrpc":"2.0","id":"call-2","result":{}}'
         try:
+            with backend._condition:
+                backend._pending_ids.update({("str", "call-1"), ("str", "call-2")})
             backend._publish_event(1, stop, SSEEvent(data=first, id="event-1"))
             self.assertEqual(backend.diagnostics["queue_depth"], 1)
             response = backend._wait_for_response(
@@ -479,7 +507,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
 
     def test_full_event_queue_drops_keepalives_without_terminal(self) -> None:
         backend, stop = self._armed_backend()
-        payload = '{"jsonrpc":"2.0","id":"call-1","result":{}}'
+        payload = '{"jsonrpc":"2.0","method":"notifications/progress"}'
         try:
             backend._publish_event(1, stop, SSEEvent(data=payload, id="business-1"))
             for index in range(5):
@@ -502,7 +530,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         )
         with backend._condition:
             backend._listener_exchange = listener_exchange
-        first = '{"jsonrpc":"2.0","id":"call-1","result":{}}'
+        first = '{"jsonrpc":"2.0","method":"notifications/progress","params":{"step":1}}'
         notification = (
             '{"jsonrpc":"2.0","method":"notifications/progress",'
             '"params":{"secret":"never-diagnose"}}'
@@ -547,6 +575,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         waiter = threading.Thread(target=wait_for_matching_response)
         waiter.start()
         try:
+            with backend._condition:
+                backend._pending_ids.add(key)
             backend._publish_event(1, stop, SSEEvent(data=matching, id="business-1"))
             backend._publish_event(1, stop, SSEEvent(data=second, id="business-2"))
             overflow = backend.terminal_error
@@ -577,6 +607,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             release_adapter_close.wait(1)
 
         backend._adapter.close = stalled_adapter_close
+        with backend._condition:
+            backend._pending_ids.add(("str", "call-1"))
         backend._publish_event(
             1,
             stop,
@@ -629,8 +661,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
 
     def test_close_interrupts_business_producer_wait(self) -> None:
         backend, stop = self._armed_backend(enqueue_timeout=1.0)
-        first = '{"jsonrpc":"2.0","id":1,"result":{}}'
-        second = '{"jsonrpc":"2.0","id":2,"result":{}}'
+        first = '{"jsonrpc":"2.0","method":"notifications/progress","params":{"step":1}}'
+        second = '{"jsonrpc":"2.0","method":"notifications/progress","params":{"step":2}}'
         backend._publish_event(1, stop, SSEEvent(data=first))
         producer = threading.Thread(
             target=backend._publish_event,
@@ -651,7 +683,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         with backend._condition:
             backend._listener_exchange = listener_exchange
         backend._publish_event(
-            1, stop, SSEEvent(data='{"jsonrpc":"2.0","id":1,"result":{}}')
+            1, stop, SSEEvent(data='{"jsonrpc":"2.0","method":"notifications/progress","params":{"step":1}}')
         )
         original_start = threading.Thread.start
 
@@ -662,7 +694,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
 
         with patch.object(threading.Thread, "start", fail_overflow_worker):
             backend._publish_event(
-                1, stop, SSEEvent(data='{"jsonrpc":"2.0","id":2,"result":{}}')
+                1, stop, SSEEvent(data='{"jsonrpc":"2.0","method":"notifications/progress","params":{"step":2}}')
             )
         self.assertIsInstance(backend.terminal_error, EventQueueOverflow)
         backend.close()
@@ -695,6 +727,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         backend, stop = self._armed_backend()
         payload = '{"jsonrpc":"2.0","id":"call-secret","result":{}}'
         try:
+            with backend._condition:
+                backend._pending_ids.add(("str", "call-secret"))
             backend._publish_event(1, stop, SSEEvent(data=payload, id="event-secret"))
             generation = backend.diagnostics["listener_generation"]
             with self.assertRaises(EventQueueOverflow) as queued:
@@ -966,6 +1000,38 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             )
         finally:
             backend.close()
+
+    def test_known_non_2xx_status_skips_body_and_close_error_cannot_override_status(self) -> None:
+        for status in (404, 410, 503):
+            with self.subTest(status=status):
+                exchange = _FakeExchange(
+                    status,
+                    {"content-type": "text/plain"},
+                    [b"x" * 2_000_000],
+                    close_error=True,
+                    read_error=True,
+                )
+                adapter = _ScriptedRetryAdapter([exchange])
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend(
+                        "http://safe.invalid/mcp", max_retries=0
+                    )
+                try:
+                    if status == 503:
+                        with self.assertRaises(RetryBudgetExceeded) as caught:
+                            backend.request(
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                            )
+                    else:
+                        with self.assertRaises(MCPHTTPError) as caught:
+                            backend.request(
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                            )
+                    self.assertEqual(caught.exception.status, status)
+                    self.assertEqual(exchange.read_count, 0)
+                    self.assertIn("post_exchange", backend.diagnostics["close_errors"])
+                finally:
+                    backend.close()
 
     def test_retry_edge_callbacks_and_attempt_101_remain_structured(self) -> None:
         adapter = _ScriptedRetryAdapter([_FakeExchange(503, {})] * 101)
@@ -1343,6 +1409,27 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 finally:
                     backend.close()
 
+    def test_recovery_cleanup_uses_original_request_deadline(self) -> None:
+        adapter = _DeadlineRecoveryAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp", timeout=0.01, listener_join_timeout=1
+            )
+        try:
+            _initialize(backend)
+            deadline = time.monotonic() + 1
+            while backend.listener_status != "listening" and time.monotonic() < deadline:
+                time.sleep(0.001)
+            started = time.monotonic()
+            with self.assertRaises(SessionExpiredError):
+                backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            self.assertLess(time.monotonic() - started, 0.08)
+            self.assertEqual(adapter.post_calls, 2)
+            self.assertEqual(backend.listener_status, "terminal")
+            self.assertTrue(adapter.listener.close_finished.wait(1))
+        finally:
+            backend.close()
+
     def test_retry_503_profile_works_with_both_adapters(self) -> None:
         for adapter_name in ("httpx", "urllib"):
             with self.subTest(adapter_name=adapter_name):
@@ -1359,6 +1446,46 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     backend.close()
                 self.assertEqual(response["id"], 2)
                 self.assertEqual(delays, [0.01])
+
+    def test_real_non_2xx_fault_bodies_never_delay_recovery_or_retry(self) -> None:
+        cases = (
+            ("non2xx-404-oversized", 2),
+            ("non2xx-410-incomplete", 2),
+            ("non2xx-404-stalled", 2),
+            ("non2xx-503-stalled", 1),
+        )
+        for adapter_name in ("httpx", "urllib"):
+            for profile, expected_initializes in cases:
+                with self.subTest(adapter_name=adapter_name, profile=profile):
+                    record_start = len(self.server.records)
+                    backend = self._backend(
+                        profile,
+                        adapter_name,
+                        timeout=0.4,
+                        max_retries=1,
+                        retry_backoff_seconds=0,
+                    )
+                    try:
+                        _initialize(backend)
+                        started = time.monotonic()
+                        response = backend.request(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+                        )
+                        elapsed = time.monotonic() - started
+                    finally:
+                        backend.close()
+                    self.assertEqual(response["id"], 2)
+                    self.assertLess(elapsed, 0.3)
+                    records = [
+                        record
+                        for record in self.server.records[record_start:]
+                        if record["profile"] == profile and record["method"] == "POST"
+                    ]
+                    initialize_count = sum(
+                        json.loads(record["body"])["method"] == "initialize"
+                        for record in records
+                    )
+                    self.assertEqual(initialize_count, expected_initializes)
 
     def test_real_retry_sequence_applies_exponential_clamp_and_jitter_for_both_adapters(self) -> None:
         for adapter_name in ("httpx", "urllib"):
@@ -2060,31 +2187,42 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 finally:
                     backend.close()
 
-    def test_unknown_response_ids_fill_queue_then_fail_closed_on_overflow(self) -> None:
+    def test_first_unknown_response_id_fails_closed_without_advancing_queue_or_cursor(self) -> None:
         for adapter_name in ("httpx", "urllib"):
-            with self.subTest(adapter_name=adapter_name):
-                backend = self._backend(
-                    "wrong-id",
-                    adapter_name,
-                    timeout=0.25,
-                    event_queue_capacity=1,
-                    event_enqueue_timeout=0.03,
-                )
-                try:
-                    _initialize(backend)
-                    with self.assertRaises(TimeoutError):
-                        backend.request({"jsonrpc": "2.0", "id": "call-1", "method": "tools/list"})
-                    self.assertEqual(backend.diagnostics["queue_depth"], 1)
-                    with self.assertRaises(EventQueueOverflow):
-                        backend.request({"jsonrpc": "2.0", "id": "call-2", "method": "tools/list"})
-                    self.assertEqual(backend.listener_status, "terminal")
-                    self.assertIsInstance(backend.terminal_error, EventQueueOverflow)
-                    post_count = len(self.server.wait_for_method("POST"))
-                    with self.assertRaises(EventQueueOverflow):
-                        backend.request({"jsonrpc": "2.0", "id": "call-3", "method": "tools/list"})
-                    self.assertEqual(len(self.server.wait_for_method("POST")), post_count)
-                finally:
-                    backend.close()
+            for method in ("tools/list", "tools/call"):
+                with self.subTest(adapter_name=adapter_name, method=method):
+                    backend = self._backend(
+                        "wrong-id",
+                        adapter_name,
+                        timeout=0.25,
+                        event_queue_capacity=1,
+                    )
+                    try:
+                        _initialize(backend)
+                        generation = backend.diagnostics["listener_generation"]
+                        with self.assertRaises(MCPHTTPProtocolError):
+                            backend.request(
+                                {"jsonrpc": "2.0", "id": "call-1", "method": method}
+                            )
+                        diagnostics = backend.diagnostics
+                        self.assertEqual(diagnostics["queue_depth"], 0)
+                        self.assertEqual(backend.listener_status, "terminal")
+                        self.assertIsInstance(backend.terminal_error, MCPHTTPProtocolError)
+                        self.assertEqual(diagnostics["listener_generation"], generation)
+                        self.assertIsNone(backend._last_event_id)
+                        self.assertIsNone(backend._last_dispatched_event_id)
+                        post_count = len(self.server.wait_for_method("POST"))
+                        with self.assertRaises(MCPHTTPProtocolError):
+                            backend.request(
+                                {
+                                    "jsonrpc": "2.0",
+                                    "id": "call-2",
+                                    "method": "tools/list",
+                                }
+                            )
+                        self.assertEqual(len(self.server.wait_for_method("POST")), post_count)
+                    finally:
+                        backend.close()
 
     def test_changed_session_replaces_listener_generation(self) -> None:
         for adapter_name in ("httpx", "urllib"):
@@ -2640,6 +2778,26 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         backend.close()
         self.assertFalse(backend.listener_alive)
         self.assertEqual(backend.diagnostics["state"], "closed")
+
+    def test_rotation_cleanup_uses_original_request_deadline(self) -> None:
+        adapter = _DeadlineRotationAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp", timeout=0.01, listener_join_timeout=1
+            )
+        _initialize(backend, 1)
+        deadline = time.monotonic() + 1
+        while backend.listener_status != "listening" and time.monotonic() < deadline:
+            time.sleep(0.001)
+        adapter.rotation_response.release_body.set()
+        started = time.monotonic()
+        with self.assertRaises(MCPHTTPProtocolError):
+            _initialize(backend, 2)
+        self.assertLess(time.monotonic() - started, 0.08)
+        self.assertEqual(adapter.get_sessions, ["session-old"])
+        self.assertEqual(backend.listener_status, "terminal")
+        self.assertTrue(adapter.old_listener.close_finished.wait(1))
+        backend.close()
 
     def test_close_wins_session_rotation_response_commit_race(self) -> None:
         adapter = _RotationAdapter()

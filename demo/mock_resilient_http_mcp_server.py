@@ -60,6 +60,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.slow_listener_finished = threading.Event()
         self.pressure_filled = threading.Event()
         self.release_pressure = threading.Event()
+        self.release_non2xx_body = threading.Event()
         self._server = _Server(("127.0.0.1", 0), _handler_for(self))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
@@ -73,6 +74,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.release_resume_listener.set()
         self.release_recovery_restore.set()
         self.release_pressure.set()
+        self.release_non2xx_body.set()
         with self.condition:
             self.stopping = True
             self.condition.notify_all()
@@ -183,6 +185,35 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
             if profile == "retry-exhaust" and method == "tools/list":
                 self._send(503, b"")
                 return
+            if method == "tools/list" and profile.startswith("non2xx-"):
+                session_number = state.session_ordinals.get(session_id, 1)
+                retry_key = ("non2xx", profile, session_id)
+                fault_count = state.profile_counts.get(retry_key, 0)
+                should_fault = (
+                    profile != "non2xx-503-stalled" and session_number == 1
+                ) or (profile == "non2xx-503-stalled" and fault_count == 0)
+                state.profile_counts[retry_key] = fault_count + 1
+                if should_fault:
+                    status = 410 if profile == "non2xx-410-incomplete" else (
+                        503 if profile == "non2xx-503-stalled" else 404
+                    )
+                    self.send_response(status)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(2_000_000))
+                    self.end_headers()
+                    try:
+                        if profile == "non2xx-404-oversized":
+                            self.wfile.write(b"x" * 2_000_000)
+                        else:
+                            self.wfile.write(b"x")
+                            self.wfile.flush()
+                            if profile.endswith("stalled"):
+                                state.release_non2xx_body.wait(2)
+                    except OSError:
+                        pass
+                    if profile == "non2xx-410-incomplete":
+                        self.close_connection = True
+                    return
             if profile == "reinit-fail" and request.get("method") == "initialize":
                 if state.session_ordinals.get(session_id, 1) > 1:
                     self._send(503, b"")
