@@ -49,6 +49,11 @@ PrerequisiteChecker = Callable[[str], bool]
 SleepRunner = Callable[[float], None]
 
 _TRANSIENT_RETRY_DELAY_SECONDS = 0.25
+_UNRESOLVED_PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
+
+
+class _UnresolvedPlaceholderError(ValueError):
+    pass
 
 
 def load_live_manifest(path: str | Path) -> list[dict[str, Any]]:
@@ -126,6 +131,21 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
             if version_pin not in launcher:
                 raise ValueError(
                     f"Live MCP target {name} launcher must contain exact package version {version_pin}."
+                )
+
+        if row.get("category") == "database" and args.count("{sqlite_db_path}") != 1:
+            raise ValueError(
+                f"Live MCP database target {name} args must contain exactly one {{sqlite_db_path}}."
+            )
+        if package_name == _GITHUB_MCP_IMAGE:
+            if args.count("{container_name}") != 1:
+                raise ValueError(
+                    f"Live MCP GitHub target {name} args must contain exactly one {{container_name}}."
+                )
+            owner_label = "traceguard.live-mcp-owner={container_owner}"
+            if args.count(owner_label) != 1:
+                raise ValueError(
+                    f"Live MCP GitHub target {name} args must contain exactly one container_owner label."
                 )
 
         if schema_version == "live_mcp_targets.v2":
@@ -443,10 +463,11 @@ def _evaluate_target(
     )
     secrets_for_errors = [*secrets, *runtime_secrets]
     if probe_error is not None:
+        error_stage = "preflight" if isinstance(probe_error, _UnresolvedPlaceholderError) else "probe"
         row = {
             **base,
             "status": "failed",
-            "error": _safe_error("probe", probe_error, secrets_for_errors),
+            "error": _safe_error(error_stage, probe_error, secrets_for_errors),
         }
         if cleanup_error is not None:
             row["cleanup_error"] = cleanup_error
@@ -456,7 +477,7 @@ def _evaluate_target(
         if fixture_invariant is not None:
             result = {**result, "fixture_invariant": fixture_invariant}
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
-        evidence = _safe_probe_evidence(result)
+        evidence = _safe_probe_evidence(result, secrets_for_errors)
         passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
         passed = passed and _evidence_complete(
             evidence,
@@ -670,18 +691,37 @@ def _run_target_probe(
     replacements = {"{repo_root}": str(Path.cwd().resolve())}
     runtime_secrets: list[str] = []
     owned_container_name: str | None = None
+    container_owner: str | None = None
     if target.get("package_name") == _GITHUB_MCP_IMAGE and _contains_placeholder(
         target, "{container_name}"
     ):
         owned_container_name = f"traceguard-live-github-{secrets.token_hex(6)}"
+        container_owner = secrets.token_hex(6)
         replacements["{container_name}"] = owned_container_name
+        replacements["{container_owner}"] = container_owner
 
-    def invoke_probe() -> tuple[dict[str, Any] | None, Exception | None]:
-        probe_target = _expand_placeholders(target, replacements)
+    def prepare_probe_target(target_replacements: Mapping[str, str]) -> dict[str, Any]:
+        probe_target = _expand_placeholders(target, target_replacements)
+        unresolved = _unresolved_placeholders(probe_target)
+        if unresolved:
+            raise _UnresolvedPlaceholderError(
+                f"Unresolved live MCP target placeholder: {unresolved[0]}"
+            )
         probe_target["env"] = _live_process_env(probe_target, target_env)
         probe_target["inherit_env"] = False
         probe_target["suppress_stderr"] = True
+        return probe_target
+
+    def invoke_probe(
+        primary_replacements: Mapping[str, str],
+        drift_replacements: Mapping[str, str] | None = None,
+    ) -> tuple[dict[str, Any] | None, Exception | None]:
         try:
+            probe_target = prepare_probe_target(primary_replacements)
+            if drift_replacements is not None:
+                drift_target = prepare_probe_target(drift_replacements)
+                drift_target.pop("_traceguard_drift_target", None)
+                probe_target["_traceguard_drift_target"] = drift_target
             return probe_runner(probe_target, policy_path), None
         except Exception as exc:
             return None, exc
@@ -692,39 +732,90 @@ def _run_target_probe(
     probe_error: Exception | None = None
     try:
         if target.get("category") == "database":
-            with sqlite_fixture() as fixture:
-                database_path = str(fixture.path)
-                runtime_secrets.append(database_path)
-                replacements["{sqlite_db_path}"] = database_path
-                result, probe_error = invoke_probe()
+            with sqlite_fixture() as primary_fixture, sqlite_fixture() as drift_fixture:
+                primary_path = str(primary_fixture.path)
+                drift_path = str(drift_fixture.path)
+                for fixture_path in (primary_fixture.path, drift_fixture.path):
+                    parent = str(fixture_path.parent)
+                    runtime_secrets.extend((str(fixture_path), parent, parent + os.sep))
+                replacements["{sqlite_db_path}"] = primary_path
+                drift_replacements = {**replacements, "{sqlite_db_path}": drift_path}
+                result, probe_error = invoke_probe(replacements, drift_replacements)
+
+                snapshot_error: Exception | None = None
                 try:
-                    unchanged = fixture.snapshot() == fixture.baseline
-                    fixture_invariant = {"checked": True, "unchanged": unchanged}
+                    primary_unchanged = primary_fixture.snapshot() == primary_fixture.baseline
                 except Exception as exc:
-                    fixture_invariant = {"checked": False, "unchanged": False}
-                    if probe_error is None:
-                        probe_error = exc
+                    primary_unchanged = False
+                    snapshot_error = exc
+                try:
+                    drift_unchanged = drift_fixture.snapshot() == drift_fixture.baseline
+                except Exception as exc:
+                    drift_unchanged = False
+                    snapshot_error = snapshot_error or exc
+                checked = snapshot_error is None
+                fixture_invariant = {
+                    "checked": checked,
+                    "unchanged": checked and primary_unchanged and drift_unchanged,
+                    "primary_unchanged": primary_unchanged,
+                    "drift_unchanged": drift_unchanged,
+                }
+                if probe_error is None and snapshot_error is not None:
+                    probe_error = snapshot_error
         else:
-            result, probe_error = invoke_probe()
+            result, probe_error = invoke_probe(replacements)
     except Exception as exc:
         if probe_error is None:
             probe_error = exc
     finally:
-        if owned_container_name is not None:
-            try:
-                command_runner(["docker", "rm", "-f", owned_container_name])
-            except Exception as exc:
-                if not _container_not_found(exc):
-                    cleanup_error = {
-                        "stage": "cleanup",
-                        "type": type(exc).__name__,
-                        "message": "Owned container fallback cleanup failed.",
-                    }
+        if owned_container_name is not None and container_owner is not None:
+            cleanup_error = _cleanup_owned_container(
+                command_runner, owned_container_name, container_owner
+            )
     return result, probe_error, fixture_invariant, cleanup_error, runtime_secrets
 
 
 def _container_not_found(exc: Exception) -> bool:
     return bool(re.search(r"no such container|container .* not found", _exception_text(exc), re.I))
+
+
+def _cleanup_owned_container(
+    command_runner: CommandRunner, container_name: str, container_owner: str
+) -> dict[str, str] | None:
+    inspect_command = [
+        "docker",
+        "inspect",
+        "--format",
+        '{{ index .Config.Labels "traceguard.live-mcp-owner" }}',
+        container_name,
+    ]
+    try:
+        observed_owner = command_runner(inspect_command).strip()
+    except Exception as exc:
+        if _container_not_found(exc):
+            return None
+        return {
+            "stage": "cleanup",
+            "type": type(exc).__name__,
+            "message": "Owned container inspection failed.",
+        }
+    if observed_owner != container_owner:
+        return {
+            "stage": "cleanup",
+            "type": "ContainerOwnershipMismatch",
+            "message": "Container name is owned by another runtime; cleanup was skipped.",
+        }
+    try:
+        command_runner(["docker", "rm", "-f", container_name])
+    except Exception as exc:
+        if _container_not_found(exc):
+            return None
+        return {
+            "stage": "cleanup",
+            "type": type(exc).__name__,
+            "message": "Owned container fallback cleanup failed.",
+        }
+    return None
 
 
 def _contains_placeholder(value: Any, placeholder: str) -> bool:
@@ -735,6 +826,24 @@ def _contains_placeholder(value: Any, placeholder: str) -> bool:
     if isinstance(value, dict):
         return any(_contains_placeholder(item, placeholder) for item in value.values())
     return False
+
+
+def _unresolved_placeholders(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return _UNRESOLVED_PLACEHOLDER.findall(value)
+    if isinstance(value, list):
+        return [match for item in value for match in _unresolved_placeholders(item)]
+    if isinstance(value, dict):
+        matches = [
+            match
+            for key in value
+            if isinstance(key, str)
+            for match in _UNRESOLVED_PLACEHOLDER.findall(key)
+        ]
+        return matches + [
+            match for item in value.values() for match in _unresolved_placeholders(item)
+        ]
+    return []
 
 
 def _expand_placeholders(value: Any, replacements: Mapping[str, str]) -> Any:
@@ -768,7 +877,9 @@ def _decision_outcomes(expected: Any, decisions: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
+def _safe_probe_evidence(
+    result: dict[str, Any], secrets_to_redact: Iterable[str] = ()
+) -> dict[str, Any]:
     evidence = {
         "server_name": str(result.get("server_name") or ""),
         "server_version": str(result.get("server_version") or ""),
@@ -803,8 +914,24 @@ def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
         evidence["fixture_invariant"] = {
             "checked": fixture_invariant.get("checked") is True,
             "unchanged": fixture_invariant.get("unchanged") is True,
+            "primary_unchanged": fixture_invariant.get("primary_unchanged") is True,
+            "drift_unchanged": fixture_invariant.get("drift_unchanged") is True,
         }
-    return evidence
+    return _redact_string_leaves(evidence, secrets_to_redact)
+
+
+def _redact_string_leaves(value: Any, secrets_to_redact: Iterable[str]) -> Any:
+    secrets_list = list(secrets_to_redact)
+    if isinstance(value, str):
+        return redact_secrets(value, secrets_list)
+    if isinstance(value, list):
+        return [_redact_string_leaves(item, secrets_list) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _redact_string_leaves(item, secrets_list)
+            for key, item in value.items()
+        }
+    return value
 
 
 def _safe_request_outcomes(value: Any) -> list[dict[str, Any]]:

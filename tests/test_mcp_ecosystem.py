@@ -52,6 +52,24 @@ class MCPEcosystemBackendTests(unittest.TestCase):
         self.assertEqual(result["backend_invariants"]["must_not_forward"], [{"request_id": "blocked-id", "passed": True}])
         self.assertTrue(result["backend_invariants"]["all_passed"])
 
+    def test_drift_reprobe_uses_private_injected_target(self) -> None:
+        target = self._target([])
+        target.update(command="sqlite-server", args=["--db-path", "/tmp/primary.sqlite3"])
+        drift_target = dict(target)
+        drift_target["args"] = ["--db-path", "/tmp/drift.sqlite3"]
+        target["_traceguard_drift_target"] = drift_target
+        launched_paths: list[str] = []
+
+        def backend_for_target(selected: dict):
+            launched_paths.append(selected["args"][-1])
+            return InventoryBackend(["fs.read"])
+
+        with patch("traceguard.mcp_ecosystem._backend_for_target", side_effect=backend_for_target):
+            result = _probe_target(target, policy_path="policies/default.yaml")
+
+        self.assertEqual(launched_paths, ["/tmp/primary.sqlite3", "/tmp/drift.sqlite3"])
+        self.assertTrue(result["drift_result"]["checked"])
+
     def test_probe_fails_for_forbidden_inventory_and_invalid_regex_without_raising(self) -> None:
         with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=InventoryBackend(["read_query", "write_query"])):
             forbidden = _probe_target(self._target(["write"]), policy_path="policies/default.yaml")

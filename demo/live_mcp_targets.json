@@ -192,6 +192,8 @@
         "--rm",
         "--name",
         "{container_name}",
+        "--label",
+        "traceguard.live-mcp-owner={container_owner}",
         "-e",
         "GITHUB_PERSONAL_ACCESS_TOKEN",
         "-e",

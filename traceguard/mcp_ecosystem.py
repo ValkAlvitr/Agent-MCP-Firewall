@@ -442,6 +442,9 @@ def _tools_list_hash(response: dict[str, Any]) -> str:
 def _reprobe_tools_list(target: dict[str, Any], *, policy_path: str, baseline_hash: str) -> dict[str, Any]:
     if not baseline_hash:
         return {"checked": False, "has_drift": False, "reason": "No baseline tools/list hash."}
+    injected_target = target.get("_traceguard_drift_target")
+    if isinstance(injected_target, dict):
+        target = injected_target
     name = str(target.get("name") or "unnamed")
     recorder = TraceRecorder()
     runtime = TraceGuardRuntime(

@@ -48,7 +48,11 @@ def valid_v2_oci_manifest() -> dict:
                 "requested_version": "v1.6.0",
                 "image_digest": digest,
                 "command": "docker",
-                "args": ["run", "--rm", f"ghcr.io/github/github-mcp-server@{digest}"],
+                "args": [
+                    "run", "--rm", "--name", "{container_name}",
+                    "--label", "traceguard.live-mcp-owner={container_owner}",
+                    f"ghcr.io/github/github-mcp-server@{digest}",
+                ],
             }
         ],
     }
@@ -108,6 +112,7 @@ def owned_github_manifest() -> dict:
     image = payload["targets"][0]["args"][-1]
     payload["targets"][0]["args"] = [
         "run", "-i", "--rm", "--name", "{container_name}",
+        "--label", "traceguard.live-mcp-owner={container_owner}",
         "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "-e", "GITHUB_TOOLSETS",
         "-e", "GITHUB_READ_ONLY", image,
     ]
@@ -260,6 +265,28 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image"):
             validate_live_manifest(payload)
 
+    def test_validate_database_requires_exactly_one_sqlite_path_placeholder_arg(self) -> None:
+        for args in (
+            ["--from", "mcp-server-sqlite==2025.4.25", "mcp-server-sqlite"],
+            ["--from", "mcp-server-sqlite==2025.4.25", "mcp-server-sqlite", "{sqlite_db_path}", "{sqlite_db_path}"],
+            ["--from", "mcp-server-sqlite==2025.4.25", "mcp-server-sqlite", "prefix-{sqlite_db_path}"],
+        ):
+            with self.subTest(args=args):
+                payload = valid_database_manifest()
+                payload["targets"][0]["args"] = args
+                with self.assertRaisesRegex(ValueError, "sqlite_db_path"):
+                    validate_live_manifest(payload)
+
+    def test_validate_github_requires_owned_container_placeholders(self) -> None:
+        for placeholder in ("{container_name}", "{container_owner}"):
+            with self.subTest(placeholder=placeholder):
+                payload = valid_v2_oci_manifest()
+                payload["targets"][0]["args"] = [
+                    arg.replace(placeholder, "missing") for arg in payload["targets"][0]["args"]
+                ]
+                with self.assertRaisesRegex(ValueError, placeholder.strip("{}")):
+                    validate_live_manifest(payload)
+
     def test_validate_v2_manifest_rejects_invalid_or_duplicate_required_env(self) -> None:
         invalid_lists = [["BAD-NAME"], [""], ["TOKEN", "TOKEN"]]
         for required_env in invalid_lists:
@@ -357,6 +384,7 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
             github["args"],
             [
                 "run", "-i", "--rm", "--name", "{container_name}",
+                "--label", "traceguard.live-mcp-owner={container_owner}",
                 "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "-e", "GITHUB_TOOLSETS",
                 "-e", "GITHUB_READ_ONLY",
                 f"ghcr.io/github/github-mcp-server@{digest}",
@@ -517,6 +545,40 @@ def invariant_fake_probe(target: dict, policy_path: str) -> dict:
 
 
 class LiveMCPBuilderTests(unittest.TestCase):
+    def test_success_evidence_recursively_redacts_loaded_secrets(self) -> None:
+        secret = "github-secret-evidence-leak"
+        payload = valid_v2_npm_manifest(required_env=["TOKEN"])
+        payload["targets"][0]["backend_invariants"] = {
+            "must_forward": [],
+            "must_not_forward": [],
+            "forbidden_tool_patterns": ["safe"],
+        }
+
+        def leaking_probe(target: dict, policy_path: str) -> dict:
+            result = fake_probe(target, policy_path)
+            result["server_name"] = f"server-{secret}"
+            result["server_version"] = secret
+            result["tool_provenance"][0]["tool"] = f"tool-{secret}"
+            result["protected_decision"]["reason"] = f"reason-{secret}"
+            result["backend_invariants"]["forbidden_tool_patterns"] = [
+                {"pattern": f"pattern-{secret}", "matches": [f"match-{secret}"], "passed": True}
+            ]
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"TOKEN": secret},
+                command_runner=fake_command_runner,
+                probe_runner=leaking_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        serialized = json.dumps(report)
+        self.assertNotIn(secret, serialized)
+        self.assertIn("[redacted]", serialized)
+
     def test_configured_backend_invariants_are_required_and_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             payload = valid_v2_npm_manifest()
@@ -549,7 +611,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "backend_invariants"):
             validate_live_manifest(payload)
 
-    def test_database_probe_uses_one_isolated_fixture_and_reports_unchanged_evidence(self) -> None:
+    def test_database_probe_uses_distinct_primary_and_drift_fixtures(self) -> None:
         payload = valid_database_manifest()
         literal_placeholder_path = Path("{sqlite_db_path}")
         payload["targets"][0]["metadata"] = [
@@ -559,17 +621,27 @@ class LiveMCPBuilderTests(unittest.TestCase):
         captured_paths: list[Path] = []
 
         def probe(target: dict, policy_path: str) -> dict:
-            database_path = Path(target["args"][-1])
-            captured_paths.append(database_path)
-            self.assertTrue(database_path.is_file())
-            self.assertTrue(database_path.parent.name.startswith("traceguard-live-sqlite-"))
-            self.assertEqual(target["user_request"]["database"], str(database_path))
+            primary_path = Path(target["args"][-1])
+            drift_target = target["_traceguard_drift_target"]
+            drift_path = Path(drift_target["args"][-1])
+            captured_paths.extend((primary_path, drift_path))
+            self.assertNotEqual(primary_path, drift_path)
+            for database_path in captured_paths:
+                self.assertTrue(database_path.is_file())
+                self.assertTrue(database_path.parent.name.startswith("traceguard-live-sqlite-"))
+                with sqlite3.connect(database_path) as connection:
+                    self.assertEqual(
+                        connection.execute("SELECT id, title, status FROM issues ORDER BY id").fetchall(),
+                        [(1, "Login failure", "open"), (2, "Docs typo", "closed")],
+                    )
+            self.assertEqual(target["user_request"]["database"], str(primary_path))
+            self.assertEqual(drift_target["user_request"]["database"], str(drift_path))
             self.assertEqual(
                 target["smoke_calls"][0]["params"]["arguments"]["database"],
-                str(database_path),
+                str(primary_path),
             )
             self.assertEqual(target["metadata"][0], str(Path.cwd().resolve()))
-            self.assertEqual(target["metadata"][1]["database"], str(database_path))
+            self.assertEqual(target["metadata"][1]["database"], str(primary_path))
             return fake_probe(target, policy_path)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -581,14 +653,20 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 prerequisite_checker=lambda command: True,
             )
 
-        self.assertEqual(len(captured_paths), 1)
-        self.assertFalse(captured_paths[0].exists())
+        self.assertEqual(len(captured_paths), 2)
+        self.assertTrue(all(not path.exists() for path in captured_paths))
         self.assertEqual(
             report["targets"][0]["fixture_invariant"],
-            {"checked": True, "unchanged": True},
+            {
+                "checked": True,
+                "unchanged": True,
+                "primary_unchanged": True,
+                "drift_unchanged": True,
+            },
         )
         self.assertEqual(report["targets"][0]["status"], "passed")
-        self.assertNotIn(str(captured_paths[0]), json.dumps(report))
+        self.assertTrue(all(str(path) not in json.dumps(report) for path in captured_paths))
+        self.assertNotIn("_traceguard_drift_target", json.dumps(report))
         self.assertFalse(literal_placeholder_path.exists())
 
     def test_database_write_is_detected_and_fails_evidence_validation(self) -> None:
@@ -612,10 +690,93 @@ class LiveMCPBuilderTests(unittest.TestCase):
             )
 
         row = report["targets"][0]
-        self.assertEqual(row["fixture_invariant"], {"checked": True, "unchanged": False})
+        self.assertEqual(
+            row["fixture_invariant"],
+            {
+                "checked": True,
+                "unchanged": False,
+                "primary_unchanged": False,
+                "drift_unchanged": True,
+            },
+        )
         self.assertEqual(row["status"], "failed")
         self.assertEqual(row["error"]["stage"], "evidence_validation")
         self.assertFalse(literal_placeholder_path.exists())
+
+    def test_database_drift_write_is_detected(self) -> None:
+        payload = valid_database_manifest()
+
+        def mutating_probe(target: dict, policy_path: str) -> dict:
+            drift_path = target["_traceguard_drift_target"]["args"][-1]
+            with sqlite3.connect(drift_path) as connection:
+                connection.execute("UPDATE issues SET status = 'closed' WHERE id = 1")
+            return fake_probe(target, policy_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=mutating_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        row = report["targets"][0]
+        self.assertEqual(
+            row["fixture_invariant"],
+            {
+                "checked": True,
+                "unchanged": False,
+                "primary_unchanged": True,
+                "drift_unchanged": False,
+            },
+        )
+        self.assertEqual(row["error"]["stage"], "evidence_validation")
+
+    def test_unresolved_placeholder_fails_preflight_without_starting_probe(self) -> None:
+        for metadata in ({"typo": "{sqlite_db_pat}"}, {"{sqlite_db_pat}": "typo"}):
+            with self.subTest(metadata=metadata):
+                payload = valid_database_manifest()
+                payload["targets"][0]["metadata"] = metadata
+                probe_calls = 0
+
+                def probe(target: dict, policy_path: str) -> dict:
+                    nonlocal probe_calls
+                    probe_calls += 1
+                    return fake_probe(target, policy_path)
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    config = write_manifest(tmp, payload)
+                    report = build_live_mcp_eval(
+                        config_path=str(config),
+                        command_runner=fake_command_runner,
+                        probe_runner=probe,
+                        prerequisite_checker=lambda command: True,
+                    )
+
+                self.assertEqual(probe_calls, 0)
+                self.assertEqual(report["targets"][0]["error"]["stage"], "preflight")
+                self.assertFalse(Path("{sqlite_db_pat}").exists())
+
+    def test_database_parent_temp_path_is_redacted_from_probe_error(self) -> None:
+        payload = valid_database_manifest()
+
+        def failed_probe(target: dict, policy_path: str) -> dict:
+            parent = Path(target["args"][-1]).parent
+            raise RuntimeError(f"database runtime failed in {parent}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=failed_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        serialized = json.dumps(report)
+        self.assertNotIn("traceguard-live-sqlite-", serialized)
+        self.assertIn("[redacted]", serialized)
 
     def test_github_probe_gets_owned_container_name_and_success_cleanup_uses_only_it(self) -> None:
         payload = owned_github_manifest()
@@ -627,10 +788,13 @@ class LiveMCPBuilderTests(unittest.TestCase):
             commands.append(command)
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
                 return f"Digest: {digest}"
+            if command[:2] == ["docker", "inspect"]:
+                return "f6e5d4c3b2a1"
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp, patch(
-            "traceguard.live_mcp.secrets.token_hex", return_value="a1b2c3d4e5f6"
+            "traceguard.live_mcp.secrets.token_hex",
+            side_effect=["a1b2c3d4e5f6", "f6e5d4c3b2a1"],
         ):
             config = write_manifest(tmp, payload)
             report = build_live_mcp_eval(
@@ -643,9 +807,14 @@ class LiveMCPBuilderTests(unittest.TestCase):
 
         owned_name = "traceguard-live-github-a1b2c3d4e5f6"
         self.assertIn(owned_name, captured[0]["args"])
+        self.assertIn("traceguard.live-mcp-owner=f6e5d4c3b2a1", captured[0]["args"])
         self.assertEqual(captured[0]["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"], "github-secret")
         cleanup_commands = [command for command in commands if command[:3] == ["docker", "rm", "-f"]]
+        inspect_commands = [command for command in commands if command[:2] == ["docker", "inspect"]]
+        self.assertEqual(len(inspect_commands), 1)
+        self.assertEqual(inspect_commands[0][-1], owned_name)
         self.assertEqual(cleanup_commands, [["docker", "rm", "-f", owned_name]])
+        self.assertTrue(all("github-secret" not in " ".join(command) for command in commands))
         self.assertEqual(report["targets"][0]["status"], "passed")
         self.assertNotIn("github-secret", json.dumps(report))
 
@@ -657,13 +826,16 @@ class LiveMCPBuilderTests(unittest.TestCase):
         def runner(command: list[str]) -> str:
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
                 return f"Digest: {digest}"
+            if command[:2] == ["docker", "inspect"]:
+                return "554433221100"
             if command[:3] == ["docker", "rm", "-f"]:
                 cleanup_commands.append(command)
                 raise RuntimeError("cleanup failed for sensitive runtime")
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp, patch(
-            "traceguard.live_mcp.secrets.token_hex", return_value="001122334455"
+            "traceguard.live_mcp.secrets.token_hex",
+            side_effect=["001122334455", "554433221100"],
         ):
             config = write_manifest(tmp, payload)
             report = build_live_mcp_eval(
@@ -685,11 +857,13 @@ class LiveMCPBuilderTests(unittest.TestCase):
     def test_github_cleanup_ignores_owned_container_not_found(self) -> None:
         payload = owned_github_manifest()
         digest = payload["targets"][0]["image_digest"]
+        commands: list[list[str]] = []
 
         def runner(command: list[str]) -> str:
+            commands.append(command)
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
                 return f"Digest: {digest}"
-            if command[:3] == ["docker", "rm", "-f"]:
+            if command[:2] == ["docker", "inspect"]:
                 raise subprocess.CalledProcessError(1, command, stderr="No such container")
             return "test-runtime 1.0"
 
@@ -705,6 +879,38 @@ class LiveMCPBuilderTests(unittest.TestCase):
 
         self.assertEqual(report["targets"][0]["status"], "passed")
         self.assertNotIn("cleanup_error", report["targets"][0])
+        self.assertFalse(any(command[:3] == ["docker", "rm", "-f"] for command in commands))
+
+    def test_github_name_collision_never_removes_container_with_other_owner(self) -> None:
+        payload = owned_github_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        commands: list[list[str]] = []
+
+        def runner(command: list[str]) -> str:
+            commands.append(command)
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Digest: {digest}"
+            if command[:2] == ["docker", "inspect"]:
+                return "different-owner"
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "traceguard.live_mcp.secrets.token_hex",
+            side_effect=["abcdef123456", "123456abcdef"],
+        ):
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                command_runner=runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertFalse(any(command[:3] == ["docker", "rm", "-f"] for command in commands))
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertEqual(report["targets"][0]["cleanup_error"]["type"], "ContainerOwnershipMismatch")
+        self.assertTrue(all("github-secret" not in " ".join(command) for command in commands))
 
     def test_build_live_eval_records_versions_and_writes_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
