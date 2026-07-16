@@ -574,9 +574,11 @@ class LiveMCPBuilderTests(unittest.TestCase):
             "HTTP 503",
             "429 Too Many Requests",
             "500 Service Unavailable",
+            "501 Not Implemented",
             "502 Service Unavailable",
             "503 Service Unavailable",
             "504 Service Unavailable",
+            "599 Network Connect Timeout",
         )
         for marker in markers:
             with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
@@ -600,6 +602,29 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 )
                 self.assertEqual(calls, 2)
                 self.assertEqual(report["targets"][0]["status"], "passed")
+
+    def test_embedded_5xx_like_numbers_are_not_retried(self) -> None:
+        for marker in ("1500 Server Error", "5999 Network Error"):
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
+                config = write_manifest(tmp, valid_v2_npm_manifest())
+                calls = 0
+
+                def runner(command: list[str]) -> str:
+                    nonlocal calls
+                    if command[:2] == ["npm", "view"]:
+                        calls += 1
+                        raise RuntimeError(marker)
+                    return "test-runtime 1.0"
+
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    command_runner=runner,
+                    probe_runner=fake_probe,
+                    prerequisite_checker=lambda command: True,
+                )
+
+                self.assertEqual(calls, 1)
+                self.assertEqual(report["targets"][0]["status"], "failed")
 
     def test_auth_and_probe_errors_are_not_retried(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

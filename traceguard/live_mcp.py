@@ -423,7 +423,7 @@ def _is_transient_error(exc: Exception) -> bool:
     message = str(exc)
     return bool(
         re.search(
-            r"timeout|timed out|connection reset|http\s+429|http\s+5\d\d|\b(?:429|500|502|503|504)\b",
+            r"timeout|timed out|connection reset|(?<!\d)429(?!\d)|(?<!\d)5\d\d(?!\d)",
             message,
             re.I,
         )
