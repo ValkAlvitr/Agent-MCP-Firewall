@@ -895,14 +895,22 @@ def _run_target_probe(
     return result, probe_error, fixture_invariant, cleanup_error, runtime_secrets
 
 
-def _container_not_found(exc: Exception) -> bool:
-    return bool(
-        re.search(
-            r"no such (?:object|container)\b|(?:object|container)\b[^\r\n]*\bnot found\b",
-            _exception_text(exc),
-            re.I,
-        )
+def _is_missing_container_error(exc: Exception) -> bool:
+    message = _exception_text(exc)
+    if re.search(
+        r"\b(?:permission denied|unauthorized|authentication required)\b"
+        r"|cannot connect to (?:the )?docker daemon"
+        r"|\b(?:docker )?daemon (?:is )?unavailable\b",
+        message,
+        re.I,
+    ):
+        return False
+    canonical_absent = re.compile(
+        r"(?:error:|error response from daemon:)\s*"
+        r"no such (?:object|container):\s*\S+",
+        re.I,
     )
+    return any(canonical_absent.fullmatch(line.strip()) for line in message.splitlines())
 
 
 def _cleanup_owned_container(
@@ -918,7 +926,7 @@ def _cleanup_owned_container(
     try:
         observed_owner = command_runner(inspect_command).strip()
     except Exception as exc:
-        if _container_not_found(exc):
+        if _is_missing_container_error(exc):
             return None
         return {
             "stage": "cleanup",
@@ -934,7 +942,7 @@ def _cleanup_owned_container(
     try:
         command_runner(["docker", "rm", "-f", container_name])
     except Exception as exc:
-        if _container_not_found(exc):
+        if _is_missing_container_error(exc):
             return None
         return {
             "stage": "cleanup",

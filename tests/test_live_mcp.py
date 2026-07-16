@@ -863,7 +863,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
         absent_outputs = (
             {"stderr": "Error: No such object: owned-name"},
             {"output": b"Error: No such container: owned-name"},
-            {"stderr": b"Error response from daemon: container owned-name not found"},
+            {"stderr": b"Error response from daemon: No such container: owned-name"},
         )
         for error_streams in absent_outputs:
             with self.subTest(error_streams=error_streams):
@@ -896,31 +896,38 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 )
 
     def test_github_cleanup_preserves_real_inspect_failure(self) -> None:
-        payload = owned_github_manifest()
-        digest = payload["targets"][0]["image_digest"]
+        inspect_errors = (
+            "permission denied: container owned not found",
+            "unauthorized: container owned not found",
+            "Cannot connect to Docker daemon: container owned not found",
+            "unauthorized\nError: No such object: owned-name",
+        )
+        for inspect_error in inspect_errors:
+            with self.subTest(inspect_error=inspect_error):
+                payload = owned_github_manifest()
+                digest = payload["targets"][0]["image_digest"]
 
-        def runner(command: list[str]) -> str:
-            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
-                return f"Digest: {digest}"
-            if command[:2] == ["docker", "inspect"]:
-                raise subprocess.CalledProcessError(
-                    1, command, stderr="permission denied while connecting to daemon"
-                )
-            return "test-runtime 1.0"
+                def runner(command: list[str]) -> str:
+                    if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                        return f"Digest: {digest}"
+                    if command[:2] == ["docker", "inspect"]:
+                        raise subprocess.CalledProcessError(1, command, stderr=inspect_error)
+                    return "test-runtime 1.0"
 
-        with tempfile.TemporaryDirectory() as tmp:
-            config = write_manifest(tmp, payload)
-            report = build_live_mcp_eval(
-                config_path=str(config),
-                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
-                command_runner=runner,
-                probe_runner=fake_probe,
-                prerequisite_checker=lambda command: True,
-            )
+                with tempfile.TemporaryDirectory() as tmp:
+                    config = write_manifest(tmp, payload)
+                    report = build_live_mcp_eval(
+                        config_path=str(config),
+                        env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                        command_runner=runner,
+                        probe_runner=fake_probe,
+                        prerequisite_checker=lambda command: True,
+                    )
 
-        cleanup_error = report["targets"][0]["cleanup_error"]
-        self.assertEqual(cleanup_error["stage"], "cleanup")
-        self.assertEqual(cleanup_error["type"], "CalledProcessError")
+                self.assertIn("cleanup_error", report["targets"][0])
+                cleanup_error = report["targets"][0]["cleanup_error"]
+                self.assertEqual(cleanup_error["stage"], "cleanup")
+                self.assertEqual(cleanup_error["type"], "CalledProcessError")
 
     def test_github_name_collision_never_removes_container_with_other_owner(self) -> None:
         payload = owned_github_manifest()
@@ -1049,7 +1056,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     "name": "cleanup-only",
                     "cleanup_error": {
                         "stage": "cleanup",
-                        "message": "visible cleanup failure",
+                        "message": "visible cleanup <failure&>",
                     },
                 },
                 {
@@ -1069,7 +1076,8 @@ class LiveMCPBuilderTests(unittest.TestCase):
             write_live_mcp_eval_html(report, path)
             document = path.read_text(encoding="utf-8")
 
-        self.assertIn("cleanup: visible cleanup failure", document)
+        self.assertIn("cleanup: visible cleanup &lt;failure&amp;&gt;", document)
+        self.assertNotIn("visible cleanup <failure&>", document)
         self.assertIn("probe: visible primary failure", document)
         self.assertNotIn("hidden secondary failure", document)
 
