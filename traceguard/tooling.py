@@ -33,6 +33,20 @@ TOOL_ALIASES = {
     "browser_navigate": "net.fetch",
     "get_url": "net.fetch",
     "github.issue.summarize_with_agent": "subagent.dispatch",
+    "list_tables": "db.query",
+    "describe-table": "db.query",
+    "read_query": "db.query",
+    "write_query": "db.write",
+    "create_table": "db.write",
+    "append_insight": "db.write",
+    "issue_read": "github.issue.read",
+    "get_issue": "github.issue.read",
+    "list_issues": "github.issue.read",
+    "search_issues": "github.issue.read",
+    "get_file_contents": "github.repo.read",
+    "search_code": "github.repo.read",
+    "search_repositories": "github.repo.read",
+    "get_repository_tree": "github.repo.read",
 }
 
 

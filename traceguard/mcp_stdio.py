@@ -22,6 +22,7 @@ class StdioProxyState:
     denied_calls: int = 0
     paused_calls: int = 0
     forwarded_calls: int = 0
+    backend_forwarding: dict[str, bool] = field(default_factory=dict)
     tool_description_findings: int = 0
 
 
@@ -153,6 +154,9 @@ class MCPStdioProxy:
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
+        request_id = request.get("id")
+        if request_id is not None:
+            self.state.backend_forwarding[str(request_id)] = False
         if method == "tools/call":
             if _is_notification(request):
                 self.state.denied_calls += 1
@@ -197,6 +201,7 @@ class MCPStdioProxy:
                     guard_response = {**guard_response, "approval_id": approval_id}
                 return self._paused_response(request, guard_response)
             self.state.forwarded_calls += 1
+            self.state.backend_forwarding[str(request_id)] = True
             response = self.backend.request(_strip_traceguard_params(request))
             new_taints = derive_taints(guarded_call, guard_result)
             if new_taints:
@@ -207,6 +212,7 @@ class MCPStdioProxy:
             self.backend.request(request)
             return None
 
+        self.state.backend_forwarding[str(request_id)] = True
         backend_response = self.backend.request(request)
         if method == "tools/list":
             annotated, sources = self.guard.scan_tools_list(

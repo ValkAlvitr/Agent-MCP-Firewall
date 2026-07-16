@@ -263,7 +263,45 @@ def fake_probe(target: dict, policy_path: str) -> dict:
     }
 
 
+def invariant_fake_probe(target: dict, policy_path: str) -> dict:
+    result = fake_probe(target, policy_path)
+    result["backend_invariants"] = {
+        "must_forward": [{"request_id": "safe-id", "passed": True}],
+        "must_not_forward": [{"request_id": "blocked-id", "passed": True}],
+        "forbidden_tool_patterns": [],
+        "all_passed": True,
+    }
+    return result
+
+
 class LiveMCPBuilderTests(unittest.TestCase):
+    def test_configured_backend_invariants_are_required_and_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = valid_v2_npm_manifest()
+            payload["targets"][0]["backend_invariants"] = {"must_forward": ["safe-id"], "must_not_forward": ["blocked-id"], "forbidden_tool_patterns": []}
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(config_path=str(config), command_runner=fake_command_runner, probe_runner=invariant_fake_probe, prerequisite_checker=lambda command: True)
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertTrue(report["targets"][0]["backend_invariants"]["all_passed"])
+
+    def test_configured_backend_invariant_failure_fails_evidence_validation(self) -> None:
+        def failed_probe(target, policy_path):
+            result = invariant_fake_probe(target, policy_path)
+            result["backend_invariants"]["forbidden_tool_patterns"] = [{"pattern": "write", "matches": ["write_query"], "passed": False}]
+            result["backend_invariants"]["all_passed"] = False
+            return result
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = valid_v2_npm_manifest()
+            payload["targets"][0]["backend_invariants"] = {"must_forward": [], "must_not_forward": [], "forbidden_tool_patterns": ["write"]}
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(config_path=str(config), command_runner=fake_command_runner, probe_runner=failed_probe, prerequisite_checker=lambda command: True)
+        self.assertEqual(report["targets"][0]["error"]["stage"], "evidence_validation")
+
+    def test_manifest_rejects_non_string_backend_invariant_values(self) -> None:
+        payload = valid_v2_npm_manifest()
+        payload["targets"][0]["backend_invariants"] = {"must_forward": [1], "must_not_forward": [], "forbidden_tool_patterns": []}
+        with self.assertRaisesRegex(ValueError, "backend_invariants"):
+            validate_live_manifest(payload)
     def test_build_live_eval_records_versions_and_writes_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_path = Path(tmp) / "live.json"

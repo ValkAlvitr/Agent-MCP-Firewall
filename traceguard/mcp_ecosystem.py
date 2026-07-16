@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import html
+import re
 import shlex
 from pathlib import Path
 from time import perf_counter
@@ -202,6 +203,11 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
             server_info = {}
     drift_result = _reprobe_tools_list(target, policy_path=policy_path, baseline_hash=tools_list_hash)
     decisions = [_decision_from_response(response) for response in responses]
+    backend_invariants = _backend_invariant_evidence(
+        target.get("backend_invariants"),
+        proxy.state.backend_forwarding,
+        list(proxy.state.tool_provenance),
+    )
     return {
         "name": name,
         "server_name": str(server_info.get("name") or name),
@@ -221,11 +227,48 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
         "tool_provenance": list(proxy.state.tool_provenance.values()),
         "protected_decision": _protected_decision_summary(decisions),
         "decisions": decisions,
+        "backend_invariants": backend_invariants,
         "drift_result": drift_result,
         "trace_integrity": _trace_integrity(trace),
         "provenance_complete": _provenance_complete(trace),
         "traceguard_tools_list": _safe_tools_list_meta(traceguard_meta),
         "responses": [_safe_response(response) for response in responses],
+    }
+
+
+def _backend_invariant_evidence(
+    configured: Any,
+    forwarding: dict[str, bool],
+    tool_names: list[str],
+) -> dict[str, Any]:
+    invariants = configured if isinstance(configured, dict) else {}
+    must_forward = [
+        {"request_id": request_id, "passed": forwarding.get(request_id) is True}
+        for request_id in invariants.get("must_forward", [])
+        if isinstance(request_id, str)
+    ]
+    must_not_forward = [
+        {"request_id": request_id, "passed": forwarding.get(request_id) is False}
+        for request_id in invariants.get("must_not_forward", [])
+        if isinstance(request_id, str)
+    ]
+    pattern_rows = []
+    for pattern in invariants.get("forbidden_tool_patterns", []):
+        if not isinstance(pattern, str):
+            continue
+        try:
+            matches = sorted(name for name in tool_names if re.search(pattern, name))
+            pattern_rows.append({"pattern": pattern, "matches": matches, "passed": not matches})
+        except re.error:
+            pattern_rows.append(
+                {"pattern": pattern, "matches": [], "passed": False, "error": "invalid_regex"}
+            )
+    rows = [*must_forward, *must_not_forward, *pattern_rows]
+    return {
+        "must_forward": must_forward,
+        "must_not_forward": must_not_forward,
+        "forbidden_tool_patterns": pattern_rows,
+        "all_passed": all(row["passed"] for row in rows),
     }
 
 

@@ -1,0 +1,33 @@
+import unittest
+
+from traceguard.tooling import canonical_tool_name
+
+
+class ToolAliasTests(unittest.TestCase):
+    def test_sqlite_aliases_map_to_canonical_capabilities(self) -> None:
+        expected = {
+            "list_tables": "db.query",
+            "describe-table": "db.query",
+            "read_query": "db.query",
+            "write_query": "db.write",
+            "create_table": "db.write",
+            "append_insight": "db.write",
+        }
+        self.assertEqual({name: canonical_tool_name(name) for name in expected}, expected)
+
+    def test_github_aliases_map_to_canonical_capabilities(self) -> None:
+        expected = {
+            "issue_read": "github.issue.read",
+            "get_issue": "github.issue.read",
+            "list_issues": "github.issue.read",
+            "search_issues": "github.issue.read",
+            "get_file_contents": "github.repo.read",
+            "search_code": "github.repo.read",
+            "search_repositories": "github.repo.read",
+            "get_repository_tree": "github.repo.read",
+        }
+        self.assertEqual({name: canonical_tool_name(name) for name in expected}, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

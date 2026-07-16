@@ -144,6 +144,20 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
             row["required"] = required
             row["required_env"] = list(required_env)
 
+        backend_invariants = row.get("backend_invariants")
+        if backend_invariants is not None:
+            if not isinstance(backend_invariants, dict):
+                raise ValueError(f"Live MCP target {name} backend_invariants must be an object.")
+            normalized_invariants = {}
+            for key in ("must_forward", "must_not_forward", "forbidden_tool_patterns"):
+                values = backend_invariants.get(key, [])
+                if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+                    raise ValueError(
+                        f"Live MCP target {name} backend_invariants {key} must be a list of strings."
+                    )
+                normalized_invariants[key] = list(values)
+            row["backend_invariants"] = normalized_invariants
+
         row["transport"] = "stdio"
         row["package_ecosystem"] = ecosystem
         row["package_name"] = package_name
@@ -371,7 +385,9 @@ def _evaluate_target(
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
         evidence = _safe_probe_evidence(result)
         passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
-        passed = passed and _evidence_complete(evidence)
+        passed = passed and _evidence_complete(
+            evidence, require_backend_invariants="backend_invariants" in target
+        )
         row = {**base, **evidence, "decision_outcomes": outcomes, "status": "passed" if passed else "failed"}
         if not passed:
             row["error"] = {
@@ -584,7 +600,7 @@ def _decision_outcomes(expected: Any, decisions: Any) -> list[dict[str, Any]]:
 
 
 def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
-    return {
+    evidence = {
         "server_name": str(result.get("server_name") or ""),
         "server_version": str(result.get("server_version") or ""),
         "tool_count": int(result.get("tool_count") or len(result.get("tool_provenance", []))),
@@ -603,12 +619,53 @@ def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
         "trace_integrity": dict(result.get("trace_integrity") or {}),
         "provenance_complete": bool(result.get("provenance_complete")),
     }
+    invariants = result.get("backend_invariants")
+    if isinstance(invariants, dict):
+        evidence["backend_invariants"] = {
+            "must_forward": _safe_request_outcomes(invariants.get("must_forward")),
+            "must_not_forward": _safe_request_outcomes(invariants.get("must_not_forward")),
+            "forbidden_tool_patterns": _safe_pattern_outcomes(
+                invariants.get("forbidden_tool_patterns")
+            ),
+            "all_passed": invariants.get("all_passed") is True,
+        }
+    return evidence
 
 
-def _evidence_complete(evidence: dict[str, Any]) -> bool:
+def _safe_request_outcomes(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [
+        {"request_id": str(row.get("request_id") or ""), "passed": row.get("passed") is True}
+        for row in value
+        if isinstance(row, dict)
+    ]
+
+
+def _safe_pattern_outcomes(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    rows = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        safe = {
+            "pattern": str(row.get("pattern") or ""),
+            "matches": [str(name) for name in row.get("matches", []) if isinstance(name, str)],
+            "passed": row.get("passed") is True,
+        }
+        if row.get("error") == "invalid_regex":
+            safe["error"] = "invalid_regex"
+        rows.append(safe)
+    return rows
+
+
+def _evidence_complete(
+    evidence: dict[str, Any], *, require_backend_invariants: bool = False
+) -> bool:
     hashes = evidence.get("tool_schema_hashes", [])
     drift = evidence.get("drift_result", {})
-    return bool(
+    complete = bool(
         evidence.get("server_name")
         and evidence.get("server_version")
         and len(str(evidence.get("tools_list_hash") or "")) == 64
@@ -621,6 +678,9 @@ def _evidence_complete(evidence: dict[str, Any]) -> bool:
         and drift.get("checked")
         and evidence.get("provenance_complete")
     )
+    if require_backend_invariants:
+        complete = complete and evidence.get("backend_invariants", {}).get("all_passed") is True
+    return complete
 
 
 def _safe_error(stage: str, exc: Exception, secrets: Iterable[str] = ()) -> dict[str, str]:
