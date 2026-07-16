@@ -780,6 +780,7 @@ def _live_mcp_eval(args: argparse.Namespace) -> None:
         policy_path=args.policy,
         out_path=args.out,
         html_out_path=args.html_out,
+        env_file=getattr(args, "env_file", "") or None,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"live third-party mcp eval written: {args.out}", file=sys.stderr)

@@ -2,14 +2,21 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable, Mapping
 
-from traceguard.live_mcp_credentials import is_valid_env_name
+from traceguard.live_mcp_credentials import (
+    is_valid_env_name,
+    load_env_file,
+    redact_secrets,
+    select_target_env,
+)
 from traceguard.mcp_ecosystem import _probe_target
 
 
@@ -34,6 +41,7 @@ _DOCKER_RUN_FLAGS = {
 
 CommandRunner = Callable[[list[str]], str]
 ProbeRunner = Callable[[dict[str, Any], str], dict[str, Any]]
+PrerequisiteChecker = Callable[[str], bool]
 
 
 def load_live_manifest(path: str | Path) -> list[dict[str, Any]]:
@@ -162,23 +170,43 @@ def build_live_mcp_eval(
     policy_path: str = "policies/default.yaml",
     out_path: str | None = None,
     html_out_path: str | None = None,
+    env_file: str | None = None,
+    env_values: Mapping[str, str] | None = None,
+    prerequisite_checker: PrerequisiteChecker | None = None,
     command_runner: CommandRunner | None = None,
     probe_runner: ProbeRunner | None = None,
 ) -> dict[str, Any]:
     targets = load_live_manifest(config_path)
     run_command = command_runner or _run_command
     run_probe = probe_runner or _default_probe
-    rows = [_evaluate_target(target, policy_path, run_command, run_probe) for target in targets]
-    passed = sum(1 for row in rows if row["status"] == "passed")
+    check_prerequisite = prerequisite_checker or _default_prerequisite_checker
+    loaded_env = dict(env_values or {})
+    env_error: Exception | None = None
+    if env_file:
+        try:
+            loaded_env.update(load_env_file(env_file))
+        except Exception as exc:
+            env_error = exc
+    rows = [
+        _evaluate_target(
+            target,
+            policy_path,
+            run_command,
+            run_probe,
+            check_prerequisite,
+            loaded_env,
+            env_error,
+        )
+        for target in targets
+    ]
+    summary = _build_summary(rows)
     report = {
-        "schema_version": "live_third_party_mcp_eval.v1",
+        "schema_version": "live_third_party_mcp_eval.v2",
         "source_config": str(config_path),
         "runtime_versions": _runtime_versions(run_command),
         "target_count": len(rows),
         "summary": {
-            "passed_count": passed,
-            "failed_count": len(rows) - passed,
-            "all_passed": passed == len(rows),
+            **summary,
             "transport_count": len({row.get("transport") for row in rows}),
             "category_count": len({row.get("category") for row in rows}),
             "package_ecosystem_count": len({row.get("package_ecosystem") for row in rows}),
@@ -209,6 +237,7 @@ def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
             "targets": report.get("target_count", 0),
             "passed": summary.get("passed_count", 0),
             "failed": summary.get("failed_count", 0),
+            "skipped": summary.get("skipped_count", 0),
             "categories": summary.get("category_count", 0),
             "provenance": f"{summary.get('provenance_complete_count', 0)}/{report.get('target_count', 0)}",
         }.items()
@@ -265,7 +294,12 @@ def _evaluate_target(
     policy_path: str,
     command_runner: CommandRunner,
     probe_runner: ProbeRunner,
+    prerequisite_checker: PrerequisiteChecker,
+    loaded_env: Mapping[str, str],
+    env_error: Exception | None,
 ) -> dict[str, Any]:
+    required = bool(target.get("required", True))
+    required_env = list(target.get("required_env", []))
     base = {
         "name": target["name"],
         "category": target.get("category", "unknown"),
@@ -274,13 +308,55 @@ def _evaluate_target(
         "package_name": target["package_name"],
         "requested_version": target["requested_version"],
         "resolved_version": "",
+        "required": required,
+        "credential_state": "not_required" if not required_env else "missing",
     }
+    if target.get("image_digest"):
+        base["image_digest"] = target["image_digest"]
+    if required_env and env_error is not None:
+        return {
+            **base,
+            "status": "failed",
+            "error": _safe_error("env_load", env_error, loaded_env.values()),
+        }
+
+    try:
+        launcher_available = prerequisite_checker(target["command"])
+    except Exception as exc:
+        return {
+            **base,
+            "status": "failed" if required else "skipped",
+            "error": _safe_error("preflight", exc, loaded_env.values()),
+        }
+    if not launcher_available:
+        error = RuntimeError(f"Required launcher is unavailable: {target['command']}")
+        return {
+            **base,
+            "status": "failed" if required else "skipped",
+            "error": _safe_error("preflight", error, loaded_env.values()),
+        }
+
+    target_env = _target_env(required_env, loaded_env)
+    missing_env = [name for name in required_env if name not in target_env]
+    if missing_env:
+        error = RuntimeError(f"Missing required credential environment: {', '.join(missing_env)}")
+        return {
+            **base,
+            "status": "failed" if required else "skipped",
+            "error": _safe_error("preflight", error, loaded_env.values()),
+        }
+    if required_env:
+        base["credential_state"] = "present"
+    secrets = [*loaded_env.values(), *target_env.values()]
     try:
         base["resolved_version"] = _resolve_package_version(target, command_runner)
     except Exception as exc:
-        return {**base, "status": "failed", "error": _safe_error("version_resolution", exc)}
+        stage = "image_resolution" if target["package_ecosystem"] == "oci" else "version_resolution"
+        return {**base, "status": "failed", "error": _safe_error(stage, exc, secrets)}
     try:
-        result = probe_runner(_expand_repo_root(target), policy_path)
+        probe_target = _expand_repo_root(target)
+        probe_target["env"] = target_env
+        result = probe_runner(probe_target, policy_path)
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
         evidence = _safe_probe_evidence(result)
         passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
@@ -294,26 +370,98 @@ def _evaluate_target(
             }
         return row
     except Exception as exc:
-        return {**base, "status": "failed", "error": _safe_error("probe", exc)}
+        return {**base, "status": "failed", "error": _safe_error("probe", exc, secrets)}
 
 
 def _resolve_package_version(target: dict[str, Any], command_runner: CommandRunner) -> str:
     requested = target["requested_version"]
     if target["package_ecosystem"] == "npm":
-        output = command_runner(
-            ["npm", "view", f"{target['package_name']}@{requested}", "version", "--json"]
+        output = _run_with_transient_retry(
+            command_runner,
+            ["npm", "view", f"{target['package_name']}@{requested}", "version", "--json"],
         )
         try:
             resolved = str(json.loads(output))
         except json.JSONDecodeError:
             resolved = output.strip().strip('"')
-    else:
-        output = command_runner([sys.executable, "-m", "pip", "index", "versions", target["package_name"]])
+    elif target["package_ecosystem"] == "pypi":
+        output = _run_with_transient_retry(
+            command_runner,
+            [sys.executable, "-m", "pip", "index", "versions", target["package_name"]],
+        )
         match = re.search(r"\(([^)]+)\)", output)
         resolved = match.group(1) if match else ""
+    else:
+        output = _run_with_transient_retry(
+            command_runner,
+            ["docker", "buildx", "imagetools", "inspect", f"{target['package_name']}:{requested}"],
+        )
+        match = re.search(r"^Digest:\s*(sha256:[0-9a-fA-F]{64})\s*$", output, re.MULTILINE)
+        resolved_digest = match.group(1) if match else ""
+        if resolved_digest != target["image_digest"]:
+            raise ValueError(
+                f"Resolved image digest {resolved_digest or 'unknown'} does not match manifest image_digest."
+            )
+        resolved = requested
     if resolved != requested:
         raise ValueError(f"Resolved version {resolved or 'unknown'} does not match requested version {requested}.")
     return resolved
+
+
+def _run_with_transient_retry(command_runner: CommandRunner, command: list[str]) -> str:
+    try:
+        return command_runner(command)
+    except Exception as exc:
+        if not _is_transient_error(exc):
+            raise
+    return command_runner(command)
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, ConnectionResetError)):
+        return True
+    message = str(exc)
+    return bool(
+        re.search(r"timeout|timed out|connection reset|http\s+429|http\s+5\d\d", message, re.I)
+    )
+
+
+def _target_env(required_env: list[str], loaded_env: Mapping[str, str]) -> dict[str, str]:
+    values = {
+        name: loaded_env[name] if name in loaded_env else os.environ.get(name, "")
+        for name in required_env
+    }
+    return select_target_env(values, required_env)
+
+
+def _default_prerequisite_checker(command: str) -> bool:
+    return shutil.which(command) is not None
+
+
+def _build_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = {
+        status: sum(row["status"] == status for row in rows)
+        for status in ("passed", "failed", "skipped")
+    }
+    required_rows = [row for row in rows if row.get("required", True)]
+    optional_rows = [row for row in rows if not row.get("required", True)]
+    required_passed = sum(row["status"] == "passed" for row in required_rows)
+    required_failed = sum(row["status"] == "failed" for row in required_rows)
+    optional_passed = sum(row["status"] == "passed" for row in optional_rows)
+    optional_failed = sum(row["status"] == "failed" for row in optional_rows)
+    optional_skipped = sum(row["status"] == "skipped" for row in optional_rows)
+    return {
+        "passed_count": counts["passed"],
+        "failed_count": counts["failed"],
+        "skipped_count": counts["skipped"],
+        "required_passed_count": required_passed,
+        "required_failed_count": required_failed,
+        "optional_passed_count": optional_passed,
+        "optional_failed_count": optional_failed,
+        "optional_skipped_count": optional_skipped,
+        "all_required_passed": required_failed == 0,
+        "all_passed": required_failed == 0 and optional_failed == 0,
+    }
 
 
 def _runtime_versions(command_runner: CommandRunner) -> dict[str, str]:
@@ -417,7 +565,7 @@ def _evidence_complete(evidence: dict[str, Any]) -> bool:
     )
 
 
-def _safe_error(stage: str, exc: Exception) -> dict[str, str]:
-    message = str(exc).replace(str(Path.home()), "~")
+def _safe_error(stage: str, exc: Exception, secrets: Iterable[str] = ()) -> dict[str, str]:
+    message = redact_secrets(str(exc), secrets).replace(str(Path.home()), "~")
     message = re.sub(r"([?&](?:token|key|auth|password)=)[^&\s]+", r"\1[redacted]", message, flags=re.I)
     return {"stage": stage, "type": type(exc).__name__, "message": message[:500]}

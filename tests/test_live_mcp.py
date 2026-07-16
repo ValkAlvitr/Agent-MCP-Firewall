@@ -1,6 +1,7 @@
 import copy
 import io
 import json
+import os
 import tempfile
 import unittest
 from argparse import Namespace
@@ -49,6 +50,20 @@ def valid_v2_oci_manifest() -> dict:
             }
         ],
     }
+
+
+def valid_v2_npm_manifest(*, required: bool = True, required_env: list[str] | None = None) -> dict:
+    payload = valid_manifest()
+    payload["schema_version"] = "live_mcp_targets.v2"
+    payload["targets"][0]["required"] = required
+    payload["targets"][0]["required_env"] = list(required_env or [])
+    return payload
+
+
+def write_manifest(directory: str, payload: dict) -> Path:
+    path = Path(directory) / "targets.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
 
 
 class LiveMCPManifestTests(unittest.TestCase):
@@ -262,7 +277,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
 
             self.assertTrue(out_path.is_file())
             self.assertTrue(html_path.is_file())
-            self.assertEqual(report["schema_version"], "live_third_party_mcp_eval.v1")
+            self.assertEqual(report["schema_version"], "live_third_party_mcp_eval.v2")
             self.assertEqual(report["summary"]["passed_count"], 3)
             self.assertTrue(report["summary"]["all_passed"])
             self.assertEqual(report["targets"][0]["requested_version"], "2026.7.10")
@@ -309,6 +324,284 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(report["summary"]["passed_count"], 0)
         self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in report["targets"]))
 
+    def test_optional_missing_or_empty_credential_is_skipped(self) -> None:
+        for env_values in ({}, {"GITHUB_TOKEN": ""}):
+            with self.subTest(env_values=env_values), tempfile.TemporaryDirectory() as tmp:
+                config = write_manifest(
+                    tmp,
+                    valid_v2_npm_manifest(required=False, required_env=["GITHUB_TOKEN"]),
+                )
+                with patch.dict(os.environ, {}, clear=True):
+                    report = build_live_mcp_eval(
+                        config_path=str(config),
+                        env_values=env_values,
+                        command_runner=fake_command_runner,
+                        probe_runner=fake_probe,
+                        prerequisite_checker=lambda command: True,
+                    )
+
+                self.assertEqual(report["targets"][0]["status"], "skipped")
+                self.assertEqual(report["targets"][0]["credential_state"], "missing")
+                self.assertTrue(report["summary"]["all_required_passed"])
+                self.assertTrue(report["summary"]["all_passed"])
+
+    def test_probe_error_redacts_loaded_secret_before_truncation(self) -> None:
+        secret = "unit-secret"
+
+        def rejected_probe(target: dict, policy_path: str) -> dict:
+            self.assertEqual(target["env"], {"GITHUB_TOKEN": secret})
+            raise RuntimeError("authorization unit-secret rejected " + "x" * 600)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(
+                tmp,
+                valid_v2_npm_manifest(required=False, required_env=["GITHUB_TOKEN"]),
+            )
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"GITHUB_TOKEN": secret},
+                command_runner=fake_command_runner,
+                probe_runner=rejected_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        encoded = json.dumps(report)
+        self.assertNotIn(secret, encoded)
+        self.assertEqual(report["targets"][0]["status"], "failed")
+        self.assertEqual(len(report["targets"][0]["error"]["message"]), 500)
+        self.assertFalse(report["summary"]["all_passed"])
+
+    def test_required_and_optional_missing_prerequisite_have_distinct_states(self) -> None:
+        payload = valid_v2_npm_manifest(required=True)
+        optional = copy.deepcopy(payload["targets"][0])
+        optional["name"] = "optional-filesystem"
+        optional["required"] = False
+        payload["targets"].append(optional)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: False,
+            )
+
+        required, optional = report["targets"]
+        self.assertEqual((required["status"], required["error"]["stage"]), ("failed", "preflight"))
+        self.assertEqual(optional["status"], "skipped")
+        self.assertEqual(optional["error"]["stage"], "preflight")
+
+    def test_summary_reports_three_states_by_requiredness(self) -> None:
+        payload = valid_v2_npm_manifest(required=True)
+        required_failed = copy.deepcopy(payload["targets"][0])
+        required_failed["name"] = "required-failed"
+        optional_failed = copy.deepcopy(payload["targets"][0])
+        optional_failed.update(name="optional-failed", required=False)
+        optional_skipped = copy.deepcopy(payload["targets"][0])
+        optional_skipped.update(name="optional-skipped", required=False, command="missing-launcher")
+        payload["targets"].extend([required_failed, optional_failed, optional_skipped])
+
+        def probe(target: dict, policy_path: str) -> dict:
+            if target["name"].endswith("failed"):
+                raise RuntimeError("probe failed")
+            return fake_probe(target, policy_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=probe,
+                prerequisite_checker=lambda command: command != "missing-launcher",
+            )
+
+        expected = {
+            "passed_count": 1,
+            "failed_count": 2,
+            "skipped_count": 1,
+            "required_passed_count": 1,
+            "required_failed_count": 1,
+            "optional_passed_count": 0,
+            "optional_failed_count": 1,
+            "optional_skipped_count": 1,
+            "all_required_passed": False,
+            "all_passed": False,
+        }
+        for key, value in expected.items():
+            self.assertEqual(report["summary"][key], value, key)
+
+    def test_env_file_values_override_process_env_and_only_declared_values_reach_probe(self) -> None:
+        captured: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(
+                tmp,
+                valid_v2_npm_manifest(required_env=["TOKEN", "FALLBACK"]),
+            )
+            env_file = Path(tmp) / "credentials.env"
+            env_file.write_text("TOKEN=file-value\nUNDECLARED=hidden\n", encoding="utf-8")
+            env_file.chmod(0o600)
+            with patch.dict(os.environ, {"TOKEN": "process-value", "FALLBACK": "fallback-value"}):
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    env_file=str(env_file),
+                    command_runner=fake_command_runner,
+                    probe_runner=lambda target, policy: captured.append(target) or fake_probe(target, policy),
+                    prerequisite_checker=lambda command: True,
+                )
+
+        self.assertEqual(captured[0]["env"], {"TOKEN": "file-value", "FALLBACK": "fallback-value"})
+        self.assertNotIn("env", report["targets"][0])
+        self.assertNotIn("file-value", json.dumps(report))
+
+    def test_env_file_error_only_fails_targets_that_need_credentials(self) -> None:
+        payload = valid_v2_npm_manifest(required=True, required_env=["TOKEN"])
+        no_credentials = copy.deepcopy(payload["targets"][0])
+        no_credentials.update(name="no-credentials", required_env=[])
+        payload["targets"].append(no_credentials)
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            env_file = Path(tmp) / "credentials.env"
+            env_file.write_text("TOKEN=unit-secret\n", encoding="utf-8")
+            env_file.chmod(0o644)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_file=str(env_file),
+                command_runner=fake_command_runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(report["targets"][0]["error"]["stage"], "env_load")
+        self.assertEqual(report["targets"][0]["status"], "failed")
+        self.assertEqual(report["targets"][1]["status"], "passed")
+        self.assertNotIn(str(Path.home()), json.dumps(report))
+
+    def test_oci_tag_digest_resolution_matches_manifest(self) -> None:
+        payload = valid_v2_oci_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        commands: list[list[str]] = []
+
+        def runner(command: list[str]) -> str:
+            commands.append(command)
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Name: image\nDigest: {digest}\n"
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertEqual(report["targets"][0]["resolved_version"], "v1.6.0")
+        self.assertEqual(report["targets"][0]["image_digest"], digest)
+        self.assertIn(["docker", "buildx", "imagetools", "inspect", "ghcr.io/github/github-mcp-server:v1.6.0"], commands)
+
+    def test_oci_digest_mismatch_is_image_resolution_failure(self) -> None:
+        payload = valid_v2_oci_manifest()
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=lambda command: "Digest: sha256:" + "b" * 64,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(report["targets"][0]["status"], "failed")
+        self.assertEqual(report["targets"][0]["error"]["stage"], "image_resolution")
+
+    def test_oci_image_inspection_retries_timeout_once(self) -> None:
+        payload = valid_v2_oci_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        inspect_calls = 0
+
+        def runner(command: list[str]) -> str:
+            nonlocal inspect_calls
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                inspect_calls += 1
+                if inspect_calls == 1:
+                    raise TimeoutError()
+                return f"Digest: {digest}"
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(inspect_calls, 2)
+        self.assertEqual(report["targets"][0]["status"], "passed")
+
+    def test_transient_metadata_errors_retry_once(self) -> None:
+        markers = ("timeout", "connection reset", "HTTP 429", "HTTP 503")
+        for marker in markers:
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
+                config = write_manifest(tmp, valid_v2_npm_manifest())
+                calls = 0
+
+                def runner(command: list[str]) -> str:
+                    nonlocal calls
+                    if command[:2] == ["npm", "view"]:
+                        calls += 1
+                        if calls == 1:
+                            raise RuntimeError(marker)
+                        return '"2026.7.10"'
+                    return "test-runtime 1.0"
+
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    command_runner=runner,
+                    probe_runner=fake_probe,
+                    prerequisite_checker=lambda command: True,
+                )
+                self.assertEqual(calls, 2)
+                self.assertEqual(report["targets"][0]["status"], "passed")
+
+    def test_auth_and_probe_errors_are_not_retried(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, valid_v2_npm_manifest())
+            metadata_calls = 0
+
+            def auth_runner(command: list[str]) -> str:
+                nonlocal metadata_calls
+                if command[:2] == ["npm", "view"]:
+                    metadata_calls += 1
+                    raise RuntimeError("401 unauthorized")
+                return "test-runtime 1.0"
+
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=auth_runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+            self.assertEqual(metadata_calls, 1)
+            self.assertEqual(report["targets"][0]["status"], "failed")
+
+            probe_calls = 0
+
+            def failing_probe(target: dict, policy: str) -> dict:
+                nonlocal probe_calls
+                probe_calls += 1
+                raise RuntimeError("timeout")
+
+            build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=failing_probe,
+                prerequisite_checker=lambda command: True,
+            )
+            self.assertEqual(probe_calls, 1)
+
 
 class LiveMCPCLITests(unittest.TestCase):
     def args(self) -> Namespace:
@@ -317,6 +610,7 @@ class LiveMCPCLITests(unittest.TestCase):
             policy="policies/default.yaml",
             out="live.json",
             html_out="live.html",
+            env_file="credentials.env",
         )
 
     def test_live_mcp_cli_returns_normally_for_all_passed_report(self) -> None:
@@ -335,6 +629,20 @@ class LiveMCPCLITests(unittest.TestCase):
                 cli._live_mcp_eval(self.args())
         self.assertEqual(raised.exception.code, 2)
         self.assertEqual(json.loads(stdout.getvalue()), report)
+
+    def test_live_mcp_cli_passes_env_file_and_optional_skip_exits_zero(self) -> None:
+        report = {"summary": {"all_passed": True}, "targets": [{"status": "skipped"}]}
+        with patch("traceguard.cli.build_live_mcp_eval", return_value=report) as builder:
+            with redirect_stdout(io.StringIO()):
+                cli._live_mcp_eval(self.args())
+        self.assertEqual(builder.call_args.kwargs["env_file"], "credentials.env")
+
+    def test_live_mcp_cli_secret_failure_exits_two(self) -> None:
+        report = {"summary": {"all_passed": False}, "targets": [{"status": "failed"}]}
+        with patch("traceguard.cli.build_live_mcp_eval", return_value=report):
+            with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                cli._live_mcp_eval(self.args())
+        self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == "__main__":
