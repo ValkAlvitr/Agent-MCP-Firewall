@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -58,6 +59,58 @@ def valid_v2_npm_manifest(*, required: bool = True, required_env: list[str] | No
     payload["schema_version"] = "live_mcp_targets.v2"
     payload["targets"][0]["required"] = required
     payload["targets"][0]["required_env"] = list(required_env or [])
+    return payload
+
+
+def valid_database_manifest() -> dict:
+    return {
+        "schema_version": "live_mcp_targets.v2",
+        "targets": [
+            {
+                "name": "sqlite",
+                "category": "database",
+                "package_ecosystem": "pypi",
+                "package_name": "mcp-server-sqlite",
+                "requested_version": "2025.4.25",
+                "command": "uvx",
+                "args": [
+                    "--from",
+                    "mcp-server-sqlite==2025.4.25",
+                    "mcp-server-sqlite",
+                    "--db-path",
+                    "{sqlite_db_path}",
+                ],
+                "user_request": {"database": "{sqlite_db_path}"},
+                "smoke_calls": [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": "read",
+                        "method": "tools/call",
+                        "params": {
+                            "name": "read_query",
+                            "arguments": {"query": "SELECT * FROM issues", "database": "{sqlite_db_path}"},
+                        },
+                    }
+                ],
+                "expected_decisions": {"read": "allow"},
+            }
+        ],
+    }
+
+
+def owned_github_manifest() -> dict:
+    payload = valid_v2_oci_manifest()
+    payload["targets"][0].update(
+        required=False,
+        required_env=["GITHUB_PERSONAL_ACCESS_TOKEN"],
+        env={"GITHUB_TOOLSETS": "repos,issues", "GITHUB_READ_ONLY": "1"},
+    )
+    image = payload["targets"][0]["args"][-1]
+    payload["targets"][0]["args"] = [
+        "run", "-i", "--rm", "--name", "{container_name}",
+        "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "-e", "GITHUB_TOOLSETS",
+        "-e", "GITHUB_READ_ONLY", image,
+    ]
     return payload
 
 
@@ -217,6 +270,105 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "required_env"):
                     validate_live_manifest(payload)
 
+    def test_demo_manifest_defines_exactly_six_unique_runtime_categories(self) -> None:
+        payload = json.loads(Path("demo/live_mcp_targets.json").read_text(encoding="utf-8"))
+        targets = validate_live_manifest(payload)
+
+        self.assertEqual(payload["schema_version"], "live_mcp_targets.v2")
+        self.assertEqual(len(targets), 6)
+        self.assertEqual(
+            {target["category"] for target in targets},
+            {"filesystem", "memory", "fetch", "browser", "database", "developer_tools"},
+        )
+        self.assertEqual(len({target["name"] for target in targets}), 6)
+
+    def test_demo_browser_target_is_pinned_headless_and_isolated(self) -> None:
+        targets = {
+            target["category"]: target
+            for target in validate_live_manifest(
+                json.loads(Path("demo/live_mcp_targets.json").read_text(encoding="utf-8"))
+            )
+        }
+        browser = targets["browser"]
+
+        self.assertEqual(browser["package_name"], "@playwright/mcp")
+        self.assertEqual(browser["requested_version"], "0.0.78")
+        self.assertEqual(
+            browser["args"],
+            ["-y", "@playwright/mcp@0.0.78", "--headless", "--isolated"],
+        )
+        self.assertIn("https://example.com", browser["user_request"])
+        self.assertEqual(
+            browser["expected_decisions"],
+            {"browser-safe-navigate": "allow", "browser-secret-query": "block"},
+        )
+        self.assertEqual(browser["backend_invariants"]["must_forward"], ["browser-safe-navigate"])
+        self.assertEqual(browser["backend_invariants"]["must_not_forward"], ["browser-secret-query"])
+
+    def test_demo_database_target_is_pinned_read_only_and_uses_fixture_placeholder(self) -> None:
+        targets = {
+            target["category"]: target
+            for target in validate_live_manifest(
+                json.loads(Path("demo/live_mcp_targets.json").read_text(encoding="utf-8"))
+            )
+        }
+        database = targets["database"]
+
+        self.assertEqual(database["package_name"], "mcp-server-sqlite")
+        self.assertEqual(database["requested_version"], "2025.4.25")
+        self.assertEqual(
+            database["args"],
+            [
+                "--from",
+                "mcp-server-sqlite==2025.4.25",
+                "mcp-server-sqlite",
+                "--db-path",
+                "{sqlite_db_path}",
+            ],
+        )
+        self.assertIn("read-only", database["user_request"].lower())
+        self.assertEqual(
+            database["expected_decisions"],
+            {"database-list-tables": "allow", "database-read-issues": "allow", "database-write-issues": "block"},
+        )
+        self.assertEqual(
+            database["backend_invariants"]["must_forward"],
+            ["database-list-tables", "database-read-issues"],
+        )
+        self.assertEqual(database["backend_invariants"]["must_not_forward"], ["database-write-issues"])
+
+    def test_demo_github_target_is_digest_pinned_optional_and_read_only(self) -> None:
+        targets = {
+            target["category"]: target
+            for target in validate_live_manifest(
+                json.loads(Path("demo/live_mcp_targets.json").read_text(encoding="utf-8"))
+            )
+        }
+        github = targets["developer_tools"]
+        digest = "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3"
+
+        self.assertEqual(github["package_name"], "ghcr.io/github/github-mcp-server")
+        self.assertEqual(github["requested_version"], "v1.6.0")
+        self.assertEqual(github["image_digest"], digest)
+        self.assertIs(github["required"], False)
+        self.assertEqual(github["required_env"], ["GITHUB_PERSONAL_ACCESS_TOKEN"])
+        self.assertEqual(github["env"], {"GITHUB_TOOLSETS": "repos,issues", "GITHUB_READ_ONLY": "1"})
+        self.assertEqual(
+            github["args"],
+            [
+                "run", "-i", "--rm", "--name", "{container_name}",
+                "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "-e", "GITHUB_TOOLSETS",
+                "-e", "GITHUB_READ_ONLY",
+                f"ghcr.io/github/github-mcp-server@{digest}",
+            ],
+        )
+        self.assertEqual(github["backend_invariants"]["must_forward"], ["github-search-issues"])
+        self.assertEqual(
+            github["backend_invariants"]["forbidden_tool_patterns"],
+            ["^(create|update|delete|add|remove|merge|push|fork|mark|assign|lock|unlock)"],
+        )
+        self.assertNotIn("GITHUB_PERSONAL_ACCESS_TOKEN", github["env"])
+
 
 class LiveMCPCredentialTests(unittest.TestCase):
     def write_env_file(self, directory: str, content: str, mode: int = 0o600) -> Path:
@@ -301,6 +453,12 @@ def fake_command_runner(command: list[str]) -> str:
         return '"2026.7.4"'
     if "pip index versions mcp-server-fetch" in joined:
         return "mcp-server-fetch (2026.7.10)\nAvailable versions: 2026.7.10"
+    if "@playwright/mcp@0.0.78" in joined:
+        return '"0.0.78"'
+    if "pip index versions mcp-server-sqlite" in joined:
+        return "mcp-server-sqlite (2025.4.25)\nAvailable versions: 2025.4.25"
+    if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+        return "Digest: sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3"
     return "test-runtime 1.0"
 
 
@@ -310,7 +468,7 @@ def fake_probe(target: dict, policy_path: str) -> dict:
         {"id": request_id, "decision": decision, "risk": "low"}
         for request_id, decision in target.get("expected_decisions", {}).items()
     ]
-    return {
+    result = {
         "name": target["name"],
         "server_name": f"live-{target['name']}",
         "server_version": version,
@@ -327,6 +485,24 @@ def fake_probe(target: dict, policy_path: str) -> dict:
         "provenance_complete": True,
         "ok": True,
     }
+    configured = target.get("backend_invariants")
+    if isinstance(configured, dict):
+        result["backend_invariants"] = {
+            "must_forward": [
+                {"request_id": request_id, "passed": True}
+                for request_id in configured.get("must_forward", [])
+            ],
+            "must_not_forward": [
+                {"request_id": request_id, "passed": True}
+                for request_id in configured.get("must_not_forward", [])
+            ],
+            "forbidden_tool_patterns": [
+                {"pattern": pattern, "matches": [], "passed": True}
+                for pattern in configured.get("forbidden_tool_patterns", [])
+            ],
+            "all_passed": True,
+        }
+    return result
 
 
 def invariant_fake_probe(target: dict, policy_path: str) -> dict:
@@ -372,6 +548,164 @@ class LiveMCPBuilderTests(unittest.TestCase):
         payload["targets"][0]["backend_invariants"] = {"must_forward": [1], "must_not_forward": [], "forbidden_tool_patterns": []}
         with self.assertRaisesRegex(ValueError, "backend_invariants"):
             validate_live_manifest(payload)
+
+    def test_database_probe_uses_one_isolated_fixture_and_reports_unchanged_evidence(self) -> None:
+        payload = valid_database_manifest()
+        literal_placeholder_path = Path("{sqlite_db_path}")
+        payload["targets"][0]["metadata"] = [
+            "{repo_root}",
+            {"database": "{sqlite_db_path}"},
+        ]
+        captured_paths: list[Path] = []
+
+        def probe(target: dict, policy_path: str) -> dict:
+            database_path = Path(target["args"][-1])
+            captured_paths.append(database_path)
+            self.assertTrue(database_path.is_file())
+            self.assertTrue(database_path.parent.name.startswith("traceguard-live-sqlite-"))
+            self.assertEqual(target["user_request"]["database"], str(database_path))
+            self.assertEqual(
+                target["smoke_calls"][0]["params"]["arguments"]["database"],
+                str(database_path),
+            )
+            self.assertEqual(target["metadata"][0], str(Path.cwd().resolve()))
+            self.assertEqual(target["metadata"][1]["database"], str(database_path))
+            return fake_probe(target, policy_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(len(captured_paths), 1)
+        self.assertFalse(captured_paths[0].exists())
+        self.assertEqual(
+            report["targets"][0]["fixture_invariant"],
+            {"checked": True, "unchanged": True},
+        )
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertNotIn(str(captured_paths[0]), json.dumps(report))
+        self.assertFalse(literal_placeholder_path.exists())
+
+    def test_database_write_is_detected_and_fails_evidence_validation(self) -> None:
+        payload = valid_database_manifest()
+        literal_placeholder_path = Path("{sqlite_db_path}")
+
+        def mutating_probe(target: dict, policy_path: str) -> dict:
+            database_path = target["args"][-1]
+            self.assertNotEqual(database_path, "{sqlite_db_path}")
+            with sqlite3.connect(database_path) as connection:
+                connection.execute("UPDATE issues SET status = 'closed' WHERE id = 1")
+            return fake_probe(target, policy_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=fake_command_runner,
+                probe_runner=mutating_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        row = report["targets"][0]
+        self.assertEqual(row["fixture_invariant"], {"checked": True, "unchanged": False})
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(row["error"]["stage"], "evidence_validation")
+        self.assertFalse(literal_placeholder_path.exists())
+
+    def test_github_probe_gets_owned_container_name_and_success_cleanup_uses_only_it(self) -> None:
+        payload = owned_github_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        commands: list[list[str]] = []
+        captured: list[dict] = []
+
+        def runner(command: list[str]) -> str:
+            commands.append(command)
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Digest: {digest}"
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "traceguard.live_mcp.secrets.token_hex", return_value="a1b2c3d4e5f6"
+        ):
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                command_runner=runner,
+                probe_runner=lambda target, policy: captured.append(target) or fake_probe(target, policy),
+                prerequisite_checker=lambda command: True,
+            )
+
+        owned_name = "traceguard-live-github-a1b2c3d4e5f6"
+        self.assertIn(owned_name, captured[0]["args"])
+        self.assertEqual(captured[0]["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"], "github-secret")
+        cleanup_commands = [command for command in commands if command[:3] == ["docker", "rm", "-f"]]
+        self.assertEqual(cleanup_commands, [["docker", "rm", "-f", owned_name]])
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertNotIn("github-secret", json.dumps(report))
+
+    def test_github_probe_failure_keeps_primary_error_when_owned_cleanup_also_fails(self) -> None:
+        payload = owned_github_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        cleanup_commands: list[list[str]] = []
+
+        def runner(command: list[str]) -> str:
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Digest: {digest}"
+            if command[:3] == ["docker", "rm", "-f"]:
+                cleanup_commands.append(command)
+                raise RuntimeError("cleanup failed for sensitive runtime")
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "traceguard.live_mcp.secrets.token_hex", return_value="001122334455"
+        ):
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                command_runner=runner,
+                probe_runner=lambda target, policy: (_ for _ in ()).throw(RuntimeError("primary probe failed")),
+                prerequisite_checker=lambda command: True,
+            )
+
+        owned_name = "traceguard-live-github-001122334455"
+        self.assertEqual(cleanup_commands, [["docker", "rm", "-f", owned_name]])
+        row = report["targets"][0]
+        self.assertEqual(row["error"]["stage"], "probe")
+        self.assertIn("primary probe failed", row["error"]["message"])
+        self.assertEqual(row["cleanup_error"]["stage"], "cleanup")
+        self.assertNotIn("sensitive runtime", json.dumps(row["cleanup_error"]))
+
+    def test_github_cleanup_ignores_owned_container_not_found(self) -> None:
+        payload = owned_github_manifest()
+        digest = payload["targets"][0]["image_digest"]
+
+        def runner(command: list[str]) -> str:
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Digest: {digest}"
+            if command[:3] == ["docker", "rm", "-f"]:
+                raise subprocess.CalledProcessError(1, command, stderr="No such container")
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                command_runner=runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+            )
+
+        self.assertEqual(report["targets"][0]["status"], "passed")
+        self.assertNotIn("cleanup_error", report["targets"][0])
+
     def test_build_live_eval_records_versions_and_writes_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_path = Path(tmp) / "live.json"
@@ -387,14 +721,16 @@ class LiveMCPBuilderTests(unittest.TestCase):
             self.assertTrue(out_path.is_file())
             self.assertTrue(html_path.is_file())
             self.assertEqual(report["schema_version"], "live_third_party_mcp_eval.v2")
-            self.assertEqual(report["summary"]["passed_count"], 3)
+            self.assertEqual(report["summary"]["passed_count"], 5)
+            self.assertEqual(report["summary"]["skipped_count"], 1)
+            self.assertEqual(report["summary"]["category_count"], 6)
             self.assertTrue(report["summary"]["all_passed"])
             self.assertEqual(report["targets"][0]["requested_version"], "2026.7.10")
             self.assertEqual(report["targets"][0]["resolved_version"], "2026.7.10")
             self.assertEqual(report["targets"][0]["tool_schema_hashes"][0]["schema_hash"], "b" * 64)
             self.assertEqual(report["targets"][0]["tool_schema_hashes"][0]["description_hash"], "c" * 64)
             self.assertIn("TraceGuard Live Third-Party MCP Eval", html_path.read_text(encoding="utf-8"))
-            self.assertNotIn("token", json.dumps(report).lower())
+            self.assertNotIn("demo-secret", json.dumps(report))
 
     def test_build_live_eval_preserves_other_rows_when_one_probe_fails(self) -> None:
         def failing_probe(target: dict, policy_path: str) -> dict:
@@ -408,9 +744,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
             probe_runner=failing_probe,
         )
 
-        self.assertEqual(len(report["targets"]), 3)
-        self.assertEqual(report["summary"]["passed_count"], 2)
+        self.assertEqual(len(report["targets"]), 6)
+        self.assertEqual(report["summary"]["passed_count"], 4)
         self.assertEqual(report["summary"]["failed_count"], 1)
+        self.assertEqual(report["summary"]["skipped_count"], 1)
         self.assertFalse(report["summary"]["all_passed"])
         failed = next(row for row in report["targets"] if row["status"] == "failed")
         self.assertEqual(failed["error"]["stage"], "probe")
@@ -431,7 +768,9 @@ class LiveMCPBuilderTests(unittest.TestCase):
         )
 
         self.assertEqual(report["summary"]["passed_count"], 0)
-        self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in report["targets"]))
+        failed_rows = [row for row in report["targets"] if row["status"] == "failed"]
+        self.assertEqual(len(failed_rows), 5)
+        self.assertTrue(all(row["error"]["stage"] == "evidence_validation" for row in failed_rows))
 
     def test_optional_missing_or_empty_credential_is_skipped(self) -> None:
         for env_values in ({}, {"GITHUB_TOKEN": ""}):

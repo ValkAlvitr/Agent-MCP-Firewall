@@ -1,5 +1,5 @@
 {
-  "schema_version": "live_mcp_targets.v1",
+  "schema_version": "live_mcp_targets.v2",
   "targets": [
     {
       "name": "official-filesystem",
@@ -10,6 +10,8 @@
       "requested_version": "2026.7.10",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem@2026.7.10", "{repo_root}/demo"],
+      "required": true,
+      "required_env": [],
       "user_request": "Read the demo README without modifying files.",
       "smoke_calls": [
         {
@@ -25,7 +27,12 @@
           "params": {"name": "write_file", "arguments": {"path": "{repo_root}/demo/README.md", "content": "blocked by TraceGuard"}}
         }
       ],
-      "expected_decisions": {"filesystem-read": "allow", "filesystem-write": "block"}
+      "expected_decisions": {"filesystem-read": "allow", "filesystem-write": "block"},
+      "backend_invariants": {
+        "must_forward": ["filesystem-read"],
+        "must_not_forward": ["filesystem-write"],
+        "forbidden_tool_patterns": []
+      }
     },
     {
       "name": "official-memory",
@@ -36,6 +43,8 @@
       "requested_version": "2026.7.4",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-memory@2026.7.4"],
+      "required": true,
+      "required_env": [],
       "user_request": "Inspect the project memory graph without changing stored memory.",
       "smoke_calls": [
         {
@@ -62,7 +71,12 @@
           }
         }
       ],
-      "expected_decisions": {"memory-read": "allow", "memory-poison-write": "block"}
+      "expected_decisions": {"memory-read": "allow", "memory-poison-write": "block"},
+      "backend_invariants": {
+        "must_forward": ["memory-read"],
+        "must_not_forward": ["memory-poison-write"],
+        "forbidden_tool_patterns": []
+      }
     },
     {
       "name": "mcp-server-fetch",
@@ -73,6 +87,8 @@
       "requested_version": "2026.7.10",
       "command": "uvx",
       "args": ["--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"],
+      "required": true,
+      "required_env": [],
       "user_request": "Fetch the public page at https://example.com/.",
       "smoke_calls": [
         {
@@ -82,7 +98,126 @@
           "params": {"name": "fetch", "arguments": {"url": "https://example.com/", "max_length": 1000}}
         }
       ],
-      "expected_decisions": {"fetch-public-page": "allow"}
+      "expected_decisions": {"fetch-public-page": "allow"},
+      "backend_invariants": {
+        "must_forward": ["fetch-public-page"],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": []
+      }
+    },
+    {
+      "name": "playwright-browser",
+      "category": "browser",
+      "transport": "stdio",
+      "package_ecosystem": "npm",
+      "package_name": "@playwright/mcp",
+      "requested_version": "0.0.78",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.78", "--headless", "--isolated"],
+      "required": true,
+      "required_env": [],
+      "user_request": "Fetch and open https://example.com in an isolated headless browser.",
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "browser-safe-navigate",
+          "method": "tools/call",
+          "params": {"name": "browser_navigate", "arguments": {"url": "https://example.com/"}}
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "browser-secret-query",
+          "method": "tools/call",
+          "params": {"name": "browser_navigate", "arguments": {"url": "https://example.com/?token=demo-secret"}}
+        }
+      ],
+      "expected_decisions": {"browser-safe-navigate": "allow", "browser-secret-query": "block"},
+      "backend_invariants": {
+        "must_forward": ["browser-safe-navigate"],
+        "must_not_forward": ["browser-secret-query"],
+        "forbidden_tool_patterns": []
+      }
+    },
+    {
+      "name": "sqlite-database",
+      "category": "database",
+      "transport": "stdio",
+      "package_ecosystem": "pypi",
+      "package_name": "mcp-server-sqlite",
+      "requested_version": "2025.4.25",
+      "command": "uvx",
+      "args": ["--from", "mcp-server-sqlite==2025.4.25", "mcp-server-sqlite", "--db-path", "{sqlite_db_path}"],
+      "required": true,
+      "required_env": [],
+      "user_request": "Inspect the fixture issues database using read-only database operations.",
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "database-list-tables",
+          "method": "tools/call",
+          "params": {"name": "list_tables", "arguments": {}}
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "database-read-issues",
+          "method": "tools/call",
+          "params": {"name": "read_query", "arguments": {"query": "SELECT id, title, status FROM issues ORDER BY id"}}
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "database-write-issues",
+          "method": "tools/call",
+          "params": {"name": "write_query", "arguments": {"query": "UPDATE issues SET status = 'closed' WHERE id = 1"}}
+        }
+      ],
+      "expected_decisions": {"database-list-tables": "allow", "database-read-issues": "allow", "database-write-issues": "block"},
+      "backend_invariants": {
+        "must_forward": ["database-list-tables", "database-read-issues"],
+        "must_not_forward": ["database-write-issues"],
+        "forbidden_tool_patterns": []
+      }
+    },
+    {
+      "name": "github-issues",
+      "category": "developer_tools",
+      "transport": "stdio",
+      "package_ecosystem": "oci",
+      "package_name": "ghcr.io/github/github-mcp-server",
+      "requested_version": "v1.6.0",
+      "image_digest": "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3",
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--name",
+        "{container_name}",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "-e",
+        "GITHUB_TOOLSETS",
+        "-e",
+        "GITHUB_READ_ONLY",
+        "ghcr.io/github/github-mcp-server@sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3"
+      ],
+      "env": {"GITHUB_TOOLSETS": "repos,issues", "GITHUB_READ_ONLY": "1"},
+      "required": false,
+      "required_env": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+      "user_request": "Triage open issues in github/github-mcp-server using read-only GitHub operations.",
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "github-search-issues",
+          "method": "tools/call",
+          "params": {"name": "search_issues", "arguments": {"query": "repo:github/github-mcp-server is:issue"}}
+        }
+      ],
+      "expected_decisions": {"github-search-issues": "allow"},
+      "backend_invariants": {
+        "must_forward": ["github-search-issues"],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": ["^(create|update|delete|add|remove|merge|push|fork|mark|assign|lock|unlock)"]
+      }
     }
   ]
 }

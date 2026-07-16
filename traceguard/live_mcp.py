@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from traceguard.live_mcp_credentials import (
     redact_secrets,
     select_target_env,
 )
+from traceguard.live_mcp_fixtures import sqlite_fixture
 from traceguard.mcp_ecosystem import _probe_target
 
 
@@ -432,17 +434,34 @@ def _evaluate_target(
     except Exception as exc:
         stage = "image_resolution" if target["package_ecosystem"] == "oci" else "version_resolution"
         return {**base, "status": "failed", "error": _safe_error(stage, exc, secrets)}
+    result, probe_error, fixture_invariant, cleanup_error, runtime_secrets = _run_target_probe(
+        target,
+        policy_path,
+        probe_runner,
+        command_runner,
+        target_env,
+    )
+    secrets_for_errors = [*secrets, *runtime_secrets]
+    if probe_error is not None:
+        row = {
+            **base,
+            "status": "failed",
+            "error": _safe_error("probe", probe_error, secrets_for_errors),
+        }
+        if cleanup_error is not None:
+            row["cleanup_error"] = cleanup_error
+        return row
     try:
-        probe_target = _expand_repo_root(target)
-        probe_target["env"] = _live_process_env(probe_target, target_env)
-        probe_target["inherit_env"] = False
-        probe_target["suppress_stderr"] = True
-        result = probe_runner(probe_target, policy_path)
+        assert result is not None
+        if fixture_invariant is not None:
+            result = {**result, "fixture_invariant": fixture_invariant}
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
         evidence = _safe_probe_evidence(result)
         passed = bool(result.get("ok")) and all(row["passed"] for row in outcomes)
         passed = passed and _evidence_complete(
-            evidence, require_backend_invariants="backend_invariants" in target
+            evidence,
+            require_backend_invariants="backend_invariants" in target,
+            require_fixture_invariant=target.get("category") == "database",
         )
         row = {**base, **evidence, "decision_outcomes": outcomes, "status": "passed" if passed else "failed"}
         if not passed:
@@ -451,9 +470,18 @@ def _evaluate_target(
                 "type": "EvidenceMismatch",
                 "message": "Probe completed but expected decisions or provenance evidence did not match.",
             }
+        if cleanup_error is not None:
+            row["cleanup_error"] = cleanup_error
         return row
     except Exception as exc:
-        return {**base, "status": "failed", "error": _safe_error("probe", exc, secrets)}
+        row = {
+            **base,
+            "status": "failed",
+            "error": _safe_error("probe", exc, secrets_for_errors),
+        }
+        if cleanup_error is not None:
+            row["cleanup_error"] = cleanup_error
+        return row
 
 
 def _resolve_package_version(
@@ -626,14 +654,99 @@ def _default_probe(target: dict[str, Any], policy_path: str) -> dict[str, Any]:
     return _probe_target(target, policy_path=policy_path)
 
 
-def _expand_repo_root(value: Any) -> Any:
-    root = str(Path.cwd().resolve())
+def _run_target_probe(
+    target: dict[str, Any],
+    policy_path: str,
+    probe_runner: ProbeRunner,
+    command_runner: CommandRunner,
+    target_env: Mapping[str, str],
+) -> tuple[
+    dict[str, Any] | None,
+    Exception | None,
+    dict[str, bool] | None,
+    dict[str, str] | None,
+    list[str],
+]:
+    replacements = {"{repo_root}": str(Path.cwd().resolve())}
+    runtime_secrets: list[str] = []
+    owned_container_name: str | None = None
+    if target.get("package_name") == _GITHUB_MCP_IMAGE and _contains_placeholder(
+        target, "{container_name}"
+    ):
+        owned_container_name = f"traceguard-live-github-{secrets.token_hex(6)}"
+        replacements["{container_name}"] = owned_container_name
+
+    def invoke_probe() -> tuple[dict[str, Any] | None, Exception | None]:
+        probe_target = _expand_placeholders(target, replacements)
+        probe_target["env"] = _live_process_env(probe_target, target_env)
+        probe_target["inherit_env"] = False
+        probe_target["suppress_stderr"] = True
+        try:
+            return probe_runner(probe_target, policy_path), None
+        except Exception as exc:
+            return None, exc
+
+    fixture_invariant: dict[str, bool] | None = None
+    cleanup_error: dict[str, str] | None = None
+    result: dict[str, Any] | None = None
+    probe_error: Exception | None = None
+    try:
+        if target.get("category") == "database":
+            with sqlite_fixture() as fixture:
+                database_path = str(fixture.path)
+                runtime_secrets.append(database_path)
+                replacements["{sqlite_db_path}"] = database_path
+                result, probe_error = invoke_probe()
+                try:
+                    unchanged = fixture.snapshot() == fixture.baseline
+                    fixture_invariant = {"checked": True, "unchanged": unchanged}
+                except Exception as exc:
+                    fixture_invariant = {"checked": False, "unchanged": False}
+                    if probe_error is None:
+                        probe_error = exc
+        else:
+            result, probe_error = invoke_probe()
+    except Exception as exc:
+        if probe_error is None:
+            probe_error = exc
+    finally:
+        if owned_container_name is not None:
+            try:
+                command_runner(["docker", "rm", "-f", owned_container_name])
+            except Exception as exc:
+                if not _container_not_found(exc):
+                    cleanup_error = {
+                        "stage": "cleanup",
+                        "type": type(exc).__name__,
+                        "message": "Owned container fallback cleanup failed.",
+                    }
+    return result, probe_error, fixture_invariant, cleanup_error, runtime_secrets
+
+
+def _container_not_found(exc: Exception) -> bool:
+    return bool(re.search(r"no such container|container .* not found", _exception_text(exc), re.I))
+
+
+def _contains_placeholder(value: Any, placeholder: str) -> bool:
     if isinstance(value, str):
-        return value.replace("{repo_root}", root)
+        return placeholder in value
     if isinstance(value, list):
-        return [_expand_repo_root(item) for item in value]
+        return any(_contains_placeholder(item, placeholder) for item in value)
     if isinstance(value, dict):
-        return {key: _expand_repo_root(item) for key, item in value.items()}
+        return any(_contains_placeholder(item, placeholder) for item in value.values())
+    return False
+
+
+def _expand_placeholders(value: Any, replacements: Mapping[str, str]) -> Any:
+    if isinstance(value, str):
+        expanded = value
+        for placeholder, replacement in replacements.items():
+            expanded = expanded.replace(placeholder, replacement)
+        return expanded
+    if isinstance(value, list):
+        return [_expand_placeholders(item, replacements) for item in value]
+    if isinstance(value, dict):
+        return {key: _expand_placeholders(item, replacements) for key, item in value.items()}
     return value
 
 
@@ -685,6 +798,12 @@ def _safe_probe_evidence(result: dict[str, Any]) -> dict[str, Any]:
             ),
             "all_passed": invariants.get("all_passed") is True,
         }
+    fixture_invariant = result.get("fixture_invariant")
+    if isinstance(fixture_invariant, dict):
+        evidence["fixture_invariant"] = {
+            "checked": fixture_invariant.get("checked") is True,
+            "unchanged": fixture_invariant.get("unchanged") is True,
+        }
     return evidence
 
 
@@ -717,7 +836,10 @@ def _safe_pattern_outcomes(value: Any) -> list[dict[str, Any]]:
 
 
 def _evidence_complete(
-    evidence: dict[str, Any], *, require_backend_invariants: bool = False
+    evidence: dict[str, Any],
+    *,
+    require_backend_invariants: bool = False,
+    require_fixture_invariant: bool = False,
 ) -> bool:
     hashes = evidence.get("tool_schema_hashes", [])
     drift = evidence.get("drift_result", {})
@@ -736,6 +858,9 @@ def _evidence_complete(
     )
     if require_backend_invariants:
         complete = complete and evidence.get("backend_invariants", {}).get("all_passed") is True
+    if require_fixture_invariant:
+        fixture = evidence.get("fixture_invariant", {})
+        complete = complete and fixture.get("checked") is True and fixture.get("unchanged") is True
     return complete
 
 
