@@ -161,6 +161,17 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if backend_invariants is not None:
             if not isinstance(backend_invariants, dict):
                 raise ValueError(f"Live MCP target {name} backend_invariants must be an object.")
+            if any(
+                request.get("method") == "tools/call"
+                and (
+                    not isinstance(request.get("id"), str)
+                    or not request["id"]
+                )
+                for request in configured_requests
+            ):
+                raise ValueError(
+                    f"Live MCP target {name} backend_invariants tools/call ids must be non-empty strings."
+                )
             normalized_invariants = {}
             for key in ("must_forward", "must_not_forward", "forbidden_tool_patterns"):
                 values = backend_invariants.get(key, [])

@@ -129,6 +129,35 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             validate_live_manifest(payload)
 
+    def test_validate_backend_invariants_rejects_numeric_string_id_collision(self) -> None:
+        payload = self.invariant_manifest()
+        payload["targets"][0]["smoke_calls"] = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}},
+            {"jsonrpc": "2.0", "id": "1", "method": "tools/call", "params": {}},
+        ]
+        payload["targets"][0]["backend_invariants"] = {
+            "must_forward": ["1"],
+            "must_not_forward": [],
+            "forbidden_tool_patterns": [],
+        }
+        with self.assertRaisesRegex(ValueError, "non-empty string"):
+            validate_live_manifest(payload)
+
+    def test_validate_backend_invariants_rejects_missing_or_empty_call_id(self) -> None:
+        for request_id in (None, ""):
+            with self.subTest(request_id=request_id):
+                payload = self.invariant_manifest()
+                payload["targets"][0]["smoke_calls"][0]["id"] = request_id
+                with self.assertRaisesRegex(ValueError, "non-empty string"):
+                    validate_live_manifest(payload)
+
+    def test_validate_legacy_manifest_keeps_numeric_call_id_compatibility(self) -> None:
+        payload = valid_manifest()
+        payload["targets"][0]["smoke_calls"] = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}}
+        ]
+        self.assertEqual(validate_live_manifest(payload)[0]["smoke_calls"][0]["id"], 1)
+
     def test_validate_v2_manifest_accepts_fixed_oci_digest(self) -> None:
         rows = validate_live_manifest(valid_v2_oci_manifest())
 
