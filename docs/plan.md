@@ -51,8 +51,11 @@ The current repository contains the first runnable competition prototype:
   `reports/agent-framework-integration.html`; CrewAI remains payload-only
 - Bundled MCP Compatibility Eval and MCP ecosystem evidence artifacts for
   repeatable local stdio and Streamable HTTP targets
-- Live Third-Party MCP Eval for three pinned filesystem, memory, and fetch
-  packages with resolved-version, decision, drift, and provenance evidence
+- Live Third-Party MCP Eval from `live_mcp_targets.v2`, covering six exact
+  filesystem, memory, fetch, browser, database, and developer_tools targets;
+  `reports/live-third-party-mcp-eval.json` uses
+  `live_third_party_mcp_eval.v2` and records 6/6 passed with resolved-version,
+  decision, drift, credential state, and provenance evidence
 - Memory/RAG recovery report with quarantine/review source status workflow
 - Aggregate evaluation summary with first-tool and full-chain ablation,
   category FP/FN outcomes, coverage, alignment, MCP ecosystem, and recovery
@@ -96,7 +99,9 @@ Latest adversarial coverage:
 - missing core categories: 0
 - MCP ecosystem targets: 5 across 2 transports and 5 categories
 - memory/RAG recovery cases: 10
-- live third-party MCP targets: 3/3 passed across filesystem, memory, and fetch
+- live third-party MCP targets: 6/6 passed across filesystem, memory, fetch,
+  browser, database, and developer_tools under `live_mcp_targets.v2` and
+  `live_third_party_mcp_eval.v2`; see `reports/live-third-party-mcp-eval.json`
 
 ## Literature-Driven Next Plan
 

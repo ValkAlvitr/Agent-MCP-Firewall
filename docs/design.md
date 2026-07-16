@@ -51,7 +51,7 @@ The prototype supports these operating modes:
 | Benchmark observability | Scenario replay records decision accuracy, benign allow rate, malicious review/block rate, per-scenario latency, and trace event coverage. |
 | Real MCP compatibility | `traceguard/tooling.py` normalizes official filesystem, memory, fetch, and browser-style MCP tool names into TraceGuard capabilities; `traceguard/mcp_http.py` adds Streamable HTTP backend forwarding with session headers, retry handling, and JSON/SSE parsing. |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py` probes stdio and Streamable HTTP targets and writes `mcp_ecosystem_evidence.v1` with transport/category coverage, tools/list provenance, decisions, and trace integrity. |
-| Live third-party evidence | `traceguard/live_mcp.py` runs three pinned npm/PyPI MCP packages and writes separate `live_third_party_mcp_eval.v1` JSON/HTML evidence. |
+| Live third-party evidence | `traceguard/live_mcp.py` reads `live_mcp_targets.v2` and runs six exact filesystem, memory, fetch, browser, database, and developer_tools targets across npm/PyPI/OCI. The separate `reports/live-third-party-mcp-eval.json` uses `live_third_party_mcp_eval.v2` and records 6/6 passed. |
 | Bundled fault resilience | `traceguard/mcp_http_evidence.py` drives the bundled fault server and writes `streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passing rows, canonical hashes, and provenance complete. |
 | Product operability | `traceguard/store.py` persists sessions/events/results/approvals/MCP server configs into SQLite; `traceguard/server.py` exposes a local console. |
 

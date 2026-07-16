@@ -34,7 +34,10 @@ runtime.
 - 60 replayable JSON attack/benign fixtures, including 31 benign workloads.
 - MCP stdio proxy for `tools/list` and `tools/call`.
 - Streamable HTTP MCP backend adapter and MCP ecosystem evidence package.
-- Version-pinned live third-party filesystem, memory, and fetch MCP evidence.
+- `live_mcp_targets.v2` six-category Live Third-Party evidence across
+  filesystem, memory, fetch, browser, database, and developer_tools;
+  `reports/live-third-party-mcp-eval.json` uses
+  `live_third_party_mcp_eval.v2` and records 6/6 passed.
 - Mock MCP server for end-to-end demos.
 - Static dashboard report at `reports/report-all.html`.
 - SQLite audit database at `data/traceguard.db` when `--audit-db` is used.
@@ -118,7 +121,7 @@ bypass categories, with no missing core categories.
 18. MCP ecosystem evidence demo: stdio and Streamable HTTP targets across fetch/browser/database/GitHub/filesystem styles.
 19. Evaluation summary demo: replay, coverage, alignment, ablation, MCP ecosystem, memory/RAG recovery, and category-level FP/FN evidence in one artifact.
 20. Memory/RAG recovery demo: poisoned source attribution, affected decisions, and quarantine/review workflow.
-21. Live third-party MCP matrix: pinned filesystem read/write allow/block, memory read/poison-write allow/block, and public fetch allow with 3/3 provenance-complete evidence.
+21. Live third-party MCP matrix: six exact filesystem, memory, fetch, browser, database, and developer_tools targets with 6/6 provenance-complete evidence in `reports/live-third-party-mcp-eval.json` (`live_third_party_mcp_eval.v2`, config `live_mcp_targets.v2`).
 22. SDK-native agent framework demo: LangChain/LangGraph `ToolNode` sync/async and AutoGen `FunctionTool` async calls are guarded before delegation, with denied delegate execution counts kept at zero. Evidence binds actual SDK call IDs to exact framework versions and nonempty agent/run/call identity, and publishes the exact canonical trace with its reproducible canonical trace hash.
 
 ## Competition Fit
@@ -136,7 +139,8 @@ bypass categories, with no missing core categories.
 
 - CrewAI SDK-native integration and distributed cross-process trace correlation; the current CrewAI path remains a payload adapter.
 - Authenticated multi-user console.
-- Credentialed GitHub/database/browser and hosted Streamable HTTP vendor matrix.
+- Hosted Streamable HTTP vendor expansion beyond the current credentialed
+  six-category live matrix.
 - Enterprise approval workflow and RBAC.
 - Model-assisted semantic judge calibration.
 - Real vector database/RAG connector isolation executors.

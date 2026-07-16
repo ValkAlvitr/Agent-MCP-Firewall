@@ -19,6 +19,8 @@ Primary evidence:
 - `reports/metrics.json`
 - `reports/mcp-ecosystem-evidence.json`
 - `reports/memory-recovery.json`
+- `reports/live-third-party-mcp-eval.json` (`live_third_party_mcp_eval.v2`),
+  generated from the six-category `live_mcp_targets.v2` matrix with 6/6 passed
 
 ## Security Goals
 
@@ -135,9 +137,11 @@ not an endpoint sandbox, network firewall, or secrets vault.
 
 Areas for future hardening:
 
-- Credentialed GitHub/database/browser and hosted Streamable HTTP live matrix beyond the three pinned stdio packages.
-- Broader authenticated live-vendor MCP matrix beyond the bundled repeatable
-  smoke targets.
+- Hosted Streamable HTTP live-vendor expansion beyond the current six exact
+  filesystem, memory, fetch, browser, database, and developer_tools targets.
+- Broader authenticated live-vendor MCP coverage beyond the separate bundled
+  repeatable smoke targets and current `reports/live-third-party-mcp-eval.json`
+  `live_third_party_mcp_eval.v2` 6/6 evidence.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
 - Authenticated hosted-vendor Streamable HTTP extensions beyond the bundled

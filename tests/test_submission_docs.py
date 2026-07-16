@@ -15,6 +15,13 @@ CUMULATIVE_HISTORICAL_DOC_PATHS = ("docs/handoff_record.md",)
 # Dated Superpowers plans/specs record pre-implementation intent and are not
 # current reviewer claims. They remain packaged for engineering traceability.
 HISTORICAL_IMPLEMENTATION_RECORD_PREFIXES = ("docs/superpowers/",)
+CURRENT_LIVE_EVIDENCE_DOC_PATHS = (
+    "HANDOFF_2026-07-14.md",
+    "docs/design.md",
+    "docs/plan.md",
+    "docs/one_pager.md",
+    "docs/threat_model.md",
+)
 
 
 def is_historical_reviewer_record(path: str) -> bool:
@@ -34,6 +41,57 @@ def current_reviewer_doc_paths() -> tuple[str, ...]:
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
+    def _assert_each_current_live_evidence_doc_uses_v2_six_category_claims(self):
+        forbidden_patterns = (
+            r"live_third_party_mcp_eval\.v1",
+            r"\b3/3\b",
+            r"\bthree (?:pinned )?(?:live )?(?:third-party )?(?:MCP )?(?:targets|packages)\b",
+            r"\bcredentialed GitHub/database/browser[^\n]*beyond (?:the )?(?:live )?matrix\b",
+        )
+        for path in CURRENT_LIVE_EVIDENCE_DOC_PATHS:
+            content = (ROOT / path).read_text()
+            active_content = "\n".join(
+                line for line in content.splitlines()
+                if "historical at time" not in line.lower()
+            )
+            with self.subTest(path=path):
+                self.assertIn("live_mcp_targets.v2", active_content)
+                self.assertIn("live_third_party_mcp_eval.v2", active_content)
+                self.assertIn("reports/live-third-party-mcp-eval.json", active_content)
+                self.assertIn("6/6", active_content)
+                for pattern in forbidden_patterns:
+                    self.assertIsNone(re.search(pattern, active_content, re.IGNORECASE), pattern)
+
+    def _assert_authoritative_handoff_records_current_live_and_archive_metrics(self):
+        handoff = (ROOT / "HANDOFF_2026-07-14.md").read_text()
+        for claim in (
+            "@modelcontextprotocol/server-filesystem@2026.7.10",
+            "@modelcontextprotocol/server-memory@2026.7.4",
+            "mcp-server-fetch==2026.7.10",
+            "@playwright/mcp@0.0.78",
+            "mcp-server-sqlite==2025.4.25",
+            "ghcr.io/github/github-mcp-server:v1.6.0",
+            "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3",
+            "619 tests",
+            "60 scenarios",
+            "44 offline demos",
+            "275 entries",
+            "10 groups",
+            "58 unique required files",
+            "59 group memberships",
+            ".env.live-mcp",
+            "browser profiles/caches",
+            "container state",
+            "dist/SHA256SUMS",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, handoff)
+        self.assertRegex(
+            handoff,
+            r"(?is)GitHub.{0,400}optional.{0,400}(?:missing|缺少).{0,200}(?:credential|凭据|Docker).{0,500}(?:present|存在).{0,300}(?:hard|failure|失败)",
+        )
+        self.assertNotIn("TRACEGUARD_INCLUDE_AUDIT_DB=1", handoff)
+
     def test_live_matrix_is_v2_with_exact_six_categories_and_targets(self):
         config = json.loads((ROOT / "demo/live_mcp_targets.json").read_text())
         report = json.loads(
@@ -71,6 +129,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertTrue(report["summary"]["all_passed"])
 
     def test_live_matrix_docs_record_pins_credentials_and_execution_contract(self):
+        self._assert_each_current_live_evidence_doc_uses_v2_six_category_claims()
         docs = "\n".join(
             (ROOT / path).read_text()
             for path in (
@@ -113,6 +172,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("separate", docs)
 
     def test_current_handoff_uses_actual_workspace_path(self):
+        self._assert_authoritative_handoff_records_current_live_and_archive_metrics()
         handoff = (ROOT / "HANDOFF_2026-07-14.md").read_text()
         self.assertIn("/home/lt/innovation", handoff)
         self.assertNotIn("/home/zhyann/innovation", handoff)
