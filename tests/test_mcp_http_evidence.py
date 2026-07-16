@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import gc
 import hashlib
 import io
 import json
@@ -285,7 +286,7 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertFalse(any(name.startswith("traceguard-mcp-http") for name in names), names)
         self.assertFalse(any("process_request_thread" in name.lower() for name in names), names)
 
-    def test_backend_and_fault_server_retain_owned_thread_history(self) -> None:
+    def test_backend_and_fault_server_owned_thread_storage_is_bounded(self) -> None:
         from traceguard.mcp_http import StreamableHTTPBackend
         from traceguard.mcp_http_evidence import _initialize
 
@@ -295,12 +296,48 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
             _initialize(backend)
             backend.close()
 
-        backend_threads = backend._owned_threads_snapshot()
-        server_threads = server._owned_threads_snapshot()
-        self.assertTrue(backend_threads)
-        self.assertTrue(server_threads)
-        self.assertTrue(all(not thread.is_alive() for thread in backend_threads))
-        self.assertTrue(all(not thread.is_alive() for thread in server_threads))
+        gc.collect()
+        self.assertEqual(backend._owned_threads_snapshot(), ())
+        self.assertEqual(server._owned_threads_snapshot(), ())
+        self.assertLessEqual(len(backend._owned_threads), 1)
+        self.assertLessEqual(len(server._server._owned_threads), 1)
+
+    def test_cleanup_worker_ownership_keeps_alive_and_releases_dead_threads(self) -> None:
+        from traceguard.mcp_http import StreamableHTTPBackend
+
+        backend = StreamableHTTPBackend(
+            "http://127.0.0.1:9/json",
+            adapter_name="urllib",
+        )
+        for _index in range(200):
+            worker = backend._start_cleanup_worker(
+                "bounded-test",
+                lambda: None,
+                error_stage="bounded_test",
+            )
+            worker.join(timeout=1)
+        del worker
+        gc.collect()
+        self.assertEqual(backend._owned_threads_snapshot(), ())
+        self.assertLessEqual(len(backend._owned_threads), 1)
+
+        release = threading.Event()
+        alive = backend._start_cleanup_worker(
+            "alive-test",
+            release.wait,
+            error_stage="alive_test",
+        )
+        self.assertIn(alive, backend._owned_threads_snapshot())
+        release.set()
+        alive.join(timeout=1)
+        del alive
+        gc.collect()
+        self.assertEqual(backend._owned_threads_snapshot(), ())
+        self.assertLessEqual(len(backend._owned_threads), 1)
+        backend.close()
+        gc.collect()
+        self.assertEqual(backend._owned_threads_snapshot(), ())
+        self.assertLessEqual(len(backend._owned_threads), 1)
 
     def test_preexisting_http_named_thread_is_not_attributed_to_build(self) -> None:
         from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence

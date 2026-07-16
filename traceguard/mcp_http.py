@@ -9,6 +9,7 @@ import math
 import threading
 import time
 from typing import Any, Callable
+import weakref
 
 from traceguard.mcp_http_adapters import HTTPExchange, build_http_adapter
 from traceguard.mcp_http_sse import (
@@ -138,7 +139,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._listener_alive_after_close = False
         self._close_deadline: float | None = None
         self._cleanup_workers: set[threading.Thread] = set()
-        self._owned_threads: set[threading.Thread] = set()
+        self._owned_threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
         self._retired_listeners: list[
             tuple[threading.Thread | None, HTTPExchange | None, threading.Event | None]
         ] = []
@@ -220,7 +221,7 @@ class StreamableHTTPBackend(BackendTransport):
 
     def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
         with self._state_lock:
-            return tuple(self._owned_threads)
+            return tuple(thread for thread in self._owned_threads if thread.is_alive())
 
     def request(self, request: Mapping[str, Any]) -> dict[str, Any] | None:
         safe_request, body, method, request_id, has_id = _prepare_json_rpc_request(request)

@@ -9,6 +9,7 @@ from contextlib import AbstractContextManager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlparse
+import weakref
 
 
 class _Server(ThreadingHTTPServer):
@@ -18,7 +19,7 @@ class _Server(ThreadingHTTPServer):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._owned_threads_lock = threading.Lock()
-        self._owned_threads: set[threading.Thread] = set()
+        self._owned_threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
         super().__init__(*args, **kwargs)
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
@@ -28,7 +29,7 @@ class _Server(ThreadingHTTPServer):
 
     def owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
         with self._owned_threads_lock:
-            return tuple(self._owned_threads)
+            return tuple(thread for thread in self._owned_threads if thread.is_alive())
 
     def handle_error(self, _request: object, _client_address: object) -> None:
         return
@@ -93,7 +94,8 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
             return [record for record in self.records if record["method"] == method]
 
     def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
-        return (self._thread, *self._server.owned_threads_snapshot())
+        threads = (self._thread, *self._server.owned_threads_snapshot())
+        return tuple(thread for thread in threads if thread.is_alive())
 
 
 def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]:
