@@ -12,7 +12,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from traceguard import cli
-from traceguard.live_mcp import build_live_mcp_eval, validate_live_manifest
+from traceguard.live_mcp import (
+    _atomic_write_text,
+    build_live_mcp_eval,
+    validate_live_manifest,
+    write_live_mcp_eval_html,
+)
 from traceguard.live_mcp_credentials import load_env_file, redact_secrets, select_target_env
 
 
@@ -938,6 +943,99 @@ class LiveMCPBuilderTests(unittest.TestCase):
             self.assertIn("TraceGuard Live Third-Party MCP Eval", html_path.read_text(encoding="utf-8"))
             self.assertNotIn("demo-secret", json.dumps(report))
 
+    def test_live_eval_html_renders_v2_scorecard_and_escapes_dynamic_fields(self) -> None:
+        report = {
+            "target_count": 1,
+            "summary": {
+                "passed_count": 0,
+                "failed_count": 0,
+                "skipped_count": 1,
+                "required_failed_count": 2,
+            },
+            "targets": [
+                {
+                    "name": "<optional>",
+                    "required": False,
+                    "credential_state": "missing",
+                    "package_name": "pkg&name",
+                    "requested_version": "1.0.0",
+                    "resolved_version": "",
+                    "server_name": "",
+                    "server_version": "",
+                    "status": "skipped",
+                    "protected_decision": {"decision": ""},
+                    "drift_result": {},
+                    "provenance_complete": False,
+                    "error": {"stage": "preflight", "message": "missing <PAT>"},
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "scorecard.html"
+            write_live_mcp_eval_html(report, path)
+            document = path.read_text(encoding="utf-8")
+
+        for heading in (
+            "Target", "Required", "Credential", "Package", "Requested", "Resolved",
+            "Server", "Status", "Decision", "Drift", "Provenance", "Error",
+        ):
+            self.assertIn(f"<th>{heading}</th>", document)
+        for card in ("passed", "failed", "skipped", "required failure"):
+            self.assertIn(f"<strong>{card}</strong>", document)
+        self.assertIn("skipped", document)
+        self.assertIn("&lt;optional&gt;", document)
+        self.assertIn("pkg&amp;name", document)
+        self.assertIn("missing &lt;PAT&gt;", document)
+        self.assertNotIn("<optional>", document)
+        self.assertNotIn("missing <PAT>", document)
+        self.assertNotIn("sha256:", document)
+
+    def test_json_and_html_reports_do_not_contain_fake_pat(self) -> None:
+        fake_pat = "github_pat_FAKE_0123456789abcdefghijklmnop"
+
+        def credential_probe(target: dict, policy_path: str) -> dict:
+            self.assertEqual(target["env"]["TOKEN"], fake_pat)
+            result = fake_probe(target, policy_path)
+            result["server_name"] = f"server-{fake_pat}"
+            result["protected_decision"]["reason"] = fake_pat
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, valid_v2_npm_manifest(required_env=["TOKEN"]))
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            build_live_mcp_eval(
+                config_path=str(config),
+                out_path=str(json_path),
+                html_out_path=str(html_path),
+                env_values={"TOKEN": fake_pat},
+                command_runner=fake_command_runner,
+                probe_runner=credential_probe,
+                prerequisite_checker=lambda command: True,
+            )
+            self.assertNotIn(fake_pat, json_path.read_text(encoding="utf-8"))
+            self.assertNotIn(fake_pat, html_path.read_text(encoding="utf-8"))
+
+    def test_atomic_write_failure_preserves_destination_and_removes_temporary_sibling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "report.json"
+            destination.write_bytes(b"old-report")
+            with patch("traceguard.live_mcp._write_text_and_sync", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    _atomic_write_text(destination, "new-report")
+            self.assertEqual(destination.read_bytes(), b"old-report")
+            self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_atomic_replace_failure_preserves_destination_and_removes_temporary_sibling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "report.html"
+            destination.write_bytes(b"old-report")
+            with patch("traceguard.live_mcp.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    _atomic_write_text(destination, "new-report")
+            self.assertEqual(destination.read_bytes(), b"old-report")
+            self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
+
     def test_build_live_eval_preserves_other_rows_when_one_probe_fails(self) -> None:
         def failing_probe(target: dict, policy_path: str) -> dict:
             if target["name"] == "official-memory":
@@ -1485,6 +1583,27 @@ class LiveMCPCLITests(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 cli._live_mcp_eval(self.args())
         self.assertEqual(builder.call_args.kwargs["env_file"], "credentials.env")
+
+    def test_live_mcp_parser_accepts_env_file_and_passes_it_to_builder(self) -> None:
+        report = {"summary": {"all_passed": True}, "targets": []}
+        argv = [
+            "traceguard", "live-mcp-eval", "--config", "manifest.json",
+            "--env-file", ".env.live-mcp",
+        ]
+        with patch.object(cli.sys, "argv", argv), patch(
+            "traceguard.cli.build_live_mcp_eval", return_value=report
+        ) as builder, redirect_stdout(io.StringIO()):
+            cli.main()
+        self.assertEqual(builder.call_args.kwargs["env_file"], ".env.live-mcp")
+
+    def test_live_mcp_cli_supports_legacy_namespace_without_env_file(self) -> None:
+        args = self.args()
+        del args.env_file
+        report = {"summary": {"all_passed": True}, "targets": []}
+        with patch("traceguard.cli.build_live_mcp_eval", return_value=report) as builder:
+            with redirect_stdout(io.StringIO()):
+                cli._live_mcp_eval(args)
+        self.assertIsNone(builder.call_args.kwargs["env_file"])
 
     def test_live_mcp_cli_secret_failure_exits_two(self) -> None:
         report = {"summary": {"all_passed": False}, "targets": [{"status": "failed"}]}

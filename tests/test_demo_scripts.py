@@ -63,6 +63,19 @@ class DemoScriptTests(unittest.TestCase):
         self.assertIn("44_native_agent_sdk_hooks.sh", runner)
         self.assertNotIn('= "44_native_agent_sdk_hooks.sh"', runner)
 
+    def test_live_demo_uses_optional_env_file_without_shell_loading_or_secret_output(self) -> None:
+        script = Path("demo/scripts/43_live_third_party_mcp_eval.sh").read_text(encoding="utf-8")
+        self.assertIn("args=(", script)
+        self.assertIn("if [[ -f .env.live-mcp ]]; then", script)
+        self.assertIn("args+=(--env-file .env.live-mcp)", script)
+        self.assertIn('python -m traceguard.cli "${args[@]}"', script)
+        self.assertIn('status="$?"', script)
+        self.assertIn('"required": target["required"]', script)
+        self.assertIn('"credential": target["credential_state"]', script)
+        self.assertIn('"status": target["status"]', script)
+        self.assertNotRegex(script, r"(?m)^\s*(?:source|\.)\s+[^\n]*\.env")
+        self.assertNotRegex(script, r"(?m)^\s*(?:cat|echo)\s+[^\n]*(?:\.env|PAT)")
+
     def test_native_agent_sdk_archive_group_is_exact(self) -> None:
         self.assertEqual(
             REQUIRED_ARCHIVE_GROUPS["agent_sdk_native"],

@@ -5,11 +5,18 @@ out="${1:-reports/live-third-party-mcp-eval.json}"
 html_out="${2:-reports/live-third-party-mcp-eval.html}"
 mkdir -p "$(dirname "${out}")" "$(dirname "${html_out}")"
 
+args=(
+  live-mcp-eval
+  --config demo/live_mcp_targets.json
+  --out "${out}"
+  --html-out "${html_out}"
+)
+if [[ -f .env.live-mcp ]]; then
+  args+=(--env-file .env.live-mcp)
+fi
+
 set +e
-python -m traceguard.cli live-mcp-eval \
-  --config demo/live_mcp_targets.json \
-  --out "${out}" \
-  --html-out "${html_out}" >/tmp/traceguard-live-third-party-mcp-eval.stdout
+python -m traceguard.cli "${args[@]}" >/tmp/traceguard-live-third-party-mcp-eval.stdout
 status="$?"
 set -e
 
@@ -27,6 +34,8 @@ print(json.dumps(
         "targets": [
             {
                 "name": target["name"],
+                "required": target["required"],
+                "credential": target["credential_state"],
                 "package": target["package_name"],
                 "requested_version": target["requested_version"],
                 "resolved_version": target["resolved_version"],

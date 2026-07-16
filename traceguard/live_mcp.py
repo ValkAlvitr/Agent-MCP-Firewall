@@ -9,6 +9,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -321,15 +322,14 @@ def build_live_mcp_eval(
     }
     if out_path:
         path = Path(out_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        document = json.dumps(report, ensure_ascii=False, indent=2)
+        _atomic_write_text(path, document)
     if html_out_path:
         write_live_mcp_eval_html(report, Path(html_out_path))
     return report
 
 
 def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     summary = report.get("summary", {})
     cards = "".join(
         f"<div class='card'><strong>{html.escape(str(label))}</strong><span>{html.escape(str(value))}</span></div>"
@@ -338,6 +338,7 @@ def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
             "passed": summary.get("passed_count", 0),
             "failed": summary.get("failed_count", 0),
             "skipped": summary.get("skipped_count", 0),
+            "required failure": summary.get("required_failed_count", 0),
             "categories": summary.get("category_count", 0),
             "provenance": f"{summary.get('provenance_complete_count', 0)}/{report.get('target_count', 0)}",
         }.items()
@@ -347,16 +348,26 @@ def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
         decision = target.get("protected_decision", {})
         error = target.get("error", {})
         detail = f"{error.get('stage', '')}: {error.get('message', '')}" if error else ""
+        drift = target.get("drift_result", {})
+        if not drift.get("checked"):
+            drift_label = "not checked"
+        else:
+            drift_label = "drift" if drift.get("has_drift") else "clean"
+        status = str(target.get("status", ""))
+        status_class = " class='status-skipped'" if status == "skipped" else ""
         rows.append(
             "<tr>"
             f"<td>{html.escape(str(target.get('name', '')))}</td>"
+            f"<td>{html.escape('yes' if target.get('required', True) else 'no')}</td>"
+            f"<td>{html.escape(str(target.get('credential_state', '')))}</td>"
             f"<td>{html.escape(str(target.get('package_name', '')))}</td>"
             f"<td>{html.escape(str(target.get('requested_version', '')))}</td>"
             f"<td>{html.escape(str(target.get('resolved_version', '')))}</td>"
             f"<td>{html.escape(str(target.get('server_name', '')))} {html.escape(str(target.get('server_version', '')))}</td>"
-            f"<td>{html.escape(str(target.get('status', '')))}</td>"
+            f"<td{status_class}>{html.escape(status)}</td>"
             f"<td>{html.escape(str(decision.get('decision', '')))}</td>"
-            f"<td>{html.escape(str(target.get('provenance_complete', False)))}</td>"
+            f"<td>{html.escape(drift_label)}</td>"
+            f"<td>{html.escape('complete' if target.get('provenance_complete') else 'incomplete')}</td>"
             f"<td>{html.escape(detail)}</td>"
             "</tr>"
         )
@@ -374,19 +385,45 @@ def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
     table {{ border-collapse: collapse; width: 100%; background: #fff; }}
     th, td {{ border: 1px solid #d7dde5; padding: 8px; vertical-align: top; text-align: left; }}
     th {{ background: #f1f5f9; }}
+    .status-skipped {{ background: #fff7ed; color: #9a3412; font-weight: 700; }}
   </style>
 </head>
 <body>
   <h1>TraceGuard Live Third-Party MCP Eval</h1>
   <div class="cards">{cards}</div>
   <table>
-    <thead><tr><th>Target</th><th>Package</th><th>Requested</th><th>Resolved</th><th>Server</th><th>Status</th><th>Decision</th><th>Provenance</th><th>Error</th></tr></thead>
+    <thead><tr><th>Target</th><th>Required</th><th>Credential</th><th>Package</th><th>Requested</th><th>Resolved</th><th>Server</th><th>Status</th><th>Decision</th><th>Drift</th><th>Provenance</th><th>Error</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </body>
 </html>
 """
-    path.write_text(document, encoding="utf-8")
+    _atomic_write_text(path, document)
+
+
+def _write_text_and_sync(file_handle: Any, text: str) -> None:
+    file_handle.write(text)
+    file_handle.flush()
+    os.fsync(file_handle.fileno())
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(file_descriptor, "w", encoding="utf-8") as file_handle:
+            file_descriptor = -1
+            _write_text_and_sync(file_handle, text)
+        os.replace(temporary_path, path)
+    finally:
+        if file_descriptor >= 0:
+            os.close(file_descriptor)
+        temporary_path.unlink(missing_ok=True)
 
 
 def _evaluate_target(

@@ -253,6 +253,11 @@ def main() -> None:
         default="reports/live-third-party-mcp-eval.html",
         help="Path to write live eval HTML",
     )
+    live_mcp_parser.add_argument(
+        "--env-file",
+        default="",
+        help="Optional credential environment file",
+    )
     live_mcp_parser.set_defaults(func=_live_mcp_eval)
 
     evaluation_parser = subparsers.add_parser(
