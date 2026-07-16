@@ -12,7 +12,8 @@ from urllib.parse import urlparse
 
 
 class _Server(ThreadingHTTPServer):
-    daemon_threads = True
+    daemon_threads = False
+    block_on_close = True
     allow_reuse_address = True
 
     def handle_error(self, _request: object, _client_address: object) -> None:
@@ -31,6 +32,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
         self.session_ordinals: dict[str, int] = {}
         self.profile_sessions: dict[str, str] = {}
         self.resume_responses: dict[str, dict[str, Any]] = {}
+        self.release_resume_listener = threading.Event()
         self.recovery_order_violations = 0
         self.recovery_restore_started = threading.Event()
         self.release_recovery_restore = threading.Event()
@@ -53,6 +55,7 @@ class ResilientHTTPTestServer(AbstractContextManager["ResilientHTTPTestServer"])
     def __exit__(self, *_args: object) -> None:
         self.release_slow_delete.set()
         self.release_slow_listener.set()
+        self.release_resume_listener.set()
         self.release_recovery_restore.set()
         self.release_pressure.set()
         with self.condition:
@@ -201,7 +204,12 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 self.connection.close()
                 return
             response = _response_for(state, profile, request)
-            if profile in {"keepalive-pressure", "business-pressure"} and method != "initialize":
+            discovery = profile == "business-pressure" and request.get("id") == "discovery"
+            if (
+                profile in {"keepalive-pressure", "business-pressure"}
+                and method != "initialize"
+                and not discovery
+            ):
                 with state.condition:
                     state.events.append((session_id, response))
                     state.condition.notify_all()
@@ -323,8 +331,8 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 if get_count == 1:
                     self.close_connection = True
                     return
-                while not state.stopping:
-                    time.sleep(0.01)
+                while not state.stopping and not state.release_resume_listener.wait(0.01):
+                    pass
                 return
             if profile in {"keepalive-pressure", "business-pressure"}:
                 self.send_response(200)
@@ -366,8 +374,8 @@ def _handler_for(state: ResilientHTTPTestServer) -> type[BaseHTTPRequestHandler]
                 self.wfile.write(b":" + (b"p" * 65_536) + b"\n\n")
                 self.wfile.flush()
                 state.pressure_filled.set()
-                while not state.stopping:
-                    time.sleep(0.01)
+                while not state.stopping and not state.release_pressure.wait(0.01):
+                    pass
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -510,7 +518,25 @@ def _response_for(
                     "name": "echo",
                     "description": "Return 你好 input.",
                     "inputSchema": {"type": "object"},
-                }
+                },
+                {
+                    "name": "fs.read",
+                    "description": "Read one local file.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"path": {"type": "string"}},
+                        "required": ["path"],
+                    },
+                },
+                {
+                    "name": "exec",
+                    "description": "Execute a local command under TraceGuard policy.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {"command": {"type": "string"}},
+                        "required": ["command"],
+                    },
+                },
             ]
         }
     else:

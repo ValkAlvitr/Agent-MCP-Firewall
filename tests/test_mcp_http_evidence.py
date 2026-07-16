@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from argparse import Namespace
 from contextlib import redirect_stderr, redirect_stdout
@@ -80,6 +83,7 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         required = {
             "adapter", "scenario_id", "status", "decision", "attempt_count", "reconnect_count",
             "recovery_outcome", "close_outcome", "tools_hash", "schema_hash", "trace_hash",
+            "behavior_hash", "envelope_hash", "policy_decision", "transport_control",
             "canonical", "drift", "provenance_complete", "error",
         }
         for row in report["scenarios"]:
@@ -92,7 +96,9 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
                 self.assertEqual(row["tools_hash"], sha256_json(row["canonical"]["tools"]))
                 self.assertEqual(row["schema_hash"], sha256_json(row["canonical"]["schemas"]))
                 self.assertEqual(row["trace_hash"], sha256_json(row["canonical"]["trace"]))
-                for field in ("tools_hash", "schema_hash", "trace_hash"):
+                self.assertEqual(row["behavior_hash"], sha256_json(row["canonical"]["behavior"]))
+                self.assertEqual(row["envelope_hash"], sha256_json(row["canonical"]))
+                for field in ("tools_hash", "schema_hash", "trace_hash", "behavior_hash", "envelope_hash"):
                     self.assertRegex(row[field], r"^[0-9a-f]{64}$")
                 self.assertFalse(row["drift"]["has_drift"])
                 self.assertTrue(row["provenance_complete"])
@@ -116,6 +122,14 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
             )
             trace = row["canonical"]["trace"]
             self.assertEqual(trace["guard"]["tool"], trace["decision_tool_provenance"]["tool"])
+            advertised = {tool["name"]: tool for tool in row["canonical"]["tools"]}
+            decision_tool = trace["guard"]["tool"]
+            self.assertIn(decision_tool, advertised)
+            linked = trace["decision_tool_provenance"]
+            self.assertEqual(linked["input_schema_sha256"], sha256_json(advertised[decision_tool]["inputSchema"]))
+            self.assertEqual(linked["server_info"], {"name": "resilient-http", "version": "0.2.0"})
+            self.assertEqual(linked["call_decision_trace"]["tool"], decision_tool)
+            self.assertEqual(linked["call_decision_trace"]["policy_decision"], row["policy_decision"])
         self.assertTrue(protected["sse_resume"]["canonical"]["trace"]["checks"]["resume_cursor_sent"])
 
         def keys(value):
@@ -128,18 +142,47 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertNotIn("rows", keys(report))
         self.assertNotIn("scenario", keys(report))
 
-    def test_behavioral_difference_marks_adapter_drift_and_fails_row(self) -> None:
-        from traceguard.mcp_http_evidence import _attach_drift
+    def test_envelope_detects_relabelled_adapter_status_and_error(self) -> None:
+        from traceguard.mcp_http_evidence import _envelope_matches, build_streamable_http_resilience_evidence
 
-        base = {
-            "scenario_id": "normal_session", "adapter": "httpx", "status": "passed",
-            "decision": "allow", "attempt_count": 1, "reconnect_count": 0,
-            "recovery_outcome": "not_needed", "close_outcome": "session_deleted",
-            "tools_hash": "a" * 64, "schema_hash": "b" * 64, "trace_hash": "c" * 64,
-            "provenance_complete": True, "error": None,
-        }
-        changed = dict(base, adapter="urllib", attempt_count=2, trace_hash="d" * 64)
-        rows = [base, changed]
+        report = build_streamable_http_resilience_evidence()
+        original = report["scenarios"][0]
+        self.assertTrue(_envelope_matches(original))
+        for field, value in (
+            ("adapter", "urllib"),
+            ("status", "failed"),
+            ("error", {"stage": "tampered", "type": "Tampered"}),
+        ):
+            with self.subTest(field=field):
+                changed = json.loads(json.dumps(original))
+                changed[field] = value
+                self.assertFalse(_envelope_matches(changed))
+
+    def test_behavior_hash_is_adapter_independent_and_drives_drift(self) -> None:
+        from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
+
+        report = build_streamable_http_resilience_evidence()
+        pairs = {}
+        for row in report["scenarios"]:
+            pairs.setdefault(row["scenario_id"], []).append(row)
+        for scenario_id, pair in pairs.items():
+            with self.subTest(scenario_id=scenario_id):
+                self.assertEqual(pair[0]["behavior_hash"], pair[1]["behavior_hash"])
+                self.assertFalse(pair[0]["drift"]["has_drift"])
+                self.assertFalse(pair[1]["drift"]["has_drift"])
+
+    def test_behavioral_difference_marks_adapter_drift_and_fails_row(self) -> None:
+        from traceguard.mcp_http_evidence import _attach_drift, build_streamable_http_resilience_evidence
+
+        report = build_streamable_http_resilience_evidence()
+        rows = [
+            json.loads(json.dumps(row))
+            for row in report["scenarios"]
+            if row["scenario_id"] == "normal_session"
+        ]
+        base, changed = rows
+        changed["canonical"]["behavior"]["attempt_count"] = 2
+        changed["behavior_hash"] = sha256_json(changed["canonical"]["behavior"])
 
         _attach_drift(rows)
 
@@ -180,11 +223,40 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         forbidden = (
             str(Path.cwd()), str(Path.home()), "127.0.0.1", "http://", "session-", "event-",
             "Authorization", "Cookie", "Bearer", "secret-value", "?token=", "tools/call\"",
-            "Thread-", tempfile.gettempdir(),
+            "Thread-", "workspace", tempfile.gettempdir(),
         )
         for value in forbidden:
             with self.subTest(value=value):
                 self.assertNotIn(value, combined)
+
+    def test_build_returns_with_no_http_evidence_threads(self) -> None:
+        from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
+
+        build_streamable_http_resilience_evidence()
+        names = [thread.name for thread in threading.enumerate()]
+        self.assertFalse(any(name.startswith("traceguard-mcp-http") for name in names), names)
+        self.assertFalse(any("process_request_thread" in name.lower() for name in names), names)
+
+    def test_atomic_write_failures_preserve_original_and_remove_temp_files(self) -> None:
+        from traceguard import mcp_http_evidence
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "report.json"
+            target.write_text("original", encoding="utf-8")
+            with patch("traceguard.mcp_http_evidence.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    mcp_http_evidence._write_json({"new": True}, target)
+            self.assertEqual(target.read_text(encoding="utf-8"), "original")
+            self.assertEqual(list(root.glob(".report.json.*.tmp")), [])
+
+            html = root / "report.html"
+            html.write_text("original html", encoding="utf-8")
+            with patch("traceguard.mcp_http_evidence._write_fsync", side_effect=OSError("write failed")):
+                with self.assertRaises(OSError):
+                    mcp_http_evidence.write_streamable_http_resilience_html({"scenarios": []}, html)
+            self.assertEqual(html.read_text(encoding="utf-8"), "original html")
+            self.assertEqual(list(root.glob(".report.html.*.tmp")), [])
 
     def test_failed_scenario_is_safe_and_still_writes_both_artifacts(self) -> None:
         from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
@@ -233,6 +305,14 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         self.assertNotIn("Live Third-Party", html)
         self.assertIn("&lt;script&gt;x&lt;/script&gt;", html)
         self.assertNotIn("<script>x</script>", html)
+        self.assertIn("default-src 'none'", html)
+        self.assertIn("script-src 'none'", html)
+        self.assertIn("base-uri 'none'", html)
+        self.assertIn("form-action 'none'", html)
+        self.assertRegex(html, r"style-src 'sha256-[A-Za-z0-9+/=]+'")
+        css = re.search(r"<style>(.*?)</style>", html, re.DOTALL).group(1)
+        expected_css_hash = base64.b64encode(hashlib.sha256(css.encode("utf-8")).digest()).decode("ascii")
+        self.assertIn(f"style-src 'sha256-{expected_css_hash}'", html)
         for heading in ("Adapter", "Scenario", "Status", "Decision", "Attempts", "Reconnects", "Recovery", "Close", "Provenance"):
             self.assertIn(f">{heading}<", html)
 

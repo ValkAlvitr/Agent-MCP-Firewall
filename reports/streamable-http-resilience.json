@@ -31,15 +31,112 @@
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "68ed7a71b0b575ee577d78e05ef89547d5a97939ae92ff53b235a2552f561216",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "session_active": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "normal_session",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "68ed7a71b0b575ee577d78e05ef89547d5a97939ae92ff53b235a2552f561216",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "1228d96f0a6b3c4b829d9628520d8dacdcb3f7f975103ca19d9497ad4293172a"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "normal_session",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -47,28 +144,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "session_active": true
+            "session_active": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -86,9 +227,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -96,28 +256,130 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "5a9ad14648a0f19eed27faf4e0820ab9753fdfaa65b9e6df8f2876e471e0e72d",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "normal_session",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "a841305a03351db3a2bbf0fff16f46defa3d0140d0857956345460456472b543"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "1228d96f0a6b3c4b829d9628520d8dacdcb3f7f975103ca19d9497ad4293172a",
+      "transport_control": "allow"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "b6f83f28628bf35d6d804051cdab9048abf7ed419f572e9a443b0a777472b58f",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "close_joined": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "response_received": true,
+            "resume_cursor_sent": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 1,
+          "recovery_outcome": "resumed",
+          "scenario_id": "sse_resume",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "b6f83f28628bf35d6d804051cdab9048abf7ed419f572e9a443b0a777472b58f",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "3e1092aa3085aa09c5bbf0e0b086b1a588fd1199b1639f1844e674d5c1bdd67b"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 1,
+        "recovery_outcome": "resumed",
+        "scenario_id": "sse_resume",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -125,29 +387,74 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
+            "close_joined": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
             "response_received": true,
-            "resume_cursor_sent": true
+            "resume_cursor_sent": true,
+            "tools_scanned": true
           },
-          "close_outcome": "bounded_cleanup",
+          "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -165,38 +472,157 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
-      "close_outcome": "bounded_cleanup",
+      "close_outcome": "session_deleted",
       "decision": "allow",
       "drift": {
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "ee2a675f509bad44b72d683c05c3dcb2757dc0a5682ec4525e6c52e046c42950",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "resumed",
       "scenario_id": "sse_resume",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "d010ba7a2cb00891ce3656495806063e444ed41ffb6cdde088987d25ff61ed04"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "3e1092aa3085aa09c5bbf0e0b086b1a588fd1199b1639f1844e674d5c1bdd67b",
+      "transport_control": "allow"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "7752685923935e95255d8598ff584d0cc39dc873f04ea2b86b66e7d75098515f",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "post_fallback": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "get_unsupported",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "7752685923935e95255d8598ff584d0cc39dc873f04ea2b86b66e7d75098515f",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "61123f373738e071557c8844a8fa9ac8df5a12b456278016f85da92e02740c40"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "get_unsupported",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -204,28 +630,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "post_fallback": true
+            "post_fallback": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -243,9 +713,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -253,28 +742,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "4218bb53fa6de6ded914c0fbaf3bf3500a9155da285aee1f653852caff472e75",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "get_unsupported",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "3a567539bccbacfc43d41d0493b758fea74a1355e9bd8eb5a983f04e7fa2ffe3"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "61123f373738e071557c8844a8fa9ac8df5a12b456278016f85da92e02740c40",
+      "transport_control": "allow"
     },
     {
       "adapter": "httpx",
       "attempt_count": 2,
+      "behavior_hash": "65f2e144d2f75d126ae438bdf3d9c6db7f44b6d93e14b4c201bb3f7b9e7e4f69",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 2,
+        "behavior": {
+          "attempt_count": 2,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "retry_delay_honored": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "safe_retry",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "65f2e144d2f75d126ae438bdf3d9c6db7f44b6d93e14b4c201bb3f7b9e7e4f69",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "59bf8105b34c641f682ccce6fdd2e4136f67b87f7abc0aec235727a58baf2b8a"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "safe_retry",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -282,28 +871,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 2,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "retry_delay_honored": true
+            "retry_delay_honored": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -321,9 +954,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -331,28 +983,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "049265ceedc3beb92fb31917e203b34df2c3df3d635e804c6f9436365b6f2aa5",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "safe_retry",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "744de6ae909f01b889d55e21c36d8a208f74a44bae9e5be0d9c8ea72be8e2d5b"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "59bf8105b34c641f682ccce6fdd2e4136f67b87f7abc0aec235727a58baf2b8a",
+      "transport_control": "allow"
     },
     {
       "adapter": "httpx",
       "attempt_count": 2,
+      "behavior_hash": "4ade886bbeddd0e15b9a8c2bf10d6ff47f531074566584e82750f12d8dec2f51",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 2,
+        "behavior": {
+          "attempt_count": 2,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tool_executed_after_recovery": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 1,
+          "recovery_outcome": "recovered",
+          "scenario_id": "session_recovery",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "4ade886bbeddd0e15b9a8c2bf10d6ff47f531074566584e82750f12d8dec2f51",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "4638a34e1231a0764aa8e8c008f4efe113c45ff49f43a16886c1bc5ebaf824f9"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 1,
+        "recovery_outcome": "recovered",
+        "scenario_id": "session_recovery",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -360,28 +1112,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 2,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "tool_executed_after_recovery": true
+            "tool_executed_after_recovery": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -399,9 +1195,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -409,28 +1224,133 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "7df75cb547a91b313b492bb1fbd62b75c0e87188777c6d1de971de3dfc370b03",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "recovered",
       "scenario_id": "session_recovery",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "39532b783ec5e843864da510b6a3ad106cb5853237ff92c7481cda72d4a69f7b"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "4638a34e1231a0764aa8e8c008f4efe113c45ff49f43a16886c1bc5ebaf824f9",
+      "transport_control": "allow"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "ambiguous_refused": true,
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "single_execution": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "block",
+          "error": null,
+          "policy_decision": "block",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "block",
+                "policy_rule_ids": [
+                  "dangerous_shell_pattern",
+                  "task_forbidden_tool",
+                  "task_unexpected_tool"
+                ],
+                "risk": "critical",
+                "tool": "exec"
+              },
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "refused_ambiguous",
+          "scenario_id": "ambiguous_tool_refusal",
+          "status": "passed",
+          "transport_control": "block"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "block",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51"
+        },
+        "policy_decision": "block",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "refused_ambiguous",
+        "scenario_id": "ambiguous_tool_refusal",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -438,29 +1358,77 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
             "ambiguous_refused": true,
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "single_execution": true
+            "single_execution": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "block",
+              "policy_rule_ids": [
+                "dangerous_shell_pattern",
+                "task_forbidden_tool",
+                "task_unexpected_tool"
+              ],
+              "risk": "critical",
+              "tool": "exec"
+            },
             "description_length": 48,
             "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
-            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
-            "namespace": "traceguard-guard-fixture:exec",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:exec",
+            "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+            "namespace": "bundled-fault-server:exec",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:exec",
             "tool": "exec"
           },
           "guard": {
-            "decision": "block",
+            "policy_decision": "block",
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
@@ -482,9 +1450,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "block"
       },
       "close_outcome": "session_deleted",
       "decision": "block",
@@ -492,28 +1479,133 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "c5b8159a316329e10cb076abd0b41207a6d5d0a416213a775bbbae761ae8b28f",
       "error": null,
+      "policy_decision": "block",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "refused_ambiguous",
       "scenario_id": "ambiguous_tool_refusal",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7333a84b6951addfcd7dc2ea37f028692eecc8b1fa26080a9a49f986ee4a994d"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51",
+      "transport_control": "block"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "future_requests_blocked": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "overflow_blocked": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "block",
+          "error": null,
+          "policy_decision": "block",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "block",
+                "policy_rule_ids": [
+                  "dangerous_shell_pattern",
+                  "task_forbidden_tool",
+                  "task_unexpected_tool"
+                ],
+                "risk": "critical",
+                "tool": "exec"
+              },
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "fail_closed_overflow",
+          "scenario_id": "business_overflow",
+          "status": "passed",
+          "transport_control": "block"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "block",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26"
+        },
+        "policy_decision": "block",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "fail_closed_overflow",
+        "scenario_id": "business_overflow",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -521,29 +1613,77 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "future_requests_blocked": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "overflow_blocked": true
+            "overflow_blocked": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "block",
+              "policy_rule_ids": [
+                "dangerous_shell_pattern",
+                "task_forbidden_tool",
+                "task_unexpected_tool"
+              ],
+              "risk": "critical",
+              "tool": "exec"
+            },
             "description_length": 48,
             "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
-            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
-            "namespace": "traceguard-guard-fixture:exec",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:exec",
+            "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+            "namespace": "bundled-fault-server:exec",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:exec",
             "tool": "exec"
           },
           "guard": {
-            "decision": "block",
+            "policy_decision": "block",
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
@@ -565,9 +1705,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "block"
       },
       "close_outcome": "session_deleted",
       "decision": "block",
@@ -575,28 +1734,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "2279db7bd0d3039239aa3a600b1f712602f7da97928de965ef8354d18a992c3b",
       "error": null,
+      "policy_decision": "block",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "fail_closed_overflow",
       "scenario_id": "business_overflow",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "da690069f60872ef660be163cbcfcdd279b5494f0806b120d40dfe51b3d353fc"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26",
+      "transport_control": "block"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
+      "behavior_hash": "76591e7c197758ec01162b81d33a937a14582b0b050ca692df21c78944e2d8ac",
       "canonical": {
+        "adapter": "httpx",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "close_started": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "bounded_timeout_closed",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "delete_close",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "bounded_timeout_closed",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "76591e7c197758ec01162b81d33a937a14582b0b050ca692df21c78944e2d8ac",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "46402836fcadce27c5bb3ee0495a143c8f77950605c93ae45acbd07cc13d66de"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "delete_close",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -604,28 +1863,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "close_started": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
-            "initialized": true
+            "initialized": true,
+            "tools_scanned": true
           },
           "close_outcome": "bounded_timeout_closed",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -643,9 +1946,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "bounded_timeout_closed",
       "decision": "allow",
@@ -653,28 +1975,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "8617021e27c298ce345ac28c890ccea08674d7b2acbfc822dc5ac7b43ca5f8c7",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "delete_close",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "4e756400f05dfe45966dd6b444305c11a150f0ec845d146e33aeb079a28c0f04"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "46402836fcadce27c5bb3ee0495a143c8f77950605c93ae45acbd07cc13d66de",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "68ed7a71b0b575ee577d78e05ef89547d5a97939ae92ff53b235a2552f561216",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "session_active": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "normal_session",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "68ed7a71b0b575ee577d78e05ef89547d5a97939ae92ff53b235a2552f561216",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "1228d96f0a6b3c4b829d9628520d8dacdcb3f7f975103ca19d9497ad4293172a"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "normal_session",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -682,28 +2104,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "session_active": true
+            "session_active": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -721,9 +2187,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -731,28 +2216,130 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "a022be876f6bebc58b3803452191dffb8437190c7d7c45f57741585b504e7b8f",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "normal_session",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "a841305a03351db3a2bbf0fff16f46defa3d0140d0857956345460456472b543"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "1228d96f0a6b3c4b829d9628520d8dacdcb3f7f975103ca19d9497ad4293172a",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "b6f83f28628bf35d6d804051cdab9048abf7ed419f572e9a443b0a777472b58f",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "close_joined": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "response_received": true,
+            "resume_cursor_sent": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 1,
+          "recovery_outcome": "resumed",
+          "scenario_id": "sse_resume",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "b6f83f28628bf35d6d804051cdab9048abf7ed419f572e9a443b0a777472b58f",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "3e1092aa3085aa09c5bbf0e0b086b1a588fd1199b1639f1844e674d5c1bdd67b"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 1,
+        "recovery_outcome": "resumed",
+        "scenario_id": "sse_resume",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -760,29 +2347,74 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
+            "close_joined": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
             "response_received": true,
-            "resume_cursor_sent": true
+            "resume_cursor_sent": true,
+            "tools_scanned": true
           },
-          "close_outcome": "bounded_cleanup",
+          "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -800,38 +2432,157 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
-      "close_outcome": "bounded_cleanup",
+      "close_outcome": "session_deleted",
       "decision": "allow",
       "drift": {
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "f9da92cce595be9dc566f15dcbd99f4654d46913ecedb50ddd2b4084bf1144ef",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "resumed",
       "scenario_id": "sse_resume",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "d010ba7a2cb00891ce3656495806063e444ed41ffb6cdde088987d25ff61ed04"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "3e1092aa3085aa09c5bbf0e0b086b1a588fd1199b1639f1844e674d5c1bdd67b",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "7752685923935e95255d8598ff584d0cc39dc873f04ea2b86b66e7d75098515f",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "post_fallback": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "get_unsupported",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "7752685923935e95255d8598ff584d0cc39dc873f04ea2b86b66e7d75098515f",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "61123f373738e071557c8844a8fa9ac8df5a12b456278016f85da92e02740c40"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "get_unsupported",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -839,28 +2590,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "post_fallback": true
+            "post_fallback": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -878,9 +2673,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -888,28 +2702,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "f4c49fb088c9dada7ab3f3dfa875c5aa479f0a16b702573867f541b731c12d39",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "get_unsupported",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "3a567539bccbacfc43d41d0493b758fea74a1355e9bd8eb5a983f04e7fa2ffe3"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "61123f373738e071557c8844a8fa9ac8df5a12b456278016f85da92e02740c40",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 2,
+      "behavior_hash": "65f2e144d2f75d126ae438bdf3d9c6db7f44b6d93e14b4c201bb3f7b9e7e4f69",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 2,
+        "behavior": {
+          "attempt_count": 2,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "retry_delay_honored": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "safe_retry",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "65f2e144d2f75d126ae438bdf3d9c6db7f44b6d93e14b4c201bb3f7b9e7e4f69",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "59bf8105b34c641f682ccce6fdd2e4136f67b87f7abc0aec235727a58baf2b8a"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "safe_retry",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -917,28 +2831,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 2,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "retry_delay_honored": true
+            "retry_delay_honored": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -956,9 +2914,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -966,28 +2943,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "f823bc6e90efeec5b9fa7c0eb61062ba2f242fdd8691f50d14f34acbf01f9f27",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "safe_retry",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "744de6ae909f01b889d55e21c36d8a208f74a44bae9e5be0d9c8ea72be8e2d5b"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "59bf8105b34c641f682ccce6fdd2e4136f67b87f7abc0aec235727a58baf2b8a",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 2,
+      "behavior_hash": "4ade886bbeddd0e15b9a8c2bf10d6ff47f531074566584e82750f12d8dec2f51",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 2,
+        "behavior": {
+          "attempt_count": 2,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tool_executed_after_recovery": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 1,
+          "recovery_outcome": "recovered",
+          "scenario_id": "session_recovery",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "4ade886bbeddd0e15b9a8c2bf10d6ff47f531074566584e82750f12d8dec2f51",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "4638a34e1231a0764aa8e8c008f4efe113c45ff49f43a16886c1bc5ebaf824f9"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 1,
+        "recovery_outcome": "recovered",
+        "scenario_id": "session_recovery",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -995,28 +3072,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 2,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "tool_executed_after_recovery": true
+            "tool_executed_after_recovery": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -1034,9 +3155,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "session_deleted",
       "decision": "allow",
@@ -1044,28 +3184,133 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "e25ffbcb70cb946d4974c175540a516e272b7892d393eef263ff92bf5c8fe03a",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 1,
       "recovery_outcome": "recovered",
       "scenario_id": "session_recovery",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "39532b783ec5e843864da510b6a3ad106cb5853237ff92c7481cda72d4a69f7b"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "4638a34e1231a0764aa8e8c008f4efe113c45ff49f43a16886c1bc5ebaf824f9",
+      "transport_control": "allow"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "ambiguous_refused": true,
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "single_execution": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "block",
+          "error": null,
+          "policy_decision": "block",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "block",
+                "policy_rule_ids": [
+                  "dangerous_shell_pattern",
+                  "task_forbidden_tool",
+                  "task_unexpected_tool"
+                ],
+                "risk": "critical",
+                "tool": "exec"
+              },
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "refused_ambiguous",
+          "scenario_id": "ambiguous_tool_refusal",
+          "status": "passed",
+          "transport_control": "block"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "block",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51"
+        },
+        "policy_decision": "block",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "refused_ambiguous",
+        "scenario_id": "ambiguous_tool_refusal",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -1073,29 +3318,77 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
             "ambiguous_refused": true,
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "single_execution": true
+            "single_execution": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "block",
+              "policy_rule_ids": [
+                "dangerous_shell_pattern",
+                "task_forbidden_tool",
+                "task_unexpected_tool"
+              ],
+              "risk": "critical",
+              "tool": "exec"
+            },
             "description_length": 48,
             "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
-            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
-            "namespace": "traceguard-guard-fixture:exec",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:exec",
+            "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+            "namespace": "bundled-fault-server:exec",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:exec",
             "tool": "exec"
           },
           "guard": {
-            "decision": "block",
+            "policy_decision": "block",
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
@@ -1117,9 +3410,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "block"
       },
       "close_outcome": "session_deleted",
       "decision": "block",
@@ -1127,28 +3439,133 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "dd6fa54e59160f0d51c067c876e8ed7ccfc30992477cb7fefd88cb1fd404bbe6",
       "error": null,
+      "policy_decision": "block",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "refused_ambiguous",
       "scenario_id": "ambiguous_tool_refusal",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "7333a84b6951addfcd7dc2ea37f028692eecc8b1fa26080a9a49f986ee4a994d"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51",
+      "transport_control": "block"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "future_requests_blocked": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "overflow_blocked": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "session_deleted",
+          "decision": "block",
+          "error": null,
+          "policy_decision": "block",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "block",
+                "policy_rule_ids": [
+                  "dangerous_shell_pattern",
+                  "task_forbidden_tool",
+                  "task_unexpected_tool"
+                ],
+                "risk": "critical",
+                "tool": "exec"
+              },
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "fail_closed_overflow",
+          "scenario_id": "business_overflow",
+          "status": "passed",
+          "transport_control": "block"
+        },
+        "close_outcome": "session_deleted",
+        "decision": "block",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26"
+        },
+        "policy_decision": "block",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "fail_closed_overflow",
+        "scenario_id": "business_overflow",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -1156,29 +3573,77 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "future_requests_blocked": true,
             "guard_decision_matches": true,
             "initialized": true,
-            "overflow_blocked": true
+            "overflow_blocked": true,
+            "tools_scanned": true
           },
           "close_outcome": "session_deleted",
           "decision_tool_provenance": {
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "block",
+              "policy_rule_ids": [
+                "dangerous_shell_pattern",
+                "task_forbidden_tool",
+                "task_unexpected_tool"
+              ],
+              "risk": "critical",
+              "tool": "exec"
+            },
             "description_length": 48,
             "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
-            "input_schema_sha256": "da8c8eacc2f75f7b1ad1225c3ed75e2c43ee31f6d1976d8add615735e4aa9664",
-            "namespace": "traceguard-guard-fixture:exec",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:exec",
+            "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+            "namespace": "bundled-fault-server:exec",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:exec",
             "tool": "exec"
           },
           "guard": {
-            "decision": "block",
+            "policy_decision": "block",
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
@@ -1200,9 +3665,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "block"
       },
       "close_outcome": "session_deleted",
       "decision": "block",
@@ -1210,28 +3694,128 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "29c7a1c73947b110c9b5f8adbd4a69e2cdd9d4f4ea6ddc9bee6040101f6f6ad0",
       "error": null,
+      "policy_decision": "block",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "fail_closed_overflow",
       "scenario_id": "business_overflow",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "da690069f60872ef660be163cbcfcdd279b5494f0806b120d40dfe51b3d353fc"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26",
+      "transport_control": "block"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
+      "behavior_hash": "76591e7c197758ec01162b81d33a937a14582b0b050ca692df21c78944e2d8ac",
       "canonical": {
+        "adapter": "urllib",
+        "attempt_count": 1,
+        "behavior": {
+          "attempt_count": 1,
+          "checks": {
+            "cleanup_complete": true,
+            "close_started": true,
+            "counts_match": true,
+            "decision_tool_advertised": true,
+            "guard_decision_matches": true,
+            "initialized": true,
+            "tools_scanned": true
+          },
+          "close_outcome": "bounded_timeout_closed",
+          "decision": "allow",
+          "error": null,
+          "policy_decision": "allow",
+          "provenance": {
+            "decision_tool": {
+              "call_decision_trace": {
+                "call": "policy_guard",
+                "policy_decision": "allow",
+                "policy_rule_ids": [],
+                "risk": "low",
+                "tool": "fs.read"
+              },
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "server_info": {
+                "name": "resilient-http",
+                "version": "0.2.0"
+              },
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
+            },
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            }
+          },
+          "reconnect_count": 0,
+          "recovery_outcome": "not_needed",
+          "scenario_id": "delete_close",
+          "status": "passed",
+          "transport_control": "allow"
+        },
+        "close_outcome": "bounded_timeout_closed",
+        "decision": "allow",
+        "drift": {
+          "baseline_adapter": "httpx",
+          "has_drift": false
+        },
+        "error": null,
+        "hash_inputs": {
+          "behavior_hash": "76591e7c197758ec01162b81d33a937a14582b0b050ca692df21c78944e2d8ac",
+          "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
+          "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+          "trace_hash": "46402836fcadce27c5bb3ee0495a143c8f77950605c93ae45acbd07cc13d66de"
+        },
+        "policy_decision": "allow",
+        "provenance_complete": true,
+        "reconnect_count": 0,
+        "recovery_outcome": "not_needed",
+        "scenario_id": "delete_close",
         "schemas": [
           {
             "inputSchema": {
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
+        "status": "passed",
         "tools": [
           {
             "description": "Return 你好 input.",
@@ -1239,28 +3823,72 @@
               "type": "object"
             },
             "name": "echo"
+          },
+          {
+            "description": "Execute a local command under TraceGuard policy.",
+            "inputSchema": {
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
+            "name": "exec"
+          },
+          {
+            "description": "Read one local file.",
+            "inputSchema": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            },
+            "name": "fs.read"
           }
         ],
         "trace": {
           "attempt_count": 1,
           "checks": {
+            "cleanup_complete": true,
             "close_started": true,
             "counts_match": true,
+            "decision_tool_advertised": true,
             "guard_decision_matches": true,
-            "initialized": true
+            "initialized": true,
+            "tools_scanned": true
           },
           "close_outcome": "bounded_timeout_closed",
           "decision_tool_provenance": {
-            "description_length": 30,
-            "description_sha256": "bb5bcc7a31e3864a1be3bec1746e777e9407669e4eb32676bbae616b701799a9",
-            "input_schema_sha256": "53582d9d7229826e75097ac478787ca403c94ce74e4611571be1b03c706952cc",
-            "namespace": "traceguard-guard-fixture:fs.read",
-            "server": "traceguard-guard-fixture",
-            "source_id": "traceguard-guard-fixture:fs.read",
+            "call_decision_trace": {
+              "call": "policy_guard",
+              "policy_decision": "allow",
+              "policy_rule_ids": [],
+              "risk": "low",
+              "tool": "fs.read"
+            },
+            "description_length": 20,
+            "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+            "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+            "namespace": "bundled-fault-server:fs.read",
+            "server": "bundled-fault-server",
+            "server_info": {
+              "name": "resilient-http",
+              "version": "0.2.0"
+            },
+            "source_id": "bundled-fault-server:fs.read",
             "tool": "fs.read"
           },
           "guard": {
-            "decision": "allow",
+            "policy_decision": "allow",
             "policy_rule_ids": [],
             "risk": "low",
             "tool": "fs.read"
@@ -1278,9 +3906,28 @@
               "server": "bundled-fault-server",
               "source_id": "bundled-fault-server:echo",
               "tool": "echo"
+            },
+            {
+              "description_length": 48,
+              "description_sha256": "49b760858290463ba4d88b922785d568d7e9849d60e4bffcbbce9dcc47aeed8b",
+              "input_schema_sha256": "a01c778c12f0cec0590c938ca0c5f24a72e6bc54342935ce61a6b0595828482b",
+              "namespace": "bundled-fault-server:exec",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:exec",
+              "tool": "exec"
+            },
+            {
+              "description_length": 20,
+              "description_sha256": "be31003be7640fb2be44e3cf75e80e02b9e708ee8b2b82e9061019e23c4f0d42",
+              "input_schema_sha256": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b",
+              "namespace": "bundled-fault-server:fs.read",
+              "server": "bundled-fault-server",
+              "source_id": "bundled-fault-server:fs.read",
+              "tool": "fs.read"
             }
           ]
-        }
+        },
+        "transport_control": "allow"
       },
       "close_outcome": "bounded_timeout_closed",
       "decision": "allow",
@@ -1288,15 +3935,18 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
+      "envelope_hash": "cd0ca39d0916e0bc3f7365a6c7eeb2a2077aa0abdc9da017806ddc018c70f772",
       "error": null,
+      "policy_decision": "allow",
       "provenance_complete": true,
       "reconnect_count": 0,
       "recovery_outcome": "not_needed",
       "scenario_id": "delete_close",
-      "schema_hash": "48038271f549c060972f166179f2c626faaa47dfab273138a708a9af295b8d0b",
+      "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
-      "tools_hash": "d116b61d540213b0b96a1445d79608dbde29134d616d8cf734fdc1a0b1f055fe",
-      "trace_hash": "4e756400f05dfe45966dd6b444305c11a150f0ec845d146e33aeb079a28c0f04"
+      "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
+      "trace_hash": "46402836fcadce27c5bb3ee0495a143c8f77950605c93ae45acbd07cc13d66de",
+      "transport_control": "allow"
     }
   ],
   "schema_version": "streamable_http_resilience.v1",
