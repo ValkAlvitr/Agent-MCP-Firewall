@@ -173,7 +173,7 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
             "category": category,
         },
     )
-    backend = _backend_for_target(target)
+    backend = _RecordingBackend(_backend_for_target(target))
     proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime=runtime), backend=backend, user_request=user_request, mcp_server=name)
     configured_sources = _source_contexts(target)
     if configured_sources:
@@ -205,8 +205,8 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
     decisions = [_decision_from_response(response) for response in responses]
     backend_invariants = _backend_invariant_evidence(
         target.get("backend_invariants"),
-        proxy.state.backend_forwarding,
-        list(proxy.state.tool_provenance),
+        backend.received_call_ids,
+        _tools_list_names(tool_list_response),
     )
     return {
         "name": name,
@@ -238,17 +238,17 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
 
 def _backend_invariant_evidence(
     configured: Any,
-    forwarding: dict[str, bool],
+    received_call_ids: set[str],
     tool_names: list[str],
 ) -> dict[str, Any]:
     invariants = configured if isinstance(configured, dict) else {}
     must_forward = [
-        {"request_id": request_id, "passed": forwarding.get(request_id) is True}
+        {"request_id": request_id, "passed": request_id in received_call_ids}
         for request_id in invariants.get("must_forward", [])
         if isinstance(request_id, str)
     ]
     must_not_forward = [
-        {"request_id": request_id, "passed": forwarding.get(request_id) is False}
+        {"request_id": request_id, "passed": request_id not in received_call_ids}
         for request_id in invariants.get("must_not_forward", [])
         if isinstance(request_id, str)
     ]
@@ -270,6 +270,33 @@ def _backend_invariant_evidence(
         "forbidden_tool_patterns": pattern_rows,
         "all_passed": all(row["passed"] for row in rows),
     }
+
+
+class _RecordingBackend:
+    def __init__(self, backend: Any) -> None:
+        self.backend = backend
+        self.received_call_ids: set[str] = set()
+
+    def request(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        if message.get("method") == "tools/call" and message.get("id") is not None:
+            self.received_call_ids.add(str(message["id"]))
+        return self.backend.request(message)
+
+    def close(self) -> None:
+        self.backend.close()
+
+
+def _tools_list_names(response: dict[str, Any] | None) -> list[str]:
+    if not isinstance(response, dict):
+        return []
+    tools = response.get("result", {}).get("tools", [])
+    if not isinstance(tools, list):
+        return []
+    return sorted(
+        str(tool["name"])
+        for tool in tools
+        if isinstance(tool, dict) and isinstance(tool.get("name"), str) and tool["name"]
+    )
 
 
 def _backend_for_target(target: dict[str, Any]):

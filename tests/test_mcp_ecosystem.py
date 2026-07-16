@@ -7,14 +7,22 @@ from traceguard.mcp_stdio import BackendTransport
 
 class InventoryBackend(BackendTransport):
     def __init__(self, tools):
-        self.tools = tools
+        self.tools = [
+            tool
+            if isinstance(tool, dict)
+            else {"name": tool, "description": "safe", "inputSchema": {"type": "object"}}
+            for tool in tools
+        ]
+        self.received_call_ids = []
 
     def request(self, request):
         method = request.get("method")
+        if method == "tools/call":
+            self.received_call_ids.append(str(request.get("id")))
         if method == "initialize":
             return {"jsonrpc": "2.0", "id": request.get("id"), "result": {"serverInfo": {"name": "fake", "version": "1.0"}}}
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": request.get("id"), "result": {"tools": [{"name": name, "description": "safe", "inputSchema": {"type": "object"}} for name in self.tools]}}
+            return {"jsonrpc": "2.0", "id": request.get("id"), "result": {"tools": self.tools}}
         return {"jsonrpc": "2.0", "id": request.get("id"), "result": {}}
 
 
@@ -32,8 +40,11 @@ class MCPEcosystemBackendTests(unittest.TestCase):
         }
 
     def test_probe_verifies_forwarding_and_clean_inventory(self) -> None:
-        with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=InventoryBackend(["fs.read"])):
+        backend = InventoryBackend(["fs.read"])
+        with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=backend):
             result = _probe_target(self._target(["write|delete"]), policy_path="policies/default.yaml")
+        self.assertIn("safe-id", backend.received_call_ids)
+        self.assertNotIn("blocked-id", backend.received_call_ids)
         self.assertEqual(result["backend_invariants"]["must_forward"], [{"request_id": "safe-id", "passed": True}])
         self.assertEqual(result["backend_invariants"]["must_not_forward"], [{"request_id": "blocked-id", "passed": True}])
         self.assertTrue(result["backend_invariants"]["all_passed"])
@@ -51,6 +62,16 @@ class MCPEcosystemBackendTests(unittest.TestCase):
         self.assertFalse(forbidden["backend_invariants"]["all_passed"])
         self.assertFalse(invalid["backend_invariants"]["all_passed"])
         self.assertEqual(invalid["backend_invariants"]["forbidden_tool_patterns"][0]["error"], "invalid_regex")
+
+    def test_forbidden_inventory_includes_tool_without_description(self) -> None:
+        backend = InventoryBackend([{"name": "write_query", "inputSchema": {"type": "object"}}])
+        with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=backend):
+            result = _probe_target(self._target(["write"]), policy_path="policies/default.yaml")
+
+        pattern = result["backend_invariants"]["forbidden_tool_patterns"][0]
+        self.assertEqual(pattern["matches"], ["write_query"])
+        self.assertFalse(result["backend_invariants"]["all_passed"])
+
     @patch("traceguard.mcp_ecosystem.ProcessBackend")
     def test_stdio_target_passes_process_isolation_flags(self, backend) -> None:
         _backend_for_target(
