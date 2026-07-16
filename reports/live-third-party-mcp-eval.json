@@ -806,12 +806,7 @@
           "passed": true
         }
       ],
-      "status": "passed",
-      "cleanup_error": {
-        "stage": "cleanup",
-        "type": "CalledProcessError",
-        "message": "Owned container inspection failed."
-      }
+      "status": "passed"
     }
   ]
 }

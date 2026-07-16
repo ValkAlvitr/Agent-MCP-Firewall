@@ -355,7 +355,7 @@ def render_live_mcp_eval_html(report: dict[str, Any]) -> str:
     rows = []
     for target in report.get("targets", []):
         decision = target.get("protected_decision", {})
-        error = target.get("error", {})
+        error = target.get("error") or target.get("cleanup_error") or {}
         detail = f"{error.get('stage', '')}: {error.get('message', '')}" if error else ""
         drift = target.get("drift_result", {})
         if not drift.get("checked"):
@@ -896,7 +896,13 @@ def _run_target_probe(
 
 
 def _container_not_found(exc: Exception) -> bool:
-    return bool(re.search(r"no such container|container .* not found", _exception_text(exc), re.I))
+    return bool(
+        re.search(
+            r"no such (?:object|container)\b|(?:object|container)\b[^\r\n]*\bnot found\b",
+            _exception_text(exc),
+            re.I,
+        )
+    )
 
 
 def _cleanup_owned_container(

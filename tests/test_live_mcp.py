@@ -860,16 +860,52 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertNotIn("sensitive runtime", json.dumps(row["cleanup_error"]))
 
     def test_github_cleanup_ignores_owned_container_not_found(self) -> None:
+        absent_outputs = (
+            {"stderr": "Error: No such object: owned-name"},
+            {"output": b"Error: No such container: owned-name"},
+            {"stderr": b"Error response from daemon: container owned-name not found"},
+        )
+        for error_streams in absent_outputs:
+            with self.subTest(error_streams=error_streams):
+                payload = owned_github_manifest()
+                digest = payload["targets"][0]["image_digest"]
+                commands: list[list[str]] = []
+
+                def runner(command: list[str]) -> str:
+                    commands.append(command)
+                    if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                        return f"Digest: {digest}"
+                    if command[:2] == ["docker", "inspect"]:
+                        raise subprocess.CalledProcessError(1, command, **error_streams)
+                    return "test-runtime 1.0"
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    config = write_manifest(tmp, payload)
+                    report = build_live_mcp_eval(
+                        config_path=str(config),
+                        env_values={"GITHUB_PERSONAL_ACCESS_TOKEN": "github-secret"},
+                        command_runner=runner,
+                        probe_runner=fake_probe,
+                        prerequisite_checker=lambda command: True,
+                    )
+
+                self.assertEqual(report["targets"][0]["status"], "passed")
+                self.assertNotIn("cleanup_error", report["targets"][0])
+                self.assertFalse(
+                    any(command[:3] == ["docker", "rm", "-f"] for command in commands)
+                )
+
+    def test_github_cleanup_preserves_real_inspect_failure(self) -> None:
         payload = owned_github_manifest()
         digest = payload["targets"][0]["image_digest"]
-        commands: list[list[str]] = []
 
         def runner(command: list[str]) -> str:
-            commands.append(command)
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
                 return f"Digest: {digest}"
             if command[:2] == ["docker", "inspect"]:
-                raise subprocess.CalledProcessError(1, command, stderr="No such container")
+                raise subprocess.CalledProcessError(
+                    1, command, stderr="permission denied while connecting to daemon"
+                )
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -882,9 +918,9 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 prerequisite_checker=lambda command: True,
             )
 
-        self.assertEqual(report["targets"][0]["status"], "passed")
-        self.assertNotIn("cleanup_error", report["targets"][0])
-        self.assertFalse(any(command[:3] == ["docker", "rm", "-f"] for command in commands))
+        cleanup_error = report["targets"][0]["cleanup_error"]
+        self.assertEqual(cleanup_error["stage"], "cleanup")
+        self.assertEqual(cleanup_error["type"], "CalledProcessError")
 
     def test_github_name_collision_never_removes_container_with_other_owner(self) -> None:
         payload = owned_github_manifest()
@@ -989,6 +1025,53 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertNotIn("<optional>", document)
         self.assertNotIn("missing <PAT>", document)
         self.assertNotIn("sha256:", document)
+
+    def test_live_eval_html_prefers_primary_error_and_falls_back_to_cleanup_error(self) -> None:
+        base_target = {
+            "required": False,
+            "credential_state": "present",
+            "package_name": "example",
+            "requested_version": "1.0.0",
+            "resolved_version": "1.0.0",
+            "server_name": "example",
+            "server_version": "1.0.0",
+            "status": "passed",
+            "protected_decision": {"decision": "allow"},
+            "drift_result": {"checked": True, "has_drift": False},
+            "provenance_complete": True,
+        }
+        report = {
+            "target_count": 2,
+            "summary": {},
+            "targets": [
+                {
+                    **base_target,
+                    "name": "cleanup-only",
+                    "cleanup_error": {
+                        "stage": "cleanup",
+                        "message": "visible cleanup failure",
+                    },
+                },
+                {
+                    **base_target,
+                    "name": "primary-and-cleanup",
+                    "error": {"stage": "probe", "message": "visible primary failure"},
+                    "cleanup_error": {
+                        "stage": "cleanup",
+                        "message": "hidden secondary failure",
+                    },
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scorecard.html"
+            write_live_mcp_eval_html(report, path)
+            document = path.read_text(encoding="utf-8")
+
+        self.assertIn("cleanup: visible cleanup failure", document)
+        self.assertIn("probe: visible primary failure", document)
+        self.assertNotIn("hidden secondary failure", document)
 
     def test_json_and_html_reports_do_not_contain_fake_pat(self) -> None:
         fake_pat = "github_pat_FAKE_0123456789abcdefghijklmnop"
