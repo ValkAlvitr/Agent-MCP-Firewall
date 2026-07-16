@@ -12,14 +12,15 @@
     table { border-collapse: collapse; width: 100%; background: #fff; }
     th, td { border: 1px solid #d7dde5; padding: 8px; vertical-align: top; text-align: left; }
     th { background: #f1f5f9; }
+    .status-skipped { background: #fff7ed; color: #9a3412; font-weight: 700; }
   </style>
 </head>
 <body>
   <h1>TraceGuard Live Third-Party MCP Eval</h1>
-  <div class="cards"><div class='card'><strong>targets</strong><span>3</span></div><div class='card'><strong>passed</strong><span>3</span></div><div class='card'><strong>failed</strong><span>0</span></div><div class='card'><strong>categories</strong><span>3</span></div><div class='card'><strong>provenance</strong><span>3/3</span></div></div>
+  <div class="cards"><div class='card'><strong>targets</strong><span>6</span></div><div class='card'><strong>passed</strong><span>6</span></div><div class='card'><strong>failed</strong><span>0</span></div><div class='card'><strong>skipped</strong><span>0</span></div><div class='card'><strong>required failure</strong><span>0</span></div><div class='card'><strong>categories</strong><span>6</span></div><div class='card'><strong>provenance</strong><span>6/6</span></div></div>
   <table>
-    <thead><tr><th>Target</th><th>Package</th><th>Requested</th><th>Resolved</th><th>Server</th><th>Status</th><th>Decision</th><th>Provenance</th><th>Error</th></tr></thead>
-    <tbody><tr><td>official-filesystem</td><td>@modelcontextprotocol/server-filesystem</td><td>2026.7.10</td><td>2026.7.10</td><td>secure-filesystem-server 0.2.0</td><td>passed</td><td>block</td><td>True</td><td></td></tr><tr><td>official-memory</td><td>@modelcontextprotocol/server-memory</td><td>2026.7.4</td><td>2026.7.4</td><td>memory-server 0.6.3</td><td>passed</td><td>block</td><td>True</td><td></td></tr><tr><td>mcp-server-fetch</td><td>mcp-server-fetch</td><td>2026.7.10</td><td>2026.7.10</td><td>mcp-fetch 1.28.1</td><td>passed</td><td>allow</td><td>True</td><td></td></tr></tbody>
+    <thead><tr><th>Target</th><th>Required</th><th>Credential</th><th>Package</th><th>Requested</th><th>Resolved</th><th>Server</th><th>Status</th><th>Decision</th><th>Drift</th><th>Provenance</th><th>Error</th></tr></thead>
+    <tbody><tr><td>official-filesystem</td><td>yes</td><td>not_required</td><td>@modelcontextprotocol/server-filesystem</td><td>2026.7.10</td><td>2026.7.10</td><td>secure-filesystem-server 0.2.0</td><td>passed</td><td>block</td><td>clean</td><td>complete</td><td></td></tr><tr><td>official-memory</td><td>yes</td><td>not_required</td><td>@modelcontextprotocol/server-memory</td><td>2026.7.4</td><td>2026.7.4</td><td>memory-server 0.6.3</td><td>passed</td><td>block</td><td>clean</td><td>complete</td><td></td></tr><tr><td>mcp-server-fetch</td><td>yes</td><td>not_required</td><td>mcp-server-fetch</td><td>2026.7.10</td><td>2026.7.10</td><td>mcp-fetch 1.28.1</td><td>passed</td><td>allow</td><td>clean</td><td>complete</td><td></td></tr><tr><td>playwright-browser</td><td>yes</td><td>not_required</td><td>@playwright/mcp</td><td>0.0.78</td><td>0.0.78</td><td>Playwright 1.62.0-alpha-1783623505000</td><td>passed</td><td>block</td><td>clean</td><td>complete</td><td></td></tr><tr><td>sqlite-database</td><td>yes</td><td>not_required</td><td>mcp-server-sqlite</td><td>2025.4.25</td><td>2025.4.25</td><td>sqlite 0.1.0</td><td>passed</td><td>block</td><td>clean</td><td>complete</td><td></td></tr><tr><td>github-issues</td><td>no</td><td>present</td><td>ghcr.io/github/github-mcp-server</td><td>v1.6.0</td><td>v1.6.0</td><td>github-mcp-server v1.6.0</td><td>passed</td><td>allow</td><td>clean</td><td>complete</td><td></td></tr></tbody>
   </table>
 </body>
 </html>

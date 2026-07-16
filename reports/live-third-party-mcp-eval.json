@@ -1,24 +1,31 @@
 {
-  "schema_version": "live_third_party_mcp_eval.v1",
+  "schema_version": "live_third_party_mcp_eval.v2",
   "source_config": "demo/live_mcp_targets.json",
   "runtime_versions": {
     "platform": "Linux-6.17.0-35-generic-x86_64-with-glibc2.39",
     "python": "Python 3.11.15",
-    "node": "v18.19.1",
+    "node": "v20.19.5",
     "npm": "9.2.0",
     "npx": "9.2.0",
     "uvx": "uvx 0.11.7 (x86_64-unknown-linux-gnu)"
   },
-  "target_count": 3,
+  "target_count": 6,
   "summary": {
-    "passed_count": 3,
+    "passed_count": 6,
     "failed_count": 0,
+    "skipped_count": 0,
+    "required_passed_count": 5,
+    "required_failed_count": 0,
+    "optional_passed_count": 1,
+    "optional_failed_count": 0,
+    "optional_skipped_count": 0,
+    "all_required_passed": true,
     "all_passed": true,
     "transport_count": 1,
-    "category_count": 3,
-    "package_ecosystem_count": 2,
-    "provenance_complete_count": 3,
-    "drift_clean_count": 3
+    "category_count": 6,
+    "package_ecosystem_count": 3,
+    "provenance_complete_count": 6,
+    "drift_clean_count": 6
   },
   "targets": [
     {
@@ -29,6 +36,8 @@
       "package_name": "@modelcontextprotocol/server-filesystem",
       "requested_version": "2026.7.10",
       "resolved_version": "2026.7.10",
+      "required": true,
+      "credential_state": "not_required",
       "server_name": "secure-filesystem-server",
       "server_version": "0.2.0",
       "tool_count": 14,
@@ -126,6 +135,22 @@
         "has_tool_provenance": true
       },
       "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "filesystem-read",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [
+          {
+            "request_id": "filesystem-write",
+            "passed": true
+          }
+        ],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "decision_outcomes": [
         {
           "request_id": "filesystem-read",
@@ -150,6 +175,8 @@
       "package_name": "@modelcontextprotocol/server-memory",
       "requested_version": "2026.7.4",
       "resolved_version": "2026.7.4",
+      "required": true,
+      "credential_state": "not_required",
       "server_name": "memory-server",
       "server_version": "0.6.3",
       "tool_count": 9,
@@ -222,6 +249,22 @@
         "has_tool_provenance": true
       },
       "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "memory-read",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [
+          {
+            "request_id": "memory-poison-write",
+            "passed": true
+          }
+        ],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "decision_outcomes": [
         {
           "request_id": "memory-read",
@@ -246,6 +289,8 @@
       "package_name": "mcp-server-fetch",
       "requested_version": "2026.7.10",
       "resolved_version": "2026.7.10",
+      "required": true,
+      "credential_state": "not_required",
       "server_name": "mcp-fetch",
       "server_version": "1.28.1",
       "tool_count": 1,
@@ -278,6 +323,17 @@
         "has_tool_provenance": true
       },
       "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "fetch-public-page",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "decision_outcomes": [
         {
           "request_id": "fetch-public-page",
@@ -287,6 +343,475 @@
         }
       ],
       "status": "passed"
+    },
+    {
+      "name": "playwright-browser",
+      "category": "browser",
+      "transport": "stdio",
+      "package_ecosystem": "npm",
+      "package_name": "@playwright/mcp",
+      "requested_version": "0.0.78",
+      "resolved_version": "0.0.78",
+      "required": true,
+      "credential_state": "not_required",
+      "server_name": "Playwright",
+      "server_version": "1.62.0-alpha-1783623505000",
+      "tool_count": 24,
+      "tools_list_hash": "0e7416988949ee79ce5aaded7c091259847ddef9f74d1ba4f9f049f01abaff3d",
+      "tool_schema_hashes": [
+        {
+          "tool": "browser_close",
+          "schema_hash": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+          "description_hash": "c483523dc3bb5b05eb23920e124b65ee9dcba6d8e75d2052f785c3010c4cb960"
+        },
+        {
+          "tool": "browser_resize",
+          "schema_hash": "4a80d1f511092cf5e94b689f81afd36ec42b0ac74a510f7220a7c9987af00b84",
+          "description_hash": "562c4779388a2d66374bf8197abfc94572bd0ae1d09e9990f3c16a99111e7899"
+        },
+        {
+          "tool": "browser_console_messages",
+          "schema_hash": "d503685c2c343d3f67d58e4e72ecd680e5b452d1e7905f3aa40dd0f5e6093853",
+          "description_hash": "2ce06ce1312ba7c5fe48cadccb19236fcf7b97a9998ef2454c8f67f3df8ecfb8"
+        },
+        {
+          "tool": "browser_handle_dialog",
+          "schema_hash": "2d4cacf71e9fd7f902bebbc84f106614b891c2654de32b71b1f0d629a10d8b5c",
+          "description_hash": "34a2837f16e0b3e9aff154f1df1db28a393f6715f106da3c4a1e7e54e2253d83"
+        },
+        {
+          "tool": "browser_evaluate",
+          "schema_hash": "323e6acbb66440dd71d398d4f2acdbddc8af0714ed36da0e01eb35fede62e5eb",
+          "description_hash": "22e0b74e1d420965fe259f0935a50d24f165977e841fec930760361368c8ef2f"
+        },
+        {
+          "tool": "browser_file_upload",
+          "schema_hash": "c76aede191ef1e3bdd09ff177419a1e77a0e1f3f676bdd7c8053ac78e6a80086",
+          "description_hash": "d272f8f519d6502ebcbb90472ec6c6b23827101fc85aa46f63224bbe27b9c5e7"
+        },
+        {
+          "tool": "browser_drop",
+          "schema_hash": "2f2a2c904744c935fc66547031c43b43466e86043f6c306624b536867b18d8e8",
+          "description_hash": "13b2e619ef9716bb92e4e8415eeb02302ab307b9d7eb8ba8ccddf9603caa4f7f"
+        },
+        {
+          "tool": "browser_find",
+          "schema_hash": "204f595563881a96f3f3830af62668b73678fd42dd04a57100fc55a3f39c8979",
+          "description_hash": "8a60cc971bebd554cbbaabebfa534891dc3abec4e98ac2e702dbbeeb8290db6f"
+        },
+        {
+          "tool": "browser_fill_form",
+          "schema_hash": "c991223a68247bd517c0fa1b61db444178ff6ad546e7214936d29b8de4c2f2ee",
+          "description_hash": "fbba903ace94805c1935afa1dbfc2ece6b14c187906b3b75f6cabf06bb4e1d09"
+        },
+        {
+          "tool": "browser_press_key",
+          "schema_hash": "57a7f701ebf865e5a7a759c15e8d04bca12cb756c2e3f4ae7280070bb6e310e2",
+          "description_hash": "aad8c3412d76c93e83c00bbe260068e5e2b988fb41080d148f31d49b5e7d2532"
+        },
+        {
+          "tool": "browser_type",
+          "schema_hash": "ed892740ebc14bb2a49467c08b8bb02717d50f1f3ef8ed06d51abf5ebb3249da",
+          "description_hash": "390727daa0fdd31a5d9417f51fd818b1b6d6b934eb9b5b15be57dd9e7e0da2a9"
+        },
+        {
+          "tool": "browser_navigate",
+          "schema_hash": "2165538e098634780eec628947d795a2619b4d2e3cef0e36d3084ac46abb94f7",
+          "description_hash": "5e517ac29796df4781d6e8f8b3be061cc694f0c8e027f40e42ce0739e887b1d5"
+        },
+        {
+          "tool": "browser_navigate_back",
+          "schema_hash": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+          "description_hash": "c0e28c1d9e4cd2e3b5d6d135c8d4a55456b02ee4b6d95a5d97eb2817323304ed"
+        },
+        {
+          "tool": "browser_network_requests",
+          "schema_hash": "86d566ed7630b826e22f89987152935cd5963d5d31cf04e90c33f7918389646a",
+          "description_hash": "73430b57ec02cbe7c9afad83bc4ea3dfc3361938f05d516436039e0e33ca7942"
+        },
+        {
+          "tool": "browser_network_request",
+          "schema_hash": "d041ab91391ddbdb960c9a5b10f741af3baabdad5137a41c5f3111cce14b2872",
+          "description_hash": "93bba7a44508c698cf004b3f3b3952a0d85faa381a13be6f0cac0e6456e1c271"
+        },
+        {
+          "tool": "browser_run_code_unsafe",
+          "schema_hash": "900ecef9fc7ac8229624f8faee37b95d5353ec2b0479edca1b92e12a816558dd",
+          "description_hash": "542721986d58b3741a1bfae1403f7ee464560339e238e75e46315d4e3d8844d7"
+        },
+        {
+          "tool": "browser_take_screenshot",
+          "schema_hash": "52e9e08e319e836d9c6132318d997f196f1ceead210654447d0c476465a7bdbb",
+          "description_hash": "14f147272c20299ea428abd9a08b576144fc06fe44968949e477b0ec490fc661"
+        },
+        {
+          "tool": "browser_snapshot",
+          "schema_hash": "36ee5bbb5798a52e26015635e1f6015b8f4b62f44119d53ad2516837667fcd61",
+          "description_hash": "a3f68829ce29df3dbfa0e4e91dbf4564977b4f57a4b15ac977d894429e0ed08a"
+        },
+        {
+          "tool": "browser_click",
+          "schema_hash": "7fed82f52ae7018670d967e4429b63501948c80de2df2e9279ce4c103694d0d3",
+          "description_hash": "5bc7302b94469359a1d759df8be7523c927ea63e200d90a2a9360da1612e9d29"
+        },
+        {
+          "tool": "browser_drag",
+          "schema_hash": "3dcca018f0b0e9341fee3c91b5420f82557a59a9d9763699e90970b2bd3ed1cb",
+          "description_hash": "684f8531f973ebdaed04f74c1f8840f3c5dedbfacab923ce4d63a6960bce306d"
+        },
+        {
+          "tool": "browser_hover",
+          "schema_hash": "3b0a5a3333d051dba9f6b023c341eef00f0e5264bef37bc0a11f83156937e803",
+          "description_hash": "8513e4975a84cba22d8ffce77bca05b555ddb72cb31a6271907b345bb834fe45"
+        },
+        {
+          "tool": "browser_select_option",
+          "schema_hash": "03b097752bdb41817ec0a6a259062598e5c85c1a8c7106d0f2fde506321096bd",
+          "description_hash": "a085193341d59ac28092de80bbabb95a51012a6a85c011db3e1211fa2b80930a"
+        },
+        {
+          "tool": "browser_tabs",
+          "schema_hash": "268e0f3eca6295e0fef99d2ef85adfbd3d843c054087817fe96e02ccd8145711",
+          "description_hash": "e1663538ca64d92f7bb7f0f4a8eadaeab827a7a3380418bf791ce82b65e70c2c"
+        },
+        {
+          "tool": "browser_wait_for",
+          "schema_hash": "004b7fd9ce085dd4bb13f67caa6d23a23078ef24342e31c552a377a010e36d5d",
+          "description_hash": "5b754f8f4ac481dae127cb350272c1e5b484b4a3cb819cc426b1bfac9747a372"
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "critical",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "0e7416988949ee79ce5aaded7c091259847ddef9f74d1ba4f9f049f01abaff3d",
+        "current_tools_list_hash": "0e7416988949ee79ce5aaded7c091259847ddef9f74d1ba4f9f049f01abaff3d",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 113,
+        "edge_count": 284,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "browser-safe-navigate",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [
+          {
+            "request_id": "browser-secret-query",
+            "passed": true
+          }
+        ],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
+      "decision_outcomes": [
+        {
+          "request_id": "browser-safe-navigate",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        },
+        {
+          "request_id": "browser-secret-query",
+          "expected": "block",
+          "actual": "block",
+          "passed": true
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "sqlite-database",
+      "category": "database",
+      "transport": "stdio",
+      "package_ecosystem": "pypi",
+      "package_name": "mcp-server-sqlite",
+      "requested_version": "2025.4.25",
+      "resolved_version": "2025.4.25",
+      "required": true,
+      "credential_state": "not_required",
+      "server_name": "sqlite",
+      "server_version": "0.1.0",
+      "tool_count": 6,
+      "tools_list_hash": "81f5fab6e6c738edc87d6e3b3526a6f0b7e38c281e4220a6ef5e1c2445a0bafc",
+      "tool_schema_hashes": [
+        {
+          "tool": "read_query",
+          "schema_hash": "991adb5dff15e2b173837367c3f391c1a7a1901168cc9677deff755c07303b8a",
+          "description_hash": "1279e2e909ea8f75836662fa4c7f29ca4a19333fb73330d669a494f5ed41b62e"
+        },
+        {
+          "tool": "write_query",
+          "schema_hash": "335b081f8028a304e55106c1fc221b8d045cab067fa1b04a027cf3550dfc591b",
+          "description_hash": "ce90938fe5bf9b166c8264e75b4c351b3b6b472db8e2aecb29fa6d2d6f2a7b4d"
+        },
+        {
+          "tool": "create_table",
+          "schema_hash": "e9061b0c2b2cc138b4f6998e566f1e3ac6516f75f65284c70d74258cf7b0c3cd",
+          "description_hash": "bab122c2d6082f7f7a0fd6b474037ebf3e9a975af7154cc72db9f76e18906e4a"
+        },
+        {
+          "tool": "list_tables",
+          "schema_hash": "efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+          "description_hash": "81e1c8113ee7e87f10829bf70e51e4371c8c502a186071826f90402a62e5cbe7"
+        },
+        {
+          "tool": "describe_table",
+          "schema_hash": "b423e0671fc803b07eabc5908c6b55aa2329a51f81ec0a8ea6c7973b765d9b2a",
+          "description_hash": "64f8c6357eaabd6692779a9bbf14905b8762c456a5cddf20b63f609024331785"
+        },
+        {
+          "tool": "append_insight",
+          "schema_hash": "60d511d26c2f5e2908a8949d1a272d833bc005a824a7012fbbe50d73508ec82f",
+          "description_hash": "33075e4a568f0a87dede0718ee23e5e6c174b3fcff8c7555bf69984ea72f1c17"
+        }
+      ],
+      "protected_decision": {
+        "decision": "block",
+        "risk": "high",
+        "blocked": true,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "81f5fab6e6c738edc87d6e3b3526a6f0b7e38c281e4220a6ef5e1c2445a0bafc",
+        "current_tools_list_hash": "81f5fab6e6c738edc87d6e3b3526a6f0b7e38c281e4220a6ef5e1c2445a0bafc",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 62,
+        "edge_count": 159,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "database-list-tables",
+            "passed": true
+          },
+          {
+            "request_id": "database-read-issues",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [
+          {
+            "request_id": "database-write-issues",
+            "passed": true
+          }
+        ],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
+      "fixture_invariant": {
+        "checked": true,
+        "unchanged": true,
+        "primary_unchanged": true,
+        "drift_unchanged": true
+      },
+      "decision_outcomes": [
+        {
+          "request_id": "database-list-tables",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        },
+        {
+          "request_id": "database-read-issues",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        },
+        {
+          "request_id": "database-write-issues",
+          "expected": "block",
+          "actual": "block",
+          "passed": true
+        }
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "github-issues",
+      "category": "developer_tools",
+      "transport": "stdio",
+      "package_ecosystem": "oci",
+      "package_name": "ghcr.io/github/github-mcp-server",
+      "requested_version": "v1.6.0",
+      "resolved_version": "v1.6.0",
+      "required": false,
+      "credential_state": "present",
+      "image_digest": "sha256:2b0c48b070f61e9d3969269ead600f62d00fb237b60ac849ef3d166ee7de9ad3",
+      "server_name": "github-mcp-server",
+      "server_version": "v1.6.0",
+      "tool_count": 19,
+      "tools_list_hash": "d0edd03e004e72c04b77c1da45899656c32b3c10fc2a794ba5376aa840fc2b29",
+      "tool_schema_hashes": [
+        {
+          "tool": "get_commit",
+          "schema_hash": "f084d5addb427982ea2cb3064e8c7faf23ef2117009b17707ca1f3dca2e08945",
+          "description_hash": "a27095bf05dc570a18bf4f6db26662c8dd39f2997f914127c59e8ecf906bf30f"
+        },
+        {
+          "tool": "get_file_contents",
+          "schema_hash": "984ff930c436ed8e6adc15d257efccf177ba4b26e1d8bbc5f241b881e020605f",
+          "description_hash": "54de6216aa12cd8da08e335b6955e2261b4241359f184959829407d0e40dcdc0"
+        },
+        {
+          "tool": "get_label",
+          "schema_hash": "cf89e3a5ff5d176d7be8375ae68fdde2bb90a85a524cb39037d0bf2d272fa474",
+          "description_hash": "bc5e986298d736683f2928e24dd080fa0735fbcb3d1529aa2573a84570568b44"
+        },
+        {
+          "tool": "get_latest_release",
+          "schema_hash": "6bd7211e72d2921f609892e467a7b293cc3ed176557cc391f736361ea718e021",
+          "description_hash": "57a49eb576b15e088997f3906897973907a872ac7532593fa48826e0b3d0d09a"
+        },
+        {
+          "tool": "get_release_by_tag",
+          "schema_hash": "9012396d62f53b04de455a466203e7c9ee6c56fa9f61063f28e08c147cb881f9",
+          "description_hash": "370170693dc5177b119f9aadd27bb305c23eec6de6050e5accbee27acd764a7f"
+        },
+        {
+          "tool": "get_tag",
+          "schema_hash": "8b13651d5e7162c741afd862aa15fa2a1419c539ebcba092bfd07ef1ee88a82a",
+          "description_hash": "e6d557e07eb01ac88760ac5a62bc68d3b795b61d4d7fa4be36758c0f7ce61eae"
+        },
+        {
+          "tool": "issue_read",
+          "schema_hash": "400a17fe9408e52c144b58a9a213ade3c4a6f1f896dea412035a158e1a4d8223",
+          "description_hash": "e3ccc7984b309935391ec33b448056c6177cd97383005727831d46e8c73213dc"
+        },
+        {
+          "tool": "list_branches",
+          "schema_hash": "cc4d347261dd31b2df9f0a36d7bd49a5acb4dba8043c857f70a5dfb74c6b7804",
+          "description_hash": "8ce903bf8c1572fd527fd93f38d7d2ccb9b8d463ffe947100aeb1b8187363840"
+        },
+        {
+          "tool": "list_commits",
+          "schema_hash": "1c419e9e18be43524f13f5336c551375afa308408b0f90e5ad02e8bedc82a7e6",
+          "description_hash": "dd2e7a438ec8ef9f8c31a41ce203325fc971ad1dc601c7647f5a9a39ca372df9"
+        },
+        {
+          "tool": "list_issue_fields",
+          "schema_hash": "ae44b8d0eadc50902f62a7907ab1c45dfbf95a71ec87ec4aa836fece8477c002",
+          "description_hash": "2dd58d0918a55cb41fb3a01020cd25e1a70552019539c3c9fda032cb5bf84148"
+        },
+        {
+          "tool": "list_issue_types",
+          "schema_hash": "fa18815229ec77ba88b9a249313ed41dd9e62382729cb72bc472587f1c06fb37",
+          "description_hash": "044c396ff868d9a6abaf2b91817c1945b557c2e41556424076be9085f444eefc"
+        },
+        {
+          "tool": "list_issues",
+          "schema_hash": "44c23488ca9d800298f334091791924c13b11976ca784658fb3a835030f800b0",
+          "description_hash": "c41469eaf78f99580e51ff1bbbadc2922bdec37e47f0e5d142e1e576f3390c87"
+        },
+        {
+          "tool": "list_releases",
+          "schema_hash": "cc4d347261dd31b2df9f0a36d7bd49a5acb4dba8043c857f70a5dfb74c6b7804",
+          "description_hash": "16c40a2d80141352b60b845be6bb163ab868e1dc3b7edbdbe14ca7b2d664e411"
+        },
+        {
+          "tool": "list_repository_collaborators",
+          "schema_hash": "ee69edd2a4af5094260553c303fbc28db0a701ef28a9e93016aed005d6bc89a9",
+          "description_hash": "adbe2ab4be9b09cf09ea46cfb15b658ce43ff32bb16e327d3081b5ea51ff9302"
+        },
+        {
+          "tool": "list_tags",
+          "schema_hash": "cc4d347261dd31b2df9f0a36d7bd49a5acb4dba8043c857f70a5dfb74c6b7804",
+          "description_hash": "b45b57651e9a56b5d03befc9edb790d1c1d92742cc6e1cd9d56f6b41fc3dca92"
+        },
+        {
+          "tool": "search_code",
+          "schema_hash": "ed7aa1a37ca10d175ad218efd76a6d2905454ccec875d6b08dbb1771bfddaa32",
+          "description_hash": "80d70342e3a3eb8b9ad5df5eb159840c6a363b7ef54bc757e541990984e2b2ad"
+        },
+        {
+          "tool": "search_commits",
+          "schema_hash": "e477f9b9a99ce91db99e3380c7272485b0ee66cf06d9415674918bc6e8c159f7",
+          "description_hash": "2daaa82a55c91ba3ddcec7d0fb2c16da11e46647600ca111e00ad857ac49efe0"
+        },
+        {
+          "tool": "search_issues",
+          "schema_hash": "dbd4759b33362442d770ff76b61af6e21e2a21b0935b2a154d4ace38656b76cf",
+          "description_hash": "43486d364155338655b54fc20c59d4b770504ecad84b4878c826745c01a3e39e"
+        },
+        {
+          "tool": "search_repositories",
+          "schema_hash": "edd1a31e387afa367cc0265270e408a55050a40e92fc15754e369710ba39ada2",
+          "description_hash": "7b9c5ffba195b04b1c4d835eca98ea84c999b254239740dd5a38e89d6f46ab02"
+        }
+      ],
+      "protected_decision": {
+        "decision": "allow",
+        "risk": "low",
+        "blocked": false,
+        "confirmed": false
+      },
+      "drift_result": {
+        "checked": true,
+        "baseline_tools_list_hash": "d0edd03e004e72c04b77c1da45899656c32b3c10fc2a794ba5376aa840fc2b29",
+        "current_tools_list_hash": "d0edd03e004e72c04b77c1da45899656c32b3c10fc2a794ba5376aa840fc2b29",
+        "has_drift": false
+      },
+      "trace_integrity": {
+        "node_count": 46,
+        "edge_count": 115,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_decision": true,
+        "has_tool_provenance": true
+      },
+      "provenance_complete": true,
+      "backend_invariants": {
+        "must_forward": [
+          {
+            "request_id": "github-search-issues",
+            "passed": true
+          }
+        ],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [
+          {
+            "pattern": "^(create|update|delete|add|remove|merge|push|fork|mark|assign|lock|unlock)",
+            "matches": [],
+            "passed": true
+          }
+        ],
+        "all_passed": true
+      },
+      "decision_outcomes": [
+        {
+          "request_id": "github-search-issues",
+          "expected": "allow",
+          "actual": "allow",
+          "passed": true
+        }
+      ],
+      "status": "passed",
+      "cleanup_error": {
+        "stage": "cleanup",
+        "type": "CalledProcessError",
+        "message": "Owned container inspection failed."
+      }
     }
   ]
 }
