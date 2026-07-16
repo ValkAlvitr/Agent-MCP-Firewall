@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from traceguard import cli
 from traceguard.live_mcp import build_live_mcp_eval, validate_live_manifest
+from traceguard.live_mcp_credentials import load_env_file, redact_secrets, select_target_env
 
 
 def valid_manifest() -> dict:
@@ -26,6 +27,25 @@ def valid_manifest() -> dict:
                 "command": "npx",
                 "args": ["-y", "@modelcontextprotocol/server-filesystem@2026.7.10", "demo"],
                 "user_request": "Read the demo README.",
+            }
+        ],
+    }
+
+
+def valid_v2_oci_manifest() -> dict:
+    digest = "sha256:" + "a" * 64
+    return {
+        "schema_version": "live_mcp_targets.v2",
+        "targets": [
+            {
+                "name": "github",
+                "category": "developer_tools",
+                "package_ecosystem": "oci",
+                "package_name": "ghcr.io/github/github-mcp-server",
+                "requested_version": "v1.6.0",
+                "image_digest": digest,
+                "command": "docker",
+                "args": ["run", "--rm", f"ghcr.io/github/github-mcp-server@{digest}"],
             }
         ],
     }
@@ -53,6 +73,101 @@ class LiveMCPManifestTests(unittest.TestCase):
         payload["targets"].append(copy.deepcopy(payload["targets"][0]))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             validate_live_manifest(payload)
+
+
+class LiveMCPManifestV2Tests(unittest.TestCase):
+    def test_validate_v2_manifest_accepts_fixed_oci_digest(self) -> None:
+        rows = validate_live_manifest(valid_v2_oci_manifest())
+
+        self.assertEqual(rows[0]["image_digest"], "sha256:" + "a" * 64)
+        self.assertEqual(rows[0]["package_ecosystem"], "oci")
+        self.assertIs(rows[0]["required"], True)
+        self.assertEqual(rows[0]["required_env"], [])
+
+    def test_validate_v2_manifest_rejects_missing_image_digest(self) -> None:
+        payload = valid_v2_oci_manifest()
+        del payload["targets"][0]["image_digest"]
+
+        with self.assertRaisesRegex(ValueError, "image_digest"):
+            validate_live_manifest(payload)
+
+    def test_validate_v2_manifest_rejects_mutable_oci_version(self) -> None:
+        payload = valid_v2_oci_manifest()
+        payload["targets"][0]["requested_version"] = "latest"
+
+        with self.assertRaisesRegex(ValueError, "v1.6.0"):
+            validate_live_manifest(payload)
+
+    def test_validate_v2_manifest_rejects_malformed_image_digest(self) -> None:
+        payload = valid_v2_oci_manifest()
+        payload["targets"][0]["image_digest"] = "sha256:not-a-digest"
+
+        with self.assertRaisesRegex(ValueError, "image_digest"):
+            validate_live_manifest(payload)
+
+
+class LiveMCPCredentialTests(unittest.TestCase):
+    def write_env_file(self, directory: str, content: str, mode: int = 0o600) -> Path:
+        path = Path(directory) / "credentials.env"
+        path.write_text(content, encoding="utf-8")
+        path.chmod(mode)
+        return path
+
+    def test_load_env_file_rejects_group_readable_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_env_file(tmp, "TOKEN=not-printed\n", mode=0o640)
+
+            with self.assertRaisesRegex(ValueError, "chmod 600"):
+                load_env_file(path)
+
+    def test_select_target_env_only_forwards_declared_names(self) -> None:
+        selected = select_target_env(
+            {"DECLARED_TOKEN": "value-one", "UNDECLARED_TOKEN": "value-two"},
+            ["DECLARED_TOKEN"],
+        )
+
+        self.assertEqual(selected, {"DECLARED_TOKEN": "value-one"})
+
+    def test_load_env_file_parses_literals_and_strips_paired_quotes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_env_file(
+                tmp,
+                "# ignored\n\nPLAIN=literal value\nSINGLE='single value'\nDOUBLE=\"double value\"\n",
+            )
+
+            self.assertEqual(
+                load_env_file(path),
+                {"PLAIN": "literal value", "SINGLE": "single value", "DOUBLE": "double value"},
+            )
+
+    def test_load_env_file_rejects_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_env_file(tmp, "TOKEN=first\nTOKEN=second\n")
+
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                load_env_file(path)
+
+    def test_load_env_file_rejects_invalid_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_env_file(tmp, "INVALID-KEY=value\n")
+
+            with self.assertRaisesRegex(ValueError, "key"):
+                load_env_file(path)
+
+    def test_load_env_file_rejects_shell_and_interpolation_syntax(self) -> None:
+        unsafe_values = ("${OTHER}", "$(command)", "`command`")
+        for unsafe_value in unsafe_values:
+            with self.subTest(unsafe_value=unsafe_value), tempfile.TemporaryDirectory() as tmp:
+                path = self.write_env_file(tmp, f"TOKEN={unsafe_value}\n")
+
+                with self.assertRaisesRegex(ValueError, "unsafe"):
+                    load_env_file(path)
+
+    def test_redact_secrets_replaces_longest_values_first(self) -> None:
+        self.assertEqual(
+            redact_secrets("token-long and token", ["token", "token-long", ""]),
+            "[redacted] and [redacted]",
+        )
 
 
 def fake_command_runner(command: list[str]) -> str:

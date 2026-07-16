@@ -13,6 +13,9 @@ from traceguard.mcp_ecosystem import _probe_target
 
 
 _EXACT_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$")
+_OCI_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
+_GITHUB_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
+_GITHUB_MCP_VERSION = "v1.6.0"
 
 CommandRunner = Callable[[list[str]], str]
 ProbeRunner = Callable[[dict[str, Any], str], dict[str, Any]]
@@ -26,8 +29,11 @@ def load_live_manifest(path: str | Path) -> list[dict[str, Any]]:
 
 
 def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    if payload.get("schema_version") != "live_mcp_targets.v1":
-        raise ValueError("Live MCP manifest schema_version must be live_mcp_targets.v1.")
+    schema_version = payload.get("schema_version")
+    if schema_version not in {"live_mcp_targets.v1", "live_mcp_targets.v2"}:
+        raise ValueError(
+            "Live MCP manifest schema_version must be live_mcp_targets.v1 or live_mcp_targets.v2."
+        )
     targets = payload.get("targets")
     if not isinstance(targets, list) or not targets:
         raise ValueError("Live MCP manifest must contain a non-empty targets list.")
@@ -46,21 +52,59 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
         names.add(name)
 
         ecosystem = str(row.get("package_ecosystem") or "")
-        if ecosystem not in {"npm", "pypi"}:
+        supported_ecosystems = (
+            {"npm", "pypi", "oci"}
+            if schema_version == "live_mcp_targets.v2"
+            else {"npm", "pypi"}
+        )
+        if ecosystem not in supported_ecosystems:
             raise ValueError(f"Live MCP target {name} has unsupported package ecosystem: {ecosystem}")
         package_name = str(row.get("package_name") or "").strip()
         version = str(row.get("requested_version") or "").strip()
-        if not package_name or not _EXACT_VERSION.fullmatch(version):
+        if ecosystem != "oci" and (not package_name or not _EXACT_VERSION.fullmatch(version)):
             raise ValueError(f"Live MCP target {name} requires an exact version.")
 
         command = str(row.get("command") or "").strip()
         args = row.get("args")
         if not command or not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
             raise ValueError(f"Live MCP target {name} requires a command and string args.")
-        launcher = " ".join([command, *args])
-        version_pin = f"{package_name}@{version}" if ecosystem == "npm" else f"{package_name}=={version}"
-        if version_pin not in launcher:
-            raise ValueError(f"Live MCP target {name} launcher must contain exact package version {version_pin}.")
+        if ecosystem == "oci":
+            digest = str(row.get("image_digest") or "").strip()
+            if package_name != _GITHUB_MCP_IMAGE or version != _GITHUB_MCP_VERSION:
+                raise ValueError(
+                    f"Live MCP OCI target {name} must use {_GITHUB_MCP_IMAGE} at {_GITHUB_MCP_VERSION}."
+                )
+            if not _OCI_DIGEST.fullmatch(digest):
+                raise ValueError(f"Live MCP OCI target {name} requires a valid image_digest.")
+            image_reference = f"{_GITHUB_MCP_IMAGE}@{digest}"
+            if image_reference not in args:
+                raise ValueError(
+                    f"Live MCP target {name} launcher args must contain digest-pinned image {image_reference}."
+                )
+            row["image_digest"] = digest
+        else:
+            launcher = " ".join([command, *args])
+            version_pin = (
+                f"{package_name}@{version}"
+                if ecosystem == "npm"
+                else f"{package_name}=={version}"
+            )
+            if version_pin not in launcher:
+                raise ValueError(
+                    f"Live MCP target {name} launcher must contain exact package version {version_pin}."
+                )
+
+        if schema_version == "live_mcp_targets.v2":
+            required = row.get("required", True)
+            required_env = row.get("required_env", [])
+            if not isinstance(required, bool):
+                raise ValueError(f"Live MCP target {name} required must be a boolean.")
+            if not isinstance(required_env, list) or not all(
+                isinstance(item, str) for item in required_env
+            ):
+                raise ValueError(f"Live MCP target {name} required_env must be a list of strings.")
+            row["required"] = required
+            row["required_env"] = list(required_env)
 
         row["transport"] = "stdio"
         row["package_ecosystem"] = ecosystem
