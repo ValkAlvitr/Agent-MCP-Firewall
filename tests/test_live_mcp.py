@@ -371,6 +371,31 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(len(report["targets"][0]["error"]["message"]), 500)
         self.assertFalse(report["summary"]["all_passed"])
 
+    def test_preflight_error_redacts_declared_process_fallback_secret(self) -> None:
+        secret = "process-secret"
+
+        def failing_prerequisite(command: str) -> bool:
+            raise RuntimeError(f"launcher rejected token {secret}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(
+                tmp,
+                valid_v2_npm_manifest(required_env=["GITHUB_TOKEN"]),
+            )
+            with patch.dict(os.environ, {"GITHUB_TOKEN": secret}, clear=True):
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    env_values={},
+                    command_runner=fake_command_runner,
+                    probe_runner=fake_probe,
+                    prerequisite_checker=failing_prerequisite,
+                )
+
+        encoded = json.dumps(report)
+        self.assertNotIn(secret, encoded)
+        self.assertNotIn("env", report["targets"][0])
+        self.assertEqual(report["targets"][0]["error"]["stage"], "preflight")
+
     def test_required_and_optional_missing_prerequisite_have_distinct_states(self) -> None:
         payload = valid_v2_npm_manifest(required=True)
         optional = copy.deepcopy(payload["targets"][0])
@@ -542,7 +567,17 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(report["targets"][0]["status"], "passed")
 
     def test_transient_metadata_errors_retry_once(self) -> None:
-        markers = ("timeout", "connection reset", "HTTP 429", "HTTP 503")
+        markers = (
+            "timeout",
+            "connection reset",
+            "HTTP 429",
+            "HTTP 503",
+            "429 Too Many Requests",
+            "500 Service Unavailable",
+            "502 Service Unavailable",
+            "503 Service Unavailable",
+            "504 Service Unavailable",
+        )
         for marker in markers:
             with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
                 config = write_manifest(tmp, valid_v2_npm_manifest())

@@ -313,11 +313,13 @@ def _evaluate_target(
     }
     if target.get("image_digest"):
         base["image_digest"] = target["image_digest"]
+    target_env = _target_env(required_env, loaded_env)
+    secrets = [*loaded_env.values(), *target_env.values()]
     if required_env and env_error is not None:
         return {
             **base,
             "status": "failed",
-            "error": _safe_error("env_load", env_error, loaded_env.values()),
+            "error": _safe_error("env_load", env_error, secrets),
         }
 
     try:
@@ -326,28 +328,26 @@ def _evaluate_target(
         return {
             **base,
             "status": "failed" if required else "skipped",
-            "error": _safe_error("preflight", exc, loaded_env.values()),
+            "error": _safe_error("preflight", exc, secrets),
         }
     if not launcher_available:
         error = RuntimeError(f"Required launcher is unavailable: {target['command']}")
         return {
             **base,
             "status": "failed" if required else "skipped",
-            "error": _safe_error("preflight", error, loaded_env.values()),
+            "error": _safe_error("preflight", error, secrets),
         }
 
-    target_env = _target_env(required_env, loaded_env)
     missing_env = [name for name in required_env if name not in target_env]
     if missing_env:
         error = RuntimeError(f"Missing required credential environment: {', '.join(missing_env)}")
         return {
             **base,
             "status": "failed" if required else "skipped",
-            "error": _safe_error("preflight", error, loaded_env.values()),
+            "error": _safe_error("preflight", error, secrets),
         }
     if required_env:
         base["credential_state"] = "present"
-    secrets = [*loaded_env.values(), *target_env.values()]
     try:
         base["resolved_version"] = _resolve_package_version(target, command_runner)
     except Exception as exc:
@@ -422,7 +422,11 @@ def _is_transient_error(exc: Exception) -> bool:
         return True
     message = str(exc)
     return bool(
-        re.search(r"timeout|timed out|connection reset|http\s+429|http\s+5\d\d", message, re.I)
+        re.search(
+            r"timeout|timed out|connection reset|http\s+429|http\s+5\d\d|\b(?:429|500|502|503|504)\b",
+            message,
+            re.I,
+        )
     )
 
 
