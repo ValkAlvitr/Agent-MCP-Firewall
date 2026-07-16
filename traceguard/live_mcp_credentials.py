@@ -9,6 +9,10 @@ _ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _UNSAFE_VALUE = re.compile(r"\$\{|\$\(|`")
 
 
+def is_valid_env_name(value: str) -> bool:
+    return bool(_ENV_KEY.fullmatch(value))
+
+
 def load_env_file(path: str | Path) -> dict[str, str]:
     env_path = Path(path)
     if env_path.stat().st_mode & 0o077:
@@ -22,7 +26,7 @@ def load_env_file(path: str | Path) -> dict[str, str]:
 
         key, separator, raw_value = line.partition("=")
         key = key.strip()
-        if not separator or not _ENV_KEY.fullmatch(key):
+        if not separator or not is_valid_env_name(key):
             raise ValueError(f"Credential file has an invalid key on line {line_number}.")
         if key in values:
             raise ValueError(f"Credential file has a duplicate key on line {line_number}: {key}")
@@ -37,10 +41,7 @@ def load_env_file(path: str | Path) -> dict[str, str]:
 
 
 def select_target_env(values: Mapping[str, str], required_names: Sequence[str]) -> dict[str, str]:
-    missing = [name for name in required_names if name not in values]
-    if missing:
-        raise ValueError(f"Credential file is missing required environment variables: {', '.join(missing)}")
-    return {name: values[name] for name in required_names}
+    return {name: values[name] for name in required_names if values.get(name)}
 
 
 def redact_secrets(value: str, secrets: Iterable[str]) -> str:

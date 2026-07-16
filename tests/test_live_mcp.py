@@ -105,6 +105,36 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image_digest"):
             validate_live_manifest(payload)
 
+    def test_validate_v2_manifest_rejects_non_docker_oci_launcher(self) -> None:
+        payload = valid_v2_oci_manifest()
+        payload["targets"][0]["command"] = "echo"
+
+        with self.assertRaisesRegex(ValueError, "docker run"):
+            validate_live_manifest(payload)
+
+    def test_validate_v2_manifest_rejects_pinned_ref_used_as_option_value(self) -> None:
+        payload = valid_v2_oci_manifest()
+        pinned_ref = payload["targets"][0]["args"][-1]
+        payload["targets"][0]["args"] = [
+            "run",
+            "--label",
+            pinned_ref,
+            "alpine:latest",
+        ]
+
+        with self.assertRaisesRegex(ValueError, "image"):
+            validate_live_manifest(payload)
+
+    def test_validate_v2_manifest_rejects_invalid_or_duplicate_required_env(self) -> None:
+        invalid_lists = [["BAD-NAME"], [""], ["TOKEN", "TOKEN"]]
+        for required_env in invalid_lists:
+            with self.subTest(required_env=required_env):
+                payload = valid_v2_oci_manifest()
+                payload["targets"][0]["required_env"] = required_env
+
+                with self.assertRaisesRegex(ValueError, "required_env"):
+                    validate_live_manifest(payload)
+
 
 class LiveMCPCredentialTests(unittest.TestCase):
     def write_env_file(self, directory: str, content: str, mode: int = 0o600) -> Path:
@@ -127,6 +157,17 @@ class LiveMCPCredentialTests(unittest.TestCase):
         )
 
         self.assertEqual(selected, {"DECLARED_TOKEN": "value-one"})
+
+    def test_select_target_env_ignores_missing_names(self) -> None:
+        self.assertEqual(select_target_env({}, ["MISSING_TOKEN"]), {})
+
+    def test_select_target_env_ignores_empty_values(self) -> None:
+        selected = select_target_env(
+            {"EMPTY_TOKEN": "", "PRESENT_TOKEN": "value"},
+            ["EMPTY_TOKEN", "PRESENT_TOKEN"],
+        )
+
+        self.assertEqual(selected, {"PRESENT_TOKEN": "value"})
 
     def test_load_env_file_parses_literals_and_strips_paired_quotes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

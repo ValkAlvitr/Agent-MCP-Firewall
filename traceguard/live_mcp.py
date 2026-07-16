@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+from traceguard.live_mcp_credentials import is_valid_env_name
 from traceguard.mcp_ecosystem import _probe_target
 
 
@@ -16,6 +17,20 @@ _EXACT_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$")
 _OCI_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 _GITHUB_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
 _GITHUB_MCP_VERSION = "v1.6.0"
+_DOCKER_RUN_FLAGS = {
+    "--detach",
+    "--init",
+    "--interactive",
+    "--privileged",
+    "--read-only",
+    "--rm",
+    "--tty",
+    "-d",
+    "-i",
+    "-it",
+    "-t",
+    "-ti",
+}
 
 CommandRunner = Callable[[list[str]], str]
 ProbeRunner = Callable[[dict[str, Any], str], dict[str, Any]]
@@ -77,9 +92,13 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
             if not _OCI_DIGEST.fullmatch(digest):
                 raise ValueError(f"Live MCP OCI target {name} requires a valid image_digest.")
             image_reference = f"{_GITHUB_MCP_IMAGE}@{digest}"
-            if image_reference not in args:
+            if (
+                command != "docker"
+                or args.count(image_reference) != 1
+                or _docker_run_image(args) != image_reference
+            ):
                 raise ValueError(
-                    f"Live MCP target {name} launcher args must contain digest-pinned image {image_reference}."
+                    f"Live MCP target {name} must use docker run with digest-pinned image {image_reference}."
                 )
             row["image_digest"] = digest
         else:
@@ -103,6 +122,12 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 isinstance(item, str) for item in required_env
             ):
                 raise ValueError(f"Live MCP target {name} required_env must be a list of strings.")
+            if len(required_env) != len(set(required_env)) or not all(
+                is_valid_env_name(item) for item in required_env
+            ):
+                raise ValueError(
+                    f"Live MCP target {name} required_env must contain unique valid environment names."
+                )
             row["required"] = required
             row["required_env"] = list(required_env)
 
@@ -112,6 +137,23 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
         row["requested_version"] = version
         rows.append(row)
     return rows
+
+
+def _docker_run_image(args: list[str]) -> str | None:
+    if not args or args[0] != "run":
+        return None
+    index = 1
+    while index < len(args):
+        argument = args[index]
+        if argument == "--":
+            return args[index + 1] if index + 1 < len(args) else None
+        if not argument.startswith("-"):
+            return argument
+        if argument in _DOCKER_RUN_FLAGS or "=" in argument:
+            index += 1
+        else:
+            index += 2
+    return None
 
 
 def build_live_mcp_eval(
