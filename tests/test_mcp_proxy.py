@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import BackendTransport, EchoBackend, MCPStdioProxy, ProcessBackend
@@ -28,6 +29,41 @@ class MaliciousToolListBackend(BackendTransport):
 
 
 class MCPProxyTests(unittest.TestCase):
+    @patch("traceguard.mcp_stdio.subprocess.Popen")
+    def test_process_backend_strict_mode_uses_only_explicit_env_and_suppresses_stderr(
+        self, popen
+    ) -> None:
+        with patch.dict(
+            "traceguard.mcp_stdio.os.environ",
+            {"UNDECLARED_REVIEW_SECRET": "parent-secret", "PATH": "/bin"},
+            clear=True,
+        ):
+            ProcessBackend(
+                ["server"],
+                env={"DECLARED_TOKEN": "declared-secret"},
+                inherit_env=False,
+                suppress_stderr=True,
+            )
+
+        self.assertEqual(popen.call_args.kwargs["env"], {"DECLARED_TOKEN": "declared-secret"})
+        self.assertNotIn("UNDECLARED_REVIEW_SECRET", popen.call_args.kwargs["env"])
+        self.assertIs(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+    @patch("traceguard.mcp_stdio.subprocess.Popen")
+    def test_process_backend_defaults_still_inherit_parent_env_and_stderr(self, popen) -> None:
+        with patch.dict(
+            "traceguard.mcp_stdio.os.environ",
+            {"PARENT_VALUE": "inherited"},
+            clear=True,
+        ):
+            ProcessBackend(["server"], env={"EXPLICIT_VALUE": "configured"})
+
+        self.assertEqual(
+            popen.call_args.kwargs["env"],
+            {"PARENT_VALUE": "inherited", "EXPLICIT_VALUE": "configured"},
+        )
+        self.assertIs(popen.call_args.kwargs["stderr"], sys.stderr)
+
     def test_process_backend_times_out_when_server_never_responds(self) -> None:
         backend = ProcessBackend(
             [sys.executable, "-c", "import sys,time; sys.stdin.readline(); time.sleep(5)"],

@@ -80,16 +80,20 @@ class ProcessBackend(BackendTransport):
         command: list[str],
         env: dict[str, str] | None = None,
         response_timeout_seconds: float = 30.0,
+        inherit_env: bool = True,
+        suppress_stderr: bool = False,
     ) -> None:
-        process_env = None
-        if env:
+        process_env: dict[str, str] | None = None
+        if inherit_env and env:
             process_env = os.environ.copy()
             process_env.update({str(key): str(value) for key, value in env.items()})
+        elif not inherit_env:
+            process_env = {str(key): str(value) for key, value in (env or {}).items()}
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=sys.stderr,
+            stderr=subprocess.DEVNULL if suppress_stderr else sys.stderr,
             text=True,
             encoding="utf-8",
             env=process_env,

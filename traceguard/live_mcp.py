@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -24,6 +25,7 @@ _EXACT_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$")
 _OCI_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 _GITHUB_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
 _GITHUB_MCP_VERSION = "v1.6.0"
+_LIVE_PROCESS_ENV_ALLOWLIST = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME")
 _DOCKER_RUN_FLAGS = {
     "--detach",
     "--init",
@@ -42,6 +44,9 @@ _DOCKER_RUN_FLAGS = {
 CommandRunner = Callable[[list[str]], str]
 ProbeRunner = Callable[[dict[str, Any], str], dict[str, Any]]
 PrerequisiteChecker = Callable[[str], bool]
+SleepRunner = Callable[[float], None]
+
+_TRANSIENT_RETRY_DELAY_SECONDS = 0.25
 
 
 def load_live_manifest(path: str | Path) -> list[dict[str, Any]]:
@@ -173,6 +178,7 @@ def build_live_mcp_eval(
     env_file: str | None = None,
     env_values: Mapping[str, str] | None = None,
     prerequisite_checker: PrerequisiteChecker | None = None,
+    sleep_runner: SleepRunner | None = None,
     command_runner: CommandRunner | None = None,
     probe_runner: ProbeRunner | None = None,
 ) -> dict[str, Any]:
@@ -180,6 +186,7 @@ def build_live_mcp_eval(
     run_command = command_runner or _run_command
     run_probe = probe_runner or _default_probe
     check_prerequisite = prerequisite_checker or _default_prerequisite_checker
+    sleep_for_retry = sleep_runner or time.sleep
     loaded_env = dict(env_values or {})
     env_error: Exception | None = None
     if env_file:
@@ -196,6 +203,7 @@ def build_live_mcp_eval(
             check_prerequisite,
             loaded_env,
             env_error,
+            sleep_for_retry,
         )
         for target in targets
     ]
@@ -297,6 +305,7 @@ def _evaluate_target(
     prerequisite_checker: PrerequisiteChecker,
     loaded_env: Mapping[str, str],
     env_error: Exception | None,
+    sleep_runner: SleepRunner,
 ) -> dict[str, Any]:
     required = bool(target.get("required", True))
     required_env = list(target.get("required_env", []))
@@ -349,13 +358,15 @@ def _evaluate_target(
     if required_env:
         base["credential_state"] = "present"
     try:
-        base["resolved_version"] = _resolve_package_version(target, command_runner)
+        base["resolved_version"] = _resolve_package_version(target, command_runner, sleep_runner)
     except Exception as exc:
         stage = "image_resolution" if target["package_ecosystem"] == "oci" else "version_resolution"
         return {**base, "status": "failed", "error": _safe_error(stage, exc, secrets)}
     try:
         probe_target = _expand_repo_root(target)
-        probe_target["env"] = target_env
+        probe_target["env"] = _live_process_env(probe_target, target_env)
+        probe_target["inherit_env"] = False
+        probe_target["suppress_stderr"] = True
         result = probe_runner(probe_target, policy_path)
         outcomes = _decision_outcomes(target.get("expected_decisions", {}), result.get("decisions", []))
         evidence = _safe_probe_evidence(result)
@@ -373,12 +384,15 @@ def _evaluate_target(
         return {**base, "status": "failed", "error": _safe_error("probe", exc, secrets)}
 
 
-def _resolve_package_version(target: dict[str, Any], command_runner: CommandRunner) -> str:
+def _resolve_package_version(
+    target: dict[str, Any], command_runner: CommandRunner, sleep_runner: SleepRunner
+) -> str:
     requested = target["requested_version"]
     if target["package_ecosystem"] == "npm":
         output = _run_with_transient_retry(
             command_runner,
             ["npm", "view", f"{target['package_name']}@{requested}", "version", "--json"],
+            sleep_runner,
         )
         try:
             resolved = str(json.loads(output))
@@ -388,6 +402,7 @@ def _resolve_package_version(target: dict[str, Any], command_runner: CommandRunn
         output = _run_with_transient_retry(
             command_runner,
             [sys.executable, "-m", "pip", "index", "versions", target["package_name"]],
+            sleep_runner,
         )
         match = re.search(r"\(([^)]+)\)", output)
         resolved = match.group(1) if match else ""
@@ -395,32 +410,43 @@ def _resolve_package_version(target: dict[str, Any], command_runner: CommandRunn
         output = _run_with_transient_retry(
             command_runner,
             ["docker", "buildx", "imagetools", "inspect", f"{target['package_name']}:{requested}"],
+            sleep_runner,
         )
         match = re.search(r"^Digest:\s*(sha256:[0-9a-fA-F]{64})\s*$", output, re.MULTILINE)
         resolved_digest = match.group(1) if match else ""
-        if resolved_digest != target["image_digest"]:
+        if resolved_digest.lower() != target["image_digest"].lower():
             raise ValueError(
                 f"Resolved image digest {resolved_digest or 'unknown'} does not match manifest image_digest."
             )
+        _run_with_transient_retry(
+            command_runner,
+            ["docker", "pull", f"{target['package_name']}@{target['image_digest']}"],
+            sleep_runner,
+        )
         resolved = requested
     if resolved != requested:
         raise ValueError(f"Resolved version {resolved or 'unknown'} does not match requested version {requested}.")
     return resolved
 
 
-def _run_with_transient_retry(command_runner: CommandRunner, command: list[str]) -> str:
+def _run_with_transient_retry(
+    command_runner: CommandRunner,
+    command: list[str],
+    sleep_runner: SleepRunner,
+) -> str:
     try:
         return command_runner(command)
     except Exception as exc:
         if not _is_transient_error(exc):
             raise
+    sleep_runner(_TRANSIENT_RETRY_DELAY_SECONDS)
     return command_runner(command)
 
 
 def _is_transient_error(exc: Exception) -> bool:
     if isinstance(exc, (TimeoutError, ConnectionResetError)):
         return True
-    message = str(exc)
+    message = _exception_text(exc)
     return bool(
         re.search(
             r"timeout|timed out|connection reset|(?<!\d)429(?!\d)|(?<!\d)5\d\d(?!\d)",
@@ -430,12 +456,40 @@ def _is_transient_error(exc: Exception) -> bool:
     )
 
 
+def _exception_text(exc: Exception) -> str:
+    values: list[Any] = [exc]
+    if isinstance(exc, subprocess.CalledProcessError):
+        values.extend((exc.stdout, exc.stderr))
+    return "\n".join(_decode_error_value(value) for value in values if value is not None)
+
+
+def _decode_error_value(value: Any) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
 def _target_env(required_env: list[str], loaded_env: Mapping[str, str]) -> dict[str, str]:
     values = {
         name: loaded_env[name] if name in loaded_env else os.environ.get(name, "")
         for name in required_env
     }
     return select_target_env(values, required_env)
+
+
+def _live_process_env(
+    target: Mapping[str, Any], target_env: Mapping[str, str]
+) -> dict[str, str]:
+    process_env = {
+        name: os.environ[name]
+        for name in _LIVE_PROCESS_ENV_ALLOWLIST
+        if os.environ.get(name)
+    }
+    configured_env = target.get("env", {})
+    if isinstance(configured_env, Mapping):
+        process_env.update({str(key): str(value) for key, value in configured_env.items()})
+    process_env.update(target_env)
+    return process_env
 
 
 def _default_prerequisite_checker(command: str) -> bool:

@@ -242,6 +242,8 @@ def _backend_for_target(target: dict[str, Any]):
                 [str(command), *args],
                 env=dict(target.get("env", {})),
                 response_timeout_seconds=float(target.get("timeout", 30.0)),
+                inherit_env=bool(target.get("inherit_env", True)),
+                suppress_stderr=bool(target.get("suppress_stderr", False)),
             )
         command_line = target.get("command_line")
         if command_line:
@@ -249,6 +251,8 @@ def _backend_for_target(target: dict[str, Any]):
                 shlex.split(str(command_line)),
                 env=dict(target.get("env", {})),
                 response_timeout_seconds=float(target.get("timeout", 30.0)),
+                inherit_env=bool(target.get("inherit_env", True)),
+                suppress_stderr=bool(target.get("suppress_stderr", False)),
             )
         return EchoBackend()
     raise ValueError(f"Unsupported MCP ecosystem transport: {transport}")

@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from argparse import Namespace
@@ -474,9 +475,57 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     prerequisite_checker=lambda command: True,
                 )
 
-        self.assertEqual(captured[0]["env"], {"TOKEN": "file-value", "FALLBACK": "fallback-value"})
+        process_env = captured[0]["env"]
+        self.assertEqual(
+            {name: process_env[name] for name in ("TOKEN", "FALLBACK")},
+            {"TOKEN": "file-value", "FALLBACK": "fallback-value"},
+        )
+        self.assertLessEqual(
+            set(process_env),
+            {"TOKEN", "FALLBACK", "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME"},
+        )
         self.assertNotIn("env", report["targets"][0])
         self.assertNotIn("file-value", json.dumps(report))
+
+    def test_live_probe_uses_strict_allowlisted_process_environment(self) -> None:
+        captured: list[dict] = []
+        payload = valid_v2_npm_manifest(required_env=["TOKEN"])
+        payload["targets"][0]["env"] = {"TARGET_RUNTIME": "enabled"}
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            with patch.dict(
+                os.environ,
+                {
+                    "TOKEN": "declared-secret",
+                    "PATH": "/runtime/bin",
+                    "HOME": "/runtime/home",
+                    "UNDECLARED_REVIEW_SECRET": "parent-secret",
+                    "AWS_SECRET_ACCESS_KEY": "aws-secret",
+                },
+                clear=True,
+            ):
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    command_runner=fake_command_runner,
+                    probe_runner=lambda target, policy: captured.append(target) or fake_probe(target, policy),
+                    prerequisite_checker=lambda command: True,
+                )
+
+        probe_target = captured[0]
+        self.assertFalse(probe_target["inherit_env"])
+        self.assertTrue(probe_target["suppress_stderr"])
+        self.assertEqual(
+            probe_target["env"],
+            {
+                "PATH": "/runtime/bin",
+                "HOME": "/runtime/home",
+                "TARGET_RUNTIME": "enabled",
+                "TOKEN": "declared-secret",
+            },
+        )
+        self.assertNotIn("UNDECLARED_REVIEW_SECRET", probe_target["env"])
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", probe_target["env"])
+        self.assertNotIn("env", report["targets"][0])
 
     def test_env_file_error_only_fails_targets_that_need_credentials(self) -> None:
         payload = valid_v2_npm_manifest(required=True, required_env=["TOKEN"])
@@ -509,7 +558,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
         def runner(command: list[str]) -> str:
             commands.append(command)
             if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
-                return f"Name: image\nDigest: {digest}\n"
+                return f"Name: image\nDigest: sha256:{digest.removeprefix('sha256:').upper()}\n"
             return "test-runtime 1.0"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -525,6 +574,45 @@ class LiveMCPBuilderTests(unittest.TestCase):
         self.assertEqual(report["targets"][0]["resolved_version"], "v1.6.0")
         self.assertEqual(report["targets"][0]["image_digest"], digest)
         self.assertIn(["docker", "buildx", "imagetools", "inspect", "ghcr.io/github/github-mcp-server:v1.6.0"], commands)
+        self.assertIn(
+            ["docker", "pull", f"ghcr.io/github/github-mcp-server@{digest}"],
+            commands,
+        )
+
+    def test_oci_pull_auth_failure_is_not_retried(self) -> None:
+        payload = valid_v2_oci_manifest()
+        digest = payload["targets"][0]["image_digest"]
+        pull_calls = 0
+        sleeps: list[float] = []
+
+        def runner(command: list[str]) -> str:
+            nonlocal pull_calls
+            if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                return f"Digest: {digest}"
+            if command[:2] == ["docker", "pull"]:
+                pull_calls += 1
+                raise subprocess.CalledProcessError(
+                    1,
+                    command,
+                    stderr="HTTP 401 unauthorized",
+                )
+            return "test-runtime 1.0"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = write_manifest(tmp, payload)
+            report = build_live_mcp_eval(
+                config_path=str(config),
+                command_runner=runner,
+                probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
+                sleep_runner=sleeps.append,
+            )
+
+        self.assertEqual(pull_calls, 1)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(report["targets"][0]["status"], "failed")
+        self.assertEqual(report["targets"][0]["error"]["stage"], "image_resolution")
+        self.assertNotIn("HTTP 401", json.dumps(report))
 
     def test_oci_digest_mismatch_is_image_resolution_failure(self) -> None:
         payload = valid_v2_oci_manifest()
@@ -544,6 +632,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
         payload = valid_v2_oci_manifest()
         digest = payload["targets"][0]["image_digest"]
         inspect_calls = 0
+        sleeps: list[float] = []
 
         def runner(command: list[str]) -> str:
             nonlocal inspect_calls
@@ -561,9 +650,11 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 command_runner=runner,
                 probe_runner=fake_probe,
                 prerequisite_checker=lambda command: True,
+                sleep_runner=sleeps.append,
             )
 
         self.assertEqual(inspect_calls, 2)
+        self.assertEqual(sleeps, [0.25])
         self.assertEqual(report["targets"][0]["status"], "passed")
 
     def test_transient_metadata_errors_retry_once(self) -> None:
@@ -584,6 +675,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
             with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
                 config = write_manifest(tmp, valid_v2_npm_manifest())
                 calls = 0
+                sleeps: list[float] = []
 
                 def runner(command: list[str]) -> str:
                     nonlocal calls
@@ -599,15 +691,57 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     command_runner=runner,
                     probe_runner=fake_probe,
                     prerequisite_checker=lambda command: True,
+                    sleep_runner=sleeps.append,
                 )
                 self.assertEqual(calls, 2)
+                self.assertEqual(sleeps, [0.25])
                 self.assertEqual(report["targets"][0]["status"], "passed")
+
+    def test_called_process_error_stream_markers_are_retried_without_reporting_streams(self) -> None:
+        cases = (
+            (b"HTTP 503 registry unavailable", b""),
+            (b"", "429 Too Many Requests"),
+        )
+        for stdout, stderr in cases:
+            with self.subTest(stdout=stdout, stderr=stderr), tempfile.TemporaryDirectory() as tmp:
+                config = write_manifest(tmp, valid_v2_npm_manifest())
+                calls = 0
+                sleeps: list[float] = []
+
+                def runner(command: list[str]) -> str:
+                    nonlocal calls
+                    if command[:2] == ["npm", "view"]:
+                        calls += 1
+                        if calls == 1:
+                            raise subprocess.CalledProcessError(
+                                1,
+                                command,
+                                output=stdout,
+                                stderr=stderr,
+                            )
+                        return '"2026.7.10"'
+                    return "test-runtime 1.0"
+
+                report = build_live_mcp_eval(
+                    config_path=str(config),
+                    command_runner=runner,
+                    probe_runner=fake_probe,
+                    prerequisite_checker=lambda command: True,
+                    sleep_runner=sleeps.append,
+                )
+
+                self.assertEqual(calls, 2)
+                self.assertEqual(sleeps, [0.25])
+                self.assertEqual(report["targets"][0]["status"], "passed")
+                self.assertNotIn("registry unavailable", json.dumps(report))
+                self.assertNotIn("Too Many Requests", json.dumps(report))
 
     def test_embedded_5xx_like_numbers_are_not_retried(self) -> None:
         for marker in ("1500 Server Error", "5999 Network Error"):
             with self.subTest(marker=marker), tempfile.TemporaryDirectory() as tmp:
                 config = write_manifest(tmp, valid_v2_npm_manifest())
                 calls = 0
+                sleeps: list[float] = []
 
                 def runner(command: list[str]) -> str:
                     nonlocal calls
@@ -621,9 +755,11 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     command_runner=runner,
                     probe_runner=fake_probe,
                     prerequisite_checker=lambda command: True,
+                    sleep_runner=sleeps.append,
                 )
 
                 self.assertEqual(calls, 1)
+                self.assertEqual(sleeps, [])
                 self.assertEqual(report["targets"][0]["status"], "failed")
 
     def test_auth_and_probe_errors_are_not_retried(self) -> None:
