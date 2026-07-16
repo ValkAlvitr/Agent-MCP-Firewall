@@ -62,6 +62,7 @@ def build_streamable_http_resilience_evidence(
     html_out_path: str | Path | None = None,
     server_factory: Callable[[], AbstractContextManager[Any]] | None = None,
 ) -> dict[str, Any]:
+    baseline_threads = frozenset(threading.enumerate())
     factory = server_factory or _default_server_factory
     rows: list[dict[str, Any]] = []
     with factory() as server:
@@ -70,7 +71,7 @@ def build_streamable_http_resilience_evidence(
                 rows.append(_run_row(server, adapter, scenario))
 
     _attach_drift(rows)
-    leaked_threads = _active_http_threads()
+    leaked_threads = _active_http_threads(baseline_threads)
     if leaked_threads:
         for row in rows:
             row["status"] = "failed"
@@ -477,22 +478,34 @@ def _provenance_is_complete(
     advertised = {tool["name"]: tool for tool in tools}
     tool_name = str(guard_trace.get("tool", ""))
     tool = advertised.get(tool_name)
-    if tool is None or not server_info.get("name") or not server_info.get("version"):
+    if (
+        tool is None
+        or len(advertised) != len(tools)
+        or not server_info.get("name")
+        or not server_info.get("version")
+    ):
         return False
-    expected = tool_provenance(tool, mcp_server="bundled-fault-server")
+    expected = {
+        name: tool_provenance(advertised_tool, mcp_server="bundled-fault-server")
+        for name, advertised_tool in advertised.items()
+    }
     scanned = {
         str(item.get("tool", "")): item
         for item in scanned_provenance
         if isinstance(item, dict)
     }
+    if len(scanned) != len(scanned_provenance) or scanned != expected:
+        return False
+    decision_expected = expected[tool_name]
     call_trace = decision_provenance.get("call_decision_trace", {})
     return (
         decision_provenance.get("server_info") == server_info
         and decision_provenance.get("tool") == tool_name
-        and decision_provenance.get("description_sha256") == expected["description_sha256"]
-        and decision_provenance.get("input_schema_sha256") == expected["input_schema_sha256"]
+        and all(
+            decision_provenance.get(field) == value
+            for field, value in decision_expected.items()
+        )
         and decision_provenance.get("input_schema_sha256") == sha256_json(tool["inputSchema"])
-        and scanned.get(tool_name) == expected
         and call_trace.get("call") == "policy_guard"
         and call_trace.get("tool") == tool_name
         and call_trace.get("policy_decision") == guard_trace.get("policy_decision")
@@ -519,12 +532,18 @@ def _wait_backend_quiescent(backend: StreamableHTTPBackend, timeout: float = 1.0
     return True
 
 
-def _active_http_threads() -> list[str]:
+def _active_http_threads(
+    baseline: frozenset[threading.Thread] = frozenset(),
+) -> list[str]:
     return [
         thread.name
         for thread in threading.enumerate()
-        if thread.name.startswith("traceguard-mcp-http")
-        or "process_request_thread" in thread.name.lower()
+        if thread not in baseline
+        and (
+            thread.name.startswith("traceguard-mcp-http")
+            or thread.name.startswith("traceguard-evidence-")
+            or "process_request_thread" in thread.name.lower()
+        )
     ]
 
 

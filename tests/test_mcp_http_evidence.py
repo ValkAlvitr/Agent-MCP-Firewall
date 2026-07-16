@@ -43,6 +43,27 @@ class _FailOneScenarioServer:
         return getattr(self._server, name)
 
 
+class _LeakOneOwnedThreadServer:
+    def __init__(self) -> None:
+        self._server = ResilientHTTPTestServer()
+        self.release_leak = threading.Event()
+        self.leaked_thread = threading.Thread(
+            target=self.release_leak.wait,
+            name="traceguard-mcp-http-fake-cleanup",
+        )
+
+    def __enter__(self):
+        self._server.__enter__()
+        self.leaked_thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self._server.__exit__(*args)
+
+    def __getattr__(self, name: str):
+        return getattr(self._server, name)
+
+
 class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
     def test_default_report_runs_fixed_matrix_with_recomputable_hashes(self) -> None:
         from traceguard.mcp_http_evidence import REQUIRED_SCENARIOS, build_streamable_http_resilience_evidence
@@ -236,6 +257,67 @@ class StreamableHTTPResilienceEvidenceTests(unittest.TestCase):
         names = [thread.name for thread in threading.enumerate()]
         self.assertFalse(any(name.startswith("traceguard-mcp-http") for name in names), names)
         self.assertFalse(any("process_request_thread" in name.lower() for name in names), names)
+
+    def test_preexisting_http_named_thread_is_not_attributed_to_build(self) -> None:
+        from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
+
+        release = threading.Event()
+        unrelated = threading.Thread(
+            target=release.wait,
+            name="traceguard-mcp-http-unrelated",
+        )
+        unrelated.start()
+        try:
+            report = build_streamable_http_resilience_evidence()
+        finally:
+            release.set()
+            unrelated.join(timeout=1)
+
+        self.assertTrue(report["summary"]["all_passed"])
+        self.assertEqual(report["summary"]["passed"], 16)
+
+    def test_new_owned_thread_leak_fails_every_row(self) -> None:
+        from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
+
+        server = _LeakOneOwnedThreadServer()
+        try:
+            report = build_streamable_http_resilience_evidence(server_factory=lambda: server)
+        finally:
+            server.release_leak.set()
+            server.leaked_thread.join(timeout=1)
+
+        self.assertEqual(report["summary"]["failed"], 16)
+        self.assertTrue(all(row["error"] == {
+            "stage": "cleanup", "type": "BackgroundThreadLeak"
+        } for row in report["scenarios"]))
+
+    def test_nondecision_tool_provenance_tamper_fails_and_stays_envelope_bound(self) -> None:
+        from traceguard.mcp_http_evidence import _envelope_matches, build_streamable_http_resilience_evidence
+        from traceguard.mcp_proxy import MCPGuardProxy
+
+        original = MCPGuardProxy.scan_tools_list
+
+        for field, replacement in (
+            ("description_sha256", "0" * 64),
+            ("input_schema_sha256", "1" * 64),
+        ):
+            with self.subTest(field=field):
+                def tampered_scan(proxy, response, **kwargs):
+                    annotated, sources = original(proxy, response, **kwargs)
+                    provenance = annotated["result"]["_meta"]["traceguard"]["tool_provenance"]
+                    echo = next(item for item in provenance if item["tool"] == "echo")
+                    echo[field] = replacement
+                    return annotated, sources
+
+                with patch.object(MCPGuardProxy, "scan_tools_list", tampered_scan):
+                    report = build_streamable_http_resilience_evidence()
+
+                self.assertFalse(report["summary"]["all_passed"])
+                self.assertEqual(report["summary"]["failed"], 16)
+                for row in report["scenarios"]:
+                    self.assertFalse(row["provenance_complete"])
+                    self.assertEqual(row["status"], "failed")
+                    self.assertTrue(_envelope_matches(row))
 
     def test_atomic_write_failures_preserve_original_and_remove_temp_files(self) -> None:
         from traceguard import mcp_http_evidence
