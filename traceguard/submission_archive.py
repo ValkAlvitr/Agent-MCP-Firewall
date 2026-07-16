@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import tarfile
-from pathlib import Path
+from collections import Counter
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
@@ -125,11 +126,48 @@ def _is_forbidden_archive_entry(entry: str) -> bool:
     return name.endswith(".db") or ".sqlite" in name
 
 
+def _unsafe_name_reasons(name: str) -> list[str]:
+    reasons: list[str] = []
+    if not name or name == ".":
+        reasons.append("empty_or_dot_name")
+    if "\\" in name:
+        reasons.append("backslash_in_name")
+    path = PurePosixPath(name)
+    if path.is_absolute():
+        reasons.append("absolute_name")
+    if ".." in path.parts:
+        reasons.append("parent_traversal")
+    return reasons
+
+
+def _unsafe_member_reasons(member: tarfile.TarInfo) -> list[str]:
+    reasons = _unsafe_name_reasons(member.name)
+    if not member.isfile() and not member.isdir():
+        reasons.append("unsupported_member_type")
+    if member.issym() or member.islnk():
+        reasons.extend(
+            f"unsafe_link_{reason}" for reason in _unsafe_name_reasons(member.linkname)
+        )
+    return reasons
+
+
 def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path | None = None) -> dict[str, Any]:
     archive = Path(archive_path)
     with tarfile.open(archive, "r:gz") as tar:
-        entries = tuple(member.name for member in tar.getmembers())
-    entry_set = set(entries)
+        members = tuple(tar.getmembers())
+    entries = tuple(member.name for member in members)
+    counts = Counter(entries)
+    duplicate_members = list(dict.fromkeys(name for name in entries if counts[name] > 1))
+    unsafe_members = [
+        {"name": member.name, "reasons": reasons}
+        for member in members
+        if (reasons := _unsafe_member_reasons(member))
+    ]
+    required_file_set = {
+        member.name
+        for member in members
+        if member.isfile() and not _unsafe_name_reasons(member.name)
+    }
     required_membership_count = sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values())
     required_paths = tuple(
         dict.fromkeys(
@@ -141,12 +179,12 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
     group_results = {
         group: {
             "required_count": len(paths),
-            "present_count": sum(1 for path in paths if path in entry_set),
-            "missing": [path for path in paths if path not in entry_set],
+            "present_count": sum(1 for path in paths if path in required_file_set),
+            "missing": [path for path in paths if path not in required_file_set],
         }
         for group, paths in REQUIRED_ARCHIVE_GROUPS.items()
     }
-    missing_required = [path for path in required_paths if path not in entry_set]
+    missing_required = [path for path in required_paths if path not in required_file_set]
     forbidden_present = [
         entry
         for entry in entries
@@ -161,8 +199,12 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
         "required_membership_count": required_membership_count,
         "missing_required": missing_required,
         "forbidden_present": forbidden_present,
+        "unsafe_members": unsafe_members,
+        "duplicate_members": duplicate_members,
         "groups": group_results,
-        "ok": not missing_required and not forbidden_present,
+        "ok": not any(
+            (missing_required, forbidden_present, unsafe_members, duplicate_members)
+        ),
     }
     if out_path:
         target = Path(out_path)

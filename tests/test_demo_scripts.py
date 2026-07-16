@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import re
@@ -352,6 +353,12 @@ class DemoScriptTests(unittest.TestCase):
                 members = {member.name.rstrip("/"): member for member in tar.getmembers()}
 
         self.assertTrue(members)
+        self.assertEqual(sum(member.isfile() for member in members.values()), 262)
+        self.assertEqual(sum(member.isdir() for member in members.values()), 13)
+        self.assertEqual(
+            sum(not member.isfile() and not member.isdir() for member in members.values()),
+            0,
+        )
         for member in members.values():
             with self.subTest(member=member.name):
                 self.assertEqual(member.uid, 0)
@@ -445,6 +452,8 @@ class DemoScriptTests(unittest.TestCase):
         )
         self.assertEqual(report["missing_required"], [])
         self.assertEqual(report["forbidden_present"], [])
+        self.assertEqual(report["unsafe_members"], [])
+        self.assertEqual(report["duplicate_members"], [])
         self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
         self.assertEqual(report["groups"]["agent_hook"]["missing"], [])
         self.assertEqual(report["groups"]["agent_sdk_native"]["missing"], [])
@@ -523,6 +532,54 @@ class DemoScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("traceguard_submission_archive_audit.v1", result.stdout)
 
+            unsafe_archive = Path(tmp) / "unsafe-members.tar.gz"
+            with tarfile.open(unsafe_archive, "w:gz") as tar:
+                entries = (
+                    ("README.md", tarfile.SYMTYPE, "/host/private/credential"),
+                    ("run_checks.sh", tarfile.LNKTYPE, "../outside"),
+                    ("/absolute.txt", tarfile.REGTYPE, ""),
+                    ("", tarfile.REGTYPE, ""),
+                    (".", tarfile.REGTYPE, ""),
+                    ("docs/../escape.txt", tarfile.REGTYPE, ""),
+                    (r"docs\escape.txt", tarfile.REGTYPE, ""),
+                    ("runtime.pipe", tarfile.FIFOTYPE, ""),
+                    ("runtime.device", tarfile.CHRTYPE, ""),
+                    ("duplicate.txt", tarfile.REGTYPE, ""),
+                    ("duplicate.txt", tarfile.REGTYPE, ""),
+                )
+                for name, member_type, linkname in entries:
+                    info = tarfile.TarInfo(name)
+                    info.type = member_type
+                    info.linkname = linkname
+                    if member_type == tarfile.REGTYPE:
+                        info.size = len(b"fixture")
+                        tar.addfile(info, io.BytesIO(b"fixture"))
+                    else:
+                        tar.addfile(info)
+
+            unsafe_report = audit_submission_archive(unsafe_archive)
+            encoded_report = json.dumps(unsafe_report)
+            self.assertFalse(unsafe_report["ok"])
+            self.assertIn("README.md", unsafe_report["missing_required"])
+            self.assertIn("run_checks.sh", unsafe_report["missing_required"])
+            self.assertEqual(unsafe_report["duplicate_members"], ["duplicate.txt"])
+            self.assertEqual(
+                {row["name"] for row in unsafe_report["unsafe_members"]},
+                {
+                    "README.md",
+                    "run_checks.sh",
+                    "/absolute.txt",
+                    "",
+                    ".",
+                    "docs/../escape.txt",
+                    r"docs\escape.txt",
+                    "runtime.pipe",
+                    "runtime.device",
+                },
+            )
+            self.assertNotIn("/host/private/credential", encoded_report)
+            self.assertNotIn("../outside", encoded_report)
+
     def test_submission_archive_excludes_secrets_and_runtime_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -548,6 +605,52 @@ class DemoScriptTests(unittest.TestCase):
 
         self.assertIn("demo/.env.sample", names)
         self.assertTrue(set(generated).isdisjoint(names))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            output_dir = tmp_path / "tar-options"
+            output_dir.mkdir()
+            clean_archive = output_dir / "clean.tar.gz"
+            clean_audit = output_dir / "clean-audit.json"
+            subprocess.run(
+                ["bash", "package_submission.sh"],
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "TAR_OPTIONS": "--definitely-invalid",
+                    "TRACEGUARD_ARCHIVE_PATH": str(clean_archive),
+                    "TRACEGUARD_AUDIT_PATH": str(clean_audit),
+                },
+            )
+
+            external = tmp_path / "external"
+            external.write_bytes(b"EXTERNAL_BYTES_MUST_NOT_BE_ARCHIVED")
+            unsafe_link = root / "demo" / "unsafe-external-link"
+            unsafe_link.symlink_to(external)
+            rejected_archive = output_dir / "rejected.tar.gz"
+            result = subprocess.run(
+                ["bash", "package_submission.sh"],
+                cwd=root,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "TAR_OPTIONS": "-h",
+                    "TRACEGUARD_ARCHIVE_PATH": str(rejected_archive),
+                    "TRACEGUARD_AUDIT_PATH": str(output_dir / "rejected-audit.json"),
+                },
+            )
+            rejected_exists = rejected_archive.exists()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo/unsafe-external-link", result.stderr)
+        self.assertNotIn("EXTERNAL_BYTES_MUST_NOT_BE_ARCHIVED", result.stderr)
+        self.assertFalse(rejected_exists)
 
     def test_submission_archive_audit_rejects_secret_and_runtime_patterns(self) -> None:
         forbidden = (

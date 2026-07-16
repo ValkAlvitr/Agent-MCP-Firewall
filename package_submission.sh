@@ -98,7 +98,54 @@ do
   fi
 done < <(find traceguard policies scenarios tests demo docs -name '.env*' -print0)
 
-tar \
+archive_roots=(
+  SUBMISSION.md
+  README.md
+  pyproject.toml
+  run_checks.sh
+  package_submission.sh
+  traceguard
+  policies
+  scenarios
+  tests
+  demo
+  docs
+  reports/report-all.html
+  reports/trace-all.json
+  reports/attack-paths-all.json
+  reports/soc-events-all.jsonl
+  reports/metrics.json
+  reports/scenario-coverage.json
+  reports/alignment-batch-check.json
+  reports/mcp-ecosystem-evidence.json
+  reports/evaluation-summary.json
+  reports/evaluation-summary.html
+  reports/memory-recovery.json
+  reports/external-alignment-scorecard.json
+  reports/real-mcp-eval.json
+  reports/real-mcp-eval.html
+  reports/live-third-party-mcp-eval.json
+  reports/live-third-party-mcp-eval.html
+  reports/agent-framework-integration.json
+  reports/agent-framework-integration.html
+  reports/streamable-http-resilience.json
+  reports/streamable-http-resilience.html
+)
+
+symlink_paths=()
+while IFS= read -r -d '' symlink_path
+do
+  symlink_paths+=("${symlink_path#./}")
+done < <(find "${archive_roots[@]}" -type l -print0)
+
+if [ "${#symlink_paths[@]}" -gt 0 ]
+then
+  echo "refusing submission archive with symlink members:" >&2
+  printf '  %s\n' "${symlink_paths[@]}" >&2
+  exit 1
+fi
+
+env -u TAR_OPTIONS tar \
   --sort=name \
   --mtime="@${SOURCE_DATE_EPOCH}" \
   --owner=0 \
@@ -112,37 +159,7 @@ tar \
   --exclude='.pytest_cache' \
   "${exclude_args[@]}" \
   -cf - \
-  SUBMISSION.md \
-  README.md \
-  pyproject.toml \
-  run_checks.sh \
-  package_submission.sh \
-  traceguard \
-  policies \
-  scenarios \
-  tests \
-  demo \
-  docs \
-  reports/report-all.html \
-  reports/trace-all.json \
-  reports/attack-paths-all.json \
-  reports/soc-events-all.jsonl \
-  reports/metrics.json \
-  reports/scenario-coverage.json \
-  reports/alignment-batch-check.json \
-  reports/mcp-ecosystem-evidence.json \
-  reports/evaluation-summary.json \
-  reports/evaluation-summary.html \
-  reports/memory-recovery.json \
-  reports/external-alignment-scorecard.json \
-  reports/real-mcp-eval.json \
-  reports/real-mcp-eval.html \
-  reports/live-third-party-mcp-eval.json \
-  reports/live-third-party-mcp-eval.html \
-  reports/agent-framework-integration.json \
-  reports/agent-framework-integration.html \
-  reports/streamable-http-resilience.json \
-  reports/streamable-http-resilience.html \
+  "${archive_roots[@]}" \
   | gzip -n > "${ARCHIVE}"
 
 echo "submission archive written: ${ARCHIVE}"

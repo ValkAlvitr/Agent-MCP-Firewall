@@ -124,3 +124,9 @@ required groups contain 58 unique required files and 59 memberships because
 `traceguard/mcp_http.py` intentionally belongs to both `mcp_runtime` and
 `streamable_http_resilience`. `missing_required` is the stable, first-seen
 unique file list; each group retains its own required/present/missing counts.
+Required paths count as present only when their tar member is a regular file.
+The audit's `unsafe_members` rejects absolute/traversal/backslash names and all
+member types other than regular files/directories; links are rejected without
+publishing link targets. `duplicate_members` rejects repeated tar names. The
+packager clears `TAR_OPTIONS` and refuses symlinks below every included root
+before invoking tar.
