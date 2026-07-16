@@ -102,3 +102,9 @@ POST/GET/DELETE sessions, `Last-Event-ID` SSE resume, protocol retry/session
 recovery, ambiguous tools/list refusal, bounded queue, and bounded close.
 Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live
 Third-Party are separate evidence classes; bundled fault evidence is not live.
+
+Archive audit counts distinguish unique files from group membership: the 10
+required groups contain 56 unique required files and 57 memberships because
+`traceguard/mcp_http.py` intentionally belongs to both `mcp_runtime` and
+`streamable_http_resilience`. `missing_required` is the stable, first-seen
+unique file list; each group retains its own required/present/missing counts.

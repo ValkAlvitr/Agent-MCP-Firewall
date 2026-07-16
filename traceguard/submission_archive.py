@@ -94,6 +94,14 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
     with tarfile.open(archive, "r:gz") as tar:
         entries = tuple(member.name for member in tar.getmembers())
     entry_set = set(entries)
+    required_membership_count = sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values())
+    required_paths = tuple(
+        dict.fromkeys(
+            path
+            for paths in REQUIRED_ARCHIVE_GROUPS.values()
+            for path in paths
+        )
+    )
     group_results = {
         group: {
             "required_count": len(paths),
@@ -102,12 +110,7 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
         }
         for group, paths in REQUIRED_ARCHIVE_GROUPS.items()
     }
-    missing_required = [
-        path
-        for paths in REQUIRED_ARCHIVE_GROUPS.values()
-        for path in paths
-        if path not in entry_set
-    ]
+    missing_required = [path for path in required_paths if path not in entry_set]
     forbidden_present = [
         entry
         for entry in entries
@@ -118,7 +121,8 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
         "archive_path": archive.name,
         "entry_count": len(entries),
         "required_group_count": len(REQUIRED_ARCHIVE_GROUPS),
-        "required_file_count": sum(len(paths) for paths in REQUIRED_ARCHIVE_GROUPS.values()),
+        "required_file_count": len(required_paths),
+        "required_membership_count": required_membership_count,
         "missing_required": missing_required,
         "forbidden_present": forbidden_present,
         "groups": group_results,

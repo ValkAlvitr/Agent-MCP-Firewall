@@ -3,7 +3,8 @@
   "archive_path": "traceguard-mcp-submission.tar.gz",
   "entry_count": 268,
   "required_group_count": 10,
-  "required_file_count": 57,
+  "required_file_count": 56,
+  "required_membership_count": 57,
   "missing_required": [],
   "forbidden_present": [],
   "groups": {

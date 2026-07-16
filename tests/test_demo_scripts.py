@@ -7,6 +7,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from traceguard.scenarios import load_scenarios
@@ -14,6 +15,18 @@ from traceguard.submission_archive import REQUIRED_ARCHIVE_GROUPS, audit_submiss
 
 
 class DemoScriptTests(unittest.TestCase):
+    @staticmethod
+    def _package_required_files() -> list[str]:
+        script = Path("package_submission.sh").read_text(encoding="utf-8")
+        match = re.search(r"required_files=\(\n(?P<body>.*?)\n\)", script, re.S)
+        if match is None:
+            raise AssertionError("package_submission.sh must declare required_files")
+        return [
+            line.strip()
+            for line in match.group("body").splitlines()
+            if line.strip()
+        ]
+
     @staticmethod
     def _copy_submission_tree(destination: Path) -> Path:
         root = destination / "submission"
@@ -140,13 +153,11 @@ class DemoScriptTests(unittest.TestCase):
 
     def test_package_submission_requires_core_evidence_artifacts(self) -> None:
         script = Path("package_submission.sh").read_text(encoding="utf-8")
-        match = re.search(r"required_files=\(\n(?P<body>.*?)\n\)", script, re.S)
-        self.assertIsNotNone(match)
-        required_files = {
-            line.strip()
-            for line in match.group("body").splitlines()
-            if line.strip()
-        }
+        required_files = self._package_required_files()
+        self.assertEqual(
+            [path for path, count in Counter(required_files).items() if count > 1],
+            [],
+        )
         expected = {
             "docs/submission_archive_manifest.md",
             "docs/threat_model.md",
@@ -181,12 +192,7 @@ class DemoScriptTests(unittest.TestCase):
             "reports/streamable-http-resilience.json",
             "reports/streamable-http-resilience.html",
         }
-        self.assertTrue(expected.issubset(required_files))
-        tar_inputs = script.split("tar \\", 1)[1]
-        self.assertIn("reports/agent-framework-integration.json", tar_inputs)
-        self.assertIn("reports/agent-framework-integration.html", tar_inputs)
-        self.assertIn("reports/streamable-http-resilience.json", tar_inputs)
-        self.assertIn("reports/streamable-http-resilience.html", tar_inputs)
+        self.assertTrue(expected.issubset(set(required_files)))
         self.assertIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
         self.assertIn('"${TRACEGUARD_INCLUDE_AUDIT_DB:-0}" = "1"', script)
         self.assertIn("submission-archive-audit", script)
@@ -236,6 +242,27 @@ class DemoScriptTests(unittest.TestCase):
             with self.subTest(script=script):
                 self.assertEqual(members[script].mode & 0o777, 0o755)
 
+    def test_submission_archive_members_are_unique_and_required_files_exist_once(self) -> None:
+        with tarfile.open("dist/traceguard-mcp-submission.tar.gz", "r:gz") as tar:
+            names = [member.name for member in tar.getmembers()]
+        counts = Counter(names)
+        self.assertEqual([name for name, count in counts.items() if count > 1], [])
+        required = dict.fromkeys(
+            path
+            for paths in REQUIRED_ARCHIVE_GROUPS.values()
+            for path in paths
+        )
+        self.assertEqual(len(required), 56)
+        self.assertEqual(
+            {path: counts[path] for path in required if counts[path] != 1},
+            {},
+        )
+        package_required = self._package_required_files()
+        self.assertEqual(
+            {path: counts[path] for path in package_required if counts[path] != 1},
+            {},
+        )
+
     def test_submission_archive_sha_is_stable_after_source_mtime_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -275,6 +302,9 @@ class DemoScriptTests(unittest.TestCase):
 
         self.assertEqual(hashlib.sha256(canonical_archive.read_bytes()).hexdigest(), canonical_digest)
         self.assertTrue(report["ok"], report)
+        self.assertEqual(report["required_group_count"], 10)
+        self.assertEqual(report["required_file_count"], 56)
+        self.assertEqual(report["required_membership_count"], 57)
         self.assertEqual(report["missing_required"], [])
         self.assertEqual(report["forbidden_present"], [])
         self.assertEqual(report["groups"]["mcp_runtime"]["missing"], [])
@@ -284,6 +314,40 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
         self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
         self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])
+
+    def test_clean_copy_reproduces_committed_archive_and_audit_bytes(self) -> None:
+        canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
+        canonical_audit = Path("dist/traceguard-mcp-submission-audit.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            output_dir = tmp_path / "dist"
+            archive = self._package_copy(
+                root,
+                output_dir,
+                "traceguard-mcp-submission",
+            )
+            audit = output_dir / "traceguard-mcp-submission-audit.json"
+            self.assertEqual(archive.read_bytes(), canonical_archive.read_bytes())
+            self.assertEqual(audit.read_bytes(), canonical_audit.read_bytes())
+
+    def test_dist_checksums_cover_and_verify_canonical_artifacts(self) -> None:
+        dist = Path("dist")
+        lines = (dist / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        checksums = {}
+        for line in lines:
+            digest, name = line.split(maxsplit=1)
+            checksums[name] = digest
+        self.assertEqual(len(checksums), len(lines))
+        expected = {
+            "traceguard-mcp-submission.tar.gz",
+            "traceguard-mcp-submission-audit.json",
+        }
+        self.assertEqual(set(checksums), expected)
+        for name, digest in checksums.items():
+            with self.subTest(name=name):
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                self.assertEqual(hashlib.sha256((dist / name).read_bytes()).hexdigest(), digest)
 
     def test_submission_archive_audit_fails_on_missing_required_or_runtime_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -303,6 +367,15 @@ class DemoScriptTests(unittest.TestCase):
             self.assertIn("README.md", report["missing_required"])
             self.assertIn("data/traceguard.db", report["forbidden_present"])
             self.assertIn("traceguard/mcp_http.py", report["groups"]["mcp_runtime"]["missing"])
+            expected_missing = list(
+                dict.fromkeys(
+                    path
+                    for paths in REQUIRED_ARCHIVE_GROUPS.values()
+                    for path in paths
+                    if path != "SUBMISSION.md"
+                )
+            )
+            self.assertEqual(report["missing_required"], expected_missing)
             result = subprocess.run(
                 ["python", "-m", "traceguard.cli", "submission-archive-audit", str(archive)],
                 text=True,
