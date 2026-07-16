@@ -256,13 +256,14 @@ def _backend_invariant_evidence(
     for pattern in invariants.get("forbidden_tool_patterns", []):
         if not isinstance(pattern, str):
             continue
-        try:
-            matches = sorted(name for name in tool_names if re.search(pattern, name))
-            pattern_rows.append({"pattern": pattern, "matches": matches, "passed": not matches})
-        except re.error:
+        compiled = _compile_safe_tool_pattern(pattern)
+        if compiled is None:
             pattern_rows.append(
                 {"pattern": pattern, "matches": [], "passed": False, "error": "invalid_regex"}
             )
+            continue
+        matches = sorted(name for name in tool_names if compiled.search(name[:256]))
+        pattern_rows.append({"pattern": pattern, "matches": matches, "passed": not matches})
     rows = [*must_forward, *must_not_forward, *pattern_rows]
     return {
         "must_forward": must_forward,
@@ -270,6 +271,20 @@ def _backend_invariant_evidence(
         "forbidden_tool_patterns": pattern_rows,
         "all_passed": all(row["passed"] for row in rows),
     }
+
+
+def _compile_safe_tool_pattern(pattern: str) -> re.Pattern[str] | None:
+    if (
+        len(pattern) > 128
+        or any(character in pattern for character in "*+?{}")
+        or "(?" in pattern
+        or re.search(r"\\[1-9]", pattern)
+    ):
+        return None
+    try:
+        return re.compile(pattern, re.I)
+    except re.error:
+        return None
 
 
 class _RecordingBackend:

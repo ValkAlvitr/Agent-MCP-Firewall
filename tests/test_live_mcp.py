@@ -92,6 +92,43 @@ class LiveMCPManifestTests(unittest.TestCase):
 
 
 class LiveMCPManifestV2Tests(unittest.TestCase):
+    def invariant_manifest(self) -> dict:
+        payload = valid_v2_npm_manifest()
+        payload["targets"][0]["smoke_calls"] = [
+            {"jsonrpc": "2.0", "id": "safe-id", "method": "tools/call", "params": {}},
+            {"jsonrpc": "2.0", "id": "blocked-id", "method": "tools/call", "params": {}},
+        ]
+        payload["targets"][0]["backend_invariants"] = {
+            "must_forward": ["safe-id"],
+            "must_not_forward": ["blocked-id"],
+            "forbidden_tool_patterns": [],
+        }
+        return payload
+
+    def test_validate_backend_invariants_rejects_unknown_request_id(self) -> None:
+        payload = self.invariant_manifest()
+        payload["targets"][0]["backend_invariants"]["must_forward"] = ["typo-id"]
+        with self.assertRaisesRegex(ValueError, "tools/call"):
+            validate_live_manifest(payload)
+
+    def test_validate_backend_invariants_rejects_duplicate_call_request_id(self) -> None:
+        payload = self.invariant_manifest()
+        payload["targets"][0]["smoke_calls"][1]["id"] = "safe-id"
+        with self.assertRaisesRegex(ValueError, "duplicate.*request id"):
+            validate_live_manifest(payload)
+
+    def test_validate_backend_invariants_rejects_id_in_both_directions(self) -> None:
+        payload = self.invariant_manifest()
+        payload["targets"][0]["backend_invariants"]["must_not_forward"] = ["safe-id"]
+        with self.assertRaisesRegex(ValueError, "disjoint"):
+            validate_live_manifest(payload)
+
+    def test_validate_backend_invariants_rejects_duplicate_invariant_id(self) -> None:
+        payload = self.invariant_manifest()
+        payload["targets"][0]["backend_invariants"]["must_forward"] = ["safe-id", "safe-id"]
+        with self.assertRaisesRegex(ValueError, "unique"):
+            validate_live_manifest(payload)
+
     def test_validate_v2_manifest_accepts_fixed_oci_digest(self) -> None:
         rows = validate_live_manifest(valid_v2_oci_manifest())
 
@@ -278,6 +315,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
     def test_configured_backend_invariants_are_required_and_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             payload = valid_v2_npm_manifest()
+            payload["targets"][0]["smoke_calls"] = [
+                {"jsonrpc": "2.0", "id": "safe-id", "method": "tools/call", "params": {}},
+                {"jsonrpc": "2.0", "id": "blocked-id", "method": "tools/call", "params": {}},
+            ]
             payload["targets"][0]["backend_invariants"] = {"must_forward": ["safe-id"], "must_not_forward": ["blocked-id"], "forbidden_tool_patterns": []}
             config = write_manifest(tmp, payload)
             report = build_live_mcp_eval(config_path=str(config), command_runner=fake_command_runner, probe_runner=invariant_fake_probe, prerequisite_checker=lambda command: True)

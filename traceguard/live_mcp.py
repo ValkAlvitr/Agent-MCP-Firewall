@@ -145,6 +145,19 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
             row["required_env"] = list(required_env)
 
         backend_invariants = row.get("backend_invariants")
+        configured_requests = _configured_probe_requests(row)
+        request_id_keys: set[tuple[str, str]] = set()
+        for request in configured_requests:
+            request_id = request.get("id")
+            if request_id is None:
+                continue
+            request_id_key = (
+                type(request_id).__name__,
+                json.dumps(request_id, sort_keys=True, ensure_ascii=True),
+            )
+            if request_id_key in request_id_keys:
+                raise ValueError(f"Live MCP target {name} has duplicate request id: {request_id}")
+            request_id_keys.add(request_id_key)
         if backend_invariants is not None:
             if not isinstance(backend_invariants, dict):
                 raise ValueError(f"Live MCP target {name} backend_invariants must be an object.")
@@ -156,6 +169,28 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         f"Live MCP target {name} backend_invariants {key} must be a list of strings."
                     )
                 normalized_invariants[key] = list(values)
+            must_forward = normalized_invariants["must_forward"]
+            must_not_forward = normalized_invariants["must_not_forward"]
+            if len(must_forward) != len(set(must_forward)) or len(must_not_forward) != len(
+                set(must_not_forward)
+            ):
+                raise ValueError(
+                    f"Live MCP target {name} backend_invariants request ids must be unique."
+                )
+            if set(must_forward) & set(must_not_forward):
+                raise ValueError(
+                    f"Live MCP target {name} backend_invariants request ids must be disjoint."
+                )
+            tool_call_ids = {
+                request["id"]
+                for request in configured_requests
+                if request.get("method") == "tools/call"
+                and isinstance(request.get("id"), str)
+            }
+            if not set(must_forward + must_not_forward) <= tool_call_ids:
+                raise ValueError(
+                    f"Live MCP target {name} backend_invariants must reference configured tools/call request ids."
+                )
             row["backend_invariants"] = normalized_invariants
 
         row["transport"] = "stdio"
@@ -164,6 +199,16 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
         row["requested_version"] = version
         rows.append(row)
     return rows
+
+
+def _configured_probe_requests(target: dict[str, Any]) -> list[dict[str, Any]]:
+    requests = target.get("requests")
+    if isinstance(requests, list) and requests:
+        return [request for request in requests if isinstance(request, dict)]
+    smoke_calls = target.get("smoke_calls", [])
+    if not isinstance(smoke_calls, list):
+        return []
+    return [request for request in smoke_calls if isinstance(request, dict)]
 
 
 def _docker_run_image(args: list[str]) -> str | None:

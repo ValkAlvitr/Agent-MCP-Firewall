@@ -1,3 +1,6 @@
+import json
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -71,6 +74,43 @@ class MCPEcosystemBackendTests(unittest.TestCase):
         pattern = result["backend_invariants"]["forbidden_tool_patterns"][0]
         self.assertEqual(pattern["matches"], ["write_query"])
         self.assertFalse(result["backend_invariants"]["all_passed"])
+
+    def test_safe_anchored_alternation_matches_case_insensitively(self) -> None:
+        backend = InventoryBackend(["CREATE_table", "read_query"])
+        with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=backend):
+            result = _probe_target(
+                self._target(["^(create|update|delete|merge|push)"]),
+                policy_path="policies/default.yaml",
+            )
+
+        pattern = result["backend_invariants"]["forbidden_tool_patterns"][0]
+        self.assertEqual(pattern["matches"], ["CREATE_table"])
+        self.assertFalse(pattern["passed"])
+
+    def test_catastrophic_regex_is_rejected_without_executing_it(self) -> None:
+        script = """
+import json
+from traceguard.mcp_ecosystem import _backend_invariant_evidence
+result = _backend_invariant_evidence(
+    {"forbidden_tool_patterns": ["(a+)+$"]}, set(), ["a" * 10000 + "!"]
+)
+print(json.dumps(result["forbidden_tool_patterns"][0]))
+"""
+        try:
+            completed = subprocess.run(
+                [sys.executable, "-c", script],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("unsafe regex was executed and exceeded the subprocess timeout")
+
+        self.assertEqual(
+            json.loads(completed.stdout),
+            {"pattern": "(a+)+$", "matches": [], "passed": False, "error": "invalid_regex"},
+        )
 
     @patch("traceguard.mcp_ecosystem.ProcessBackend")
     def test_stdio_target_passes_process_isolation_flags(self, backend) -> None:
