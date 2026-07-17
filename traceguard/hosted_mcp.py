@@ -139,6 +139,7 @@ FAILURE_STAGES = {
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SERVER_METADATA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:+()-]{0,127}$")
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _FORBIDDEN_METADATA_MARKERS = {
     "api_key",
     "apikey",
@@ -774,13 +775,34 @@ def _contains_forbidden_report_value(
             _contains_forbidden_report_value(nested, endpoint_paths, field=field)
             for nested in value
         )
-    if type(value) is not str or field in {
-        "endpoint_origin",
-        "endpoint_path_hash",
-        "request_id",
-    }:
+    if type(value) is not str:
         return False
-    return any(path in value for path in endpoint_paths) or _contains_forbidden_metadata_marker(value)
+    if any(ord(character) < 32 or ord(character) == 127 for character in value):
+        return True
+    if _contains_raw_endpoint_path(value, endpoint_paths):
+        return True
+    if field in {"endpoint_origin", "endpoint_path_hash"}:
+        return False
+    if field == "request_id":
+        return _REQUEST_ID.fullmatch(value) is None
+    return _contains_forbidden_metadata_marker(value)
+
+
+def _contains_raw_endpoint_path(value: str, endpoint_paths: tuple[str, ...]) -> bool:
+    for path in endpoint_paths:
+        start = 0
+        while True:
+            index = value.find(path, start)
+            if index < 0:
+                break
+            if (
+                index == 0
+                or value[index - 1] != "/"
+                or value[index - 2 : index + 1] != "://"
+            ):
+                return True
+            start = index + 1
+    return False
 
 
 def _safe_elapsed(value: Any) -> int | float:
@@ -1036,6 +1058,10 @@ def _validate_smoke_calls(
         request_id = _required_text(
             call.get("id"), f"Hosted MCP target {target_name} smoke call id"
         )
+        if _REQUEST_ID.fullmatch(request_id) is None:
+            raise ValueError(
+                f"Hosted MCP target {target_name} smoke call id has invalid syntax."
+            )
         if request_id in request_ids:
             raise ValueError(f"Hosted MCP target {target_name} has duplicate smoke call id.")
         params = call.get("params")

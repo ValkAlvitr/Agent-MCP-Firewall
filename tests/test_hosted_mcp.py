@@ -515,6 +515,59 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
                         probe_runner=lambda target, policy: valid_probe_evidence(target),
                     )
 
+    def test_request_id_cannot_bypass_path_or_control_report_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(directory)
+            targets = hosted_mcp.load_hosted_manifest(config)
+            report = hosted_mcp.build_hosted_mcp_eval(
+                config_path=str(config),
+                probe_runner=lambda target, policy: valid_probe_evidence(target),
+            )
+            for unsafe in (
+                "bypass/mcp",
+                "bypass\\mcp",
+                "../bypass",
+                "<bypass>",
+                "bypass\nid",
+            ):
+                with self.subTest(unsafe=repr(unsafe)):
+                    mutated = copy.deepcopy(report)
+                    mutated["targets"][0]["decision_outcomes"][0]["request_id"] = unsafe
+                    json_document = json.dumps(mutated, sort_keys=True, indent=2) + "\n"
+                    html_document = hosted_mcp.render_hosted_mcp_eval_html(mutated)
+                    with self.assertRaises(ValueError):
+                        hosted_mcp._validate_publication_output(
+                            mutated,
+                            json_document,
+                            html_document,
+                            targets,
+                            str(config),
+                            "policies/default.yaml",
+                        )
+
+    def test_forbidden_report_scan_checks_raw_path_before_field_exemptions(self) -> None:
+        endpoint_paths = ("/mcp",)
+        self.assertFalse(
+            hosted_mcp._contains_forbidden_report_value(
+                {"endpoint_origin": "https://mcp.context7.com"},
+                endpoint_paths,
+            )
+        )
+        for field in ("endpoint_origin", "endpoint_path_hash", "request_id"):
+            with self.subTest(field=field):
+                self.assertTrue(
+                    hosted_mcp._contains_forbidden_report_value(
+                        {field: f"safe-prefix{endpoint_paths[0]}"},
+                        endpoint_paths,
+                    )
+                )
+        self.assertTrue(
+            hosted_mcp._contains_forbidden_report_value(
+                {"endpoint_origin": f"safe-prefix/{endpoint_paths[0]}"},
+                endpoint_paths,
+            )
+        )
+
     def test_single_output_uses_atomic_text_writer(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config = self._config(directory)
@@ -695,6 +748,33 @@ class HostedMCPManifestTests(unittest.TestCase):
         payload = valid_manifest()
         payload["targets"][0]["smoke_calls"][1]["id"] = "docs-benign"
         self.assert_invalid(payload)
+
+    def test_smoke_request_ids_use_bounded_safe_ascii_syntax(self) -> None:
+        unsafe_ids = (
+            "/mcp",
+            "docs/mcp",
+            "docs\\mcp",
+            "docs id",
+            "docs\tid",
+            "docs\nid",
+            "<docs-id>",
+            "../mcp",
+            "-leading",
+            "_leading",
+            ":leading",
+            ".leading",
+            "x" * 129,
+        )
+        for request_id in unsafe_ids:
+            with self.subTest(request_id=repr(request_id)):
+                payload = valid_manifest()
+                target = payload["targets"][0]
+                old_id = target["smoke_calls"][0]["id"]
+                target["smoke_calls"][0]["id"] = request_id
+                decision = target["expected_decisions"].pop(old_id)
+                target["expected_decisions"][request_id] = decision
+                target["backend_invariants"]["must_forward"] = [request_id]
+                self.assert_invalid(payload)
 
     def test_smoke_calls_must_be_json_rpc_tool_calls(self) -> None:
         mutations = {
