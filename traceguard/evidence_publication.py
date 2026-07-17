@@ -28,11 +28,10 @@ def write_text_atomic(path: str | Path, text: str) -> None:
 
 def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
     destinations = _validated_pair(entries)
-    original_modes = _validate_supported_destinations(destinations)
+    _validate_supported_destinations(destinations)
     staged: dict[Path, Path] = {}
     backups: dict[Path, Path | None] = {}
-    secured_backups: set[Path] = set()
-    backup_candidates: list[Path] = []
+    backup_containers: list[Path] = []
     affected: list[Path] = []
     try:
         for destination, text in destinations:
@@ -40,14 +39,10 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             staged[destination] = _stage_text(destination, text)
         for destination, _ in destinations:
             if _lexists(destination):
-                backup = _reserve_backup(destination)
-                backup_candidates.append(backup)
+                container, backup = _create_backup_container(destination)
+                backup_containers.append(container)
                 os.replace(destination, backup)
                 backups[destination] = backup
-                original_mode = original_modes.get(destination)
-                if original_mode is not None and stat.S_ISREG(original_mode):
-                    os.chmod(backup, 0o600, follow_symlinks=False)
-                    secured_backups.add(destination)
             else:
                 backups[destination] = None
         for destination, _ in destinations:
@@ -61,23 +56,21 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 if backup is None:
                     destination.unlink(missing_ok=True)
                 else:
-                    if destination in secured_backups:
-                        os.chmod(
-                            backup,
-                            stat.S_IMODE(original_modes[destination]),
-                            follow_symlinks=False,
-                        )
                     os.replace(backup, destination)
                     backups[destination] = None
             except Exception:
                 pass
-        _cleanup_paths_quietly((*staged.values(), *backup_candidates))
+        _cleanup_paths_quietly(staged.values())
+        _cleanup_backup_containers_quietly(backup_containers)
         _fsync_parents_quietly(affected)
         raise
-    cleanup_error = _cleanup_paths((*staged.values(), *backup_candidates))
+    cleanup_error = _cleanup_paths(staged.values())
+    container_error = _cleanup_backup_containers(backup_containers)
     _fsync_parents(affected)
     if cleanup_error is not None:
         raise cleanup_error
+    if container_error is not None:
+        raise container_error
 
 
 def _validated_pair(
@@ -96,8 +89,7 @@ def _validated_pair(
 
 def _validate_supported_destinations(
     destinations: tuple[tuple[Path, str], tuple[Path, str]],
-) -> dict[Path, int]:
-    original_modes: dict[Path, int] = {}
+) -> None:
     for destination, _ in destinations:
         try:
             mode = destination.lstat().st_mode
@@ -105,8 +97,6 @@ def _validate_supported_destinations(
             continue
         if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
             raise ValueError(f"Atomic text destination has unsupported type: {destination}")
-        original_modes[destination] = mode
-    return original_modes
 
 
 def _write_text_and_sync(file_handle: Any, text: str) -> None:
@@ -135,18 +125,25 @@ def _stage_text(path: Path, text: str) -> Path:
         raise
 
 
-def _reserve_backup(path: Path) -> Path:
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
+def _create_backup_container(path: Path) -> tuple[Path, Path]:
+    container = Path(
+        tempfile.mkdtemp(
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".backup",
+        )
     )
-    temporary_path = Path(temporary_name)
     try:
-        os.close(file_descriptor)
-        return temporary_path
+        os.chmod(container, 0o700, follow_symlinks=False)
+        mode = container.lstat().st_mode
+        if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) != 0o700:
+            raise OSError(f"Evidence backup container is not private: {container}")
+        return container, container / "original"
     except Exception:
-        _unlink_quietly(temporary_path)
+        try:
+            container.rmdir()
+        except Exception:
+            pass
         raise
 
 
@@ -178,6 +175,26 @@ def _cleanup_paths(paths: Iterable[Path]) -> Exception | None:
 
 def _cleanup_paths_quietly(paths: Iterable[Path]) -> None:
     _cleanup_paths(paths)
+
+
+def _cleanup_backup_containers(containers: Iterable[Path]) -> Exception | None:
+    first_error: Exception | None = None
+    for container in containers:
+        try:
+            (container / "original").unlink(missing_ok=True)
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+        try:
+            container.rmdir()
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+    return first_error
+
+
+def _cleanup_backup_containers_quietly(containers: Iterable[Path]) -> None:
+    _cleanup_backup_containers(containers)
 
 
 def _fsync_parents(paths: Iterable[Path]) -> None:
