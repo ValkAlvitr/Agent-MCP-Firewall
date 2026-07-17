@@ -526,7 +526,7 @@ class StreamableHTTPResilienceCLITests(unittest.TestCase):
 
 
 class StreamableHTTPResilienceDemoTests(unittest.TestCase):
-    def test_offline_demo_is_executable_and_normal_runner_only_skips_43(self) -> None:
+    def test_offline_demo_runs_45_and_skips_only_networked_demos(self) -> None:
         script = Path("demo/scripts/45_streamable_http_resilience.sh")
         runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
         self.assertTrue(script.is_file())
@@ -536,8 +536,12 @@ class StreamableHTTPResilienceDemoTests(unittest.TestCase):
         self.assertIn("streamable_http_resilience.v1", source)
         self.assertNotIn("/tmp/", source)
         self.assertIn("45_streamable_http_resilience.sh", runner)
-        self.assertEqual(runner.count('= "43_live_third_party_mcp_eval.sh"'), 1)
-        self.assertNotIn('= "45_streamable_http_resilience.sh"', runner)
+        self.assertEqual(runner.count("43_live_third_party_mcp_eval.sh"), 1)
+        self.assertEqual(runner.count("46_hosted_streamable_http_mcp_eval.sh"), 1)
+        self.assertNotRegex(
+            runner,
+            r"43_live_third_party_mcp_eval\.sh\|46_hosted_streamable_http_mcp_eval\.sh\|45_streamable_http_resilience\.sh",
+        )
 
     def test_committed_reports_match_script_output_and_are_stable(self) -> None:
         report_path = Path("reports/streamable-http-resilience.json")
