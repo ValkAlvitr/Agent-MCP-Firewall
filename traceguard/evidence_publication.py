@@ -3,10 +3,10 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import secrets
 import stat
 import sys
-import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -39,7 +39,7 @@ class EvidencePublicationError(RuntimeError):
 
 @dataclass(frozen=True)
 class _StagedText:
-    path: Path
+    name: str
     identity: tuple[int, int]
 
 
@@ -47,6 +47,28 @@ class _StagedText:
 class _PublicationOwnership:
     identity: tuple[int, int]
     validated: bool
+
+
+@dataclass(eq=False)
+class _BoundParent:
+    path: Path
+    descriptor: int
+    identity: tuple[int, int]
+    container_descriptors: set[int] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class _BoundDestination:
+    parent: _BoundParent
+    name: str
+    text: str
+
+
+@dataclass(eq=False)
+class _PrivateContainer:
+    parent: _BoundParent
+    name: str
+    descriptor: int
 
 
 def write_text_atomic(path: str | Path, text: str) -> None:
@@ -58,29 +80,50 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
 
 
 def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
-    destinations, durability_directories = _bind_destinations(entries)
-    _validate_supported_destinations(destinations)
-    staged: dict[Path, _StagedText] = {}
-    sources: dict[Path, Path] = {}
-    expected_identities: dict[Path, tuple[int, int]] = {}
-    backups: dict[Path, Path | None] = {}
-    backup_containers: list[Path] = []
-    source_containers: list[Path] = []
-    quarantine_containers: list[Path] = []
-    published_owned: dict[Path, _PublicationOwnership] = {}
-    affected = [destination for destination, _ in destinations]
+    destinations, durability_directories, parents = _bind_destinations(entries)
     try:
-        for destination, text in destinations:
-            staged[destination] = _stage_text(destination, text)
-        for destination, _ in destinations:
+        _publish_bound_entries(destinations, durability_directories)
+    finally:
+        for parent in parents:
+            _close_bound_parent(parent)
+
+
+def _publish_bound_entries(
+    destinations: tuple[_BoundDestination, ...],
+    durability_directories: set[Path],
+) -> None:
+    _validate_supported_destinations(destinations)
+    staged: dict[_BoundDestination, _StagedText] = {}
+    sources: dict[_BoundDestination, _PrivateContainer] = {}
+    expected_identities: dict[_BoundDestination, tuple[int, int]] = {}
+    backups: dict[_BoundDestination, _PrivateContainer | None] = {}
+    backup_containers: list[_PrivateContainer] = []
+    source_containers: list[_PrivateContainer] = []
+    quarantine_containers: list[_PrivateContainer] = []
+    published_owned: dict[_BoundDestination, _PublicationOwnership] = {}
+    parents = {destination.parent for destination in destinations}
+    try:
+        for destination in destinations:
+            staged[destination] = _stage_text(
+                destination.parent, destination.name, destination.text
+            )
+        for destination in destinations:
             expected_identities[destination] = staged[destination].identity
             source_container = _create_private_container(destination, ".source")
             source_containers.append(source_container)
-            source = source_container / "original"
-            os.replace(staged[destination].path, source)
-            sources[destination] = source
+            _replace_at(
+                staged[destination].name,
+                "original",
+                src_dir_fd=destination.parent.descriptor,
+                dst_dir_fd=source_container.descriptor,
+            )
+            sources[destination] = source_container
             try:
-                source_stat = source.lstat()
+                source_stat = os.stat(
+                    "original",
+                    dir_fd=source_container.descriptor,
+                    follow_symlinks=False,
+                )
             except Exception as source_error:
                 raise EvidencePublicationError(
                     "source_binding_failed", errors=(source_error,)
@@ -92,28 +135,44 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                 != expected_identities[destination]
             ):
                 raise EvidencePublicationError("source_binding_failed")
-        _preflight_atomic_noreplace(destination for destination, _ in destinations)
-        for destination, _ in destinations:
+        _preflight_atomic_noreplace(parents)
+        for destination in destinations:
             if _lexists(destination):
-                container, backup = _create_backup_container(destination)
+                container = _create_backup_container(destination)
                 backup_containers.append(container)
-                os.replace(destination, backup)
-                backups[destination] = backup
-                mode = backup.lstat().st_mode
+                _replace_at(
+                    destination.name,
+                    "original",
+                    src_dir_fd=destination.parent.descriptor,
+                    dst_dir_fd=container.descriptor,
+                )
+                backups[destination] = container
+                mode = os.stat(
+                    "original",
+                    dir_fd=container.descriptor,
+                    follow_symlinks=False,
+                ).st_mode
                 if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
                     raise ValueError("Atomic text destination changed to an unsupported type.")
             else:
                 backups[destination] = None
-        for destination, _ in destinations:
+        for destination in destinations:
+            source = sources[destination]
             if backups[destination] is None:
-                try:
-                    _rename_noreplace(sources[destination], destination)
-                except EvidencePublicationError:
-                    raise
+                _rename_noreplace(
+                    source.descriptor,
+                    "original",
+                    destination.parent.descriptor,
+                    destination.name,
+                )
                 published_owned[destination] = _PublicationOwnership(
                     expected_identities[destination], False
                 )
-                destination_stat = destination.lstat()
+                destination_stat = os.stat(
+                    destination.name,
+                    dir_fd=destination.parent.descriptor,
+                    follow_symlinks=False,
+                )
                 destination_identity = (
                     destination_stat.st_dev,
                     destination_stat.st_ino,
@@ -128,11 +187,20 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                     expected_identities[destination], True
                 )
             else:
-                os.replace(sources[destination], destination)
+                _replace_at(
+                    "original",
+                    destination.name,
+                    src_dir_fd=source.descriptor,
+                    dst_dir_fd=destination.parent.descriptor,
+                )
                 published_owned[destination] = _PublicationOwnership(
                     expected_identities[destination], False
                 )
-                destination_stat = destination.lstat()
+                destination_stat = os.stat(
+                    destination.name,
+                    dir_fd=destination.parent.descriptor,
+                    follow_symlinks=False,
+                )
                 destination_identity = (
                     destination_stat.st_dev,
                     destination_stat.st_ino,
@@ -147,12 +215,12 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                     expected_identities[destination], True
                 )
     except Exception as primary_error:
-        recovery_containers: set[Path] = set()
+        recovery_containers: set[_PrivateContainer] = set()
         original_recovery_indexes: set[int] = set()
         external_recovery_indexes: set[int] = set()
         rollback_errors: list[Exception] = []
         for destination_index in range(len(destinations) - 1, -1, -1):
-            destination = destinations[destination_index][0]
+            destination = destinations[destination_index]
             if destination not in backups:
                 continue
             if destination in published_owned:
@@ -160,11 +228,15 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                 try:
                     quarantine = _create_private_container(destination, ".backup")
                     quarantine_containers.append(quarantine)
-                    quarantined_entry = quarantine / "original"
                     recovery_containers.add(quarantine)
                     external_recovery_indexes.add(destination_index)
                     try:
-                        os.replace(destination, quarantined_entry)
+                        _replace_at(
+                            destination.name,
+                            "original",
+                            src_dir_fd=destination.parent.descriptor,
+                            dst_dir_fd=quarantine.descriptor,
+                        )
                     except FileNotFoundError:
                         recovery_containers.discard(quarantine)
                         external_recovery_indexes.discard(destination_index)
@@ -173,7 +245,11 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                         external_recovery_indexes.discard(destination_index)
                         raise
                     else:
-                        quarantined_stat = quarantined_entry.lstat()
+                        quarantined_stat = os.stat(
+                            "original",
+                            dir_fd=quarantine.descriptor,
+                            follow_symlinks=False,
+                        )
                         if (
                             stat.S_ISREG(quarantined_stat.st_mode)
                             and stat.S_IMODE(quarantined_stat.st_mode) == 0o600
@@ -183,7 +259,7 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                             )
                             == ownership.identity
                         ):
-                            quarantined_entry.unlink()
+                            os.unlink("original", dir_fd=quarantine.descriptor)
                             recovery_containers.discard(quarantine)
                             external_recovery_indexes.discard(destination_index)
                         elif not ownership.validated:
@@ -191,7 +267,12 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                                 EvidencePublicationError("source_binding_failed")
                             )
                         else:
-                            _rename_noreplace(quarantined_entry, destination)
+                            _rename_noreplace(
+                                quarantine.descriptor,
+                                "original",
+                                destination.parent.descriptor,
+                                destination.name,
+                            )
                             recovery_containers.discard(quarantine)
                             external_recovery_indexes.discard(destination_index)
                 except Exception as quarantine_error:
@@ -200,13 +281,18 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
             backup = backups[destination]
             if backup is not None:
                 try:
-                    _rename_noreplace(backup, destination)
+                    _rename_noreplace(
+                        backup.descriptor,
+                        "original",
+                        destination.parent.descriptor,
+                        destination.name,
+                    )
                     backups[destination] = None
                 except Exception as restore_error:
                     rollback_errors.append(restore_error)
-                    recovery_containers.add(backup.parent)
+                    recovery_containers.add(backup)
                     original_recovery_indexes.add(destination_index)
-        _cleanup_paths_quietly(stage.path for stage in staged.values())
+        _cleanup_staged_quietly(destinations, staged)
         _cleanup_backup_containers_quietly(
             container
             for container in (
@@ -218,7 +304,8 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
         )
         rollback_fsync_error: Exception | None = None
         try:
-            _fsync_parents(affected, durability_directories | recovery_containers)
+            _fsync_bound_directories(parents, recovery_containers)
+            _fsync_parents((), durability_directories)
         except Exception as exc:
             rollback_fsync_error = exc
         if rollback_errors:
@@ -247,14 +334,15 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
                 "fsync_failed", errors=(rollback_fsync_error,)
             )
         raise
-    cleanup_error = _cleanup_paths(stage.path for stage in staged.values())
+    cleanup_error = _cleanup_staged(destinations, staged)
     container_error = _cleanup_backup_containers(
         (*backup_containers, *source_containers, *quarantine_containers)
     )
     first_cleanup_error = cleanup_error or container_error
     fsync_error: Exception | None = None
     try:
-        _fsync_parents(affected, durability_directories)
+        _fsync_bound_directories(parents)
+        _fsync_parents((), durability_directories)
     except Exception as exc:
         fsync_error = exc
     _raise_finalization_errors(first_cleanup_error, fsync_error)
@@ -276,35 +364,65 @@ def _validated_pair(
 
 def _bind_destinations(
     entries: tuple[tuple[Path, str], ...],
-) -> tuple[tuple[tuple[Path, str], ...], set[Path]]:
-    bound: list[tuple[Path, str]] = []
+) -> tuple[tuple[_BoundDestination, ...], set[Path], tuple[_BoundParent, ...]]:
+    bound: list[_BoundDestination] = []
+    parents_by_path: dict[Path, _BoundParent] = {}
     durability_directories: set[Path] = set()
     try:
         for destination, text in entries:
             created_directories = _ensure_parent(destination.parent)
             bound_parent = destination.parent.resolve(strict=True)
-            bound.append((bound_parent / destination.name, text))
+            parent = parents_by_path.get(bound_parent)
+            if parent is None:
+                flags = (
+                    os.O_RDONLY
+                    | getattr(os, "O_DIRECTORY", 0)
+                    | getattr(os, "O_CLOEXEC", 0)
+                    | getattr(os, "O_NOFOLLOW", 0)
+                )
+                descriptor = os.open(bound_parent, flags)
+                parent_stat = os.fstat(descriptor)
+                if not stat.S_ISDIR(parent_stat.st_mode):
+                    os.close(descriptor)
+                    raise OSError("Evidence destination parent is not a directory.")
+                parent = _BoundParent(
+                    bound_parent,
+                    descriptor,
+                    (parent_stat.st_dev, parent_stat.st_ino),
+                )
+                parents_by_path[bound_parent] = parent
+            bound.append(_BoundDestination(parent, destination.name, text))
             for created_directory in created_directories:
                 actual_directory = created_directory.resolve(strict=True)
                 durability_directories.update(
                     _durability_directories((actual_directory,))
                 )
     except Exception as binding_error:
+        for parent in parents_by_path.values():
+            _close_bound_parent(parent)
         raise EvidencePublicationError(
             "source_binding_failed", errors=(binding_error,)
         ) from None
     destinations = tuple(bound)
-    if len({destination for destination, _ in destinations}) != len(destinations):
+    if len({(destination.parent, destination.name) for destination in destinations}) != len(
+        destinations
+    ):
+        for parent in parents_by_path.values():
+            _close_bound_parent(parent)
         raise ValueError("Atomic text destinations must be distinct.")
-    return destinations, durability_directories
+    return destinations, durability_directories, tuple(parents_by_path.values())
 
 
 def _validate_supported_destinations(
-    destinations: tuple[tuple[Path, str], ...],
+    destinations: tuple[_BoundDestination, ...],
 ) -> None:
-    for destination, _ in destinations:
+    for destination in destinations:
         try:
-            mode = destination.lstat().st_mode
+            mode = os.stat(
+                destination.name,
+                dir_fd=destination.parent.descriptor,
+                follow_symlinks=False,
+            ).st_mode
         except FileNotFoundError:
             continue
         if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
@@ -335,14 +453,12 @@ def _durability_directories(created_directories: Iterable[Path]) -> set[Path]:
     return directories
 
 
-def _stage_text(path: Path, text: str) -> _StagedText:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
+def _stage_text(parent: _BoundParent, destination_name: str, text: str) -> _StagedText:
+    temporary_name, file_descriptor = _create_private_file(
+        parent.descriptor,
+        f".{destination_name}.",
+        ".tmp",
     )
-    temporary_path = Path(temporary_name)
     try:
         with os.fdopen(file_descriptor, "w", encoding="utf-8") as file_handle:
             file_descriptor = -1
@@ -354,47 +470,117 @@ def _stage_text(path: Path, text: str) -> _StagedText:
             ):
                 raise EvidencePublicationError("source_binding_failed")
             staged_identity = (staged_stat.st_dev, staged_stat.st_ino)
-        return _StagedText(temporary_path, staged_identity)
+        return _StagedText(temporary_name, staged_identity)
     except Exception:
         if file_descriptor >= 0:
             os.close(file_descriptor)
-        _unlink_quietly(temporary_path)
+        _unlink_at_quietly(parent.descriptor, temporary_name)
         raise
 
 
-def _create_backup_container(path: Path) -> tuple[Path, Path]:
-    container = _create_private_container(path, ".backup")
-    return container, container / "original"
-
-
-def _create_private_container(path: Path, suffix: str) -> Path:
-    container = Path(
-        tempfile.mkdtemp(
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=suffix,
-        )
+def _create_private_file(
+    directory_descriptor: int, prefix: str, suffix: str
+) -> tuple[str, int]:
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
     )
-    try:
-        os.chmod(container, 0o700, follow_symlinks=False)
-        mode = container.lstat().st_mode
-        if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) != 0o700:
-            raise OSError("Evidence backup container is not private.")
-        return container
-    except Exception:
+    for _ in range(128):
+        name = f"{prefix}{secrets.token_hex(8)}{suffix}"
         try:
-            container.rmdir()
+            descriptor = _open_at(
+                name,
+                flags,
+                0o600,
+                dir_fd=directory_descriptor,
+            )
+        except FileExistsError:
+            continue
+        return name, descriptor
+    raise EvidencePublicationError("source_binding_failed")
+
+
+def _create_backup_container(
+    destination: _BoundDestination,
+) -> _PrivateContainer:
+    return _create_private_container(destination, ".backup")
+
+
+def _create_private_container(
+    destination: _BoundDestination, suffix: str
+) -> _PrivateContainer:
+    for _ in range(128):
+        name = f".{destination.name}.{secrets.token_hex(8)}{suffix}"
+        try:
+            os.mkdir(name, 0o700, dir_fd=destination.parent.descriptor)
+        except FileExistsError:
+            continue
+        descriptor: int | None = None
+        try:
+            flags = (
+                os.O_RDONLY
+                | getattr(os, "O_DIRECTORY", 0)
+                | getattr(os, "O_CLOEXEC", 0)
+                | getattr(os, "O_NOFOLLOW", 0)
+            )
+            descriptor = _open_at(
+                name,
+                flags,
+                dir_fd=destination.parent.descriptor,
+            )
+            container_stat = os.fstat(descriptor)
+            if (
+                not stat.S_ISDIR(container_stat.st_mode)
+                or stat.S_IMODE(container_stat.st_mode) != 0o700
+            ):
+                raise OSError("Evidence backup container is not private.")
+            destination.parent.container_descriptors.add(descriptor)
+            return _PrivateContainer(destination.parent, name, descriptor)
         except Exception:
-            pass
-        raise
+            if descriptor is not None:
+                _close_quietly(descriptor)
+            try:
+                os.rmdir(name, dir_fd=destination.parent.descriptor)
+            except Exception:
+                pass
+            raise
+    raise EvidencePublicationError("source_binding_failed")
 
 
-def _path_identity(path: Path) -> tuple[int, int]:
-    path_stat = path.lstat()
-    return path_stat.st_dev, path_stat.st_ino
+def _open_at(
+    name: str,
+    flags: int,
+    mode: int = 0o777,
+    *,
+    dir_fd: int,
+) -> int:
+    return os.open(name, flags, mode, dir_fd=dir_fd)
 
 
-def _rename_noreplace(source: Path, destination: Path) -> None:
+def _replace_at(
+    source_name: str,
+    destination_name: str,
+    *,
+    src_dir_fd: int,
+    dst_dir_fd: int,
+) -> None:
+    os.replace(
+        source_name,
+        destination_name,
+        src_dir_fd=src_dir_fd,
+        dst_dir_fd=dst_dir_fd,
+    )
+
+
+def _rename_noreplace(
+    source_directory_descriptor: int,
+    source_name: str,
+    destination_directory_descriptor: int,
+    destination_name: str,
+) -> None:
     if sys.platform != "linux":
         raise EvidencePublicationError("atomic_noreplace_unavailable")
     renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
@@ -409,10 +595,10 @@ def _rename_noreplace(source: Path, destination: Path) -> None:
     )
     renameat2.restype = ctypes.c_int
     result = renameat2(
-        -100,
-        os.fsencode(source),
-        -100,
-        os.fsencode(destination),
+        source_directory_descriptor,
+        os.fsencode(source_name),
+        destination_directory_descriptor,
+        os.fsencode(destination_name),
         1,
     )
     if result == 0:
@@ -428,36 +614,38 @@ def _rename_noreplace(source: Path, destination: Path) -> None:
     ) from None
 
 
-def _preflight_atomic_noreplace(destinations: Iterable[Path]) -> None:
-    parents = {destination.parent.resolve() for destination in destinations}
+def _preflight_atomic_noreplace(parents: Iterable[_BoundParent]) -> None:
     for parent in parents:
-        probe_paths: list[Path] = []
+        probe_names: list[str] = []
         open_descriptors: list[int] = []
         primary_error: Exception | None = None
         try:
-            source_descriptor, source_name = tempfile.mkstemp(
-                dir=parent,
-                prefix=".evidence-noreplace-",
-                suffix=".probe",
+            source_name, source_descriptor = _create_private_file(
+                parent.descriptor,
+                ".evidence-noreplace-",
+                ".probe",
             )
-            source = Path(source_name)
-            probe_paths.append(source)
+            probe_names.append(source_name)
             open_descriptors.append(source_descriptor)
             os.close(source_descriptor)
             open_descriptors.remove(source_descriptor)
 
-            destination_descriptor, destination_name = tempfile.mkstemp(
-                dir=parent,
-                prefix=".evidence-noreplace-",
-                suffix=".probe",
+            destination_name, destination_descriptor = _create_private_file(
+                parent.descriptor,
+                ".evidence-noreplace-",
+                ".probe",
             )
-            probe_destination = Path(destination_name)
-            probe_paths.append(probe_destination)
+            probe_names.append(destination_name)
             open_descriptors.append(destination_descriptor)
             os.close(destination_descriptor)
             open_descriptors.remove(destination_descriptor)
-            probe_destination.unlink()
-            _rename_noreplace(source, probe_destination)
+            os.unlink(destination_name, dir_fd=parent.descriptor)
+            _rename_noreplace(
+                parent.descriptor,
+                source_name,
+                parent.descriptor,
+                destination_name,
+            )
         except Exception as exc:
             primary_error = (
                 exc
@@ -471,10 +659,10 @@ def _preflight_atomic_noreplace(destinations: Iterable[Path]) -> None:
             except Exception:
                 pass
 
-        cleanup_error = _cleanup_paths(probe_paths)
+        cleanup_error = _cleanup_names(parent.descriptor, probe_names)
         fsync_error: Exception | None = None
         try:
-            _fsync_parents((parent / ".evidence-noreplace-probe",))
+            os.fsync(parent.descriptor)
         except Exception as exc:
             fsync_error = exc
 
@@ -508,53 +696,102 @@ def _preflight_atomic_noreplace(destinations: Iterable[Path]) -> None:
             ) from None
 
 
-def _lexists(path: Path) -> bool:
+def _lexists(destination: _BoundDestination) -> bool:
     try:
-        path.lstat()
+        os.stat(
+            destination.name,
+            dir_fd=destination.parent.descriptor,
+            follow_symlinks=False,
+        )
     except FileNotFoundError:
         return False
     return True
 
 
-def _unlink_quietly(path: Path) -> None:
+def _close_quietly(descriptor: int) -> None:
     try:
-        path.unlink(missing_ok=True)
+        os.close(descriptor)
     except Exception:
         pass
 
 
-def _cleanup_paths(paths: Iterable[Path]) -> Exception | None:
+def _close_bound_parent(parent: _BoundParent) -> None:
+    for descriptor in tuple(parent.container_descriptors):
+        _close_quietly(descriptor)
+        parent.container_descriptors.discard(descriptor)
+    _close_quietly(parent.descriptor)
+
+
+def _unlink_at_quietly(directory_descriptor: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=directory_descriptor)
+    except FileNotFoundError:
+        pass
+    except Exception:
+        pass
+
+
+def _cleanup_names(
+    directory_descriptor: int, names: Iterable[str]
+) -> Exception | None:
     first_error: Exception | None = None
-    for path in paths:
+    for name in names:
         try:
-            path.unlink(missing_ok=True)
+            os.unlink(name, dir_fd=directory_descriptor)
+        except FileNotFoundError:
+            pass
         except Exception as exc:
             if first_error is None:
                 first_error = exc
     return first_error
 
 
-def _cleanup_paths_quietly(paths: Iterable[Path]) -> None:
-    _cleanup_paths(paths)
+def _cleanup_staged(
+    destinations: Iterable[_BoundDestination],
+    staged: dict[_BoundDestination, _StagedText],
+) -> Exception | None:
+    del destinations
+    first_error: Exception | None = None
+    for destination, stage in staged.items():
+        cleanup_error = _cleanup_names(
+            destination.parent.descriptor,
+            (stage.name,),
+        )
+        if first_error is None and cleanup_error is not None:
+            first_error = cleanup_error
+    return first_error
 
 
-def _cleanup_backup_containers(containers: Iterable[Path]) -> Exception | None:
+def _cleanup_staged_quietly(
+    destinations: Iterable[_BoundDestination],
+    staged: dict[_BoundDestination, _StagedText],
+) -> None:
+    _cleanup_staged(destinations, staged)
+
+
+def _cleanup_backup_containers(
+    containers: Iterable[_PrivateContainer],
+) -> Exception | None:
     first_error: Exception | None = None
     for container in containers:
         try:
-            (container / "original").unlink(missing_ok=True)
+            os.unlink("original", dir_fd=container.descriptor)
+        except FileNotFoundError:
+            pass
         except Exception as exc:
             if first_error is None:
                 first_error = exc
         try:
-            container.rmdir()
+            os.rmdir(container.name, dir_fd=container.parent.descriptor)
         except Exception as exc:
             if first_error is None:
                 first_error = exc
     return first_error
 
 
-def _cleanup_backup_containers_quietly(containers: Iterable[Path]) -> None:
+def _cleanup_backup_containers_quietly(
+    containers: Iterable[_PrivateContainer],
+) -> None:
     _cleanup_backup_containers(containers)
 
 
@@ -571,6 +808,23 @@ def _raise_finalization_errors(
         raise fsync_error
     if cleanup_error is not None:
         raise cleanup_error
+
+
+def _fsync_bound_directories(
+    parents: Iterable[_BoundParent],
+    containers: Iterable[_PrivateContainer] = (),
+) -> None:
+    descriptors = {parent.descriptor for parent in parents}
+    descriptors.update(container.descriptor for container in containers)
+    first_error: Exception | None = None
+    for descriptor in descriptors:
+        try:
+            os.fsync(descriptor)
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+    if first_error is not None:
+        raise first_error
 
 
 def _fsync_parents(

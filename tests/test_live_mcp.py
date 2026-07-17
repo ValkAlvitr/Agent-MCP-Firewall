@@ -1172,10 +1172,15 @@ class LiveMCPBuilderTests(unittest.TestCase):
             destination.write_bytes(b"old-report")
             original_replace = evidence_publication.os.replace
 
-            def fail_destination_replace(source: object, target: object) -> None:
-                if Path(target) == destination:
+            def fail_destination_replace(
+                source: object, target: object, **kwargs: object
+            ) -> None:
+                target_parent = Path(
+                    os.readlink(f"/proc/self/fd/{kwargs['dst_dir_fd']}")
+                )
+                if target_parent / str(target) == destination:
                     raise OSError("replace failed")
-                original_replace(source, target)
+                original_replace(source, target, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os,
@@ -1231,12 +1236,17 @@ class LiveMCPBuilderTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_second_replace(source: object, destination: object) -> None:
+            def fail_second_replace(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                destination_parent = Path(
+                    os.readlink(f"/proc/self/fd/{kwargs['dst_dir_fd']}")
+                )
+                if destination_parent / str(destination) == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch(
                 "traceguard.evidence_publication.os.replace",
@@ -1262,8 +1272,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
             directory_fds: list[int] = []
             fsynced_fds: list[int] = []
 
-            def recording_open(path: object, flags: int, *args: object) -> int:
-                descriptor = original_open(path, flags, *args)
+            def recording_open(
+                path: object, flags: int, *args: object, **kwargs: object
+            ) -> int:
+                descriptor = original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
                 if Path(path) == destination.parent:
                     directory_fds.append(descriptor)
                 return descriptor

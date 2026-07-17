@@ -12,6 +12,39 @@ from traceguard.evidence_publication import publish_text_pair_atomic, write_text
 
 
 class EvidencePublicationTests(unittest.TestCase):
+    def open_fds(self) -> set[str]:
+        return {entry.name for entry in Path("/proc/self/fd").iterdir()}
+
+    def relative_path(
+        self, name: object, directory_descriptor: int | None
+    ) -> Path:
+        if directory_descriptor is None:
+            return Path(name)
+        return Path(f"/proc/self/fd/{directory_descriptor}") / str(name)
+
+    def replace_paths(
+        self,
+        source: object,
+        destination: object,
+        kwargs: dict[str, object],
+    ) -> tuple[Path, Path]:
+        return (
+            self.relative_path(source, kwargs.get("src_dir_fd")),  # type: ignore[arg-type]
+            self.relative_path(destination, kwargs.get("dst_dir_fd")),  # type: ignore[arg-type]
+        )
+
+    def rename_paths(
+        self,
+        source_directory_descriptor: int,
+        source_name: str,
+        destination_directory_descriptor: int,
+        destination_name: str,
+    ) -> tuple[Path, Path]:
+        return (
+            self.relative_path(source_name, source_directory_descriptor),
+            self.relative_path(destination_name, destination_directory_descriptor),
+        )
+
     def assert_no_publication_siblings(self, *destinations: Path) -> None:
         for destination in destinations:
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
@@ -54,14 +87,16 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             substituted = False
 
-            def substitute_staged_path(source: object, target: object) -> None:
+            def substitute_staged_path(
+                source: object, target: object, **kwargs: object
+            ) -> None:
                 nonlocal substituted
-                source_path = Path(source)
+                source_path, _ = self.replace_paths(source, target, kwargs)
                 if source_path.name.endswith(".tmp") and not substituted:
                     substituted = True
                     source_path.unlink()
                     source_path.symlink_to(attacker)
-                original_replace(source, target)
+                original_replace(source, target, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os,
@@ -84,21 +119,24 @@ class EvidencePublicationTests(unittest.TestCase):
             parent = Path(tmp)
             destination = parent / "report.json"
             destination.write_text("old-report", encoding="utf-8")
-            original_lstat = Path.lstat
+            original_stat = evidence_publication.os.stat
             failed = False
 
-            def fail_source_lstat(path: Path) -> os.stat_result:
+            def fail_source_stat(
+                path: object, *args: object, **kwargs: object
+            ) -> os.stat_result:
                 nonlocal failed
+                actual_path = self.relative_path(path, kwargs.get("dir_fd"))  # type: ignore[arg-type]
                 if (
-                    path.name == "original"
-                    and path.parent.name.endswith(".source")
+                    actual_path.name == "original"
+                    and actual_path.parent.resolve().name.endswith(".source")
                     and not failed
                 ):
                     failed = True
-                    raise OSError(5, "source inspection failed", str(path))
-                return original_lstat(path)
+                    raise OSError(5, "source inspection failed", str(actual_path))
+                return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
-            with patch.object(Path, "lstat", new=fail_source_lstat):
+            with patch.object(evidence_publication.os, "stat", side_effect=fail_source_stat):
                 with self.assertRaises(Exception) as raised:
                     write_text_atomic(destination, "new-report")
 
@@ -119,18 +157,20 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             swapped = False
 
-            def swap_validated_source(source: object, target: object) -> None:
+            def swap_validated_source(
+                source: object, target: object, **kwargs: object
+            ) -> None:
                 nonlocal swapped
-                source_path = Path(source)
+                source_path, target_path = self.replace_paths(source, target, kwargs)
                 if (
-                    Path(target) == destination
-                    and source_path.parent.name.endswith(".source")
+                    target_path.resolve() == destination
+                    and source_path.parent.resolve().name.endswith(".source")
                     and not swapped
                 ):
                     swapped = True
                     source_path.unlink()
                     source_path.symlink_to(attacker)
-                original_replace(source, target)
+                original_replace(source, target, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os,
@@ -173,14 +213,16 @@ class EvidencePublicationTests(unittest.TestCase):
             original_rename_noreplace = evidence_publication._rename_noreplace
             retargeted = False
 
-            def retarget_during_preflight(source: Path, target: Path) -> None:
+            def retarget_during_preflight(
+                source_fd: int, source: str, target_fd: int, target: str
+            ) -> None:
                 nonlocal retargeted
-                if not retargeted and target.name.endswith(".probe"):
+                if not retargeted and target.endswith(".probe"):
                     retargeted = True
                     linked_parent.unlink()
                     linked_parent.symlink_to(new_parent, target_is_directory=True)
                     raise OSError(5, "parent retargeted", str(linked_parent))
-                original_rename_noreplace(source, target)
+                original_rename_noreplace(source_fd, source, target_fd, target)
 
             with patch.object(
                 evidence_publication,
@@ -205,16 +247,125 @@ class EvidencePublicationTests(unittest.TestCase):
                 self.assertEqual(list(parent.glob(".report.json.*.backup")), [])
                 self.assertEqual(list(parent.glob(".evidence-noreplace-*.probe")), [])
 
+    def test_write_text_atomic_cleans_displaced_bound_parent_by_descriptor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = root / "reports"
+            displaced = root / "displaced"
+            parent.mkdir()
+            destination = parent / "report.json"
+            destination.write_text("old-report", encoding="utf-8")
+            fds_before = self.open_fds()
+
+            def displace_parent(destinations: object) -> None:
+                parent.rename(displaced)
+                parent.mkdir()
+                raise evidence_publication.EvidencePublicationError(
+                    "atomic_noreplace_failed"
+                )
+
+            with patch.object(
+                evidence_publication,
+                "_preflight_atomic_noreplace",
+                side_effect=displace_parent,
+            ):
+                with self.assertRaises(Exception) as raised:
+                    write_text_atomic(destination, "new-report")
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None),
+                "atomic_noreplace_failed",
+            )
+            self.assertNotIn(str(root), str(raised.exception))
+            self.assertEqual((displaced / destination.name).read_text(), "old-report")
+            self.assertEqual(set(displaced.iterdir()), {displaced / destination.name})
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertEqual(self.open_fds(), fds_before)
+
+    def test_publish_pair_cleans_displaced_bound_parent_by_descriptor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent = root / "reports"
+            displaced = root / "displaced"
+            parent.mkdir()
+            json_path = parent / "report.json"
+            html_path = parent / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            fds_before = self.open_fds()
+
+            def displace_parent(destinations: object) -> None:
+                parent.rename(displaced)
+                parent.mkdir()
+                raise evidence_publication.EvidencePublicationError(
+                    "atomic_noreplace_failed"
+                )
+
+            with patch.object(
+                evidence_publication,
+                "_preflight_atomic_noreplace",
+                side_effect=displace_parent,
+            ):
+                with self.assertRaises(Exception) as raised:
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None),
+                "atomic_noreplace_failed",
+            )
+            self.assertNotIn(str(root), str(raised.exception))
+            self.assertEqual((displaced / json_path.name).read_text(), "old-json")
+            self.assertEqual((displaced / html_path.name).read_text(), "old-html")
+            self.assertEqual(
+                set(displaced.iterdir()),
+                {displaced / json_path.name, displaced / html_path.name},
+            )
+            self.assertEqual(list(parent.iterdir()), [])
+            self.assertEqual(self.open_fds(), fds_before)
+
+    def test_write_text_atomic_closes_opened_directory_descriptors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "report.json"
+            original_open = evidence_publication.os.open
+            original_close = evidence_publication.os.close
+            directory_descriptors: set[int] = set()
+            closed_descriptors: set[int] = set()
+
+            def record_open(*args: object, **kwargs: object) -> int:
+                descriptor = original_open(*args, **kwargs)  # type: ignore[arg-type]
+                if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                    directory_descriptors.add(descriptor)
+                return descriptor
+
+            def record_close(descriptor: int) -> None:
+                closed_descriptors.add(descriptor)
+                original_close(descriptor)
+
+            with patch.object(
+                evidence_publication.os, "open", side_effect=record_open
+            ), patch.object(
+                evidence_publication.os, "close", side_effect=record_close
+            ):
+                write_text_atomic(destination, "new-report")
+
+            self.assertTrue(directory_descriptors)
+            self.assertLessEqual(directory_descriptors, closed_descriptors)
+
     def test_write_text_atomic_replace_failure_preserves_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
             destination.write_text("old-report", encoding="utf-8")
             original_replace = evidence_publication.os.replace
 
-            def fail_destination_replace(source: object, target: object) -> None:
-                if Path(target) == destination:
+            def fail_destination_replace(
+                source: object, target: object, **kwargs: object
+            ) -> None:
+                _, target_path = self.replace_paths(source, target, kwargs)
+                if target_path.resolve() == destination:
                     raise OSError("replace failed")
-                original_replace(source, target)
+                original_replace(source, target, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os,
@@ -234,12 +385,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_unlink = Path.unlink
             publication_failed = False
 
-            def fail_destination_move(source: Path, target: Path) -> None:
+            def fail_destination_move(
+                source_fd: int, source: str, target_fd: int, target: str
+            ) -> None:
                 nonlocal publication_failed
-                if target == destination:
+                _, target_path = self.rename_paths(source_fd, source, target_fd, target)
+                if target_path.resolve() == destination:
                     publication_failed = True
                     raise OSError("replace failed")
-                original_rename_noreplace(source, target)
+                original_rename_noreplace(source_fd, source, target_fd, target)
 
             def fail_source_cleanup(
                 path: Path, *args: object, **kwargs: object
@@ -259,14 +413,16 @@ class EvidencePublicationTests(unittest.TestCase):
     def test_write_text_atomic_flushes_and_fsyncs_file_and_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
-            original_fsync = evidence_publication.os.fsync
+            original_open = evidence_publication.os.open
             directory_fds: list[int] = []
             fsynced_types: list[int] = []
 
-            original_open = evidence_publication.os.open
+            original_fsync = evidence_publication.os.fsync
 
-            def record_open(path: object, flags: int, *args: object) -> int:
-                descriptor = original_open(path, flags, *args)
+            def record_open(
+                path: object, flags: int, *args: object, **kwargs: object
+            ) -> int:
+                descriptor = original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
                 if Path(path) == destination.parent:
                     directory_fds.append(descriptor)
                 return descriptor
@@ -291,11 +447,11 @@ class EvidencePublicationTests(unittest.TestCase):
 
             with patch.object(
                 evidence_publication,
-                "_cleanup_paths",
+                "_cleanup_staged",
                 return_value=OSError("cleanup failed"),
             ), patch.object(
                 evidence_publication,
-                "_fsync_parents",
+                "_fsync_bound_directories",
                 side_effect=OSError("fsync failed"),
             ):
                 with self.assertRaises(Exception) as raised:
@@ -339,17 +495,21 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
-            original_mkstemp = evidence_publication.tempfile.mkstemp
+            original_create = evidence_publication._create_private_file
             staged_modes: list[int] = []
 
-            def record_mode(*args: object, **kwargs: object) -> tuple[int, str]:
-                descriptor, name = original_mkstemp(*args, **kwargs)
-                if kwargs.get("suffix") == ".tmp":
+            def record_mode(
+                directory_descriptor: int, prefix: str, suffix: str
+            ) -> tuple[str, int]:
+                name, descriptor = original_create(
+                    directory_descriptor, prefix, suffix
+                )
+                if suffix == ".tmp":
                     staged_modes.append(stat.S_IMODE(os.fstat(descriptor).st_mode))
-                return descriptor, name
+                return name, descriptor
 
             with patch.object(
-                evidence_publication.tempfile, "mkstemp", side_effect=record_mode
+                evidence_publication, "_create_private_file", side_effect=record_mode
             ):
                 publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
 
@@ -368,10 +528,16 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             observations: list[tuple[bool, int, int, bytes, bool]] = []
 
-            def inspect_first_move(source: object, destination: object) -> None:
-                original_replace(source, destination)
-                if Path(source) == json_path:
-                    contained_original = Path(destination)
+            def inspect_first_move(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
+                source_path, destination_path = self.replace_paths(
+                    source, destination, kwargs
+                )
+                is_json_move = source_path.resolve() == json_path
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
+                if is_json_move:
+                    contained_original = destination_path
                     container = contained_original.parent
                     top_level_exposure = any(
                         candidate.is_file()
@@ -381,7 +547,7 @@ class EvidencePublicationTests(unittest.TestCase):
                     )
                     observations.append(
                         (
-                            container.parent == parent,
+                            container.resolve().parent == parent,
                             stat.S_IMODE(container.stat().st_mode),
                             stat.S_IMODE(contained_original.stat().st_mode),
                             contained_original.read_bytes(),
@@ -430,12 +596,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_html_publish(source: object, destination: object) -> None:
+            def fail_html_publish(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_html_publish
@@ -461,38 +630,45 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
             original_rename_noreplace = evidence_publication._rename_noreplace
-            original_open = evidence_publication.os.open
+            original_fsync = evidence_publication.os.fsync
             publication_failed = False
             restore_failed = False
             fsync_failed = False
             attempted_directories: list[Path] = []
 
-            def fail_publish_and_first_restore(source: object, destination: object) -> None:
+            def fail_publish_and_first_restore(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal publication_failed
-                destination_path = Path(destination)
-                if destination_path == html_path and not publication_failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not publication_failed:
                     publication_failed = True
                     raise OSError("html publication failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
-            def fail_first_restore(source: Path, destination: Path) -> None:
+            def fail_first_restore(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
                 nonlocal restore_failed
-                if source.parent.name.endswith(".backup") and not restore_failed:
+                source_path, _ = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                if source_path.parent.resolve().name.endswith(".backup") and not restore_failed:
                     restore_failed = True
                     raise OSError("restore failed")
-                original_rename_noreplace(source, destination)
+                original_rename_noreplace(
+                    source_fd, source, destination_fd, destination
+                )
 
-            def fail_recovery_container_fsync(
-                path: object, flags: int, *args: object
-            ) -> int:
+            def fail_recovery_container_fsync(descriptor: int) -> None:
                 nonlocal fsync_failed
-                path_value = Path(path)
+                path_value = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
                 if path_value.is_dir():
                     attempted_directories.append(path_value)
                 if path_value.name.endswith(".backup") and not fsync_failed:
                     fsync_failed = True
                     raise OSError("recovery fsync failed")
-                return original_open(path, flags, *args)
+                original_fsync(descriptor)
 
             with patch.object(
                 evidence_publication.os,
@@ -504,7 +680,7 @@ class EvidencePublicationTests(unittest.TestCase):
                 side_effect=fail_first_restore,
             ), patch.object(
                 evidence_publication.os,
-                "open",
+                "fsync",
                 side_effect=fail_recovery_container_fsync,
             ):
                 with self.assertRaisesRegex(OSError, "html publication failed") as raised:
@@ -542,10 +718,12 @@ class EvidencePublicationTests(unittest.TestCase):
             original_lexists = evidence_publication._lexists
             raced = False
 
-            def race_fifo_after_absence_check(path: Path) -> bool:
+            def race_fifo_after_absence_check(
+                destination: evidence_publication._BoundDestination,
+            ) -> bool:
                 nonlocal raced
-                exists = original_lexists(path)
-                if path == json_path and not exists and not raced:
+                exists = original_lexists(destination)
+                if destination.name == json_path.name and not exists and not raced:
                     raced = True
                     os.mkfifo(json_path, 0o600)
                 return exists
@@ -574,12 +752,16 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             original_rename_noreplace = evidence_publication._rename_noreplace
 
-            def race_after_first_move(source: Path, destination: Path) -> None:
-                destination_path = Path(destination)
-                if destination_path == html_path:
+            def race_after_first_move(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
+                _, destination_path = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                if destination_path.resolve() == html_path:
                     os.mkfifo(html_path, 0o600)
-                original_rename_noreplace(source, destination)
-                if destination_path == json_path:
+                original_rename_noreplace(source_fd, source, destination_fd, destination)
+                if destination_path.resolve() == json_path:
                     json_path.unlink()
                     os.mkfifo(json_path, 0o600)
 
@@ -616,14 +798,18 @@ class EvidencePublicationTests(unittest.TestCase):
             original_rename_noreplace = evidence_publication._rename_noreplace
             replaced = False
 
-            def replace_source_before_move(source: Path, destination: Path) -> None:
+            def replace_source_before_move(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
                 nonlocal replaced
-                source_path = Path(source)
-                if Path(destination) == json_path and not replaced:
+                source_path, destination_path = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                if destination_path.resolve() == json_path and not replaced:
                     replaced = True
                     source_path.unlink()
                     source_path.symlink_to(attacker)
-                original_rename_noreplace(source, destination)
+                original_rename_noreplace(source_fd, source, destination_fd, destination)
 
             with patch.object(
                 evidence_publication,
@@ -660,14 +846,16 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             replaced = False
 
-            def replace_stage_before_move(source: object, destination: object) -> None:
+            def replace_stage_before_move(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal replaced
-                source_path = Path(source)
+                source_path, _ = self.replace_paths(source, destination, kwargs)
                 if source_path.name.endswith(".tmp") and not replaced:
                     replaced = True
                     source_path.unlink()
                     original_replace(attacker, source_path)
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=replace_stage_before_move
@@ -690,10 +878,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_rename_noreplace = evidence_publication._rename_noreplace
             replaced = False
 
-            def replace_destination_after_move(source: Path, destination: Path) -> None:
+            def replace_destination_after_move(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
                 nonlocal replaced
-                original_rename_noreplace(source, destination)
-                if Path(destination) == json_path and not replaced:
+                _, destination_path = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                original_rename_noreplace(source_fd, source, destination_fd, destination)
+                if destination_path.resolve() == json_path and not replaced:
                     replaced = True
                     json_path.unlink()
                     os.mkfifo(json_path, 0o600)
@@ -729,27 +922,32 @@ class EvidencePublicationTests(unittest.TestCase):
             raced_html = False
             swapped_json = False
 
-            def race_html_after_absence(path: Path) -> bool:
+            def race_html_after_absence(
+                destination: evidence_publication._BoundDestination,
+            ) -> bool:
                 nonlocal raced_html
-                exists = original_lexists(path)
-                if path == html_path and not exists and not raced_html:
+                exists = original_lexists(destination)
+                if destination.name == html_path.name and not exists and not raced_html:
                     raced_html = True
                     os.mkfifo(html_path, 0o600)
                 return exists
 
-            def swap_json_before_quarantine(source: object, destination: object) -> None:
+            def swap_json_before_quarantine(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal swapped_json
-                source_path = Path(source)
-                destination_path = Path(destination)
+                source_path, destination_path = self.replace_paths(
+                    source, destination, kwargs
+                )
                 if (
-                    source_path == json_path
-                    and destination_path.parent.name.endswith(".backup")
+                    source_path.resolve() == json_path
+                    and destination_path.parent.resolve().name.endswith(".backup")
                     and not swapped_json
                 ):
                     swapped_json = True
                     json_path.unlink()
                     os.mkfifo(json_path, 0o600)
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication, "_lexists", side_effect=race_html_after_absence
@@ -769,32 +967,37 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path = parent / "report.json"
             html_path = parent / "report.html"
             original_lexists = evidence_publication._lexists
-            original_lstat = Path.lstat
+            original_stat = evidence_publication.os.stat
             raced_html = False
             lstat_failed = False
 
-            def race_html_after_absence(path: Path) -> bool:
+            def race_html_after_absence(
+                destination: evidence_publication._BoundDestination,
+            ) -> bool:
                 nonlocal raced_html
-                exists = original_lexists(path)
-                if path == html_path and not exists and not raced_html:
+                exists = original_lexists(destination)
+                if destination.name == html_path.name and not exists and not raced_html:
                     raced_html = True
                     os.mkfifo(html_path, 0o600)
                 return exists
 
-            def fail_quarantine_lstat(path: Path) -> os.stat_result:
+            def fail_quarantine_stat(
+                path: object, *args: object, **kwargs: object
+            ) -> os.stat_result:
                 nonlocal lstat_failed
+                actual_path = self.relative_path(path, kwargs.get("dir_fd"))  # type: ignore[arg-type]
                 if (
-                    path.name == "original"
-                    and path.parent.name.endswith(".backup")
+                    actual_path.name == "original"
+                    and actual_path.parent.resolve().name.endswith(".backup")
                     and not lstat_failed
                 ):
                     lstat_failed = True
                     raise OSError("quarantine identity failed")
-                return original_lstat(path)
+                return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication, "_lexists", side_effect=race_html_after_absence
-            ), patch.object(Path, "lstat", new=fail_quarantine_lstat):
+            ), patch.object(evidence_publication.os, "stat", side_effect=fail_quarantine_stat):
                 with self.assertRaises(Exception) as raised:
                     publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
 
@@ -817,20 +1020,23 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def race_json_before_html_failure(source: object, destination: object) -> None:
+            def race_json_before_html_failure(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                source_path = Path(source)
-                destination_path = Path(destination)
+                source_path, destination_path = self.replace_paths(
+                    source, destination, kwargs
+                )
                 if (
-                    destination_path == html_path
-                    and source_path.parent.name.endswith(".source")
+                    destination_path.resolve() == html_path
+                    and source_path.parent.resolve().name.endswith(".source")
                     and not failed
                 ):
                     failed = True
                     json_path.unlink()
                     os.mkfifo(json_path, 0o600)
                     raise OSError("html publication failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=race_json_before_html_failure
@@ -936,28 +1142,35 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path = parent / "report.json"
             html_path = parent / "report.html"
             original_rename_noreplace = evidence_publication._rename_noreplace
-            original_lstat = Path.lstat
+            original_stat = evidence_publication.os.stat
             json_moved = False
             lstat_failed = False
 
-            def record_move(source: Path, destination: Path) -> None:
+            def record_move(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
                 nonlocal json_moved
-                original_rename_noreplace(source, destination)
-                if destination == json_path:
+                _, destination_path = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                original_rename_noreplace(source_fd, source, destination_fd, destination)
+                if destination_path.resolve() == json_path:
                     json_moved = True
 
-            def fail_first_post_move_lstat(path: Path) -> os.stat_result:
+            def fail_first_post_move_stat(
+                path: object, *args: object, **kwargs: object
+            ) -> os.stat_result:
                 nonlocal lstat_failed
-                if path == json_path and json_moved and not lstat_failed:
+                if Path(path).name == json_path.name and json_moved and not lstat_failed:
                     lstat_failed = True
                     raise OSError("post-move lstat failed")
-                return original_lstat(path)
+                return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication,
                 "_rename_noreplace",
                 side_effect=record_move,
-            ), patch.object(Path, "lstat", new=fail_first_post_move_lstat):
+            ), patch.object(evidence_publication.os, "stat", side_effect=fail_first_post_move_stat):
                 with self.assertRaisesRegex(OSError, "post-move lstat failed"):
                     publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
 
@@ -975,31 +1188,38 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
-            original_lstat = Path.lstat
+            original_stat = evidence_publication.os.stat
             json_moved = False
             lstat_failed = False
 
-            def record_existing_move(source: object, destination: object) -> None:
+            def record_existing_move(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal json_moved
-                original_replace(source, destination)
+                source_path, destination_path = self.replace_paths(
+                    source, destination, kwargs
+                )
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
                 if (
-                    Path(destination) == json_path
-                    and Path(source).parent.name.endswith(".source")
+                    destination_path.resolve() == json_path
+                    and source_path.parent.resolve().name.endswith(".source")
                 ):
                     json_moved = True
 
-            def fail_first_post_move_lstat(path: Path) -> os.stat_result:
+            def fail_first_post_move_stat(
+                path: object, *args: object, **kwargs: object
+            ) -> os.stat_result:
                 nonlocal lstat_failed
-                if path == json_path and json_moved and not lstat_failed:
+                if Path(path).name == json_path.name and json_moved and not lstat_failed:
                     lstat_failed = True
                     raise OSError("post-move lstat failed")
-                return original_lstat(path)
+                return original_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os,
                 "replace",
                 side_effect=record_existing_move,
-            ), patch.object(Path, "lstat", new=fail_first_post_move_lstat):
+            ), patch.object(evidence_publication.os, "stat", side_effect=fail_first_post_move_stat):
                 with self.assertRaisesRegex(OSError, "post-move lstat failed"):
                     publish_text_pair_atomic(
                         (json_path, "new-json"), (html_path, "new-html")
@@ -1051,8 +1271,10 @@ class EvidencePublicationTests(unittest.TestCase):
             directory_opens: list[tuple[int, Path]] = []
             fsynced_types: list[int] = []
 
-            def record_open(path: object, flags: int, *args: object) -> int:
-                descriptor = original_open(path, flags, *args)
+            def record_open(
+                path: object, flags: int, *args: object, **kwargs: object
+            ) -> int:
+                descriptor = original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
                 path_value = Path(path)
                 if path_value in {json_path.parent, html_path.parent}:
                     directory_opens.append((descriptor, path_value))
@@ -1116,12 +1338,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_html_publish(source: object, destination: object) -> None:
+            def fail_html_publish(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_html_publish
@@ -1144,12 +1369,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_html_publish(source: object, destination: object) -> None:
+            def fail_html_publish(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_html_publish
@@ -1172,12 +1400,15 @@ class EvidencePublicationTests(unittest.TestCase):
             failure_destination = json_path if failing_call == 1 else html_path
             failed = False
 
-            def fail_replace(source: object, destination: object) -> None:
+            def fail_replace(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == failure_destination and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == failure_destination and not failed:
                     failed = True
                     raise OSError(f"replace {failing_call} failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(evidence_publication.os, "replace", side_effect=fail_replace):
                 with self.assertRaisesRegex(OSError, f"replace {failing_call} failed"):
@@ -1195,12 +1426,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_second_replace(source: object, destination: object) -> None:
+            def fail_second_replace(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(evidence_publication.os, "replace", side_effect=fail_second_replace):
                 with self.assertRaisesRegex(OSError, "html replace failed"):
@@ -1223,16 +1457,21 @@ class EvidencePublicationTests(unittest.TestCase):
             failed = False
             opened_parents: list[Path] = []
 
-            def fail_second_replace(source: object, destination: object) -> None:
+            def fail_second_replace(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
-            def record_open(path: object, flags: int, *args: object) -> int:
+            def record_open(
+                path: object, flags: int, *args: object, **kwargs: object
+            ) -> int:
                 opened_parents.append(Path(path))
-                return original_open(path, flags, *args)
+                return original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_second_replace
@@ -1266,20 +1505,10 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
-            original_fsync_parents = evidence_publication._fsync_parents
-
-            def fail_final_parent_fsync(
-                paths: object, extra_directories: object = ()
-            ) -> None:
-                paths_tuple = tuple(paths)  # type: ignore[arg-type]
-                if json_path in paths_tuple or html_path in paths_tuple:
-                    raise OSError("parent fsync failed")
-                original_fsync_parents(paths_tuple, extra_directories)  # type: ignore[arg-type]
-
             with patch.object(
                 evidence_publication,
-                "_fsync_parents",
-                side_effect=fail_final_parent_fsync,
+                "_fsync_bound_directories",
+                side_effect=OSError("parent fsync failed"),
             ):
                 with self.assertRaisesRegex(OSError, "parent fsync failed"):
                     publish_text_pair_atomic(
@@ -1300,9 +1529,8 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
             original_cleanup = evidence_publication._cleanup_backup_containers
-            original_open = evidence_publication.os.open
+            original_fsync_bound = evidence_publication._fsync_bound_directories
             parents = {json_path.parent, html_path.parent}
-            failing_parent = next(iter(parents))
             attempted_parents: list[Path] = []
             cleanup_attempted = False
 
@@ -1312,20 +1540,22 @@ class EvidencePublicationTests(unittest.TestCase):
                 cleanup_attempted = True
                 return OSError("cleanup failed")
 
-            def fail_one_parent(path: object, flags: int, *args: object) -> int:
-                path_value = Path(path)
-                if cleanup_attempted and path_value in parents:
-                    attempted_parents.append(path_value)
-                    if path_value == failing_parent:
-                        raise OSError("fsync failed")
-                return original_open(path, flags, *args)
+            def fail_one_parent(
+                bound_parents: object, containers: object = ()
+            ) -> None:
+                bound_tuple = tuple(bound_parents)  # type: ignore[arg-type]
+                if cleanup_attempted:
+                    attempted_parents.extend(parent.path for parent in bound_tuple)
+                    original_fsync_bound(bound_tuple, containers)  # type: ignore[arg-type]
+                    raise OSError("fsync failed")
+                original_fsync_bound(bound_tuple, containers)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication,
                 "_cleanup_backup_containers",
                 side_effect=fail_cleanup,
             ), patch.object(
-                evidence_publication.os, "open", side_effect=fail_one_parent
+                evidence_publication, "_fsync_bound_directories", side_effect=fail_one_parent
             ):
                 with self.assertRaises(Exception) as raised:
                     publish_text_pair_atomic(
@@ -1377,9 +1607,8 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.parent.mkdir()
             html_path.parent.mkdir()
             parents = {json_path.parent, html_path.parent}
-            first_parent = next(iter(parents))
             original_write = evidence_publication._write_text_and_sync
-            original_open = evidence_publication.os.open
+            original_fsync_bound = evidence_publication._fsync_bound_directories
             write_calls = 0
             attempted_parents: list[Path] = []
 
@@ -1390,20 +1619,22 @@ class EvidencePublicationTests(unittest.TestCase):
                     raise OSError("html staging failed")
                 original_write(file_handle, text)
 
-            def fail_first_parent_open(path: object, flags: int, *args: object) -> int:
-                path_value = Path(path)
-                if path_value in parents:
-                    attempted_parents.append(path_value)
-                    if path_value == first_parent:
-                        raise OSError("parent fsync failed")
-                return original_open(path, flags, *args)
+            def fail_first_parent_fsync(
+                bound_parents: object, containers: object = ()
+            ) -> None:
+                bound_tuple = tuple(bound_parents)  # type: ignore[arg-type]
+                attempted_parents.extend(parent.path for parent in bound_tuple)
+                original_fsync_bound(bound_tuple, containers)  # type: ignore[arg-type]
+                raise OSError("parent fsync failed")
 
             with patch.object(
                 evidence_publication,
                 "_write_text_and_sync",
                 side_effect=fail_second_write,
             ), patch.object(
-                evidence_publication.os, "open", side_effect=fail_first_parent_open
+                evidence_publication,
+                "_fsync_bound_directories",
+                side_effect=fail_first_parent_fsync,
             ):
                 with self.assertRaisesRegex(OSError, "html staging failed"):
                     publish_text_pair_atomic(
@@ -1436,13 +1667,15 @@ class EvidencePublicationTests(unittest.TestCase):
                 original_preflight(destinations)  # type: ignore[arg-type]
                 preflight_complete = True
 
-            def fail_one_directory(path: object, flags: int, *args: object) -> int:
+            def fail_one_directory(
+                path: object, flags: int, *args: object, **kwargs: object
+            ) -> int:
                 path_value = Path(path)
                 if preflight_complete and path_value in expected:
                     attempted.append(path_value)
                     if path_value == json_parent:
                         raise OSError("json parent fsync failed")
-                return original_open(path, flags, *args)
+                return original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
 
             with patch.object(
                 evidence_publication,
@@ -1470,12 +1703,15 @@ class EvidencePublicationTests(unittest.TestCase):
             original_replace = evidence_publication.os.replace
             failed = False
 
-            def fail_html_publish(source: object, destination: object) -> None:
+            def fail_html_publish(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal failed
-                if Path(destination) == html_path and not failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
             def publish() -> None:
                 with patch.object(
@@ -1520,26 +1756,33 @@ class EvidencePublicationTests(unittest.TestCase):
         self, action: Callable[[], None]
     ) -> list[tuple[str, Path]]:
         events: list[tuple[str, Path]] = []
-        original_unlink = Path.unlink
-        original_rmdir = Path.rmdir
-        original_open = evidence_publication.os.open
+        original_unlink = evidence_publication.os.unlink
+        original_rmdir = evidence_publication.os.rmdir
+        original_fsync = evidence_publication.os.fsync
 
-        def record_unlink(path: Path, *args: object, **kwargs: object) -> None:
-            events.append(("cleanup", path.parent))
-            original_unlink(path, *args, **kwargs)
+        def record_unlink(
+            path: object, *args: object, **kwargs: object
+        ) -> None:
+            actual_path = self.relative_path(path, kwargs.get("dir_fd"))  # type: ignore[arg-type]
+            events.append(("cleanup", actual_path.resolve(strict=False).parent))
+            original_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
 
-        def record_open(path: object, flags: int, *args: object) -> int:
-            if Path(path).is_dir():
-                events.append(("parent-open", Path(path)))
-            return original_open(path, flags, *args)
+        def record_fsync(descriptor: int) -> None:
+            descriptor_path = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
+            if descriptor_path.is_dir():
+                events.append(("parent-open", descriptor_path))
+            original_fsync(descriptor)
 
-        def record_rmdir(path: Path) -> None:
-            events.append(("cleanup", path.parent))
-            original_rmdir(path)
+        def record_rmdir(
+            path: object, *args: object, **kwargs: object
+        ) -> None:
+            actual_path = self.relative_path(path, kwargs.get("dir_fd"))  # type: ignore[arg-type]
+            events.append(("cleanup", actual_path.resolve(strict=False).parent))
+            original_rmdir(path, *args, **kwargs)  # type: ignore[arg-type]
 
-        with patch.object(Path, "unlink", new=record_unlink), patch.object(
-            Path, "rmdir", new=record_rmdir
-        ), patch.object(evidence_publication.os, "open", side_effect=record_open):
+        with patch.object(evidence_publication.os, "unlink", side_effect=record_unlink), patch.object(
+            evidence_publication.os, "rmdir", side_effect=record_rmdir
+        ), patch.object(evidence_publication.os, "fsync", side_effect=record_fsync):
             action()
         return events
 
@@ -1570,18 +1813,25 @@ class EvidencePublicationTests(unittest.TestCase):
             original_rename_noreplace = evidence_publication._rename_noreplace
             publication_failed = False
 
-            def fail_publish_and_rollback(source: object, destination: object) -> None:
+            def fail_publish_and_rollback(
+                source: object, destination: object, **kwargs: object
+            ) -> None:
                 nonlocal publication_failed
-                destination_path = Path(destination)
-                if destination_path == html_path and not publication_failed:
+                _, destination_path = self.replace_paths(source, destination, kwargs)
+                if destination_path.resolve() == html_path and not publication_failed:
                     publication_failed = True
                     raise OSError("publication failed")
-                original_replace(source, destination)
+                original_replace(source, destination, **kwargs)  # type: ignore[arg-type]
 
-            def fail_json_restore(source: Path, destination: Path) -> None:
-                if destination == json_path and publication_failed:
+            def fail_json_restore(
+                source_fd: int, source: str, destination_fd: int, destination: str
+            ) -> None:
+                _, destination_path = self.rename_paths(
+                    source_fd, source, destination_fd, destination
+                )
+                if destination_path.resolve() == json_path and publication_failed:
                     raise OSError("rollback failed")
-                original_rename_noreplace(source, destination)
+                original_rename_noreplace(source_fd, source, destination_fd, destination)
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_publish_and_rollback
