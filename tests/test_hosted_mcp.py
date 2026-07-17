@@ -346,6 +346,15 @@ class HostedMCPManifestTests(unittest.TestCase):
                 arguments["options"] = [{field: {"X-Custom": "configured value"}}]
                 self.assert_invalid(payload)
 
+    def test_private_key_fields_are_rejected_with_nested_pem_values(self) -> None:
+        pem = "-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----"
+        for field in ("private_key", "ssh_private_key"):
+            with self.subTest(field=field):
+                payload = valid_manifest()
+                arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+                arguments["options"] = [{"nested": {field: pem}}]
+                self.assert_invalid(payload)
+
     def test_legitimate_argument_schema_keys_with_sensitive_substrings_are_allowed(self) -> None:
         payload = valid_manifest()
         arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
@@ -355,6 +364,8 @@ class HostedMCPManifestTests(unittest.TestCase):
                 "responseType": "summary",
                 "headerText": "Documentation heading",
                 "tokenization": "Explain tokenizer behavior.",
+                "authenticationGuide": "Public setup documentation",
+                "reauthenticationGuide": "Public session renewal documentation",
             }
         )
 
@@ -364,6 +375,7 @@ class HostedMCPManifestTests(unittest.TestCase):
         self.assertEqual(normalized["response_format"], "json")
         self.assertEqual(normalized["responseType"], "summary")
         self.assertEqual(normalized["headerText"], "Documentation heading")
+        self.assertEqual(normalized["authenticationGuide"], "Public setup documentation")
 
     def test_fake_secret_marker_is_rejected_outside_smoke_arguments(self) -> None:
         def set_tool_name(payload: dict) -> None:

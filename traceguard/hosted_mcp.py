@@ -61,7 +61,7 @@ _FORBIDDEN_KEY_TOKENS = {
     "secret",
     "token",
 }
-_FORBIDDEN_ARGUMENT_KEY_TOKENS = {
+_CREDENTIAL_ARGUMENT_FIELD_ENDINGS = {
     "auth",
     "authentication",
     "authorization",
@@ -75,6 +75,24 @@ _FORBIDDEN_ARGUMENT_KEY_TOKENS = {
     "password",
     "secret",
     "token",
+    "apikey",
+}
+_CREDENTIAL_ARGUMENT_FIELD_SEQUENCES = {
+    ("access", "key"),
+    ("access", "token"),
+    ("api", "key"),
+    ("private", "key"),
+    ("ssh", "private", "key"),
+}
+_CREDENTIAL_ARGUMENT_FIELD_SUFFIXES = {
+    "config",
+    "configuration",
+    "data",
+    "map",
+    "value",
+    "values",
+    "variable",
+    "variables",
 }
 _FORBIDDEN_KEY_SUFFIXES = (
     "auth",
@@ -470,15 +488,22 @@ def _is_forbidden_config_key(key: str) -> bool:
 
 def _is_forbidden_argument_key(key: str, value: Any) -> bool:
     tokens = _semantic_key_tokens(key)
-    collapsed = "".join(tokens)
-    if set(tokens) & _FORBIDDEN_ARGUMENT_KEY_TOKENS:
+    core_tokens = (
+        tokens[:-1]
+        if tokens and tokens[-1] in _CREDENTIAL_ARGUMENT_FIELD_SUFFIXES
+        else tokens
+    )
+    if core_tokens and core_tokens[-1] in _CREDENTIAL_ARGUMENT_FIELD_ENDINGS:
+        return True
+    if any(
+        len(core_tokens) >= len(sequence)
+        and core_tokens[-len(sequence) :] == sequence
+        for sequence in _CREDENTIAL_ARGUMENT_FIELD_SEQUENCES
+    ):
         return True
     if any(
         left in tokens and right in tokens
         for left, right in (
-            ("access", "key"),
-            ("access", "token"),
-            ("api", "key"),
             ("server", "info"),
             ("server", "response"),
             ("server", "version"),
@@ -486,11 +511,9 @@ def _is_forbidden_argument_key(key: str, value: Any) -> bool:
         )
     ):
         return True
-    if collapsed in {"accesskey", "accesstoken", "apikey"}:
-        return True
     if tokens and tokens[-1] == "headers":
         return True
-    return tokens in {("header",), ("headers",)} and isinstance(value, (dict, list))
+    return core_tokens in {("header",), ("headers",)} and isinstance(value, (dict, list))
 
 
 def _semantic_key_tokens(key: str) -> tuple[str, ...]:
