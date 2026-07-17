@@ -97,7 +97,13 @@ class DemoScriptTests(unittest.TestCase):
     def test_hosted_eval_script_publishes_only_fresh_pair_and_preserves_cli_status(self) -> None:
         fake_python = """#!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" != "-m" ]]; then exec "${REAL_PYTHON}" "$@"; fi
+if [[ "${1:-}" != "-m" ]]; then
+  if [[ "${FAKE_PUBLISH_STATUS:-0}" -ne 0 ]]; then
+    printf 'publication failed for %s\n' "${2:-}" >&2
+    exit "${FAKE_PUBLISH_STATUS}"
+  fi
+  exec "${REAL_PYTHON}" "$@"
+fi
 out=""; html=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
@@ -153,6 +159,28 @@ exit "${FAKE_STATUS:-0}"
             self.assertEqual(missing.stdout, "")
             self.assertEqual(out.read_text(), "stale-json")
             self.assertEqual(html.read_text(), "stale-html")
+
+            env.update(FAKE_WRITE_PAIR="1", FAKE_STATUS="0", FAKE_PUBLISH_STATUS="6")
+            publication_failed = subprocess.run(
+                ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            )
+            self.assertEqual(publication_failed.returncode, 6)
+            self.assertEqual(publication_failed.stdout, "")
+            self.assertEqual(out.read_text(), "stale-json")
+            self.assertEqual(html.read_text(), "stale-html")
+            self.assertNotIn(".hosted-mcp-eval.", publication_failed.stdout + publication_failed.stderr)
+
+            env.update(FAKE_STATUS="11")
+            both_failed = subprocess.run(
+                ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            )
+            self.assertEqual(both_failed.returncode, 11)
+            self.assertEqual(both_failed.stdout, "")
+            self.assertEqual(out.read_text(), "stale-json")
+            self.assertEqual(html.read_text(), "stale-html")
+            self.assertNotIn(".hosted-mcp-eval.", both_failed.stdout + both_failed.stderr)
 
     def test_live_demo_uses_optional_env_file_without_shell_loading_or_secret_output(self) -> None:
         script = Path("demo/scripts/43_live_third_party_mcp_eval.sh").read_text(encoding="utf-8")

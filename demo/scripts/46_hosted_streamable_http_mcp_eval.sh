@@ -17,13 +17,16 @@ python -m traceguard.cli hosted-mcp-eval \
   --config demo/hosted_mcp_targets.json \
   --out "${temp_json}" \
   --html-out "${temp_html}" \
-  >"${temp_dir}/cli.stdout"
+  >"${temp_dir}/cli.stdout" \
+  2>"${temp_dir}/cli.stderr"
 status="$?"
 set -e
 
+publication_status=0
 if [[ -f "${temp_json}" && -f "${temp_html}" ]]; then
   set +e
-  python - "${temp_json}" "${temp_html}" "${out}" "${html_out}" <<'PY'
+  python - "${temp_json}" "${temp_html}" "${out}" "${html_out}" \
+    2>"${temp_dir}/publication.stderr" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -38,7 +41,11 @@ publish_text_pair_atomic(
 report = json.loads(json_source.read_text(encoding="utf-8"))
 print(json.dumps({"schema_version": report["schema_version"], "summary": report["summary"]}, separators=(",", ":")))
 PY
+  publication_status="$?"
   set -e
 fi
 
-exit "${status}"
+if [[ "${status}" -ne 0 ]]; then
+  exit "${status}"
+fi
+exit "${publication_status}"
