@@ -1170,14 +1170,25 @@ class LiveMCPBuilderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.html"
             destination.write_bytes(b"old-report")
-            with patch(
-                "traceguard.evidence_publication.os.replace",
-                side_effect=OSError("replace failed"),
+            original_replace = evidence_publication.os.replace
+
+            def fail_destination_replace(source: object, target: object) -> None:
+                if Path(target) == destination:
+                    raise OSError("replace failed")
+                original_replace(source, target)
+
+            with patch.object(
+                evidence_publication.os,
+                "replace",
+                side_effect=fail_destination_replace,
             ):
                 with self.assertRaises(OSError):
                     write_text_atomic(destination, "new-report")
             self.assertEqual(destination.read_bytes(), b"old-report")
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
+            self.assertEqual(
+                list(destination.parent.glob(f".{destination.name}.*.source")), []
+            )
 
     def test_report_pair_staging_failure_preserves_both_destinations(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -47,24 +47,45 @@ def write_text_atomic(path: str | Path, text: str) -> None:
     destination = Path(path)
     created_directories = _ensure_parent(destination.parent)
     durability_directories = _durability_directories(created_directories)
+    source_container: Path | None = None
     try:
-        temporary_path = _stage_text(destination, text)
+        staged = _stage_text(destination, text)
     except Exception:
         _fsync_parents_quietly((destination,), durability_directories)
         raise
     try:
-        os.replace(temporary_path.path, destination)
+        try:
+            source_container = _create_private_container(destination, ".source")
+            source = source_container / "original"
+            os.replace(staged.path, source)
+            source_stat = source.lstat()
+            if (
+                not stat.S_ISREG(source_stat.st_mode)
+                or stat.S_IMODE(source_stat.st_mode) != 0o600
+                or (source_stat.st_dev, source_stat.st_ino) != staged.identity
+            ):
+                raise EvidencePublicationError("source_binding_failed")
+        except EvidencePublicationError:
+            raise
+        except Exception as source_error:
+            raise EvidencePublicationError(
+                "source_binding_failed", errors=(source_error,)
+            ) from None
+        os.replace(source, destination)
     except Exception:
-        _unlink_quietly(temporary_path.path)
+        _unlink_quietly(staged.path)
+        if source_container is not None:
+            _cleanup_backup_containers_quietly((source_container,))
         _fsync_parents_quietly((destination,), durability_directories)
         raise
-    cleanup_error = _cleanup_paths((temporary_path.path,))
+    cleanup_error = _cleanup_paths((staged.path,))
+    container_error = _cleanup_backup_containers((source_container,))
     fsync_error: Exception | None = None
     try:
         _fsync_parents((destination,), durability_directories)
     except Exception as exc:
         fsync_error = exc
-    _raise_finalization_errors(cleanup_error, fsync_error)
+    _raise_finalization_errors(cleanup_error or container_error, fsync_error)
 
 
 def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
@@ -101,6 +122,7 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 != expected_identities[destination]
             ):
                 raise EvidencePublicationError("source_binding_failed")
+        _preflight_atomic_noreplace(destination for destination, _ in destinations)
         for destination, _ in destinations:
             if _lexists(destination):
                 container, backup = _create_backup_container(destination)
@@ -118,6 +140,7 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     _rename_noreplace(sources[destination], destination)
                 except EvidencePublicationError:
                     raise
+                published_owned[destination] = expected_identities[destination]
                 destination_stat = destination.lstat()
                 destination_identity = (
                     destination_stat.st_dev,
@@ -129,9 +152,9 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     or destination_identity != expected_identities[destination]
                 ):
                     raise EvidencePublicationError("source_binding_failed")
-                published_owned[destination] = destination_identity
             else:
                 os.replace(sources[destination], destination)
+                published_owned[destination] = expected_identities[destination]
                 destination_stat = destination.lstat()
                 destination_identity = (
                     destination_stat.st_dev,
@@ -143,7 +166,6 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     or destination_identity != expected_identities[destination]
                 ):
                     raise EvidencePublicationError("source_binding_failed")
-                published_owned[destination] = destination_identity
     except Exception as primary_error:
         recovery_containers: set[Path] = set()
         original_recovery_indexes: set[int] = set()
@@ -387,13 +409,93 @@ def _rename_noreplace(source: Path, destination: Path) -> None:
         return
     error_number = ctypes.get_errno()
     underlying = OSError(error_number, os.strerror(error_number))
-    if error_number in {errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP}:
+    if error_number in {errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.EPERM}:
         raise EvidencePublicationError(
             "atomic_noreplace_unavailable", errors=(underlying,)
         ) from None
     raise EvidencePublicationError(
         "atomic_noreplace_failed", errors=(underlying,)
     ) from None
+
+
+def _preflight_atomic_noreplace(destinations: Iterable[Path]) -> None:
+    parents = {destination.parent.resolve() for destination in destinations}
+    for parent in parents:
+        probe_paths: list[Path] = []
+        open_descriptors: list[int] = []
+        primary_error: Exception | None = None
+        try:
+            source_descriptor, source_name = tempfile.mkstemp(
+                dir=parent,
+                prefix=".evidence-noreplace-",
+                suffix=".probe",
+            )
+            source = Path(source_name)
+            probe_paths.append(source)
+            open_descriptors.append(source_descriptor)
+            os.close(source_descriptor)
+            open_descriptors.remove(source_descriptor)
+
+            destination_descriptor, destination_name = tempfile.mkstemp(
+                dir=parent,
+                prefix=".evidence-noreplace-",
+                suffix=".probe",
+            )
+            probe_destination = Path(destination_name)
+            probe_paths.append(probe_destination)
+            open_descriptors.append(destination_descriptor)
+            os.close(destination_descriptor)
+            open_descriptors.remove(destination_descriptor)
+            probe_destination.unlink()
+            _rename_noreplace(source, probe_destination)
+        except Exception as exc:
+            primary_error = (
+                exc
+                if isinstance(exc, EvidencePublicationError)
+                else EvidencePublicationError("atomic_noreplace_failed", errors=(exc,))
+            )
+
+        for descriptor in open_descriptors:
+            try:
+                os.close(descriptor)
+            except Exception:
+                pass
+
+        cleanup_error = _cleanup_paths(probe_paths)
+        fsync_error: Exception | None = None
+        try:
+            _fsync_parents((parent / ".evidence-noreplace-probe",))
+        except Exception as exc:
+            fsync_error = exc
+
+        if primary_error is not None:
+            if cleanup_error is not None or fsync_error is not None:
+                finalization_error = EvidencePublicationError(
+                    "cleanup_failed",
+                    related_stage_codes=(
+                        ("fsync_failed",) if fsync_error is not None else ()
+                    ),
+                    errors=(
+                        ((cleanup_error,) if cleanup_error is not None else ())
+                        + ((fsync_error,) if fsync_error is not None else ())
+                    ),
+                )
+                raise primary_error from finalization_error
+            raise primary_error
+        if cleanup_error is not None or fsync_error is not None:
+            stage_code = "cleanup_failed" if cleanup_error is not None else "fsync_failed"
+            raise EvidencePublicationError(
+                stage_code,
+                related_stage_codes=(
+                    ("fsync_failed",)
+                    if cleanup_error is not None and fsync_error is not None
+                    else ()
+                ),
+                errors=(
+                    ((cleanup_error,) if cleanup_error is not None else ())
+                    + ((fsync_error,) if fsync_error is not None else ())
+                ),
+            ) from None
 
 
 def _lexists(path: Path) -> bool:
