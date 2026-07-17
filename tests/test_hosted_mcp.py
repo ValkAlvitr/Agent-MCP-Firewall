@@ -116,6 +116,25 @@ class HostedMCPEvaluatorAPITests(unittest.TestCase):
         self.assertTrue(hasattr(hosted_mcp, "validate_hosted_target_evidence"))
         self.assertTrue(hasattr(hosted_mcp, "render_hosted_mcp_eval_html"))
 
+    def test_default_probe_uses_bounded_hosted_cleanup_budget(self) -> None:
+        target = load_hosted_manifest("demo/hosted_mcp_targets.json")[0]
+        backend = object()
+        with patch.object(hosted_mcp, "_probe_target", return_value={}) as probe, patch.object(
+            hosted_mcp, "StreamableHTTPBackend", return_value=backend, create=True
+        ) as backend_type:
+            hosted_mcp._default_hosted_probe(target, "policies/default.yaml")
+            backend_factory = probe.call_args.kwargs["backend_factory"]
+            built_backend = backend_factory(target)
+
+        self.assertIs(built_backend, backend)
+        backend_type.assert_called_once_with(
+            target["endpoint"],
+            protocol_version=target["protocol_version"],
+            timeout=15.0,
+            listener_join_timeout=3.0,
+            close_timeout=5.0,
+        )
+
 
 class HostedMCPLocalIntegrationTests(unittest.TestCase):
     def test_public_manifest_runs_through_local_stateful_and_stateless_backends(self) -> None:

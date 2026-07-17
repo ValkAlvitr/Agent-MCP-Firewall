@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from traceguard.evidence_publication import publish_text_pair_atomic, write_text_atomic
 from traceguard.mcp_ecosystem import MCPProbeStageError, _probe_target
+from traceguard.mcp_http import StreamableHTTPBackend
 
 
 _SCHEMA_VERSION = "hosted_mcp_targets.v1"
@@ -411,7 +412,20 @@ def render_hosted_mcp_eval_html(report: dict[str, Any]) -> str:
 
 def _default_hosted_probe(target: dict[str, Any], policy_path: str) -> dict[str, Any]:
     return _probe_target(
-        target, policy_path=policy_path, include_transport_evidence=True
+        target,
+        policy_path=policy_path,
+        backend_factory=_hosted_backend_factory,
+        include_transport_evidence=True,
+    )
+
+
+def _hosted_backend_factory(target: dict[str, Any]) -> StreamableHTTPBackend:
+    return StreamableHTTPBackend(
+        str(target["endpoint"]),
+        protocol_version=str(target["protocol_version"]),
+        timeout=15.0,
+        listener_join_timeout=3.0,
+        close_timeout=5.0,
     )
 
 
