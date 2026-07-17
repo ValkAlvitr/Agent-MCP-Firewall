@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -15,6 +17,10 @@ from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.models import ContextSource, Decision, Taint
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name
+
+
+_HOST_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_ENCODED_CONTROL_OR_SPACE = re.compile(r"%(?:0[0-9a-f]|1[0-9a-f]|20|7f)", re.IGNORECASE)
 
 
 @dataclass
@@ -158,14 +164,7 @@ class MCPStdioProxy:
     def __post_init__(self) -> None:
         if self.policy_network_url is None:
             return
-        parsed = urlsplit(self.policy_network_url)
-        if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            raise ValueError("policy_network_url must be a credential-free HTTPS URL")
+        _validate_policy_network_url(self.policy_network_url)
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
@@ -369,9 +368,9 @@ def _is_notification(request: dict[str, Any]) -> bool:
 
 
 def _strip_traceguard_params(request: dict[str, Any]) -> dict[str, Any]:
-    clean_request = dict(request)
+    clean_request = copy.deepcopy(request)
     clean_request.pop("_traceguard_policy_url", None)
-    params = request.get("params")
+    params = clean_request.get("params")
     if not isinstance(params, dict):
         return clean_request
     clean_params = dict(params)
@@ -402,11 +401,65 @@ def _policy_guard_request(
     if (
         policy_network_url is not None
         and isinstance(arguments, dict)
-        and not arguments.get("url")
         and canonical_tool_name(str(params.get("name") or "")) == "net.fetch"
     ):
         arguments["url"] = policy_network_url
     return guarded
+
+
+def _validate_policy_network_url(value: Any) -> None:
+    invalid = not isinstance(value, str) or not value or any(
+        character.isspace() or ord(character) < 32 or ord(character) == 127
+        for character in value
+    )
+    invalid = invalid or (
+        isinstance(value, str)
+        and ("\\" in value or _ENCODED_CONTROL_OR_SPACE.search(value) is not None)
+    )
+    try:
+        parsed = urlsplit(value) if isinstance(value, str) else None
+        hostname = parsed.hostname if parsed is not None else None
+        port = parsed.port if parsed is not None else None
+    except ValueError:
+        invalid = True
+        parsed = None
+        hostname = None
+        port = None
+    if parsed is None or hostname is None:
+        invalid = True
+    else:
+        invalid = invalid or (
+            parsed.scheme != "https"
+            or not value.startswith("https://")
+            or parsed.username is not None
+            or parsed.password is not None
+            or bool(parsed.query)
+            or bool(parsed.fragment)
+            or port is not None
+            or "%" in parsed.netloc
+            or "@" in parsed.netloc
+            or parsed.netloc.casefold() != hostname.casefold()
+            or not _valid_public_hostname(hostname)
+        )
+    if invalid:
+        raise ValueError(
+            "policy_network_url must be a strict credential-free public HTTPS URL"
+        )
+
+
+def _valid_public_hostname(hostname: str) -> bool:
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        return False
+    return (
+        len(hostname) <= 253
+        and hostname.isascii()
+        and not hostname.endswith(".")
+        and all(_HOST_LABEL.fullmatch(label) for label in hostname.split("."))
+    )
 
 
 def _merge_sources(existing: tuple[ContextSource, ...], incoming: tuple[ContextSource, ...]) -> tuple[ContextSource, ...]:
