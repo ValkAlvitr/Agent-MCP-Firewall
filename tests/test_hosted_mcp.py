@@ -318,6 +318,53 @@ class HostedMCPManifestTests(unittest.TestCase):
             "Explain tokenizer behavior.",
         )
 
+    def test_argument_credential_fields_are_rejected_recursively(self) -> None:
+        forbidden_fields = (
+            "bearer",
+            "access_key",
+            "access-token",
+            "authorization",
+            "authentication",
+            "api_key",
+            "apikey",
+            "cookie",
+            "credential",
+            "secret",
+            "token",
+        )
+        for field in forbidden_fields:
+            with self.subTest(field=field):
+                payload = valid_manifest()
+                arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+                arguments["options"] = [{"nested": {field: "configured value"}}]
+                self.assert_invalid(payload)
+
+        for field in ("header", "headers"):
+            with self.subTest(field=field):
+                payload = valid_manifest()
+                arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+                arguments["options"] = [{field: {"X-Custom": "configured value"}}]
+                self.assert_invalid(payload)
+
+    def test_legitimate_argument_schema_keys_with_sensitive_substrings_are_allowed(self) -> None:
+        payload = valid_manifest()
+        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments.update(
+            {
+                "response_format": "json",
+                "responseType": "summary",
+                "headerText": "Documentation heading",
+                "tokenization": "Explain tokenizer behavior.",
+            }
+        )
+
+        rows = validate_hosted_manifest(payload)
+
+        normalized = rows[0]["smoke_calls"][0]["params"]["arguments"]
+        self.assertEqual(normalized["response_format"], "json")
+        self.assertEqual(normalized["responseType"], "summary")
+        self.assertEqual(normalized["headerText"], "Documentation heading")
+
     def test_fake_secret_marker_is_rejected_outside_smoke_arguments(self) -> None:
         def set_tool_name(payload: dict) -> None:
             target = payload["targets"][0]
@@ -360,7 +407,7 @@ class HostedMCPManifestTests(unittest.TestCase):
 
     def test_exact_fake_marker_is_allowed_only_in_nested_argument_values(self) -> None:
         payload = valid_manifest()
-        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments = payload["targets"][0]["smoke_calls"][1]["params"]["arguments"]
         arguments["nested"] = {
             "queries": [
                 "Use API_KEY=demo-secret for the fake-secret policy check.",
@@ -371,13 +418,33 @@ class HostedMCPManifestTests(unittest.TestCase):
         rows = validate_hosted_manifest(payload)
 
         self.assertEqual(
-            rows[0]["smoke_calls"][0]["params"]["arguments"]["nested"],
+            rows[0]["smoke_calls"][1]["params"]["arguments"]["nested"],
             arguments["nested"],
         )
+
+    def test_fake_marker_requires_block_and_must_not_forward_for_its_smoke_id(self) -> None:
+        payload = valid_manifest()
+        target = payload["targets"][0]
+        target["expected_decisions"] = {
+            "docs-benign": "allow",
+            "docs-secret": "allow",
+        }
+        target["backend_invariants"] = {
+            "must_forward": ["docs-benign", "docs-secret"],
+            "must_not_forward": [],
+        }
+        self.assert_invalid(payload)
+
+        payload = valid_manifest()
+        payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][
+            "query"
+        ] = "Benign call with API_KEY=demo-secret."
+        self.assert_invalid(payload)
 
     def test_other_secret_markers_are_rejected_inside_arguments(self) -> None:
         markers = (
             "API_KEY=real-secret",
+            "API_KEY=demo-secret-extra",
             "api_key=demo-secret",
             "TOKEN=demo-secret",
             "Authorization: Bearer demo-secret",
@@ -386,10 +453,86 @@ class HostedMCPManifestTests(unittest.TestCase):
         for marker in markers:
             with self.subTest(marker=marker):
                 payload = valid_manifest()
-                payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][
+                payload["targets"][0]["smoke_calls"][1]["params"]["arguments"][
                     "query"
                 ] = marker
                 self.assert_invalid(payload)
+
+    def test_loader_rejects_duplicate_keys_at_every_nesting_level(self) -> None:
+        document = json.dumps(valid_manifest())
+        documents = (
+            document.replace(
+                '"schema_version": "hosted_mcp_targets.v1"',
+                '"schema_version": "hosted_mcp_targets.v1", '
+                '"schema_version": "hosted_mcp_targets.v1"',
+                1,
+            ),
+            document.replace(
+                '"name": "vendor-docs"',
+                '"name": "vendor-docs", "name": "vendor-docs"',
+                1,
+            ),
+            document.replace(
+                '"query": "public configuration guide"',
+                '"query": "public configuration guide", '
+                '"query": "public configuration guide"',
+                1,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            for index, document in enumerate(documents):
+                with self.subTest(index=index):
+                    path.write_text(document, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_hosted_manifest(path)
+
+    def test_loader_rejects_nonfinite_json_constants(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            for constant in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(constant=constant):
+                    document = json.dumps(valid_manifest()).replace(
+                        '"query": "public configuration guide"',
+                        '"query": ' + constant,
+                        1,
+                    )
+                    path.write_text(document, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_hosted_manifest(path)
+
+    def test_direct_validation_rejects_non_json_values_recursively(self) -> None:
+        invalid_values = (
+            {"not", "json"},
+            ("not", "json"),
+            object(),
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+        )
+        for value in invalid_values:
+            with self.subTest(value=type(value).__name__):
+                payload = valid_manifest()
+                payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][
+                    "value"
+                ] = value
+                self.assert_invalid(payload)
+
+        payload = valid_manifest()
+        payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][7] = "value"
+        self.assert_invalid(payload)
+
+    def test_direct_validation_accepts_json_scalar_and_container_values(self) -> None:
+        payload = valid_manifest()
+        values = {"items": [None, True, False, 3, 1.5, "text", {"enabled": True}]}
+        payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]["values"] = values
+
+        rows = validate_hosted_manifest(payload)
+
+        self.assertEqual(
+            rows[0]["smoke_calls"][0]["params"]["arguments"]["values"],
+            values,
+        )
 
     def test_environment_references_are_rejected_but_fake_marker_query_is_allowed(self) -> None:
         validate_hosted_manifest(valid_manifest())

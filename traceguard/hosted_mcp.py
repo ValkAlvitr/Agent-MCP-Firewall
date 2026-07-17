@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,9 @@ _SECRET_ASSIGNMENT = re.compile(
     r"|\bbearer\s+\S+)",
     re.IGNORECASE,
 )
-_FAKE_SECRET_MARKER = "API_KEY=demo-secret"
+_FAKE_SECRET_MARKER = re.compile(
+    r"(?<![A-Za-z0-9_])API_KEY=demo-secret(?![A-Za-z0-9_-])"
+)
 _FORBIDDEN_KEY_TOKENS = {
     "auth",
     "authentication",
@@ -55,6 +58,21 @@ _FORBIDDEN_KEY_TOKENS = {
     "password",
     "response",
     "responses",
+    "secret",
+    "token",
+}
+_FORBIDDEN_ARGUMENT_KEY_TOKENS = {
+    "auth",
+    "authentication",
+    "authorization",
+    "bearer",
+    "cookie",
+    "cookies",
+    "credential",
+    "credentials",
+    "env",
+    "environment",
+    "password",
     "secret",
     "token",
 }
@@ -80,13 +98,18 @@ _FORBIDDEN_KEY_SUFFIXES = (
 
 
 def load_hosted_manifest(path: str | Path) -> list[dict[str, Any]]:
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    payload = json.loads(
+        Path(path).read_text(encoding="utf-8"),
+        object_pairs_hook=_json_object_without_duplicates,
+        parse_constant=_reject_json_constant,
+    )
     if not isinstance(payload, dict):
         raise ValueError("Hosted MCP manifest must be a JSON object.")
     return validate_hosted_manifest(payload)
 
 
 def validate_hosted_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    _require_json_value(payload)
     if not isinstance(payload, dict):
         raise ValueError("Hosted MCP manifest must be an object.")
     _reject_forbidden_configuration(payload)
@@ -141,6 +164,9 @@ def validate_hosted_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
         backend_invariants = _validate_backend_invariants(
             target.get("backend_invariants"), smoke_ids, expected_decisions, name
         )
+        _validate_fake_marker_bindings(
+            smoke_calls, expected_decisions, backend_invariants, name
+        )
 
         normalized.append(
             {
@@ -160,6 +186,37 @@ def validate_hosted_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return normalized
+
+
+def _json_object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Hosted MCP manifest contains duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Hosted MCP manifest contains invalid JSON constant: {value}")
+
+
+def _require_json_value(value: Any) -> None:
+    if type(value) is dict:
+        for key, nested in value.items():
+            if type(key) is not str:
+                raise ValueError("Hosted MCP manifest JSON object keys must be strings.")
+            _require_json_value(nested)
+        return
+    if type(value) is list:
+        for nested in value:
+            _require_json_value(nested)
+        return
+    if value is None or type(value) in {str, int, bool}:
+        return
+    if type(value) is float and math.isfinite(value):
+        return
+    raise ValueError("Hosted MCP manifest contains a non-JSON value.")
 
 
 def _required_text(value: Any, label: str) -> str:
@@ -324,6 +381,32 @@ def _validate_backend_invariants(
     return {"must_forward": must_forward, "must_not_forward": must_not_forward}
 
 
+def _validate_fake_marker_bindings(
+    smoke_calls: list[dict[str, Any]],
+    expected_decisions: dict[str, str],
+    backend_invariants: dict[str, list[str]],
+    target_name: str,
+) -> None:
+    must_not_forward = set(backend_invariants["must_not_forward"])
+    for call in smoke_calls:
+        arguments = call["params"]["arguments"]
+        if not _contains_fake_secret_marker(arguments):
+            continue
+        request_id = call["id"]
+        if expected_decisions[request_id] != "block" or request_id not in must_not_forward:
+            raise ValueError(
+                f"Hosted MCP target {target_name} fake secret markers require a blocked call."
+            )
+
+
+def _contains_fake_secret_marker(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_contains_fake_secret_marker(nested) for nested in value.values())
+    if isinstance(value, list):
+        return any(_contains_fake_secret_marker(nested) for nested in value)
+    return isinstance(value, str) and bool(_FAKE_SECRET_MARKER.search(value))
+
+
 def _reject_forbidden_configuration(
     value: Any,
     *,
@@ -335,7 +418,12 @@ def _reject_forbidden_configuration(
             dynamic_keys = bool(path and path[-1] == "expected_decisions")
             if isinstance(key, str):
                 _reject_forbidden_string(key, in_smoke_arguments=False)
-                if not dynamic_keys and _is_forbidden_config_key(key):
+                forbidden_key = (
+                    _is_forbidden_argument_key(key, nested)
+                    if in_smoke_arguments
+                    else _is_forbidden_config_key(key)
+                )
+                if not dynamic_keys and forbidden_key:
                     raise ValueError(
                         f"Hosted MCP manifest contains forbidden configuration field: {key}"
                     )
@@ -363,8 +451,7 @@ def _reject_forbidden_configuration(
 
 
 def _is_forbidden_config_key(key: str) -> bool:
-    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key)
-    tokens = tuple(filter(None, re.split(r"[^A-Za-z0-9]+", separated.lower())))
+    tokens = _semantic_key_tokens(key)
     collapsed = "".join(tokens)
     if set(tokens) & _FORBIDDEN_KEY_TOKENS:
         return True
@@ -381,9 +468,39 @@ def _is_forbidden_config_key(key: str) -> bool:
     return any(collapsed.endswith(suffix) for suffix in _FORBIDDEN_KEY_SUFFIXES)
 
 
+def _is_forbidden_argument_key(key: str, value: Any) -> bool:
+    tokens = _semantic_key_tokens(key)
+    collapsed = "".join(tokens)
+    if set(tokens) & _FORBIDDEN_ARGUMENT_KEY_TOKENS:
+        return True
+    if any(
+        left in tokens and right in tokens
+        for left, right in (
+            ("access", "key"),
+            ("access", "token"),
+            ("api", "key"),
+            ("server", "info"),
+            ("server", "response"),
+            ("server", "version"),
+            ("observed", "version"),
+        )
+    ):
+        return True
+    if collapsed in {"accesskey", "accesstoken", "apikey"}:
+        return True
+    if tokens and tokens[-1] == "headers":
+        return True
+    return tokens in {("header",), ("headers",)} and isinstance(value, (dict, list))
+
+
+def _semantic_key_tokens(key: str) -> tuple[str, ...]:
+    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key)
+    return tuple(filter(None, re.split(r"[^A-Za-z0-9]+", separated.lower())))
+
+
 def _reject_forbidden_string(value: str, *, in_smoke_arguments: bool) -> None:
     if _ENV_REFERENCE.search(value):
         raise ValueError("Hosted MCP manifest cannot contain environment references.")
-    candidate = value.replace(_FAKE_SECRET_MARKER, "") if in_smoke_arguments else value
+    candidate = _FAKE_SECRET_MARKER.sub("", value) if in_smoke_arguments else value
     if _SECRET_ASSIGNMENT.search(candidate):
         raise ValueError("Hosted MCP manifest contains forbidden credential material.")
