@@ -193,6 +193,84 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
         self.assertNotIn("https://mcp.context7.com/mcp", serialized)
         self.assertNotIn("https://docs.mcp.cloudflare.com/mcp", serialized)
 
+    def test_unsafe_server_metadata_fails_without_serializing_raw_values(self) -> None:
+        unsafe_values = (
+            "bad/mcp",
+            "bad\nname",
+            "<script>bad</script>",
+            "API-KEY-demo",
+            "server_secret_value",
+            "token-server",
+            "session-id-value",
+            "event.id.value",
+            "last-event-id-value",
+            "header-value",
+            "cookie-value",
+            "authorization-value",
+            "response-body-value",
+            "tool-result-value",
+            "x" * 129,
+        )
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
+        for field in ("server_name", "server_version"):
+            for unsafe in unsafe_values:
+                with self.subTest(field=field, unsafe=unsafe[:24]):
+                    evidence = valid_probe_evidence(target)
+                    evidence[field] = unsafe
+                    row = hosted_mcp._evaluate_hosted_target(
+                        target, "policies/default.yaml", lambda selected, policy: evidence
+                    )
+                    serialized = json.dumps(row)
+                    self.assertEqual(row["failure_stage"], "evidence_validation")
+                    self.assertEqual(
+                        row["error"],
+                        {"type": "EvidenceMismatch", "code": "unsafe_server_metadata"},
+                    )
+                    self.assertEqual(row[field], "")
+                    self.assertNotIn(unsafe, serialized)
+
+    def test_unsafe_extra_tool_names_fail_without_serializing_raw_values(self) -> None:
+        unsafe_names = (
+            "bad/mcp",
+            "bad tool",
+            "bad\ntool",
+            "<tool>",
+            "API_KEY_tool",
+            "secret-tool",
+            "token.tool",
+            "session-id-tool",
+            "event-id-tool",
+            "last-event-id-tool",
+            "header-tool",
+            "cookie-tool",
+            "authorization-tool",
+            "response-body-tool",
+            "tool-result-value",
+            "x" * 129,
+        )
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
+        for unsafe in unsafe_names:
+            with self.subTest(unsafe=unsafe[:24]):
+                evidence = valid_probe_evidence(target)
+                evidence["tool_provenance"].append(
+                    {
+                        "tool": unsafe,
+                        "description_sha256": "e" * 64,
+                        "input_schema_sha256": "f" * 64,
+                    }
+                )
+                evidence["tool_count"] += 1
+                row = hosted_mcp._evaluate_hosted_target(
+                    target, "policies/default.yaml", lambda selected, policy: evidence
+                )
+                serialized = json.dumps(row)
+                self.assertEqual(row["failure_stage"], "evidence_validation")
+                self.assertEqual(
+                    row["error"],
+                    {"type": "EvidenceMismatch", "code": "unsafe_tool_metadata"},
+                )
+                self.assertNotIn(unsafe, serialized)
+
     def test_validation_maps_incomplete_evidence_to_specific_stages(self) -> None:
         target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
         cases = {
@@ -225,6 +303,92 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
                 self.assertTrue(findings)
                 self.assertEqual(findings[0]["stage"], expected_stage)
                 self.assertEqual(set(findings[0]), {"stage", "code"})
+
+    def test_drift_baseline_must_bind_to_primary_tools_hash(self) -> None:
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
+        evidence = valid_probe_evidence(target)
+        evidence["tools_list_hash"] = "a" * 64
+        evidence["drift_result"].update(
+            baseline_tools_list_hash="b" * 64,
+            current_tools_list_hash="b" * 64,
+            has_drift=False,
+        )
+
+        findings = hosted_mcp.validate_hosted_target_evidence(target, evidence)
+
+        self.assertTrue(findings)
+        self.assertEqual(findings[0], {
+            "stage": "drift_reprobe",
+            "code": "tool_inventory_drift",
+        })
+
+    def test_stateful_transport_requires_listener_started(self) -> None:
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
+        evidence = valid_probe_evidence(target)
+        evidence["transport_evidence"]["listener_started"] = False
+
+        findings = hosted_mcp.validate_hosted_target_evidence(target, evidence)
+
+        self.assertTrue(findings)
+        self.assertEqual(findings[0], {
+            "stage": "evidence_validation",
+            "code": "transport_session_inconsistent",
+        })
+
+    def test_stateless_transport_rejects_listener_without_session(self) -> None:
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[1]
+        evidence = valid_probe_evidence(target)
+        evidence["transport_evidence"]["listener_started"] = True
+
+        findings = hosted_mcp.validate_hosted_target_evidence(target, evidence)
+
+        self.assertTrue(findings)
+        self.assertEqual(findings[0], {
+            "stage": "evidence_validation",
+            "code": "transport_session_inconsistent",
+        })
+
+    def test_real_server_and_mcp_tool_identifier_formats_are_safe(self) -> None:
+        for value in ("Context7", "docs-ai-search", "3.2.3", "0.4.9-beta+1"):
+            self.assertTrue(hosted_mcp._valid_server_metadata(value))
+        for value in (
+            "resolve-library-id",
+            "query-docs",
+            "search_cloudflare_documentation",
+            "namespace.tool:read-v2",
+        ):
+            self.assertTrue(hosted_mcp._valid_tool_name(value))
+
+    def test_valid_single_target_manifest_is_all_passed(self) -> None:
+        manifest = evaluator_manifest()
+        manifest["targets"] = manifest["targets"][:1]
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "single.json"
+            config.write_text(json.dumps(manifest), encoding="utf-8")
+            report = hosted_mcp.build_hosted_mcp_eval(
+                config_path=str(config),
+                probe_runner=lambda target, policy: valid_probe_evidence(target),
+            )
+
+        self.assertEqual(report["summary"]["target_count"], 1)
+        self.assertEqual(report["summary"]["passed_count"], 1)
+        self.assertEqual(report["summary"]["failed_count"], 0)
+        self.assertTrue(report["summary"]["all_passed"])
+
+    def test_html_visibly_includes_escaped_schema_version(self) -> None:
+        report = {
+            "schema_version": "hosted_eval.<v1>",
+            "generated_at": "2026-07-17T00:00:00Z",
+            "policy": {},
+            "summary": {},
+            "targets": [],
+        }
+
+        document = hosted_mcp.render_hosted_mcp_eval_html(report)
+
+        self.assertIn("schema_version", document)
+        self.assertIn("hosted_eval.&lt;v1&gt;", document)
+        self.assertNotIn("hosted_eval.<v1>", document)
 
     def test_probe_exception_is_isolated_and_sanitized(self) -> None:
         def runner(target, policy):
@@ -339,16 +503,17 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
             self.assertIn(field, html_document)
 
     def test_final_redaction_validation_rejects_a_raw_endpoint_path(self) -> None:
-        manifest = evaluator_manifest()
-        manifest["targets"][0]["vendor"] = "/mcp"
-        with tempfile.TemporaryDirectory() as directory:
-            config = Path(directory) / "hosted.json"
-            config.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                hosted_mcp.build_hosted_mcp_eval(
-                    config_path=str(config),
-                    probe_runner=lambda target, policy: valid_probe_evidence(target),
-                )
+        for unsafe in ("vendor-prefix-/mcp-suffix", "vendor-response-body-runtime"):
+            with self.subTest(unsafe=unsafe), tempfile.TemporaryDirectory() as directory:
+                manifest = evaluator_manifest()
+                manifest["targets"][0]["vendor"] = unsafe
+                config = Path(directory) / "hosted.json"
+                config.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    hosted_mcp.build_hosted_mcp_eval(
+                        config_path=str(config),
+                        probe_runner=lambda target, policy: valid_probe_evidence(target),
+                    )
 
     def test_single_output_uses_atomic_text_writer(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

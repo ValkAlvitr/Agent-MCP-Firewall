@@ -137,6 +137,27 @@ FAILURE_STAGES = {
     "evidence_validation",
 }
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_SERVER_METADATA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._:+()-]{0,127}$")
+_TOOL_NAME = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_FORBIDDEN_METADATA_MARKERS = {
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "event_id",
+    "eventid",
+    "header",
+    "last_event_id",
+    "lasteventid",
+    "response_body",
+    "responsebody",
+    "secret",
+    "session_id",
+    "sessionid",
+    "token",
+    "tool_result",
+    "toolresult",
+}
 _TRANSPORT_EVIDENCE_FIELDS = {
     "response_mode",
     "session_header_observed",
@@ -226,6 +247,12 @@ def validate_hosted_target_evidence(
     if not isinstance(evidence, dict):
         add("evidence_validation", "invalid_probe_evidence")
         return findings
+    if any(
+        _nonblank(evidence.get(key))
+        and not _valid_server_metadata(evidence.get(key))
+        for key in ("server_name", "server_version")
+    ):
+        add("evidence_validation", "unsafe_server_metadata")
     if not _nonblank(evidence.get("server_name")) or not _nonblank(
         evidence.get("server_version")
     ):
@@ -236,6 +263,13 @@ def validate_hosted_target_evidence(
     if not _valid_sha256(evidence.get("tools_list_hash")):
         add("tools_list", "invalid_tools_list_hash")
     provenance = evidence.get("tool_provenance")
+    if isinstance(provenance, list) and any(
+        isinstance(item, dict)
+        and _nonblank(item.get("tool"))
+        and not _valid_tool_name(item.get("tool"))
+        for item in provenance
+    ):
+        add("evidence_validation", "unsafe_tool_metadata")
     safe_tools = _safe_per_tool(provenance)
     provenance_names = [row["name"] for row in safe_tools]
     raw_count = len(provenance) if isinstance(provenance, list) else -1
@@ -287,6 +321,7 @@ def validate_hosted_target_evidence(
     elif (
         not _valid_sha256(drift.get("baseline_tools_list_hash"))
         or not _valid_sha256(drift.get("current_tools_list_hash"))
+        or drift.get("baseline_tools_list_hash") != evidence.get("tools_list_hash")
         or drift.get("baseline_tools_list_hash") != drift.get("current_tools_list_hash")
         or drift.get("has_drift") is not False
     ):
@@ -307,9 +342,18 @@ def validate_hosted_target_evidence(
         if (
             (transport["session_mode"] == "stateful")
             != transport["session_header_observed"]
-            or (transport["session_mode"] == "stateless" and (
-                transport["session_delete_attempted"] or transport["session_delete_completed"]
-            ))
+            or (
+                transport["session_mode"] == "stateful"
+                and transport["listener_started"] is not True
+            )
+            or (
+                transport["session_mode"] == "stateless"
+                and (
+                    transport["listener_started"]
+                    or transport["session_delete_attempted"]
+                    or transport["session_delete_completed"]
+                )
+            )
             or (target.get("name") == "context7" and transport["session_mode"] != "stateful")
         ):
             add("evidence_validation", "transport_session_inconsistent")
@@ -339,6 +383,7 @@ def render_hosted_mcp_eval_html(report: dict[str, Any]) -> str:
         if isinstance(row, dict)
     )
     generated = html.escape(str(report.get("generated_at", "")))
+    schema_version = html.escape(str(report.get("schema_version", "")))
     policy = html.escape(json.dumps(report.get("policy", {}), sort_keys=True, ensure_ascii=True))
     return f"""<!doctype html>
 <html lang="en">
@@ -353,6 +398,7 @@ def render_hosted_mcp_eval_html(report: dict[str, Any]) -> str:
 </head>
 <body>
   <h1>TraceGuard Hosted Streamable HTTP MCP Eval</h1>
+  <p>schema_version: {schema_version}</p>
   <p>generated_at: {generated}</p>
   <p>policy: {policy}</p>
   <h2>summary</h2><pre>{summary}</pre>
@@ -481,8 +527,8 @@ def _safe_hosted_evidence(target: dict[str, Any], evidence: Any) -> dict[str, An
     integrity = source.get("trace_integrity")
     invariants = source.get("backend_invariants")
     return {
-        "server_name": _safe_string(source.get("server_name")),
-        "server_version": _safe_string(source.get("server_version")),
+        "server_name": _safe_server_metadata(source.get("server_name")),
+        "server_version": _safe_server_metadata(source.get("server_version")),
         "protocol_version": _safe_string(source.get("protocol_version")),
         "elapsed_ms": _safe_elapsed(source.get("elapsed_ms")),
         "tool_count": source.get("tool_count") if type(source.get("tool_count")) is int else len(tools),
@@ -522,7 +568,7 @@ def _safe_per_tool(value: Any) -> list[dict[str, str]]:
         name = item.get("tool")
         description_hash = item.get("description_sha256", item.get("description_hash"))
         schema_hash = item.get("input_schema_sha256", item.get("input_schema_hash"))
-        if not _nonblank(name) or not _valid_sha256(description_hash) or not _valid_sha256(schema_hash):
+        if not _valid_tool_name(name) or not _valid_sha256(description_hash) or not _valid_sha256(schema_hash):
             continue
         rows.append(
             {"name": name.strip(), "description_hash": description_hash, "schema_hash": schema_hash}
@@ -665,7 +711,7 @@ def _hosted_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             and row.get("drift_result", {}).get("has_drift") is False for row in rows
         ),
         "provenance_complete_count": sum(row.get("provenance_complete") is True for row in rows),
-        "all_passed": len(rows) == 2 and passed == 2,
+        "all_passed": bool(rows) and passed == len(rows),
     }
 
 
@@ -707,8 +753,34 @@ def _validate_publication_output(
         for path in endpoint_paths
     ):
         raise ValueError("Hosted evaluator output contains a raw endpoint path.")
+    if _contains_forbidden_report_value(report, tuple(endpoint_paths)):
+        raise ValueError("Hosted evaluator output contains forbidden runtime evidence.")
     if any(row.get("failure_stage") not in FAILURE_STAGES | {None} for row in report.get("targets", [])):
         raise ValueError("Hosted evaluator output contains an invalid failure stage.")
+
+
+def _contains_forbidden_report_value(
+    value: Any, endpoint_paths: tuple[str, ...], *, field: str = ""
+) -> bool:
+    if isinstance(value, dict):
+        return any(
+            _contains_forbidden_report_value(
+                nested, endpoint_paths, field=str(key)
+            )
+            for key, nested in value.items()
+        )
+    if isinstance(value, list):
+        return any(
+            _contains_forbidden_report_value(nested, endpoint_paths, field=field)
+            for nested in value
+        )
+    if type(value) is not str or field in {
+        "endpoint_origin",
+        "endpoint_path_hash",
+        "request_id",
+    }:
+        return False
+    return any(path in value for path in endpoint_paths) or _contains_forbidden_metadata_marker(value)
 
 
 def _safe_elapsed(value: Any) -> int | float:
@@ -717,6 +789,33 @@ def _safe_elapsed(value: Any) -> int | float:
 
 def _safe_string(value: Any) -> str:
     return value if type(value) is str else ""
+
+
+def _safe_server_metadata(value: Any) -> str:
+    return value if _valid_server_metadata(value) else ""
+
+
+def _valid_server_metadata(value: Any) -> bool:
+    return (
+        type(value) is str
+        and _SERVER_METADATA.fullmatch(value) is not None
+        and not _contains_forbidden_metadata_marker(value)
+    )
+
+
+def _valid_tool_name(value: Any) -> bool:
+    return (
+        type(value) is str
+        and _TOOL_NAME.fullmatch(value) is not None
+        and not _contains_forbidden_metadata_marker(value)
+    )
+
+
+def _contains_forbidden_metadata_marker(value: str) -> bool:
+    camel_separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", value)
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", camel_separated).strip("_").lower()
+    padded = f"_{normalized}_"
+    return any(f"_{marker}_" in padded for marker in _FORBIDDEN_METADATA_MARKERS)
 
 
 def _valid_sha256(value: Any) -> bool:

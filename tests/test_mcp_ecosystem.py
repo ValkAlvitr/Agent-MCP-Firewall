@@ -173,6 +173,74 @@ class MCPEcosystemBackendTests(unittest.TestCase):
         self.assertEqual(raised.exception.cause_type, "OSError")
         self.assertTrue(backend.closed)
 
+    def test_drift_backend_close_failure_is_transport_cleanup_stage(self) -> None:
+        class DriftCloseFailBackend(EvidenceBackend):
+            def __init__(self, tools, *, fail_request=False):
+                super().__init__(tools)
+                self.fail_request = fail_request
+
+            def request(self, request):
+                if self.fail_request and request.get("method") == "initialize":
+                    raise RuntimeError("unsafe drift request /tmp/private")
+                return super().request(request)
+
+            def close(self):
+                super().close()
+                raise OSError("unsafe drift close /tmp/private")
+
+        for fail_request in (False, True):
+            with self.subTest(fail_request=fail_request):
+                backends = []
+
+                def factory(selected):
+                    backend = (
+                        EvidenceBackend(["fs.read"])
+                        if not backends
+                        else DriftCloseFailBackend(
+                            ["fs.read"], fail_request=fail_request
+                        )
+                    )
+                    backends.append(backend)
+                    return backend
+
+                with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
+                    _probe_target(
+                        self._target([]),
+                        policy_path="policies/default.yaml",
+                        backend_factory=factory,
+                        include_transport_evidence=True,
+                    )
+
+                self.assertEqual(raised.exception.stage, "transport_cleanup")
+                self.assertEqual(raised.exception.cause_type, "OSError")
+                self.assertIsNone(raised.exception.__context__)
+                self.assertTrue(all(backend.closed for backend in backends))
+
+    def test_non_hosted_drift_close_preserves_original_exception(self) -> None:
+        class DriftCloseFailBackend(InventoryBackend):
+            def close(self):
+                super().close()
+                raise OSError("original close")
+
+        backends = []
+
+        def factory(selected):
+            backend = (
+                InventoryBackend(["fs.read"])
+                if not backends
+                else DriftCloseFailBackend(["fs.read"])
+            )
+            backends.append(backend)
+            return backend
+
+        with self.assertRaises(OSError) as raised:
+            _probe_target(
+                self._target([]),
+                policy_path="policies/default.yaml",
+                backend_factory=factory,
+            )
+        self.assertNotIsInstance(raised.exception, mcp_ecosystem.MCPProbeStageError)
+
     def test_non_hosted_probe_preserves_original_exception_type(self) -> None:
         with self.assertRaises(RuntimeError) as raised:
             _probe_target(

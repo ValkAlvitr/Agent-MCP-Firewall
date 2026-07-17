@@ -285,10 +285,15 @@ def _probe_target(
             policy_path=policy_path,
             baseline_hash=tools_list_hash,
             backend_factory=build_backend,
+            hosted_stage_errors=include_transport_evidence,
         )
+    except MCPProbeStageError as error:
+        drift_error = error
     except Exception as error:
         drift_error = error
     if drift_error is not None:
+        if isinstance(drift_error, MCPProbeStageError):
+            raise drift_error
         _raise_probe_error(
             drift_error, "drift_reprobe", include_transport_evidence
         )
@@ -627,6 +632,7 @@ def _reprobe_tools_list(
     policy_path: str,
     baseline_hash: str,
     backend_factory: Callable[[dict[str, Any]], BackendTransport] | None = None,
+    hosted_stage_errors: bool = False,
 ) -> dict[str, Any]:
     if not baseline_hash:
         return {"checked": False, "has_drift": False, "reason": "No baseline tools/list hash."}
@@ -651,12 +657,25 @@ def _reprobe_tools_list(
         user_request=str(target.get("user_request") or "Inspect MCP server tools."),
         mcp_server=name,
     )
+    request_error: BaseException | None = None
+    close_error: BaseException | None = None
+    response: dict[str, Any] | None = None
     try:
         for request in _lifecycle_requests(target):
             proxy.handle_request(request)
         response = proxy.handle_request({"jsonrpc": "2.0", "id": "tools-list", "method": "tools/list"})
-    finally:
+    except BaseException as error:
+        request_error = error
+    try:
         proxy.close()
+    except BaseException as error:
+        close_error = error
+    if close_error is not None:
+        _raise_probe_error(
+            close_error, "transport_cleanup", hosted_stage_errors
+        )
+    if request_error is not None:
+        _raise_probe_error(request_error, "drift_reprobe", hosted_stage_errors)
     current_hash = _tools_list_hash(response or {})
     return {
         "checked": True,
