@@ -15,6 +15,7 @@ class EvidencePublicationTests(unittest.TestCase):
         for destination in destinations:
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.backup")), [])
+            self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.source")), [])
 
     def test_write_text_atomic_writes_content_with_private_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -364,11 +365,12 @@ class EvidencePublicationTests(unittest.TestCase):
                 "_lexists",
                 side_effect=race_fifo_after_absence_check,
             ):
-                with self.assertRaises(FileExistsError) as raised:
+                with self.assertRaises(Exception) as raised:
                     publish_text_pair_atomic(
                         (json_path, "new-json"), (html_path, "new-html")
                     )
 
+            self.assertEqual(getattr(raised.exception, "stage_code", None), "link_failed")
             self.assertNotIn(str(Path(tmp)), str(raised.exception))
             self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
             self.assertEqual(html_path.read_text(encoding="utf-8"), "old-html")
@@ -397,14 +399,146 @@ class EvidencePublicationTests(unittest.TestCase):
             with patch.object(
                 evidence_publication.os, "link", side_effect=race_after_first_link
             ):
-                with self.assertRaises(FileExistsError):
+                with self.assertRaises(Exception) as raised:
                     publish_text_pair_atomic(
                         (json_path, "new-json"), (html_path, "new-html")
                     )
 
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "source_binding_failed"
+            )
+            self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
+            self.assertFalse(html_path.exists())
+            self.assert_no_publication_siblings(json_path, html_path)
+
+    def test_publish_pair_rejects_source_replaced_immediately_before_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            json_path = parent / "report.json"
+            html_path = parent / "report.html"
+            attacker = parent / "attacker.txt"
+            attacker.write_text("attacker-content", encoding="utf-8")
+            original_link = evidence_publication.os.link
+            replaced = False
+
+            def replace_source_before_link(
+                source: object,
+                destination: object,
+                *args: object,
+                **kwargs: object,
+            ) -> None:
+                nonlocal replaced
+                source_path = Path(source)
+                if Path(destination) == json_path and not replaced:
+                    replaced = True
+                    source_path.unlink()
+                    source_path.symlink_to(attacker)
+                original_link(source, destination, *args, **kwargs)
+
+            with patch.object(
+                evidence_publication.os, "link", side_effect=replace_source_before_link
+            ):
+                with self.assertRaises(Exception) as raised:
+                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "source_binding_failed"
+            )
+            self.assertFalse(json_path.exists())
+            self.assertEqual(attacker.read_text(encoding="utf-8"), "attacker-content")
+            self.assertNotIn(str(parent), str(raised.exception))
+
+    def test_publish_pair_rejects_destination_replaced_immediately_after_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            json_path = parent / "report.json"
+            html_path = parent / "report.html"
+            original_link = evidence_publication.os.link
+            replaced = False
+
+            def replace_destination_after_link(
+                source: object,
+                destination: object,
+                *args: object,
+                **kwargs: object,
+            ) -> None:
+                nonlocal replaced
+                original_link(source, destination, *args, **kwargs)
+                if Path(destination) == json_path and not replaced:
+                    replaced = True
+                    json_path.unlink()
+                    os.mkfifo(json_path, 0o600)
+
+            with patch.object(
+                evidence_publication.os, "link", side_effect=replace_destination_after_link
+            ):
+                with self.assertRaises(Exception) as raised:
+                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "source_binding_failed"
+            )
+            self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
+            self.assertFalse(html_path.exists())
+            self.assertNotIn(str(parent), str(raised.exception))
+
+    def test_publish_pair_quarantines_rollback_swap_without_deleting_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            original_lexists = evidence_publication._lexists
+            original_replace = evidence_publication.os.replace
+            raced_html = False
+            swapped_json = False
+
+            def race_html_after_absence(path: Path) -> bool:
+                nonlocal raced_html
+                exists = original_lexists(path)
+                if path == html_path and not exists and not raced_html:
+                    raced_html = True
+                    os.mkfifo(html_path, 0o600)
+                return exists
+
+            def swap_json_before_quarantine(source: object, destination: object) -> None:
+                nonlocal swapped_json
+                source_path = Path(source)
+                destination_path = Path(destination)
+                if (
+                    source_path == json_path
+                    and destination_path.parent.name.endswith(".backup")
+                    and not swapped_json
+                ):
+                    swapped_json = True
+                    json_path.unlink()
+                    os.mkfifo(json_path, 0o600)
+                original_replace(source, destination)
+
+            with patch.object(
+                evidence_publication, "_lexists", side_effect=race_html_after_absence
+            ), patch.object(
+                evidence_publication.os, "replace", side_effect=swap_json_before_quarantine
+            ):
+                with self.assertRaises(Exception):
+                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+
             self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
             self.assertTrue(stat.S_ISFIFO(html_path.lstat().st_mode))
             self.assert_no_publication_siblings(json_path, html_path)
+
+    def test_publish_pair_wraps_non_collision_link_error_without_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            json_path = parent / "report.json"
+            html_path = parent / "report.html"
+            raw_error = OSError(5, "link failed", str(parent / ".secret.tmp"))
+
+            with patch.object(evidence_publication.os, "link", side_effect=raw_error):
+                with self.assertRaises(Exception) as raised:
+                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+
+            self.assertEqual(getattr(raised.exception, "stage_code", None), "link_failed")
+            self.assertNotIn(str(parent), str(raised.exception))
+            self.assertIs(getattr(raised.exception, "errors", (None,))[0], raw_error)
 
     def test_publish_pair_revalidates_actual_object_after_staging_race(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

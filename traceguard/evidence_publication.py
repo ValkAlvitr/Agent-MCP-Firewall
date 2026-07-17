@@ -12,6 +12,8 @@ class EvidencePublicationError(RuntimeError):
         "rollback_failed": "Evidence publication failed and automatic rollback was incomplete.",
         "cleanup_failed": "Evidence publication succeeded but cleanup failed.",
         "fsync_failed": "Evidence publication failed and rollback durability could not be confirmed.",
+        "link_failed": "Evidence publication could not create a destination link.",
+        "source_binding_failed": "Evidence publication source identity changed unexpectedly.",
     }
 
     def __init__(
@@ -57,8 +59,12 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
     destinations = _validated_pair(entries)
     _validate_supported_destinations(destinations)
     staged: dict[Path, Path] = {}
+    sources: dict[Path, Path] = {}
+    expected_identities: dict[Path, tuple[int, int]] = {}
     backups: dict[Path, Path | None] = {}
     backup_containers: list[Path] = []
+    source_containers: list[Path] = []
+    quarantine_containers: list[Path] = []
     published_owned: dict[Path, tuple[int, int]] = {}
     affected: list[Path] = []
     durability_directories: set[Path] = set()
@@ -68,6 +74,25 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             created_directories = _ensure_parent(destination.parent)
             durability_directories.update(_durability_directories(created_directories))
             staged[destination] = _stage_text(destination, text)
+        for destination, _ in destinations:
+            staged_stat = staged[destination].lstat()
+            expected_identities[destination] = (
+                staged_stat.st_dev,
+                staged_stat.st_ino,
+            )
+            source_container = _create_private_container(destination, ".source")
+            source_containers.append(source_container)
+            source = source_container / "original"
+            os.replace(staged[destination], source)
+            sources[destination] = source
+            source_stat = source.lstat()
+            if (
+                not stat.S_ISREG(source_stat.st_mode)
+                or stat.S_IMODE(source_stat.st_mode) != 0o600
+                or (source_stat.st_dev, source_stat.st_ino)
+                != expected_identities[destination]
+            ):
+                raise EvidencePublicationError("source_binding_failed")
         for destination, _ in destinations:
             if _lexists(destination):
                 container, backup = _create_backup_container(destination)
@@ -81,26 +106,40 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 backups[destination] = None
         for destination, _ in destinations:
             if backups[destination] is None:
-                staged_stat = staged[destination].lstat()
                 try:
                     os.link(
-                        staged[destination],
+                        sources[destination],
                         destination,
                         follow_symlinks=False,
                     )
-                except FileExistsError:
-                    raise FileExistsError(
-                        "Atomic text destination appeared during publication."
+                except OSError as link_error:
+                    raise EvidencePublicationError(
+                        "link_failed", errors=(link_error,)
                     ) from None
-                published_owned[destination] = (
-                    staged_stat.st_dev,
-                    staged_stat.st_ino,
+                source_stat = sources[destination].lstat()
+                destination_stat = destination.lstat()
+                source_identity = (source_stat.st_dev, source_stat.st_ino)
+                destination_identity = (
+                    destination_stat.st_dev,
+                    destination_stat.st_ino,
                 )
+                if source_identity == destination_identity:
+                    published_owned[destination] = destination_identity
+                if (
+                    not stat.S_ISREG(source_stat.st_mode)
+                    or stat.S_IMODE(source_stat.st_mode) != 0o600
+                    or source_identity != destination_identity
+                    or destination_identity != expected_identities[destination]
+                ):
+                    raise EvidencePublicationError("source_binding_failed")
             else:
-                os.replace(staged[destination], destination)
+                os.replace(sources[destination], destination)
+                if _path_identity(destination) != expected_identities[destination]:
+                    raise EvidencePublicationError("source_binding_failed")
     except Exception as primary_error:
         recovery_containers: set[Path] = set()
         recovery_destination_indexes: set[int] = set()
+        external_recovery_indexes: set[int] = set()
         rollback_errors: list[Exception] = []
         for destination_index in range(len(destinations) - 1, -1, -1):
             destination = destinations[destination_index][0]
@@ -110,17 +149,38 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 backup = backups[destination]
                 if backup is None:
                     if destination in published_owned:
+                        quarantine = _create_private_container(destination, ".backup")
+                        quarantine_containers.append(quarantine)
+                        quarantined_entry = quarantine / "original"
                         try:
-                            current_stat = destination.lstat()
+                            os.replace(destination, quarantined_entry)
                         except FileNotFoundError:
-                            pass
+                            continue
+                        if (
+                            _path_identity(quarantined_entry)
+                            == published_owned[destination]
+                        ):
+                            quarantined_entry.unlink()
                         else:
-                            current_identity = (
-                                current_stat.st_dev,
-                                current_stat.st_ino,
-                            )
-                            if current_identity == published_owned[destination]:
-                                destination.unlink()
+                            try:
+                                mode = quarantined_entry.lstat().st_mode
+                                if stat.S_ISDIR(mode):
+                                    raise OSError("External directory requires recovery.")
+                                os.link(
+                                    quarantined_entry,
+                                    destination,
+                                    follow_symlinks=False,
+                                )
+                                quarantined_entry.unlink()
+                            except OSError as external_restore_error:
+                                rollback_errors.append(
+                                    EvidencePublicationError(
+                                        "link_failed", errors=(external_restore_error,)
+                                    )
+                                )
+                                recovery_containers.add(quarantine)
+                                recovery_destination_indexes.add(destination_index)
+                                external_recovery_indexes.add(destination_index)
                 else:
                     os.replace(backup, destination)
                     backups[destination] = None
@@ -132,7 +192,13 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     recovery_destination_indexes.add(destination_index)
         _cleanup_paths_quietly(staged.values())
         _cleanup_backup_containers_quietly(
-            container for container in backup_containers if container not in recovery_containers
+            container
+            for container in (
+                *backup_containers,
+                *source_containers,
+                *quarantine_containers,
+            )
+            if container not in recovery_containers
         )
         rollback_fsync_error: Exception | None = None
         try:
@@ -144,8 +210,12 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 ("fsync_failed",) if rollback_fsync_error is not None else ()
             )
             recovery_hints = tuple(
-                "Original retained in mode-0700 sibling recovery container "
-                f"for destination index {destination_index}."
+                (
+                    "External entry retained in mode-0700 sibling recovery container "
+                    if destination_index in external_recovery_indexes
+                    else "Original retained in mode-0700 sibling recovery container "
+                )
+                + f"for destination index {destination_index}."
                 for destination_index in sorted(recovery_destination_indexes)
             )
             recovery_error = EvidencePublicationError(
@@ -162,7 +232,9 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             )
         raise
     cleanup_error = _cleanup_paths(staged.values())
-    container_error = _cleanup_backup_containers(backup_containers)
+    container_error = _cleanup_backup_containers(
+        (*backup_containers, *source_containers, *quarantine_containers)
+    )
     first_cleanup_error = cleanup_error or container_error
     fsync_error: Exception | None = None
     try:
@@ -243,11 +315,16 @@ def _stage_text(path: Path, text: str) -> Path:
 
 
 def _create_backup_container(path: Path) -> tuple[Path, Path]:
+    container = _create_private_container(path, ".backup")
+    return container, container / "original"
+
+
+def _create_private_container(path: Path, suffix: str) -> Path:
     container = Path(
         tempfile.mkdtemp(
             dir=path.parent,
             prefix=f".{path.name}.",
-            suffix=".backup",
+            suffix=suffix,
         )
     )
     try:
@@ -255,13 +332,18 @@ def _create_backup_container(path: Path) -> tuple[Path, Path]:
         mode = container.lstat().st_mode
         if not stat.S_ISDIR(mode) or stat.S_IMODE(mode) != 0o700:
             raise OSError("Evidence backup container is not private.")
-        return container, container / "original"
+        return container
     except Exception:
         try:
             container.rmdir()
         except Exception:
             pass
         raise
+
+
+def _path_identity(path: Path) -> tuple[int, int]:
+    path_stat = path.lstat()
+    return path_stat.st_dev, path_stat.st_ino
 
 
 def _lexists(path: Path) -> bool:
