@@ -1327,10 +1327,19 @@ class LiveMCPBuilderTests(unittest.TestCase):
         secret = "unit-secret"
 
         def rejected_probe(target: dict, policy_path: str) -> dict:
-            self.assertEqual(target["env"], {"GITHUB_TOKEN": secret})
+            safe_runtime_keys = {
+                "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME"
+            }
+            self.assertEqual(target["env"]["GITHUB_TOKEN"], secret)
+            self.assertEqual(set(target["env"]) - safe_runtime_keys, {"GITHUB_TOKEN"})
+            self.assertNotIn("UNDECLARED_TEST_SECRET", target["env"])
             raise RuntimeError("authorization unit-secret rejected " + "x" * 600)
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            os.environ,
+            {"UNDECLARED_TEST_SECRET": "must-not-forward"},
+            clear=False,
+        ):
             config = write_manifest(
                 tmp,
                 valid_v2_npm_manifest(required=False, required_env=["GITHUB_TOKEN"]),
