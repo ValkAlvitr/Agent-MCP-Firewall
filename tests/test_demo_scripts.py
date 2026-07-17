@@ -160,6 +160,17 @@ exit "${FAKE_STATUS:-0}"
             self.assertEqual(out.read_text(), "stale-json")
             self.assertEqual(html.read_text(), "stale-html")
 
+            env.update(FAKE_WRITE_PAIR="0", FAKE_STATUS="0", FAKE_PUBLISH_STATUS="0")
+            missing_after_success = subprocess.run(
+                ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            )
+            self.assertEqual(missing_after_success.returncode, 3)
+            self.assertEqual(missing_after_success.stdout, "")
+            self.assertEqual(out.read_text(), "stale-json")
+            self.assertEqual(html.read_text(), "stale-html")
+            self.assertNotIn(".hosted-mcp-eval.", missing_after_success.stdout + missing_after_success.stderr)
+
             env.update(FAKE_WRITE_PAIR="1", FAKE_STATUS="0", FAKE_PUBLISH_STATUS="6")
             publication_failed = subprocess.run(
                 ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],

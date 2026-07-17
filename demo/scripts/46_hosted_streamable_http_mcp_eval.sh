@@ -22,7 +22,7 @@ python -m traceguard.cli hosted-mcp-eval \
 status="$?"
 set -e
 
-publication_status=0
+publication_status=3
 if [[ -f "${temp_json}" && -f "${temp_html}" ]]; then
   set +e
   python - "${temp_json}" "${temp_html}" "${out}" "${html_out}" \
