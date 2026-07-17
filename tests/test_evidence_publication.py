@@ -353,6 +353,187 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertTrue(directory_descriptors)
             self.assertLessEqual(directory_descriptors, closed_descriptors)
 
+    def test_write_text_atomic_closes_parent_fd_when_fstat_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "report.json"
+            original_open = evidence_publication.os.open
+            original_close = evidence_publication.os.close
+            original_fstat = evidence_publication.os.fstat
+            fds_before = self.open_fds()
+            opened_parent_fd: int | None = None
+            closed_fds: set[int] = set()
+
+            def record_open(*args: object, **kwargs: object) -> int:
+                nonlocal opened_parent_fd
+                descriptor = original_open(*args, **kwargs)  # type: ignore[arg-type]
+                if Path(args[0]) == destination.parent:
+                    opened_parent_fd = descriptor
+                return descriptor
+
+            def fail_parent_fstat(descriptor: int) -> os.stat_result:
+                if descriptor == opened_parent_fd:
+                    raise OSError("parent fstat failed")
+                return original_fstat(descriptor)
+
+            def record_close(descriptor: int) -> None:
+                closed_fds.add(descriptor)
+                original_close(descriptor)
+
+            with patch.object(
+                evidence_publication.os, "open", side_effect=record_open
+            ), patch.object(
+                evidence_publication.os, "fstat", side_effect=fail_parent_fstat
+            ), patch.object(
+                evidence_publication.os, "close", side_effect=record_close
+            ):
+                with self.assertRaises(Exception) as raised:
+                    write_text_atomic(destination, "new-report")
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "source_binding_failed"
+            )
+            self.assertNotIn(str(destination.parent), str(raised.exception))
+            self.assertIsNotNone(opened_parent_fd)
+            self.assertIn(opened_parent_fd, closed_fds)
+            self.assertEqual(self.open_fds(), fds_before)
+
+    def test_fsync_bound_directories_orders_recovery_before_parents_and_attempts_all(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent_paths = (root / "json", root / "html")
+            container_paths = (root / "json-recovery", root / "html-recovery")
+            for path in (*parent_paths, *container_paths):
+                path.mkdir()
+            descriptors = {
+                path: os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+                for path in (*parent_paths, *container_paths)
+            }
+            parents = tuple(
+                evidence_publication._BoundParent(path, descriptors[path], (0, index))
+                for index, path in enumerate(parent_paths)
+            )
+            containers = tuple(
+                evidence_publication._PrivateContainer(
+                    parents[index], path.name, descriptors[path]
+                )
+                for index, path in enumerate(container_paths)
+            )
+            attempts: list[int] = []
+            failing = {descriptors[container_paths[0]], descriptors[parent_paths[0]]}
+            original_fsync = evidence_publication.os.fsync
+
+            def record_fsync(descriptor: int) -> None:
+                attempts.append(descriptor)
+                if descriptor in failing:
+                    raise OSError(f"fsync failed {descriptor}")
+                original_fsync(descriptor)
+
+            try:
+                with patch.object(
+                    evidence_publication.os, "fsync", side_effect=record_fsync
+                ):
+                    with self.assertRaises(Exception) as raised:
+                        evidence_publication._fsync_bound_directories(
+                            parents, containers
+                        )
+            finally:
+                for descriptor in descriptors.values():
+                    os.close(descriptor)
+
+            container_fds = {container.descriptor for container in containers}
+            parent_fds = {parent.descriptor for parent in parents}
+            self.assertEqual(set(attempts), container_fds | parent_fds)
+            self.assertLess(
+                max(attempts.index(fd) for fd in container_fds),
+                min(attempts.index(fd) for fd in parent_fds),
+            )
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "fsync_failed"
+            )
+            self.assertEqual(len(getattr(raised.exception, "errors", ())), 2)
+
+    def test_created_parent_chain_durability_uses_bound_fds_after_ancestor_rename(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reports = root / "reports"
+            nested = reports / "nested"
+            displaced = root / "displaced"
+            destination = nested / "report.json"
+            original_fsync = evidence_publication.os.fsync
+            directory_fsync_identities: list[tuple[int, int]] = []
+            displaced_once = False
+
+            def displace_during_creation_fsync(descriptor: int) -> None:
+                nonlocal displaced_once
+                descriptor_stat = os.fstat(descriptor)
+                if stat.S_ISDIR(descriptor_stat.st_mode):
+                    directory_fsync_identities.append(
+                        (descriptor_stat.st_dev, descriptor_stat.st_ino)
+                    )
+                    if not displaced_once and reports.exists():
+                        displaced_once = True
+                        reports.rename(displaced)
+                        reports.mkdir()
+                original_fsync(descriptor)
+
+            with patch.object(
+                evidence_publication.os,
+                "fsync",
+                side_effect=displace_during_creation_fsync,
+            ):
+                write_text_atomic(destination, "new-report")
+
+            original_nested = displaced / "nested"
+            expected_identities = {
+                (root.stat().st_dev, root.stat().st_ino),
+                (displaced.stat().st_dev, displaced.stat().st_ino),
+                (original_nested.stat().st_dev, original_nested.stat().st_ino),
+            }
+            replacement_identity = (reports.stat().st_dev, reports.stat().st_ino)
+            self.assertTrue(expected_identities.issubset(directory_fsync_identities))
+            self.assertNotIn(replacement_identity, directory_fsync_identities)
+            self.assertEqual(
+                (original_nested / destination.name).read_text(), "new-report"
+            )
+            self.assertEqual(list(reports.iterdir()), [])
+
+    def test_created_parent_fsync_failure_precedes_staging_and_closes_fds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "reports" / "nested" / "report.json"
+            original_fsync = evidence_publication.os.fsync
+            fds_before = self.open_fds()
+            staged = False
+
+            def record_staging(file_handle: object, text: str) -> None:
+                nonlocal staged
+                staged = True
+
+            def fail_created_directory_fsync(descriptor: int) -> None:
+                if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                    raise OSError("creation fsync failed")
+                original_fsync(descriptor)
+
+            with patch.object(
+                evidence_publication,
+                "_write_text_and_sync",
+                side_effect=record_staging,
+            ), patch.object(
+                evidence_publication.os,
+                "fsync",
+                side_effect=fail_created_directory_fsync,
+            ):
+                with self.assertRaises(Exception) as raised:
+                    write_text_atomic(destination, "new-report")
+
+            self.assertEqual(getattr(raised.exception, "stage_code", None), "fsync_failed")
+            self.assertFalse(staged)
+            self.assertFalse(destination.exists())
+            self.assertEqual(self.open_fds(), fds_before)
+
     def test_write_text_atomic_replace_failure_preserves_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
@@ -1597,7 +1778,7 @@ class EvidencePublicationTests(unittest.TestCase):
             events = self._record_cleanup_and_parent_open_events(publish)
 
             self._assert_parent_opens_follow_cleanup(
-                events, {Path(tmp), json_path.parent, html_path.parent}
+                events, {json_path.parent, html_path.parent}
             )
 
     def test_publish_pair_primary_failure_attempts_fsync_for_every_parent(self) -> None:
@@ -1657,35 +1838,21 @@ class EvidencePublicationTests(unittest.TestCase):
                 root / "html",
                 html_parent,
             }
-            original_open = evidence_publication.os.open
-            original_preflight = evidence_publication._preflight_atomic_noreplace
+            original_fsync = evidence_publication.os.fsync
             attempted: list[Path] = []
-            preflight_complete = False
 
-            def record_preflight(destinations: object) -> None:
-                nonlocal preflight_complete
-                original_preflight(destinations)  # type: ignore[arg-type]
-                preflight_complete = True
-
-            def fail_one_directory(
-                path: object, flags: int, *args: object, **kwargs: object
-            ) -> int:
-                path_value = Path(path)
-                if preflight_complete and path_value in expected:
+            def record_directory_fsync(descriptor: int) -> None:
+                path_value = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
+                if path_value in expected:
                     attempted.append(path_value)
-                    if path_value == json_parent:
-                        raise OSError("json parent fsync failed")
-                return original_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+                original_fsync(descriptor)
 
             with patch.object(
-                evidence_publication,
-                "_preflight_atomic_noreplace",
-                side_effect=record_preflight,
-            ), patch.object(
-                evidence_publication.os, "open", side_effect=fail_one_directory
+                evidence_publication.os,
+                "fsync",
+                side_effect=record_directory_fsync,
             ):
-                with self.assertRaisesRegex(OSError, "json parent fsync failed"):
-                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+                publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
 
             self.assertEqual(set(attempted), expected)
             self.assertLess(attempted.index(json_parent), attempted.index(root / "json"))

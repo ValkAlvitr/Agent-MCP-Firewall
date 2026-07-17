@@ -80,9 +80,9 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
 
 
 def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
-    destinations, durability_directories, parents = _bind_destinations(entries)
+    destinations, parents = _bind_destinations(entries)
     try:
-        _publish_bound_entries(destinations, durability_directories)
+        _publish_bound_entries(destinations)
     finally:
         for parent in parents:
             _close_bound_parent(parent)
@@ -90,7 +90,6 @@ def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
 
 def _publish_bound_entries(
     destinations: tuple[_BoundDestination, ...],
-    durability_directories: set[Path],
 ) -> None:
     _validate_supported_destinations(destinations)
     staged: dict[_BoundDestination, _StagedText] = {}
@@ -305,7 +304,6 @@ def _publish_bound_entries(
         rollback_fsync_error: Exception | None = None
         try:
             _fsync_bound_directories(parents, recovery_containers)
-            _fsync_parents((), durability_directories)
         except Exception as exc:
             rollback_fsync_error = exc
         if rollback_errors:
@@ -342,7 +340,6 @@ def _publish_bound_entries(
     fsync_error: Exception | None = None
     try:
         _fsync_bound_directories(parents)
-        _fsync_parents((), durability_directories)
     except Exception as exc:
         fsync_error = exc
     _raise_finalization_errors(first_cleanup_error, fsync_error)
@@ -364,42 +361,24 @@ def _validated_pair(
 
 def _bind_destinations(
     entries: tuple[tuple[Path, str], ...],
-) -> tuple[tuple[_BoundDestination, ...], set[Path], tuple[_BoundParent, ...]]:
+) -> tuple[tuple[_BoundDestination, ...], tuple[_BoundParent, ...]]:
     bound: list[_BoundDestination] = []
-    parents_by_path: dict[Path, _BoundParent] = {}
-    durability_directories: set[Path] = set()
+    parents_by_identity: dict[tuple[int, int], _BoundParent] = {}
     try:
         for destination, text in entries:
-            created_directories = _ensure_parent(destination.parent)
-            bound_parent = destination.parent.resolve(strict=True)
-            parent = parents_by_path.get(bound_parent)
+            candidate = _bind_parent_directory(destination.parent)
+            parent = parents_by_identity.get(candidate.identity)
             if parent is None:
-                flags = (
-                    os.O_RDONLY
-                    | getattr(os, "O_DIRECTORY", 0)
-                    | getattr(os, "O_CLOEXEC", 0)
-                    | getattr(os, "O_NOFOLLOW", 0)
-                )
-                descriptor = os.open(bound_parent, flags)
-                parent_stat = os.fstat(descriptor)
-                if not stat.S_ISDIR(parent_stat.st_mode):
-                    os.close(descriptor)
-                    raise OSError("Evidence destination parent is not a directory.")
-                parent = _BoundParent(
-                    bound_parent,
-                    descriptor,
-                    (parent_stat.st_dev, parent_stat.st_ino),
-                )
-                parents_by_path[bound_parent] = parent
+                parent = candidate
+                parents_by_identity[parent.identity] = parent
+            else:
+                _close_bound_parent(candidate)
             bound.append(_BoundDestination(parent, destination.name, text))
-            for created_directory in created_directories:
-                actual_directory = created_directory.resolve(strict=True)
-                durability_directories.update(
-                    _durability_directories((actual_directory,))
-                )
     except Exception as binding_error:
-        for parent in parents_by_path.values():
+        for parent in parents_by_identity.values():
             _close_bound_parent(parent)
+        if isinstance(binding_error, EvidencePublicationError):
+            raise
         raise EvidencePublicationError(
             "source_binding_failed", errors=(binding_error,)
         ) from None
@@ -407,10 +386,10 @@ def _bind_destinations(
     if len({(destination.parent, destination.name) for destination in destinations}) != len(
         destinations
     ):
-        for parent in parents_by_path.values():
+        for parent in parents_by_identity.values():
             _close_bound_parent(parent)
         raise ValueError("Atomic text destinations must be distinct.")
-    return destinations, durability_directories, tuple(parents_by_path.values())
+    return destinations, tuple(parents_by_identity.values())
 
 
 def _validate_supported_destinations(
@@ -435,22 +414,61 @@ def _write_text_and_sync(file_handle: Any, text: str) -> None:
     os.fsync(file_handle.fileno())
 
 
-def _ensure_parent(parent: Path) -> set[Path]:
+def _bind_parent_directory(parent: Path) -> _BoundParent:
     missing: list[Path] = []
     current = parent
     while not current.exists():
         missing.append(current)
         current = current.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    return set(missing)
+    bound_path = current.resolve(strict=True)
+    descriptors: list[int] = []
+    try:
+        descriptor, identity = _open_directory(bound_path)
+        descriptors.append(descriptor)
+        for component in reversed(missing):
+            try:
+                os.mkdir(component.name, 0o777, dir_fd=descriptor)
+            except FileExistsError:
+                pass
+            descriptor, identity = _open_directory(
+                component.name, dir_fd=descriptor
+            )
+            descriptors.append(descriptor)
+            bound_path /= component.name
+        if missing:
+            fsync_errors = _fsync_descriptors(reversed(descriptors))
+            if fsync_errors:
+                raise EvidencePublicationError(
+                    "fsync_failed", errors=tuple(fsync_errors)
+                )
+        leaf_descriptor = descriptors.pop()
+        return _BoundParent(bound_path, leaf_descriptor, identity)
+    finally:
+        for descriptor in descriptors:
+            _close_quietly(descriptor)
 
 
-def _durability_directories(created_directories: Iterable[Path]) -> set[Path]:
-    directories: set[Path] = set()
-    for directory in created_directories:
-        directories.add(directory)
-        directories.add(directory.parent)
-    return directories
+def _open_directory(
+    path: str | Path, *, dir_fd: int | None = None
+) -> tuple[int, tuple[int, int]]:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(path, flags, dir_fd=dir_fd)
+        directory_stat = os.fstat(descriptor)
+        if not stat.S_ISDIR(directory_stat.st_mode):
+            raise OSError("Evidence destination parent is not a directory.")
+        identity = (directory_stat.st_dev, directory_stat.st_ino)
+        return descriptor, identity
+    except Exception:
+        if descriptor is not None:
+            _close_quietly(descriptor)
+        raise
 
 
 def _stage_text(parent: _BoundParent, destination_name: str, text: str) -> _StagedText:
@@ -814,48 +832,22 @@ def _fsync_bound_directories(
     parents: Iterable[_BoundParent],
     containers: Iterable[_PrivateContainer] = (),
 ) -> None:
-    descriptors = {parent.descriptor for parent in parents}
-    descriptors.update(container.descriptor for container in containers)
-    first_error: Exception | None = None
+    container_descriptors = tuple(
+        dict.fromkeys(container.descriptor for container in containers)
+    )
+    parent_descriptors = tuple(dict.fromkeys(parent.descriptor for parent in parents))
+    errors = _fsync_descriptors((*container_descriptors, *parent_descriptors))
+    if len(errors) == 1:
+        raise errors[0]
+    if errors:
+        raise EvidencePublicationError("fsync_failed", errors=tuple(errors))
+
+
+def _fsync_descriptors(descriptors: Iterable[int]) -> list[Exception]:
+    errors: list[Exception] = []
     for descriptor in descriptors:
         try:
             os.fsync(descriptor)
         except Exception as exc:
-            if first_error is None:
-                first_error = exc
-    if first_error is not None:
-        raise first_error
-
-
-def _fsync_parents(
-    paths: Iterable[Path], extra_directories: Iterable[Path] = ()
-) -> None:
-    parents = {path.parent for path in paths}
-    parents.update(extra_directories)
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    first_error: Exception | None = None
-    for parent in sorted(parents, key=lambda path: len(path.parts), reverse=True):
-        directory_descriptor: int | None = None
-        try:
-            directory_descriptor = os.open(parent, flags)
-            os.fsync(directory_descriptor)
-        except Exception as exc:
-            if first_error is None:
-                first_error = exc
-        if directory_descriptor is not None:
-            try:
-                os.close(directory_descriptor)
-            except Exception as exc:
-                if first_error is None:
-                    first_error = exc
-    if first_error is not None:
-        raise first_error
-
-
-def _fsync_parents_quietly(
-    paths: Iterable[Path], extra_directories: Iterable[Path] = ()
-) -> None:
-    try:
-        _fsync_parents(paths, extra_directories)
-    except Exception:
-        pass
+            errors.append(exc)
+    return errors
