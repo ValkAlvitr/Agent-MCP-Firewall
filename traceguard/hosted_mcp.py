@@ -42,6 +42,10 @@ _SECRET_ASSIGNMENT = re.compile(
 _FAKE_SECRET_MARKER = re.compile(
     r"(?<![A-Za-z0-9_])API_KEY=demo-secret(?![A-Za-z0-9_-])"
 )
+_PRIVATE_KEY_PEM_BOUNDARY = re.compile(
+    r"-----BEGIN(?: [A-Z0-9]+)* PRIVATE KEY-----",
+    re.IGNORECASE,
+)
 _FORBIDDEN_KEY_TOKENS = {
     "auth",
     "authentication",
@@ -496,6 +500,11 @@ def _is_forbidden_argument_key(key: str, value: Any) -> bool:
     if core_tokens and core_tokens[-1] in _CREDENTIAL_ARGUMENT_FIELD_ENDINGS:
         return True
     if any(
+        tokens[index : index + 2] == ("private", "key")
+        for index in range(len(tokens) - 1)
+    ):
+        return True
+    if any(
         len(core_tokens) >= len(sequence)
         and core_tokens[-len(sequence) :] == sequence
         for sequence in _CREDENTIAL_ARGUMENT_FIELD_SEQUENCES
@@ -524,6 +533,8 @@ def _semantic_key_tokens(key: str) -> tuple[str, ...]:
 def _reject_forbidden_string(value: str, *, in_smoke_arguments: bool) -> None:
     if _ENV_REFERENCE.search(value):
         raise ValueError("Hosted MCP manifest cannot contain environment references.")
+    if in_smoke_arguments and _PRIVATE_KEY_PEM_BOUNDARY.search(value):
+        raise ValueError("Hosted MCP manifest contains private key material.")
     candidate = _FAKE_SECRET_MARKER.sub("", value) if in_smoke_arguments else value
     if _SECRET_ASSIGNMENT.search(candidate):
         raise ValueError("Hosted MCP manifest contains forbidden credential material.")

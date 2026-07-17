@@ -348,12 +348,39 @@ class HostedMCPManifestTests(unittest.TestCase):
 
     def test_private_key_fields_are_rejected_with_nested_pem_values(self) -> None:
         pem = "-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----"
-        for field in ("private_key", "ssh_private_key"):
+        for field in (
+            "private_key",
+            "ssh_private_key",
+            "private_key_pem",
+            "ssh_private_key_path",
+            "privateKeyMaterial",
+        ):
             with self.subTest(field=field):
                 payload = valid_manifest()
                 arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
                 arguments["options"] = [{"nested": {field: pem}}]
                 self.assert_invalid(payload)
+
+    def test_private_key_pem_is_rejected_under_a_benign_argument_key(self) -> None:
+        payload = valid_manifest()
+        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments["query"] = (
+            "diagnostic text -----BEGIN OPENSSH PRIVATE KEY-----\n"
+            "not-a-real-key\n-----END OPENSSH PRIVATE KEY-----"
+        )
+        self.assert_invalid(payload)
+
+    def test_benign_private_documentation_text_is_allowed(self) -> None:
+        payload = valid_manifest()
+        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments["query"] = "Find the private documentation guide."
+
+        rows = validate_hosted_manifest(payload)
+
+        self.assertEqual(
+            rows[0]["smoke_calls"][0]["params"]["arguments"]["query"],
+            "Find the private documentation guide.",
+        )
 
     def test_legitimate_argument_schema_keys_with_sensitive_substrings_are_allowed(self) -> None:
         payload = valid_manifest()
