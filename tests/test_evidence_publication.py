@@ -109,6 +109,102 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(destination.read_text(encoding="utf-8"), "old-report")
             self.assert_no_publication_siblings(destination)
 
+    def test_write_text_atomic_rolls_back_source_swap_after_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            destination = parent / "report.json"
+            attacker = parent / "attacker.txt"
+            destination.write_text("old-report", encoding="utf-8")
+            attacker.write_text("attacker-content", encoding="utf-8")
+            original_replace = evidence_publication.os.replace
+            swapped = False
+
+            def swap_validated_source(source: object, target: object) -> None:
+                nonlocal swapped
+                source_path = Path(source)
+                if (
+                    Path(target) == destination
+                    and source_path.parent.name.endswith(".source")
+                    and not swapped
+                ):
+                    swapped = True
+                    source_path.unlink()
+                    source_path.symlink_to(attacker)
+                original_replace(source, target)
+
+            with patch.object(
+                evidence_publication.os,
+                "replace",
+                side_effect=swap_validated_source,
+            ):
+                with self.assertRaises(Exception) as raised:
+                    write_text_atomic(destination, "new-report")
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None), "source_binding_failed"
+            )
+            self.assertEqual(
+                getattr(raised.exception.__cause__, "stage_code", None),
+                "rollback_failed",
+            )
+            self.assertEqual(destination.read_text(encoding="utf-8"), "old-report")
+            self.assertEqual(attacker.read_text(encoding="utf-8"), "attacker-content")
+            self.assertNotIn(str(parent), str(raised.exception))
+            self.assertEqual(list(parent.glob(f".{destination.name}.*.tmp")), [])
+            self.assertEqual(list(parent.glob(f".{destination.name}.*.source")), [])
+            recovery = list(parent.glob(f".{destination.name}.*.backup"))
+            self.assertEqual(len(recovery), 1)
+            self.assertEqual(stat.S_IMODE(recovery[0].stat().st_mode), 0o700)
+            self.assertTrue((recovery[0] / "original").is_symlink())
+
+    def test_write_text_atomic_binds_parent_before_symlink_retarget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original_parent = root / "original"
+            new_parent = root / "new"
+            linked_parent = root / "reports"
+            original_parent.mkdir()
+            new_parent.mkdir()
+            linked_parent.symlink_to(original_parent, target_is_directory=True)
+            destination = linked_parent / "report.json"
+            original_destination = original_parent / destination.name
+            new_destination = new_parent / destination.name
+            original_destination.write_text("old-report", encoding="utf-8")
+            original_rename_noreplace = evidence_publication._rename_noreplace
+            retargeted = False
+
+            def retarget_during_preflight(source: Path, target: Path) -> None:
+                nonlocal retargeted
+                if not retargeted and target.name.endswith(".probe"):
+                    retargeted = True
+                    linked_parent.unlink()
+                    linked_parent.symlink_to(new_parent, target_is_directory=True)
+                    raise OSError(5, "parent retargeted", str(linked_parent))
+                original_rename_noreplace(source, target)
+
+            with patch.object(
+                evidence_publication,
+                "_rename_noreplace",
+                side_effect=retarget_during_preflight,
+            ):
+                with self.assertRaises(Exception) as raised:
+                    write_text_atomic(destination, "new-report")
+
+            self.assertEqual(
+                getattr(raised.exception, "stage_code", None),
+                "atomic_noreplace_failed",
+            )
+            self.assertNotIn(str(root), str(raised.exception))
+            if raised.exception.__cause__ is not None:
+                self.assertNotIn(str(root), str(raised.exception.__cause__))
+            self.assertEqual(original_destination.read_text(encoding="utf-8"), "old-report")
+            self.assertFalse(new_destination.exists())
+            for parent in (original_parent, new_parent):
+                self.assertEqual(list(parent.glob(".report.json.*.tmp")), [])
+                self.assertEqual(list(parent.glob(".report.json.*.source")), [])
+                self.assertEqual(list(parent.glob(".report.json.*.backup")), [])
+                self.assertEqual(list(parent.glob(".evidence-noreplace-*.probe")), [])
+
     def test_write_text_atomic_replace_failure_preserves_destination(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
@@ -134,18 +230,29 @@ class EvidencePublicationTests(unittest.TestCase):
     def test_write_text_atomic_cleanup_failure_does_not_mask_original_exception(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
-            original_replace = evidence_publication.os.replace
+            original_rename_noreplace = evidence_publication._rename_noreplace
+            original_unlink = Path.unlink
+            publication_failed = False
 
-            def fail_destination_replace(source: object, target: object) -> None:
-                if Path(target) == destination:
+            def fail_destination_move(source: Path, target: Path) -> None:
+                nonlocal publication_failed
+                if target == destination:
+                    publication_failed = True
                     raise OSError("replace failed")
-                original_replace(source, target)
+                original_rename_noreplace(source, target)
+
+            def fail_source_cleanup(
+                path: Path, *args: object, **kwargs: object
+            ) -> None:
+                if publication_failed and path.parent.name.endswith(".source"):
+                    raise OSError("cleanup failed")
+                original_unlink(path, *args, **kwargs)
 
             with patch.object(
-                evidence_publication.os,
-                "replace",
-                side_effect=fail_destination_replace,
-            ), patch.object(Path, "unlink", side_effect=OSError("cleanup failed")):
+                evidence_publication,
+                "_rename_noreplace",
+                side_effect=fail_destination_move,
+            ), patch.object(Path, "unlink", new=fail_source_cleanup):
                 with self.assertRaisesRegex(OSError, "replace failed"):
                     write_text_atomic(destination, "new-report")
 
@@ -489,9 +596,15 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(
                 getattr(raised.exception, "stage_code", None), "source_binding_failed"
             )
-            self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
+            self.assertFalse(json_path.exists())
             self.assertFalse(html_path.exists())
-            self.assert_no_publication_siblings(json_path, html_path)
+            self.assertEqual(
+                getattr(raised.exception.__cause__, "stage_code", None),
+                "rollback_failed",
+            )
+            recovery = list(Path(tmp).glob(".report.json.*.backup"))
+            self.assertEqual(len(recovery), 1)
+            self.assertTrue(stat.S_ISFIFO((recovery[0] / "original").lstat().st_mode))
 
     def test_publish_pair_preserves_source_replaced_immediately_before_move(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -523,10 +636,16 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(
                 getattr(raised.exception, "stage_code", None), "source_binding_failed"
             )
-            self.assertTrue(json_path.is_symlink())
-            self.assertEqual(json_path.readlink(), attacker)
+            self.assertFalse(json_path.exists())
             self.assertEqual(attacker.read_text(encoding="utf-8"), "attacker-content")
             self.assertNotIn(str(parent), str(raised.exception))
+            self.assertEqual(
+                getattr(raised.exception.__cause__, "stage_code", None),
+                "rollback_failed",
+            )
+            recovery = list(parent.glob(".report.json.*.backup"))
+            self.assertEqual(len(recovery), 1)
+            self.assertTrue((recovery[0] / "original").is_symlink())
 
     def test_publish_pair_rejects_stage_replaced_before_first_lstat(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -590,9 +709,16 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(
                 getattr(raised.exception, "stage_code", None), "source_binding_failed"
             )
-            self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
+            self.assertFalse(json_path.exists())
             self.assertFalse(html_path.exists())
             self.assertNotIn(str(parent), str(raised.exception))
+            self.assertEqual(
+                getattr(raised.exception.__cause__, "stage_code", None),
+                "rollback_failed",
+            )
+            recovery = list(parent.glob(".report.json.*.backup"))
+            self.assertEqual(len(recovery), 1)
+            self.assertTrue(stat.S_ISFIFO((recovery[0] / "original").lstat().st_mode))
 
     def test_publish_pair_quarantines_rollback_swap_without_deleting_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

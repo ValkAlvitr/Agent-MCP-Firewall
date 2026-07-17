@@ -43,53 +43,22 @@ class _StagedText:
     identity: tuple[int, int]
 
 
+@dataclass(frozen=True)
+class _PublicationOwnership:
+    identity: tuple[int, int]
+    validated: bool
+
+
 def write_text_atomic(path: str | Path, text: str) -> None:
-    destination = Path(path)
-    created_directories = _ensure_parent(destination.parent)
-    durability_directories = _durability_directories(created_directories)
-    source_container: Path | None = None
-    try:
-        staged = _stage_text(destination, text)
-    except Exception:
-        _fsync_parents_quietly((destination,), durability_directories)
-        raise
-    try:
-        try:
-            source_container = _create_private_container(destination, ".source")
-            source = source_container / "original"
-            os.replace(staged.path, source)
-            source_stat = source.lstat()
-            if (
-                not stat.S_ISREG(source_stat.st_mode)
-                or stat.S_IMODE(source_stat.st_mode) != 0o600
-                or (source_stat.st_dev, source_stat.st_ino) != staged.identity
-            ):
-                raise EvidencePublicationError("source_binding_failed")
-        except EvidencePublicationError:
-            raise
-        except Exception as source_error:
-            raise EvidencePublicationError(
-                "source_binding_failed", errors=(source_error,)
-            ) from None
-        os.replace(source, destination)
-    except Exception:
-        _unlink_quietly(staged.path)
-        if source_container is not None:
-            _cleanup_backup_containers_quietly((source_container,))
-        _fsync_parents_quietly((destination,), durability_directories)
-        raise
-    cleanup_error = _cleanup_paths((staged.path,))
-    container_error = _cleanup_backup_containers((source_container,))
-    fsync_error: Exception | None = None
-    try:
-        _fsync_parents((destination,), durability_directories)
-    except Exception as exc:
-        fsync_error = exc
-    _raise_finalization_errors(cleanup_error or container_error, fsync_error)
+    _publish_text_entries(((Path(path), text),))
 
 
 def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
-    destinations = _validated_pair(entries)
+    _publish_text_entries(_validated_pair(entries))
+
+
+def _publish_text_entries(entries: tuple[tuple[Path, str], ...]) -> None:
+    destinations, durability_directories = _bind_destinations(entries)
     _validate_supported_destinations(destinations)
     staged: dict[Path, _StagedText] = {}
     sources: dict[Path, Path] = {}
@@ -98,14 +67,10 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
     backup_containers: list[Path] = []
     source_containers: list[Path] = []
     quarantine_containers: list[Path] = []
-    published_owned: dict[Path, tuple[int, int]] = {}
-    affected: list[Path] = []
-    durability_directories: set[Path] = set()
+    published_owned: dict[Path, _PublicationOwnership] = {}
+    affected = [destination for destination, _ in destinations]
     try:
         for destination, text in destinations:
-            affected.append(destination)
-            created_directories = _ensure_parent(destination.parent)
-            durability_directories.update(_durability_directories(created_directories))
             staged[destination] = _stage_text(destination, text)
         for destination, _ in destinations:
             expected_identities[destination] = staged[destination].identity
@@ -114,7 +79,12 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             source = source_container / "original"
             os.replace(staged[destination].path, source)
             sources[destination] = source
-            source_stat = source.lstat()
+            try:
+                source_stat = source.lstat()
+            except Exception as source_error:
+                raise EvidencePublicationError(
+                    "source_binding_failed", errors=(source_error,)
+                ) from None
             if (
                 not stat.S_ISREG(source_stat.st_mode)
                 or stat.S_IMODE(source_stat.st_mode) != 0o600
@@ -140,7 +110,9 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     _rename_noreplace(sources[destination], destination)
                 except EvidencePublicationError:
                     raise
-                published_owned[destination] = expected_identities[destination]
+                published_owned[destination] = _PublicationOwnership(
+                    expected_identities[destination], False
+                )
                 destination_stat = destination.lstat()
                 destination_identity = (
                     destination_stat.st_dev,
@@ -152,9 +124,14 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     or destination_identity != expected_identities[destination]
                 ):
                     raise EvidencePublicationError("source_binding_failed")
+                published_owned[destination] = _PublicationOwnership(
+                    expected_identities[destination], True
+                )
             else:
                 os.replace(sources[destination], destination)
-                published_owned[destination] = expected_identities[destination]
+                published_owned[destination] = _PublicationOwnership(
+                    expected_identities[destination], False
+                )
                 destination_stat = destination.lstat()
                 destination_identity = (
                     destination_stat.st_dev,
@@ -166,6 +143,9 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                     or destination_identity != expected_identities[destination]
                 ):
                     raise EvidencePublicationError("source_binding_failed")
+                published_owned[destination] = _PublicationOwnership(
+                    expected_identities[destination], True
+                )
     except Exception as primary_error:
         recovery_containers: set[Path] = set()
         original_recovery_indexes: set[int] = set()
@@ -176,6 +156,7 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             if destination not in backups:
                 continue
             if destination in published_owned:
+                ownership = published_owned[destination]
                 try:
                     quarantine = _create_private_container(destination, ".backup")
                     quarantine_containers.append(quarantine)
@@ -200,11 +181,15 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                                 quarantined_stat.st_dev,
                                 quarantined_stat.st_ino,
                             )
-                            == published_owned[destination]
+                            == ownership.identity
                         ):
                             quarantined_entry.unlink()
                             recovery_containers.discard(quarantine)
                             external_recovery_indexes.discard(destination_index)
+                        elif not ownership.validated:
+                            rollback_errors.append(
+                                EvidencePublicationError("source_binding_failed")
+                            )
                         else:
                             _rename_noreplace(quarantined_entry, destination)
                             recovery_containers.discard(quarantine)
@@ -289,8 +274,33 @@ def _validated_pair(
     return destinations
 
 
+def _bind_destinations(
+    entries: tuple[tuple[Path, str], ...],
+) -> tuple[tuple[tuple[Path, str], ...], set[Path]]:
+    bound: list[tuple[Path, str]] = []
+    durability_directories: set[Path] = set()
+    try:
+        for destination, text in entries:
+            created_directories = _ensure_parent(destination.parent)
+            bound_parent = destination.parent.resolve(strict=True)
+            bound.append((bound_parent / destination.name, text))
+            for created_directory in created_directories:
+                actual_directory = created_directory.resolve(strict=True)
+                durability_directories.update(
+                    _durability_directories((actual_directory,))
+                )
+    except Exception as binding_error:
+        raise EvidencePublicationError(
+            "source_binding_failed", errors=(binding_error,)
+        ) from None
+    destinations = tuple(bound)
+    if len({destination for destination, _ in destinations}) != len(destinations):
+        raise ValueError("Atomic text destinations must be distinct.")
+    return destinations, durability_directories
+
+
 def _validate_supported_destinations(
-    destinations: tuple[tuple[Path, str], tuple[Path, str]],
+    destinations: tuple[tuple[Path, str], ...],
 ) -> None:
     for destination, _ in destinations:
         try:
@@ -298,7 +308,7 @@ def _validate_supported_destinations(
         except FileNotFoundError:
             continue
         if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
-            raise ValueError(f"Atomic text destination has unsupported type: {destination}")
+            raise ValueError("Atomic text destination has unsupported type.")
 
 
 def _write_text_and_sync(file_handle: Any, text: str) -> None:
