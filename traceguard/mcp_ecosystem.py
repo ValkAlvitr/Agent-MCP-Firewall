@@ -17,6 +17,36 @@ from traceguard.runtime import TraceGuardRuntime
 from traceguard.tracing import TraceRecorder
 
 
+_HOSTED_PROBE_STAGES = {
+    "initialize",
+    "tools_list",
+    "smoke",
+    "drift_reprobe",
+    "transport_cleanup",
+    "evidence_validation",
+}
+
+
+class MCPProbeStageError(RuntimeError):
+    def __init__(self, stage: str, cause: BaseException) -> None:
+        if stage not in _HOSTED_PROBE_STAGES:
+            stage = "evidence_validation"
+        cause_type = (
+            "ValueError"
+            if type(cause).__name__ == "_TransportEvidenceValidationError"
+            else type(cause).__name__
+        )
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", cause_type):
+            cause_type = "Exception"
+        self.stage = stage
+        self.cause_type = cause_type
+        super().__init__(f"Hosted MCP probe failed during {stage}.")
+
+
+class _TransportEvidenceValidationError(ValueError):
+    pass
+
+
 def build_ecosystem_evidence(
     *,
     config_path: str,
@@ -189,11 +219,14 @@ def _probe_target(
     start = perf_counter()
     responses: list[dict[str, Any]] = []
     request_error: BaseException | None = None
+    request_error_stage = "initialize"
     evidence_error: Exception | None = None
     close_error: BaseException | None = None
+    final_snapshot_error: Exception | None = None
     transport_evidence: dict[str, Any] | None = None
     try:
         for request in _default_requests(target):
+            request_error_stage = _hosted_request_stage(request)
             response = proxy.handle_request(request)
             if response is not None:
                 responses.append(response)
@@ -212,14 +245,25 @@ def _probe_target(
         try:
             transport_evidence = _safe_transport_evidence_snapshot(transport_backend)
         except Exception as error:
-            if evidence_error is None:
-                evidence_error = error
+            if isinstance(error, _TransportEvidenceValidationError):
+                if evidence_error is None:
+                    evidence_error = error
+            else:
+                final_snapshot_error = error
     if close_error is not None:
-        raise close_error
+        _raise_probe_error(close_error, "transport_cleanup", include_transport_evidence)
+    if final_snapshot_error is not None:
+        _raise_probe_error(
+            final_snapshot_error, "transport_cleanup", include_transport_evidence
+        )
     if request_error is not None:
-        raise request_error
+        _raise_probe_error(
+            request_error, request_error_stage, include_transport_evidence
+        )
     if evidence_error is not None:
-        raise evidence_error
+        _raise_probe_error(
+            evidence_error, "evidence_validation", include_transport_evidence
+        )
     elapsed_ms = round((perf_counter() - start) * 1000, 3)
     trace = recorder.to_dict()
     initialize_response = next((response for response in responses if _response_id(response) == "initialize"), None)
@@ -234,12 +278,20 @@ def _probe_target(
         server_info = initialize_response.get("result", {}).get("serverInfo", {})
         if not isinstance(server_info, dict):
             server_info = {}
-    drift_result = _reprobe_tools_list(
-        target,
-        policy_path=policy_path,
-        baseline_hash=tools_list_hash,
-        backend_factory=build_backend,
-    )
+    drift_error: Exception | None = None
+    try:
+        drift_result = _reprobe_tools_list(
+            target,
+            policy_path=policy_path,
+            baseline_hash=tools_list_hash,
+            backend_factory=build_backend,
+        )
+    except Exception as error:
+        drift_error = error
+    if drift_error is not None:
+        _raise_probe_error(
+            drift_error, "drift_reprobe", include_transport_evidence
+        )
     decisions = [_decision_from_response(response) for response in responses]
     backend_invariants = _backend_invariant_evidence(
         target.get("backend_invariants"),
@@ -294,22 +346,30 @@ _TRANSPORT_EVIDENCE_KEYS = {
 def _safe_transport_evidence_snapshot(backend: BackendTransport) -> dict[str, Any]:
     snapshotter = getattr(backend, "evidence_snapshot", None)
     if not callable(snapshotter):
-        raise ValueError("Hosted transport backend does not expose safe evidence.")
+        raise _TransportEvidenceValidationError(
+            "Hosted transport backend does not expose safe evidence."
+        )
     snapshot = snapshotter()
     if not isinstance(snapshot, dict) or set(snapshot) != _TRANSPORT_EVIDENCE_KEYS:
-        raise ValueError("Hosted transport evidence fields are invalid.")
+        raise _TransportEvidenceValidationError(
+            "Hosted transport evidence fields are invalid."
+        )
     if type(snapshot["response_mode"]) is not str or snapshot["response_mode"] not in {
         "none",
         "json",
         "sse",
         "mixed",
     }:
-        raise ValueError("Hosted transport response mode is invalid.")
+        raise _TransportEvidenceValidationError(
+            "Hosted transport response mode is invalid."
+        )
     if type(snapshot["session_mode"]) is not str or snapshot["session_mode"] not in {
         "stateful",
         "stateless",
     }:
-        raise ValueError("Hosted transport session mode is invalid.")
+        raise _TransportEvidenceValidationError(
+            "Hosted transport session mode is invalid."
+        )
     for key in (
         "session_header_observed",
         "listener_started",
@@ -318,11 +378,34 @@ def _safe_transport_evidence_snapshot(backend: BackendTransport) -> dict[str, An
         "session_delete_completed",
     ):
         if type(snapshot[key]) is not bool:
-            raise ValueError("Hosted transport boolean evidence is invalid.")
+            raise _TransportEvidenceValidationError(
+                "Hosted transport boolean evidence is invalid."
+            )
     for key in ("retry_count", "recovery_count"):
         if type(snapshot[key]) is not int or snapshot[key] < 0:
-            raise ValueError("Hosted transport count evidence is invalid.")
+            raise _TransportEvidenceValidationError(
+                "Hosted transport count evidence is invalid."
+            )
     return {key: snapshot[key] for key in sorted(_TRANSPORT_EVIDENCE_KEYS)}
+
+
+def _hosted_request_stage(request: dict[str, Any]) -> str:
+    method = request.get("method")
+    if method in {"initialize", "notifications/initialized"}:
+        return "initialize"
+    if method == "tools/list":
+        return "tools_list"
+    if method == "tools/call":
+        return "smoke"
+    return "evidence_validation"
+
+
+def _raise_probe_error(
+    error: BaseException, stage: str, include_transport_evidence: bool
+) -> None:
+    if include_transport_evidence and isinstance(error, Exception):
+        raise MCPProbeStageError(stage, error) from None
+    raise error
 
 
 def _initialize_protocol_version(response: dict[str, Any] | None) -> str:

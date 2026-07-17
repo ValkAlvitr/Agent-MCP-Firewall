@@ -13,7 +13,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from traceguard.evidence_publication import publish_text_pair_atomic, write_text_atomic
-from traceguard.mcp_ecosystem import _probe_target
+from traceguard.mcp_ecosystem import MCPProbeStageError, _probe_target
 
 
 _SCHEMA_VERSION = "hosted_mcp_targets.v1"
@@ -168,9 +168,14 @@ def build_hosted_mcp_eval(
     html_out_path: str | None = None,
     probe_runner: ProbeRunner | None = None,
 ) -> dict[str, Any]:
-    targets = load_hosted_manifest(config_path)
-    run_probe = probe_runner or _default_hosted_probe
-    rows = [_evaluate_hosted_target(target, policy_path, run_probe) for target in targets]
+    try:
+        targets = load_hosted_manifest(config_path)
+    except Exception as error:
+        targets = []
+        rows = [_manifest_failure_row(error)]
+    else:
+        run_probe = probe_runner or _default_hosted_probe
+        rows = [_evaluate_hosted_target(target, policy_path, run_probe) for target in targets]
     summary = _hosted_summary(rows)
     report = {
         "schema_version": "hosted_streamable_http_mcp_eval.v1",
@@ -192,6 +197,20 @@ def build_hosted_mcp_eval(
         assert html_document is not None
         write_text_atomic(Path(html_out_path), html_document)
     return report
+
+
+def _manifest_failure_row(error: Exception) -> dict[str, Any]:
+    base = _base_hosted_row(
+        {
+            "name": "manifest",
+            "vendor": "unknown",
+            "category": "configuration",
+            "transport": "streamable_http",
+        }
+    )
+    return _failed_row(
+        base, "manifest_validation", "hosted_manifest_invalid", error
+    )
 
 
 def validate_hosted_target_evidence(
@@ -364,6 +383,18 @@ def _evaluate_hosted_target(
         return _failed_row(base, "endpoint_validation", "hosted_endpoint_invalid", error)
     try:
         evidence = probe_runner(target, policy_path)
+    except MCPProbeStageError as error:
+        error_type = (
+            error.cause_type
+            if error.cause_type in _SAFE_EXCEPTION_TYPES
+            else "Exception"
+        )
+        return {
+            **base,
+            "status": "failed",
+            "failure_stage": error.stage,
+            "error": {"type": error_type, "code": "hosted_probe_failed"},
+        }
     except Exception as error:
         return _failed_row(base, "initialize", "hosted_probe_failed", error)
     try:

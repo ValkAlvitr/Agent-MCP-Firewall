@@ -4,6 +4,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import traceguard.mcp_ecosystem as mcp_ecosystem
 from traceguard.mcp_ecosystem import _backend_for_target, _probe_target
 from traceguard.mcp_stdio import BackendTransport
 
@@ -69,7 +70,120 @@ class EvidenceBackend(InventoryBackend):
         return value
 
 
+class FailingEvidenceBackend(EvidenceBackend):
+    def __init__(self, tools, *, fail_method=None, fail_call_id=None):
+        super().__init__(tools)
+        self.fail_method = fail_method
+        self.fail_call_id = fail_call_id
+
+    def request(self, request):
+        if request.get("method") == self.fail_method and (
+            self.fail_call_id is None or request.get("id") == self.fail_call_id
+        ):
+            raise RuntimeError("unsafe failure /tmp/private endpoint")
+        return super().request(request)
+
+
 class MCPEcosystemBackendTests(unittest.TestCase):
+    def test_hosted_probe_stage_error_api_is_available(self) -> None:
+        self.assertTrue(hasattr(mcp_ecosystem, "MCPProbeStageError"))
+
+    def test_hosted_probe_wraps_backend_failures_with_exact_safe_stages(self) -> None:
+        class CloseFailBackend(EvidenceBackend):
+            def close(self):
+                super().close()
+                raise OSError("unsafe close /tmp/private")
+
+        target = self._target([])
+        target.update(transport="streamable_http", protocol_version="2025-06-18")
+        cases = {
+            "initialize": lambda index: FailingEvidenceBackend(
+                ["fs.read"], fail_method="initialize"
+            ),
+            "tools_list": lambda index: FailingEvidenceBackend(
+                ["fs.read"], fail_method="tools/list"
+            ),
+            "smoke": lambda index: FailingEvidenceBackend(
+                ["fs.read"], fail_method="tools/call", fail_call_id="safe-id"
+            ),
+            "drift_reprobe": lambda index: (
+                EvidenceBackend(["fs.read"])
+                if index == 0
+                else FailingEvidenceBackend(["fs.read"], fail_method="initialize")
+            ),
+            "transport_cleanup": lambda index: CloseFailBackend(["fs.read"]),
+        }
+        for expected_stage, backend_for_index in cases.items():
+            with self.subTest(stage=expected_stage):
+                backends = []
+
+                def factory(selected):
+                    backend = backend_for_index(len(backends))
+                    backends.append(backend)
+                    return backend
+
+                with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
+                    _probe_target(
+                        target,
+                        policy_path="policies/default.yaml",
+                        backend_factory=factory,
+                        include_transport_evidence=True,
+                    )
+
+                self.assertEqual(raised.exception.stage, expected_stage)
+                self.assertIn(raised.exception.cause_type, {"RuntimeError", "OSError"})
+                self.assertNotIn("/tmp", str(raised.exception))
+                self.assertNotIn("private", str(raised.exception))
+                self.assertEqual(
+                    set(vars(raised.exception)), {"stage", "cause_type"}
+                )
+                self.assertIsNone(raised.exception.__cause__)
+                self.assertIsNone(raised.exception.__context__)
+                self.assertTrue(all(backend.closed for backend in backends))
+
+    def test_malformed_transport_snapshot_is_evidence_validation_stage(self) -> None:
+        snapshot = dict(EvidenceBackend([]).snapshot)
+        snapshot["session_id"] = "unsafe"
+        with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
+            _probe_target(
+                self._target([]),
+                policy_path="policies/default.yaml",
+                backend_factory=lambda selected: EvidenceBackend(["fs.read"], snapshot),
+                include_transport_evidence=True,
+            )
+        self.assertEqual(raised.exception.stage, "evidence_validation")
+        self.assertEqual(raised.exception.cause_type, "ValueError")
+
+    def test_final_snapshot_operation_failure_is_transport_cleanup_stage(self) -> None:
+        class FinalSnapshotFailBackend(EvidenceBackend):
+            def evidence_snapshot(self):
+                if self.snapshot_calls:
+                    raise OSError("unsafe final snapshot /tmp/private")
+                return super().evidence_snapshot()
+
+        backend = FinalSnapshotFailBackend(["fs.read"])
+        with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
+            _probe_target(
+                self._target([]),
+                policy_path="policies/default.yaml",
+                backend_factory=lambda selected: backend,
+                include_transport_evidence=True,
+            )
+        self.assertEqual(raised.exception.stage, "transport_cleanup")
+        self.assertEqual(raised.exception.cause_type, "OSError")
+        self.assertTrue(backend.closed)
+
+    def test_non_hosted_probe_preserves_original_exception_type(self) -> None:
+        with self.assertRaises(RuntimeError) as raised:
+            _probe_target(
+                self._target([]),
+                policy_path="policies/default.yaml",
+                backend_factory=lambda selected: FailingEvidenceBackend(
+                    ["fs.read"], fail_method="initialize"
+                ),
+            )
+        self.assertNotIsInstance(raised.exception, mcp_ecosystem.MCPProbeStageError)
+
     def _target(self, patterns):
         return {
             "name": "fake", "transport": "stdio",
@@ -159,7 +273,7 @@ class MCPEcosystemBackendTests(unittest.TestCase):
                     snapshot["session_id"] = "unsafe"
                 else:
                     snapshot["retry_count"] = True
-                with self.assertRaises(ValueError):
+                with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
                     _probe_target(
                         target,
                         policy_path="policies/default.yaml",
@@ -168,6 +282,8 @@ class MCPEcosystemBackendTests(unittest.TestCase):
                         ),
                         include_transport_evidence=True,
                     )
+                self.assertEqual(raised.exception.stage, "evidence_validation")
+                self.assertEqual(raised.exception.cause_type, "ValueError")
 
     def test_transport_snapshot_is_attempted_after_close_failure(self) -> None:
         class CloseFailBackend(EvidenceBackend):
@@ -177,7 +293,7 @@ class MCPEcosystemBackendTests(unittest.TestCase):
 
         target = self._target([])
         backend = CloseFailBackend(["fs.read"])
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
             _probe_target(
                 target,
                 policy_path="policies/default.yaml",
@@ -185,19 +301,23 @@ class MCPEcosystemBackendTests(unittest.TestCase):
                 include_transport_evidence=True,
             )
 
+        self.assertEqual(raised.exception.stage, "transport_cleanup")
+        self.assertEqual(raised.exception.cause_type, "RuntimeError")
         self.assertTrue(backend.closed)
         self.assertEqual(len(backend.snapshot_calls), 2)
         self.assertTrue(backend.snapshot_calls[-1]["close_completed"])
 
     def test_transport_evidence_requires_snapshot_capability_and_still_closes(self) -> None:
         backend = InventoryBackend(["fs.read"])
-        with self.assertRaises(ValueError):
+        with self.assertRaises(mcp_ecosystem.MCPProbeStageError) as raised:
             _probe_target(
                 self._target([]),
                 policy_path="policies/default.yaml",
                 backend_factory=lambda selected: backend,
                 include_transport_evidence=True,
             )
+        self.assertEqual(raised.exception.stage, "evidence_validation")
+        self.assertEqual(raised.exception.cause_type, "ValueError")
         self.assertTrue(backend.closed)
 
     def test_probe_fails_for_forbidden_inventory_and_invalid_regex_without_raising(self) -> None:

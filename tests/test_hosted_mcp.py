@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import traceguard.hosted_mcp as hosted_mcp
+import traceguard.mcp_ecosystem as mcp_ecosystem
 from traceguard.hosted_mcp import load_hosted_manifest, validate_hosted_manifest
 
 
@@ -125,6 +126,43 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
         path.write_text(json.dumps(evaluator_manifest()), encoding="utf-8")
         return path
 
+    def test_manifest_failures_publish_a_sanitized_atomic_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cases = {
+                "invalid_json": (Path(directory) / "invalid.json", "{"),
+                "unreadable": (Path(directory) / "missing-private-config.json", None),
+                "invalid_schema": (
+                    Path(directory) / "schema.json",
+                    json.dumps({"schema_version": "wrong", "targets": []}),
+                ),
+            }
+            for name, (config, content) in cases.items():
+                with self.subTest(name=name):
+                    if content is not None:
+                        config.write_text(content, encoding="utf-8")
+                    with patch("traceguard.hosted_mcp.publish_text_pair_atomic") as publish:
+                        report = hosted_mcp.build_hosted_mcp_eval(
+                            config_path=str(config),
+                            out_path=str(Path(directory) / f"{name}.json"),
+                            html_out_path=str(Path(directory) / f"{name}.html"),
+                        )
+
+                    self.assertEqual(report["summary"]["target_count"], 1)
+                    self.assertEqual(report["summary"]["failed_count"], 1)
+                    self.assertFalse(report["summary"]["all_passed"])
+                    row = report["targets"][0]
+                    self.assertEqual(
+                        (row["name"], row["vendor"], row["category"], row["failure_stage"]),
+                        ("manifest", "unknown", "configuration", "manifest_validation"),
+                    )
+                    self.assertEqual(set(row["error"]), {"type", "code"})
+                    self.assertEqual(row["error"]["code"], "hosted_manifest_invalid")
+                    publish.assert_called_once()
+                    documents = "\n".join(entry[1] for entry in publish.call_args.args)
+                    self.assertIn("manifest_validation", documents)
+                    self.assertNotIn(str(config), documents)
+                    self.assertNotIn("missing-private-config", documents)
+
     def test_two_valid_targets_pass_with_extra_tools_and_safe_endpoint_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config = self._config(directory)
@@ -208,6 +246,50 @@ class HostedMCPEvaluatorTests(unittest.TestCase):
         failure_html = hosted_mcp.render_hosted_mcp_eval_html(report)
         self.assertIn("hosted_probe_failed", failure_html)
         self.assertIn("RuntimeError", failure_html)
+
+    def test_probe_stage_errors_keep_exact_stage_and_publish_remaining_target(self) -> None:
+        stages = {
+            "initialize",
+            "tools_list",
+            "smoke",
+            "drift_reprobe",
+            "transport_cleanup",
+            "evidence_validation",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(directory)
+            for stage in stages:
+                with self.subTest(stage=stage), patch(
+                    "traceguard.hosted_mcp.publish_text_pair_atomic"
+                ) as publish:
+                    def runner(target, policy):
+                        if target["name"] == "context7":
+                            raise mcp_ecosystem.MCPProbeStageError(
+                                stage, RuntimeError("unsafe /tmp/private endpoint")
+                            )
+                        return valid_probe_evidence(target)
+
+                    report = hosted_mcp.build_hosted_mcp_eval(
+                        config_path=str(config),
+                        out_path=str(Path(directory) / f"{stage}.json"),
+                        html_out_path=str(Path(directory) / f"{stage}.html"),
+                        probe_runner=runner,
+                    )
+
+                    self.assertEqual(
+                        [row["status"] for row in report["targets"]],
+                        ["failed", "passed"],
+                    )
+                    failed = report["targets"][0]
+                    self.assertEqual(failed["failure_stage"], stage)
+                    self.assertEqual(
+                        failed["error"],
+                        {"type": "RuntimeError", "code": "hosted_probe_failed"},
+                    )
+                    publish.assert_called_once()
+                    documents = "\n".join(entry[1] for entry in publish.call_args.args)
+                    self.assertIn(stage, documents)
+                    self.assertNotIn("/tmp/private", documents)
 
     def test_unsafe_probe_scalar_is_isolated_from_the_next_target(self) -> None:
         class UnsafeScalar:
