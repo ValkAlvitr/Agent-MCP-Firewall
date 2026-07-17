@@ -1061,6 +1061,8 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             backend._listener_generation = 1
             backend._listener_stop = stop
             backend._pending_ids.add(key)
+        backend._publish_event(1, stop, SSEEvent(data="", id="prelude", comment=True))
+        self.assertEqual(backend.evidence_snapshot()["response_mode"], "none")
         payload = '{"jsonrpc":"2.0","id":"call-7","result":{}}'
         backend._publish_event(1, stop, SSEEvent(data=payload, id="A"))
         with backend._condition:
@@ -1785,6 +1787,9 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                 self.assertIsNone(backend.session_id)
                 self.assertEqual(backend.diagnostics["state"], "closed")
                 self.assertEqual(len(self.server.deleted_sessions), before_deleted + 1)
+                snapshot = backend.evidence_snapshot()
+                self.assertTrue(snapshot["session_delete_attempted"])
+                self.assertTrue(snapshot["session_delete_completed"])
                 recovered_gets = [
                     record
                     for record in self.server.records
@@ -1795,6 +1800,21 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     ) > 1
                 ]
                 self.assertFalse(recovered_gets)
+
+    def test_failed_closed_state_candidate_delete_is_attempted_not_completed(self) -> None:
+        adapter = _DeleteAdapter(500)
+        adapter.open_control = lambda _method, _endpoint, **_kwargs: adapter.delete
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp")
+            with backend._state_lock:
+                backend._state = SessionLifecycle.CLOSED
+            backend._run_bounded_candidate_delete(
+                "candidate-session-secret", ("127.0.0.1", 443)
+            )
+        snapshot = backend.evidence_snapshot()
+        self.assertTrue(snapshot["session_delete_attempted"])
+        self.assertFalse(snapshot["session_delete_completed"])
+        self.assertEqual(backend.diagnostics["close_statuses"], {"delete": 500})
 
     def test_real_delivery_uncertainty_and_not_sent_preflight_for_both_adapters(self) -> None:
         for adapter_name in ("httpx", "urllib"):
@@ -2123,6 +2143,7 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     session_id = backend.session_id
                     tools = backend.request({"jsonrpc": "2.0", "id": "call-7", "method": "tools/list"})
                     self.assertEqual(tools["id"], "call-7")
+                    self.assertEqual(backend.evidence_snapshot()["response_mode"], "mixed")
                     get = self.server.wait_for_method("GET")[-1]
                     self.assertEqual(get["headers"]["mcp-session-id"], backend.session_id)
                     self.assertEqual(get["headers"]["accept"], "text/event-stream")
@@ -2553,22 +2574,39 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             )
         _initialize(backend)
         delete_succeeded = threading.Event()
+        allow_delete_join = threading.Event()
         release_worker = threading.Event()
         original_delete_session = backend._delete_session
+        original_join = threading.Thread.join
 
         def delayed_worker_return(*args, **kwargs) -> None:
             original_delete_session(*args, **kwargs)
             delete_succeeded.set()
             release_worker.wait(1)
 
+        def controlled_join(thread: threading.Thread, timeout: float | None = None) -> None:
+            if thread.name == "traceguard-mcp-http-delete":
+                allow_delete_join.wait(1)
+                return
+            original_join(thread, timeout)
+
+        close_thread = threading.Thread(target=backend.close)
         try:
-            with patch.object(backend, "_delete_session", side_effect=delayed_worker_return):
-                backend.close()
-            self.assertTrue(delete_succeeded.is_set())
+            with (
+                patch.object(backend, "_delete_session", side_effect=delayed_worker_return),
+                patch.object(threading.Thread, "join", controlled_join),
+            ):
+                close_thread.start()
+                self.assertTrue(delete_succeeded.wait(1))
+                allow_delete_join.set()
+                close_thread.join(1)
+            self.assertFalse(close_thread.is_alive())
             self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
             self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
         finally:
+            allow_delete_join.set()
             release_worker.set()
+            original_join(close_thread, 1)
         deadline = time.monotonic() + 1
         while backend.diagnostics["delete_worker_alive"] and time.monotonic() < deadline:
             time.sleep(0.005)

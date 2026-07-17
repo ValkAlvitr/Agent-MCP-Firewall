@@ -1539,6 +1539,7 @@ class StreamableHTTPBackend(BackendTransport):
                 self._condition.wait(remaining)
             if not self._is_current_listener(generation, stop) or stop.is_set():
                 return
+            self._response_modes_seen.add("sse")
             self._event_queue.append((generation, key, payload))
             if event.id is not None:
                 self._last_dispatched_event_id = event.id
@@ -1624,6 +1625,13 @@ class StreamableHTTPBackend(BackendTransport):
             if status is not None:
                 self._close_statuses[stage] = status
 
+    def _record_session_delete_evidence(
+        self, *, attempted: bool = False, completed: bool = False
+    ) -> None:
+        with self._state_lock:
+            self._session_delete_attempted = self._session_delete_attempted or attempted
+            self._session_delete_completed = self._session_delete_completed or completed
+
     def _clock_now(self) -> float:
         try:
             value = float(self._monotonic())
@@ -1644,8 +1652,7 @@ class StreamableHTTPBackend(BackendTransport):
         absolute_deadline: float,
         peer_address: tuple[str, int] | None,
     ) -> None:
-        with self._state_lock:
-            self._session_delete_attempted = True
+        self._record_session_delete_evidence(attempted=True)
         exchange = self._open_control(
             "DELETE",
             headers={
@@ -1717,13 +1724,8 @@ class StreamableHTTPBackend(BackendTransport):
             cancel_event.set()
             self._record_close_error("delete_timeout")
             return
-        with self._state_lock:
-            if (
-                delete_succeeded_at
-                and delete_succeeded_at[0] < deadline
-                and not {"delete", "delete_timeout"}.intersection(self._close_errors)
-            ):
-                self._session_delete_completed = True
+        if delete_succeeded_at and delete_succeeded_at[0] < deadline:
+            self._record_session_delete_evidence(completed=True)
 
     def _run_bounded_candidate_delete(
         self,
@@ -1740,6 +1742,9 @@ class StreamableHTTPBackend(BackendTransport):
         exchange = None
         cancel_event = threading.Event()
         absolute_deadline = time.monotonic() + self.close_timeout
+        delete_succeeded = False
+        delete_failed = False
+        self._record_session_delete_evidence(attempted=True)
         try:
             adapter = build_http_adapter(adapter_name)
             exchange = adapter.open_control(
@@ -1755,21 +1760,33 @@ class StreamableHTTPBackend(BackendTransport):
                 absolute_deadline=absolute_deadline,
                 resolved_address=peer_address,
             )
-            if not 200 <= int(exchange.status) < 300:
-                self._record_close_error("delete", status=int(exchange.status))
+            status = int(exchange.status)
+            if not 200 <= status < 300:
+                delete_failed = True
+                self._record_close_error("delete", status=status)
+            else:
+                delete_succeeded = True
         except Exception:
+            delete_failed = True
             self._record_close_error("delete")
         finally:
             if exchange is not None:
                 try:
                     exchange.close()
                 except Exception:
+                    delete_failed = True
                     self._record_close_error("delete")
             if adapter is not None:
                 try:
                     adapter.close()
                 except Exception:
+                    delete_failed = True
                     self._record_close_error("delete")
+        if delete_succeeded and not delete_failed:
+            if time.monotonic() < absolute_deadline:
+                self._record_session_delete_evidence(completed=True)
+            else:
+                self._record_close_error("delete_timeout")
 
     def _open_control(
         self,
