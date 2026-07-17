@@ -2051,8 +2051,10 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                         self.assertEqual(backend.listener_status, expected_status)
                         if expected_error is None:
                             self.assertIsNone(backend.terminal_error)
+                            self.assertEqual(backend.evidence_snapshot()["retry_count"], 0)
                         else:
                             self.assertIsInstance(backend.terminal_error, expected_error)
+                            self.assertEqual(backend.evidence_snapshot()["retry_count"], 1)
                     finally:
                         backend.close()
 
@@ -2086,6 +2088,9 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     self.assertIsNone(backend.session_id)
                     self.assertEqual(backend.diagnostics["state"], "new")
                     self.assertFalse(backend.listener_alive)
+                    self.assertFalse(
+                        backend.evidence_snapshot()["session_header_observed"]
+                    )
                     self.assertEqual(
                         sum(record["method"] == "GET" for record in self.server.records),
                         0,
@@ -2103,6 +2108,9 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
                     self.assertIsNone(backend.session_id)
                     self.assertEqual(backend.diagnostics["state"], "new")
                     self.assertFalse(backend.listener_alive)
+                    self.assertFalse(
+                        backend.evidence_snapshot()["session_header_observed"]
+                    )
                 finally:
                     backend.close()
 
@@ -2270,6 +2278,172 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         finally:
             backend.close()
 
+    def test_evidence_snapshot_records_safe_stateful_json_lifecycle(self) -> None:
+        backend = self._backend("json", "urllib")
+        expected_keys = {
+            "response_mode",
+            "session_header_observed",
+            "session_mode",
+            "retry_count",
+            "recovery_count",
+            "listener_started",
+            "close_completed",
+            "session_delete_attempted",
+            "session_delete_completed",
+        }
+        initial = backend.evidence_snapshot()
+        self.assertEqual(set(initial), expected_keys)
+        self.assertEqual(
+            initial,
+            {
+                "response_mode": "none",
+                "session_header_observed": False,
+                "session_mode": "stateless",
+                "retry_count": 0,
+                "recovery_count": 0,
+                "listener_started": False,
+                "close_completed": False,
+                "session_delete_attempted": False,
+                "session_delete_completed": False,
+            },
+        )
+        initial["retry_count"] = 99
+        self.assertEqual(backend.evidence_snapshot()["retry_count"], 0)
+        session_id = None
+        try:
+            _initialize(backend)
+            session_id = backend.session_id
+            active = backend.evidence_snapshot()
+            self.assertEqual(active["response_mode"], "json")
+            self.assertTrue(active["session_header_observed"])
+            self.assertEqual(active["session_mode"], "stateful")
+            self.assertEqual(active["retry_count"], 0)
+            self.assertEqual(active["recovery_count"], 0)
+            self.assertTrue(active["listener_started"])
+            self.assertFalse(active["close_completed"])
+            self.assertFalse(active["session_delete_attempted"])
+            self.assertFalse(active["session_delete_completed"])
+        finally:
+            backend.close()
+        closed = backend.evidence_snapshot()
+        self.assertTrue(closed["close_completed"])
+        self.assertTrue(closed["session_delete_attempted"])
+        self.assertTrue(closed["session_delete_completed"])
+        serialized = json.dumps(closed, sort_keys=True)
+        self.assertNotIn(session_id, serialized)
+        self.assertNotIn("127.0.0.1", serialized)
+        self.assertNotIn("content-type", serialized)
+
+    def test_evidence_snapshot_records_stateless_sse_without_delete(self) -> None:
+        adapter = _ScriptedRetryAdapter(
+            [
+                _FakeExchange(
+                    200,
+                    {"content-type": "text/event-stream", "x-secret": "header-secret"},
+                    [
+                        b"id: event-secret\n"
+                        b"data: {\"jsonrpc\":\"2.0\",\"id\":2,"
+                        b"\"result\":{\"secret\":\"body-secret\"}}\n\n"
+                    ],
+                    peer_address=("127.0.0.1", 443),
+                )
+            ]
+        )
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/private-component?token=endpoint-secret"
+            )
+        response = backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        self.assertEqual(response["id"], 2)
+        backend.close()
+        snapshot = backend.evidence_snapshot()
+        self.assertEqual(snapshot["response_mode"], "sse")
+        self.assertFalse(snapshot["session_header_observed"])
+        self.assertEqual(snapshot["session_mode"], "stateless")
+        self.assertFalse(snapshot["listener_started"])
+        self.assertTrue(snapshot["close_completed"])
+        self.assertFalse(snapshot["session_delete_attempted"])
+        self.assertFalse(snapshot["session_delete_completed"])
+        serialized = json.dumps(snapshot, sort_keys=True)
+        for secret in (
+            "event-secret",
+            "header-secret",
+            "body-secret",
+            "127.0.0.1",
+            "private-component",
+            "endpoint-secret",
+        ):
+            self.assertNotIn(secret, serialized)
+
+    def test_evidence_snapshot_records_mixed_post_response_modes(self) -> None:
+        adapter = _ScriptedRetryAdapter(
+            [
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":1,"result":{}}'],
+                ),
+                _FakeExchange(
+                    200,
+                    {"content-type": "text/event-stream"},
+                    [b'data: {"jsonrpc":"2.0","id":2,"result":{}}\n\n'],
+                ),
+            ]
+        )
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend("http://safe.invalid/mcp")
+        try:
+            backend.request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+            self.assertEqual(backend.evidence_snapshot()["response_mode"], "json")
+            backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            self.assertEqual(backend.evidence_snapshot()["response_mode"], "mixed")
+        finally:
+            backend.close()
+
+    def test_evidence_snapshot_counts_only_executed_retry(self) -> None:
+        adapter = _ScriptedRetryAdapter(
+            [
+                _FakeExchange(503, {"retry-after": "0"}),
+                _FakeExchange(
+                    200,
+                    {"content-type": "application/json"},
+                    [b'{"jsonrpc":"2.0","id":2,"result":{}}'],
+                ),
+            ]
+        )
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp", max_retries=1, retry_backoff_seconds=0
+            )
+        try:
+            backend.request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            snapshot = backend.evidence_snapshot()
+            self.assertEqual(snapshot["retry_count"], 1)
+            self.assertEqual(snapshot["recovery_count"], 0)
+        finally:
+            backend.close()
+
+    def test_evidence_snapshot_counts_only_executed_recovery(self) -> None:
+        adapter = _RecoveryCleanupAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp", timeout=1, listener_join_timeout=0.05
+            )
+        try:
+            _initialize(backend)
+            deadline = time.monotonic() + 1
+            while backend.listener_status != "listening" and time.monotonic() < deadline:
+                time.sleep(0.005)
+            response = backend.request(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+            )
+            self.assertEqual(response["id"], 2)
+            snapshot = backend.evidence_snapshot()
+            self.assertEqual(snapshot["retry_count"], 0)
+            self.assertEqual(snapshot["recovery_count"], 1)
+        finally:
+            backend.close()
+
     def test_constructor_jsonrpc_and_closed_validation_is_safe(self) -> None:
         invalid_options = [
             {"timeout": True},
@@ -2408,6 +2582,10 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
             {"listener_cleanup", "listener_exchange", "delete", "adapter"},
         )
         self.assertNotIn("sensitive", repr(diagnostics))
+        snapshot = backend.evidence_snapshot()
+        self.assertTrue(snapshot["close_completed"])
+        self.assertTrue(snapshot["session_delete_attempted"])
+        self.assertFalse(snapshot["session_delete_completed"])
 
     def test_close_cannot_finish_before_published_listener_thread_starts(self) -> None:
         adapter = _FailingCloseAdapter()
@@ -2499,6 +2677,10 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertEqual(diagnostics["close_statuses"], {"delete": 500})
         self.assertFalse(adapter.delete.iterated)
         self.assertNotIn("delete-body-secret", repr(diagnostics))
+        snapshot = backend.evidence_snapshot()
+        self.assertTrue(snapshot["close_completed"])
+        self.assertTrue(snapshot["session_delete_attempted"])
+        self.assertFalse(snapshot["session_delete_completed"])
 
     def test_delete_slow_drip_headers_obey_absolute_close_timeout(self) -> None:
         for adapter_name in ("httpx", "urllib"):

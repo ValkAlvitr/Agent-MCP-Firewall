@@ -143,6 +143,14 @@ class StreamableHTTPBackend(BackendTransport):
         self._retired_listeners: list[
             tuple[threading.Thread | None, HTTPExchange | None, threading.Event | None]
         ] = []
+        self._response_modes_seen: set[str] = set()
+        self._session_header_observed = False
+        self._retry_count = 0
+        self._recovery_count = 0
+        self._listener_started = False
+        self._close_completed = False
+        self._session_delete_attempted = False
+        self._session_delete_completed = False
 
     @property
     def session_id(self) -> str | None:
@@ -217,6 +225,24 @@ class StreamableHTTPBackend(BackendTransport):
                     worker.name == "traceguard-mcp-http-delete" and worker.is_alive()
                     for worker in self._cleanup_workers
                 ),
+            }
+
+    def evidence_snapshot(self) -> dict[str, Any]:
+        with self._state_lock:
+            modes = set(self._response_modes_seen)
+            response_mode = "mixed" if len(modes) > 1 else next(iter(modes), "none")
+            return {
+                "response_mode": response_mode,
+                "session_header_observed": self._session_header_observed,
+                "session_mode": (
+                    "stateful" if self._session_header_observed else "stateless"
+                ),
+                "retry_count": self._retry_count,
+                "recovery_count": self._recovery_count,
+                "listener_started": self._listener_started,
+                "close_completed": self._close_completed,
+                "session_delete_attempted": self._session_delete_attempted,
+                "session_delete_completed": self._session_delete_completed,
             }
 
     def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
@@ -326,7 +352,8 @@ class StreamableHTTPBackend(BackendTransport):
                     delivery_confirmed = True
                     break
                 content_type = response_headers.get("content-type", "")
-                if raw and _media_type(content_type) not in {
+                response_media_type = _media_type(content_type)
+                if raw and response_media_type not in {
                     "application/json",
                     "text/event-stream",
                 }:
@@ -335,6 +362,11 @@ class StreamableHTTPBackend(BackendTransport):
                         request_id=request_id,
                         endpoint=self.endpoint,
                     )
+                if raw:
+                    with self._state_lock:
+                        self._response_modes_seen.add(
+                            "json" if response_media_type == "application/json" else "sse"
+                        )
                 response = (
                     None
                     if not raw
@@ -560,13 +592,19 @@ class StreamableHTTPBackend(BackendTransport):
                     response_headers=headers,
                 )
             content_type = headers.get("content-type", "")
-            if raw and _media_type(content_type) not in {
+            response_media_type = _media_type(content_type)
+            if raw and response_media_type not in {
                 "application/json",
                 "text/event-stream",
             }:
                 raise MCPHTTPProtocolError(
                     method=method, request_id=request_id, endpoint=self.endpoint
                 )
+            if raw:
+                with self._state_lock:
+                    self._response_modes_seen.add(
+                        "json" if response_media_type == "application/json" else "sse"
+                    )
             response = (
                 None
                 if not raw
@@ -649,6 +687,8 @@ class StreamableHTTPBackend(BackendTransport):
                 raise error
         except Exception:
             raise error from None
+        with self._state_lock:
+            self._retry_count += 1
 
     def _retry_delay(self, attempts: int, retry_after: str | None = None) -> float:
         try:
@@ -699,6 +739,7 @@ class StreamableHTTPBackend(BackendTransport):
                 )
                 self._set_recovery_terminal(error)
                 raise error
+            self._recovery_count += 1
             old_stop = self._listener_stop
             old_exchange = self._listener_exchange
             old_thread = self._listener_thread
@@ -779,6 +820,12 @@ class StreamableHTTPBackend(BackendTransport):
                     status=status,
                 )
             content_type = headers.get("content-type", "")
+            response_media_type = _media_type(content_type)
+            if raw and response_media_type in {"application/json", "text/event-stream"}:
+                with self._state_lock:
+                    self._response_modes_seen.add(
+                        "json" if response_media_type == "application/json" else "sse"
+                    )
             response = _parse_http_mcp_payload(
                 raw, content_type, max_event_bytes=self.max_event_bytes
             )
@@ -986,6 +1033,7 @@ class StreamableHTTPBackend(BackendTransport):
                 self._retired_listeners.clear()
                 self._listener_status = "closed"
                 self._state = SessionLifecycle.CLOSED
+                self._close_completed = True
                 self._condition.notify_all()
 
     def _start_cleanup_worker(
@@ -1085,6 +1133,7 @@ class StreamableHTTPBackend(BackendTransport):
         with self._condition:
             self._raise_if_closed(method, request_id)
             if self._session_id == new_session and self._listener_thread is not None:
+                self._session_header_observed = True
                 if initialize_template is not None:
                     self._initialize_template = initialize_template
                     self._state = SessionLifecycle.ACTIVE
@@ -1199,6 +1248,8 @@ class StreamableHTTPBackend(BackendTransport):
                 self._listener_status = "terminal"
                 self._condition.notify_all()
                 raise error
+            self._listener_started = True
+            self._session_header_observed = True
 
     def _commit_recovered_session(
         self,
@@ -1273,6 +1324,8 @@ class StreamableHTTPBackend(BackendTransport):
                 self._listener_status = "terminal"
                 self._condition.notify_all()
                 raise error
+            self._listener_started = True
+            self._session_header_observed = True
             self._condition.notify_all()
 
     def _listen(
@@ -1284,6 +1337,11 @@ class StreamableHTTPBackend(BackendTransport):
     ) -> None:
         attempts = 0
         while not stop.is_set():
+            if attempts:
+                with self._state_lock:
+                    if not self._is_current_listener(generation, stop):
+                        return
+                    self._retry_count += 1
             attempts += 1
             exchange: HTTPExchange | None = None
             retry_after: str | None = None
@@ -1586,6 +1644,8 @@ class StreamableHTTPBackend(BackendTransport):
         absolute_deadline: float,
         peer_address: tuple[str, int] | None,
     ) -> None:
+        with self._state_lock:
+            self._session_delete_attempted = True
         exchange = self._open_control(
             "DELETE",
             headers={
@@ -1616,6 +1676,8 @@ class StreamableHTTPBackend(BackendTransport):
                 error = exc
         if error is not None:
             raise error
+        with self._state_lock:
+            self._session_delete_completed = True
 
     def _run_bounded_delete(
         self,
