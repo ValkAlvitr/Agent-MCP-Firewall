@@ -85,7 +85,10 @@ class DemoScriptTests(unittest.TestCase):
             candidates = (path, *path.rglob("*")) if path.is_dir() else (path,)
             for candidate in candidates:
                 relative = candidate.relative_to(root).as_posix()
-                if _is_forbidden_archive_entry(relative):
+                if _is_forbidden_archive_entry(
+                    relative,
+                    is_regular_file=candidate.is_file() and not candidate.is_symlink(),
+                ):
                     continue
                 if candidate.is_file():
                     files.add(relative)
@@ -955,6 +958,70 @@ exit "${FAKE_STATUS:-0}"
 
         self.assertFalse(report["ok"])
         self.assertEqual(report["forbidden_present"], list(forbidden))
+
+    def test_archive_forbidden_rules_check_every_component_and_sample_type(self) -> None:
+        self.assertFalse(
+            _is_forbidden_archive_entry(
+                "demo/.env.sample", is_regular_file=True
+            )
+        )
+        self.assertTrue(
+            _is_forbidden_archive_entry(
+                "demo/.env.sample", is_regular_file=False
+            )
+        )
+        self.assertTrue(_is_forbidden_archive_entry("demo/.ENV.production/token.txt"))
+        self.assertTrue(_is_forbidden_archive_entry("demo/CREDENTIALS.JSON/token.txt"))
+        self.assertTrue(_is_forbidden_archive_entry("demo/STATE.DB/wal"))
+
+    def test_archive_audit_rejects_forbidden_parent_components_without_headers(self) -> None:
+        forbidden = (
+            "demo/.ENV.production/token.txt",
+            "demo/CREDENTIALS.JSON/token.txt",
+            "demo/STATE.DB/wal",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "component-bypass.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name in forbidden:
+                    payload = b"secret"
+                    member = tarfile.TarInfo(name)
+                    member.size = len(payload)
+                    tar.addfile(member, io.BytesIO(payload))
+
+            report = audit_submission_archive(archive)
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["forbidden_present"], list(forbidden))
+
+    def test_package_submission_rejects_env_sample_directory_substitution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            sample = root / "demo" / ".env.sample"
+            sample.unlink()
+            sample.mkdir()
+            (sample / "credentials.txt").write_text(
+                "secret bytes must not be archived", encoding="utf-8"
+            )
+            archive = tmp_path / "sample-directory.tar.gz"
+            result = subprocess.run(
+                ["bash", "package_submission.sh"],
+                cwd=root,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                    "TRACEGUARD_AUDIT_PATH": str(tmp_path / "sample-directory.json"),
+                },
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo/.env.sample", result.stderr)
+        self.assertNotIn("secret bytes", result.stdout + result.stderr)
+        self.assertFalse(archive.exists())
 
     def test_package_submission_refuses_mixed_case_forbidden_state_before_tar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

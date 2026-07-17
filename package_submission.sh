@@ -157,6 +157,7 @@ archive_roots=(
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'
 import json
+import stat
 import sys
 from pathlib import Path
 
@@ -171,7 +172,14 @@ for archive_root in sys.argv[1:]:
     candidates = (path, *path.rglob("*")) if path.is_dir() else (path,)
     for candidate in candidates:
         relative = candidate.as_posix()
-        if _is_forbidden_archive_entry(relative) or _unsafe_name_reasons(relative):
+        try:
+            is_regular_file = stat.S_ISREG(candidate.lstat().st_mode)
+        except OSError:
+            rejected.add(relative)
+            continue
+        if _is_forbidden_archive_entry(
+            relative, is_regular_file=is_regular_file
+        ) or _unsafe_name_reasons(relative):
             rejected.add(relative)
 
 for relative in sorted(rejected):

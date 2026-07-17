@@ -127,6 +127,9 @@ FORBIDDEN_ARCHIVE_FILE_NAMES = frozenset(
         "cookies.json",
         "credential.json",
         "credentials.json",
+        "credentials.txt",
+        "secrets.json",
+        "tokens.json",
     }
 )
 PRIVATE_EVIDENCE_ENTRY_PATTERN = re.compile(
@@ -134,7 +137,9 @@ PRIVATE_EVIDENCE_ENTRY_PATTERN = re.compile(
 )
 
 
-def _is_forbidden_archive_entry(entry: str) -> bool:
+def _is_forbidden_archive_entry(
+    entry: str, *, is_regular_file: bool | None = None
+) -> bool:
     raw_parts = tuple(
         part for part in entry.rstrip("/").split("/") if part != "."
     )
@@ -151,8 +156,7 @@ def _is_forbidden_archive_entry(entry: str) -> bool:
         return True
     if not parts:
         return False
-    name = parts[-1]
-    if entry == "demo/.env.sample":
+    if "/".join(raw_parts) == "demo/.env.sample" and is_regular_file is True:
         return False
     if any(part.startswith(".hosted-mcp-eval.") for part in parts):
         return True
@@ -162,12 +166,13 @@ def _is_forbidden_archive_entry(entry: str) -> bool:
         for part in parts
     ):
         return True
-    if name == ".env" or name.startswith(".env."):
-        return True
-    return (
-        name in FORBIDDEN_ARCHIVE_FILE_NAMES
-        or name.endswith(".db")
-        or ".sqlite" in name
+    return any(
+        part == ".env"
+        or part.startswith(".env.")
+        or part in FORBIDDEN_ARCHIVE_FILE_NAMES
+        or part.endswith(".db")
+        or ".sqlite" in part
+        for part in parts
     )
 
 
@@ -233,9 +238,11 @@ def audit_submission_archive(archive_path: str | Path, *, out_path: str | Path |
     }
     missing_required = [path for path in required_paths if path not in required_file_set]
     forbidden_present = [
-        entry
-        for entry in entries
-        if _is_forbidden_archive_entry(entry)
+        member.name
+        for member in members
+        if _is_forbidden_archive_entry(
+            member.name, is_regular_file=member.isfile()
+        )
     ]
     report = {
         "schema_version": "traceguard_submission_archive_audit.v1",
