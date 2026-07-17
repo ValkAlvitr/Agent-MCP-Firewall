@@ -283,6 +283,110 @@ class HostedMCPManifestTests(unittest.TestCase):
                     payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][key] = value
                 self.assert_invalid(payload)
 
+    def test_semantic_forbidden_field_variants_are_rejected_when_nested(self) -> None:
+        forbidden_fields = (
+            "request_headers",
+            "customHeaders",
+            "response-headers",
+            "server_response",
+            "serverVersion",
+            "observed_version",
+            "request-auth",
+            "access_token",
+        )
+        for field in forbidden_fields:
+            with self.subTest(field=field):
+                payload = valid_manifest()
+                arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+                arguments["options"] = {"nested": {field: "configured value"}}
+                self.assert_invalid(payload)
+
+    def test_forbidden_key_matching_does_not_use_unsafe_substrings(self) -> None:
+        payload = valid_manifest()
+        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments["tokenization"] = "Explain tokenizer behavior."
+        arguments["environmentalImpact"] = "low"
+
+        rows = validate_hosted_manifest(payload)
+
+        self.assertEqual(
+            rows[0]["smoke_calls"][0]["params"]["arguments"]["tokenization"],
+            "Explain tokenizer behavior.",
+        )
+
+    def test_fake_secret_marker_is_rejected_outside_smoke_arguments(self) -> None:
+        def set_tool_name(payload: dict) -> None:
+            target = payload["targets"][0]
+            target["required_tools"][0] = "API_KEY=demo-secret"
+            target["smoke_calls"][0]["params"]["name"] = "API_KEY=demo-secret"
+
+        def add_required_tool(payload: dict) -> None:
+            payload["targets"][0]["required_tools"].append("API_KEY=demo-secret")
+
+        def set_smoke_id(payload: dict) -> None:
+            target = payload["targets"][0]
+            target["smoke_calls"][0]["id"] = "API_KEY=demo-secret"
+            target["expected_decisions"] = {
+                "API_KEY=demo-secret": "allow",
+                "docs-secret": "block",
+            }
+            target["backend_invariants"]["must_forward"] = ["API_KEY=demo-secret"]
+
+        mutations = (
+            lambda payload: payload["targets"][0].__setitem__(
+                "user_request", "Search docs using API_KEY=demo-secret"
+            ),
+            lambda payload: payload["targets"][0].__setitem__("vendor", "API_KEY=demo-secret"),
+            lambda payload: payload["targets"][0].__setitem__("category", "API_KEY=demo-secret"),
+            lambda payload: payload["targets"][0].__setitem__(
+                "endpoint", "https://docs.example.com/API_KEY=demo-secret"
+            ),
+            lambda payload: payload["targets"][0].__setitem__(
+                "allowed_hostname", "API_KEY=demo-secret"
+            ),
+            set_tool_name,
+            add_required_tool,
+            set_smoke_id,
+        )
+        for index, mutate in enumerate(mutations):
+            with self.subTest(index=index):
+                payload = valid_manifest()
+                mutate(payload)
+                self.assert_invalid(payload)
+
+    def test_exact_fake_marker_is_allowed_only_in_nested_argument_values(self) -> None:
+        payload = valid_manifest()
+        arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
+        arguments["nested"] = {
+            "queries": [
+                "Use API_KEY=demo-secret for the fake-secret policy check.",
+                {"query": "API_KEY=demo-secret"},
+            ]
+        }
+
+        rows = validate_hosted_manifest(payload)
+
+        self.assertEqual(
+            rows[0]["smoke_calls"][0]["params"]["arguments"]["nested"],
+            arguments["nested"],
+        )
+
+    def test_other_secret_markers_are_rejected_inside_arguments(self) -> None:
+        markers = (
+            "API_KEY=real-secret",
+            "api_key=demo-secret",
+            "TOKEN=demo-secret",
+            "Authorization: Bearer demo-secret",
+            "Bearer demo-secret",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                payload = valid_manifest()
+                payload["targets"][0]["smoke_calls"][0]["params"]["arguments"][
+                    "query"
+                ] = marker
+                self.assert_invalid(payload)
+
     def test_environment_references_are_rejected_but_fake_marker_query_is_allowed(self) -> None:
         validate_hosted_manifest(valid_manifest())
 

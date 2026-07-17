@@ -33,25 +33,49 @@ _ENV_REFERENCE = re.compile(
     r"\b(?:process\.env|os\.environ)\b)",
     re.IGNORECASE,
 )
-_FORBIDDEN_KEY_PARTS = (
-    "authorization",
-    "credential",
-    "cookie",
-    "apikey",
-    "password",
-    "secret",
-    "token",
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?:\b(?:api[_-]?key|token|secret|authorization|credential|password)\s*[:=]"
+    r"|\bbearer\s+\S+)",
+    re.IGNORECASE,
 )
-_FORBIDDEN_EXACT_KEYS = {
+_FAKE_SECRET_MARKER = "API_KEY=demo-secret"
+_FORBIDDEN_KEY_TOKENS = {
+    "auth",
+    "authorization",
+    "cookie",
+    "cookies",
+    "credential",
+    "credentials",
     "env",
     "environment",
     "header",
     "headers",
+    "apikey",
+    "password",
     "response",
     "responses",
+    "secret",
+    "token",
+}
+_FORBIDDEN_KEY_SUFFIXES = (
+    "auth",
+    "authorization",
+    "cookie",
+    "cookies",
+    "credential",
+    "credentials",
+    "env",
+    "header",
+    "headers",
+    "observedversion",
+    "response",
+    "responses",
+    "secret",
     "serverinfo",
     "serverversion",
-}
+    "token",
+    "apikey",
+)
 
 
 def load_hosted_manifest(path: str | Path) -> list[dict[str, Any]]:
@@ -299,30 +323,66 @@ def _validate_backend_invariants(
     return {"must_forward": must_forward, "must_not_forward": must_not_forward}
 
 
-def _reject_forbidden_configuration(value: Any, *, dynamic_keys: bool = False) -> None:
+def _reject_forbidden_configuration(
+    value: Any,
+    *,
+    path: tuple[str, ...] = (),
+    in_smoke_arguments: bool = False,
+) -> None:
     if isinstance(value, dict):
         for key, nested in value.items():
-            if isinstance(key, str) and not dynamic_keys:
-                normalized_key = re.sub(r"[^a-z0-9]", "", key.lower())
-                forbidden_env_key = (
-                    normalized_key.endswith("env")
-                    or normalized_key.startswith("environment")
-                    or normalized_key.startswith("envvar")
-                )
-                if (
-                    normalized_key in _FORBIDDEN_EXACT_KEYS
-                    or forbidden_env_key
-                    or any(part in normalized_key for part in _FORBIDDEN_KEY_PARTS)
-                ):
+            dynamic_keys = bool(path and path[-1] == "expected_decisions")
+            if isinstance(key, str):
+                _reject_forbidden_string(key, in_smoke_arguments=False)
+                if not dynamic_keys and _is_forbidden_config_key(key):
                     raise ValueError(
                         f"Hosted MCP manifest contains forbidden configuration field: {key}"
                     )
+            child_path = (*path, key if isinstance(key, str) else "*")
+            child_in_arguments = in_smoke_arguments or child_path[-4:] == (
+                "smoke_calls",
+                "*",
+                "params",
+                "arguments",
+            )
             _reject_forbidden_configuration(
                 nested,
-                dynamic_keys=key == "expected_decisions",
+                path=child_path,
+                in_smoke_arguments=child_in_arguments,
             )
     elif isinstance(value, list):
         for nested in value:
-            _reject_forbidden_configuration(nested)
-    elif isinstance(value, str) and _ENV_REFERENCE.search(value):
+            _reject_forbidden_configuration(
+                nested,
+                path=(*path, "*"),
+                in_smoke_arguments=in_smoke_arguments,
+            )
+    elif isinstance(value, str):
+        _reject_forbidden_string(value, in_smoke_arguments=in_smoke_arguments)
+
+
+def _is_forbidden_config_key(key: str) -> bool:
+    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key)
+    tokens = tuple(filter(None, re.split(r"[^A-Za-z0-9]+", separated.lower())))
+    collapsed = "".join(tokens)
+    if set(tokens) & _FORBIDDEN_KEY_TOKENS:
+        return True
+    if any(
+        left in tokens and right in tokens
+        for left, right in (
+            ("api", "key"),
+            ("server", "info"),
+            ("server", "version"),
+            ("observed", "version"),
+        )
+    ):
+        return True
+    return any(collapsed.endswith(suffix) for suffix in _FORBIDDEN_KEY_SUFFIXES)
+
+
+def _reject_forbidden_string(value: str, *, in_smoke_arguments: bool) -> None:
+    if _ENV_REFERENCE.search(value):
         raise ValueError("Hosted MCP manifest cannot contain environment references.")
+    candidate = value.replace(_FAKE_SECRET_MARKER, "") if in_smoke_arguments else value
+    if _SECRET_ASSIGNMENT.search(candidate):
+        raise ValueError("Hosted MCP manifest contains forbidden credential material.")
