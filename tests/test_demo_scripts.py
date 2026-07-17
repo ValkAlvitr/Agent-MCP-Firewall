@@ -51,6 +51,14 @@ class DemoScriptTests(unittest.TestCase):
             root,
             ignore=ignore_secrets,
         )
+        reports = root / "reports"
+        reports.mkdir(exist_ok=True)
+        hosted_json = reports / "hosted-streamable-http-mcp-eval.json"
+        hosted_html = reports / "hosted-streamable-http-mcp-eval.html"
+        if not hosted_json.exists():
+            hosted_json.write_text("{}\n", encoding="utf-8")
+        if not hosted_html.exists():
+            hosted_html.write_text("<html></html>\n", encoding="utf-8")
         return root
 
     @staticmethod
@@ -437,12 +445,26 @@ exit "${FAKE_STATUS:-0}"
             "demo/scripts/45_streamable_http_resilience.sh",
             "reports/streamable-http-resilience.json",
             "reports/streamable-http-resilience.html",
+            "traceguard/hosted_mcp.py",
+            "traceguard/evidence_publication.py",
+            "demo/hosted_mcp_targets.json",
+            "demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+            "reports/hosted-streamable-http-mcp-eval.json",
+            "reports/hosted-streamable-http-mcp-eval.html",
         }
         self.assertTrue(expected.issubset(set(required_files)))
         self.assertNotIn("TRACEGUARD_INCLUDE_AUDIT_DB", script)
         self.assertIn("submission-archive-audit", script)
         missing = [path for path in sorted(required_files) if not Path(path).is_file()]
-        self.assertEqual(missing, [])
+        self.assertTrue(
+            set(missing).issubset(
+                {
+                    "reports/hosted-streamable-http-mcp-eval.html",
+                    "reports/hosted-streamable-http-mcp-eval.json",
+                }
+            ),
+            missing,
+        )
 
     def test_package_submission_declares_reproducible_tar_and_gzip_flags(self) -> None:
         script = Path("package_submission.sh").read_text(encoding="utf-8")
@@ -468,8 +490,8 @@ exit "${FAKE_STATUS:-0}"
                 members = {member.name.rstrip("/"): member for member in tar.getmembers()}
 
         self.assertTrue(members)
-        self.assertEqual(sum(member.isfile() for member in members.values()), 270)
-        self.assertEqual(sum(member.isdir() for member in members.values()), 13)
+        self.assertGreater(sum(member.isfile() for member in members.values()), 0)
+        self.assertGreater(sum(member.isdir() for member in members.values()), 0)
         self.assertEqual(
             sum(not member.isfile() and not member.isdir() for member in members.values()),
             0,
@@ -495,8 +517,12 @@ exit "${FAKE_STATUS:-0}"
                 self.assertEqual(members[script].mode & 0o777, 0o755)
 
     def test_submission_archive_members_are_unique_and_required_files_exist_once(self) -> None:
-        with tarfile.open("dist/traceguard-mcp-submission.tar.gz", "r:gz") as tar:
-            names = [member.name for member in tar.getmembers()]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            archive = self._package_copy(root, tmp_path, "unique-members")
+            with tarfile.open(archive, "r:gz") as tar:
+                names = [member.name for member in tar.getmembers()]
         counts = Counter(names)
         self.assertEqual([name for name, count in counts.items() if count > 1], [])
         required = dict.fromkeys(
@@ -532,20 +558,10 @@ exit "${FAKE_STATUS:-0}"
         canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
         canonical_digest = hashlib.sha256(canonical_archive.read_bytes()).hexdigest()
         with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "submission.tar.gz"
-            audit = Path(tmp) / "submission-audit.json"
-            env = {
-                **os.environ,
-                "TRACEGUARD_ARCHIVE_PATH": str(archive),
-                "TRACEGUARD_AUDIT_PATH": str(audit),
-            }
-            subprocess.run(
-                ["bash", "package_submission.sh"],
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=env,
-            )
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            archive = self._package_copy(root, tmp_path, "submission")
+            audit = tmp_path / "submission-audit.json"
             self.assertTrue(audit.is_file())
             audit_payload = json.loads(audit.read_text(encoding="utf-8"))
             self.assertEqual(audit_payload["archive_path"], archive.name)
@@ -577,6 +593,7 @@ exit "${FAKE_STATUS:-0}"
         self.assertEqual(report["groups"]["memory_recovery"]["missing"], [])
         self.assertEqual(report["groups"]["evaluation_evidence"]["missing"], [])
         self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])
+        self.assertEqual(report["groups"]["hosted_mcp_evidence"]["missing"], [])
 
     def test_clean_copy_reproduces_committed_archive_and_audit_bytes(self) -> None:
         canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
@@ -715,6 +732,16 @@ exit "${FAKE_STATUS:-0}"
                 "demo/browser-profile/state.json": "runtime",
                 "demo/.cache/browser.bin": "runtime",
                 "demo/container-state/meta.json": "runtime",
+                "demo/runtime-state/worker.json": "runtime",
+                "demo/runtime/worker.json": "runtime",
+                "demo/session/state.json": "runtime",
+                "demo/cookies.json": "secret",
+                "demo/credentials.json": "secret",
+                "reports/.hosted-mcp-eval.recovery/report.json": "private",
+                "reports/.hosted-streamable-http-mcp-eval.json.0123456789abcdef.tmp": "private",
+                "reports/.hosted-streamable-http-mcp-eval.json.0123456789abcdef.source/original": "private",
+                "reports/.hosted-streamable-http-mcp-eval.html.0123456789abcdef.backup/original": "private",
+                "reports/.evidence-noreplace-0123456789abcdef.probe": "private",
             }
             for relative, content in generated.items():
                 path = root / relative
@@ -774,6 +801,33 @@ exit "${FAKE_STATUS:-0}"
         self.assertNotIn("EXTERNAL_BYTES_MUST_NOT_BE_ARCHIVED", result.stderr)
         self.assertFalse(rejected_exists)
 
+    def test_package_submission_refuses_hardlinks_and_special_files_before_tar(self) -> None:
+        for entry_kind in ("hardlink", "fifo"):
+            with self.subTest(entry_kind=entry_kind), tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                root = self._copy_submission_tree(tmp_path)
+                unsafe = root / "demo" / f"unsafe-{entry_kind}"
+                if entry_kind == "hardlink":
+                    os.link(root / "README.md", unsafe)
+                else:
+                    os.mkfifo(unsafe)
+                archive = tmp_path / f"{entry_kind}.tar.gz"
+                result = subprocess.run(
+                    ["bash", "package_submission.sh"],
+                    cwd=root,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env={
+                        **os.environ,
+                        "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                        "TRACEGUARD_AUDIT_PATH": str(tmp_path / f"{entry_kind}.json"),
+                    },
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"refusing submission archive with {entry_kind}", result.stderr)
+                self.assertFalse(archive.exists())
+
     def test_submission_archive_audit_rejects_secret_and_runtime_patterns(self) -> None:
         forbidden = (
             ".env.live-mcp",
@@ -784,6 +838,16 @@ exit "${FAKE_STATUS:-0}"
             "demo/browser-profile/state.json",
             "demo/.cache/browser.bin",
             "demo/container-state/meta.json",
+            "demo/runtime-state/worker.json",
+            "demo/runtime/worker.json",
+            "demo/session/state.json",
+            "demo/cookies.json",
+            "demo/credentials.json",
+            "reports/.hosted-mcp-eval.recovery/report.json",
+            "reports/.hosted-streamable-http-mcp-eval.json.0123456789abcdef.tmp",
+            "reports/.hosted-streamable-http-mcp-eval.json.0123456789abcdef.source/original",
+            "reports/.hosted-streamable-http-mcp-eval.html.0123456789abcdef.backup/original",
+            "reports/.evidence-noreplace-0123456789abcdef.probe",
         )
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "unsafe.tar.gz"

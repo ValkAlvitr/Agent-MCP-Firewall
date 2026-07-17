@@ -3,6 +3,8 @@ import re
 import unittest
 from pathlib import Path
 
+from traceguard.submission_archive import REQUIRED_ARCHIVE_GROUPS
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIMARY_REVIEWER_DOC_PATHS = (
@@ -20,6 +22,16 @@ CURRENT_LIVE_EVIDENCE_DOC_PATHS = (
     "docs/design.md",
     "docs/plan.md",
     "docs/one_pager.md",
+    "docs/threat_model.md",
+)
+HOSTED_REVIEWER_DOC_PATHS = (
+    "README.md",
+    "docs/design.md",
+    "docs/handoff_record.md",
+    "docs/test_flow.md",
+    "docs/scoring_matrix.md",
+    "docs/submission_checklist.md",
+    "docs/submission_archive_manifest.md",
     "docs/threat_model.md",
 )
 
@@ -41,6 +53,74 @@ def current_reviewer_doc_paths() -> tuple[str, ...]:
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
+    def test_hosted_archive_and_reviewer_contract_is_explicit(self):
+        hosted_group = (
+            "traceguard/hosted_mcp.py",
+            "demo/hosted_mcp_targets.json",
+            "demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+            "reports/hosted-streamable-http-mcp-eval.json",
+            "reports/hosted-streamable-http-mcp-eval.html",
+        )
+        self.assertEqual(REQUIRED_ARCHIVE_GROUPS["hosted_mcp_evidence"], hosted_group)
+        for group in ("live_mcp_evidence", "evaluation_evidence"):
+            self.assertTrue(set(hosted_group).isdisjoint(REQUIRED_ARCHIVE_GROUPS[group]))
+
+        package = (ROOT / "package_submission.sh").read_text(encoding="utf-8")
+        required_match = re.search(r"required_files=\(\n(?P<body>.*?)\n\)", package, re.S)
+        roots_match = re.search(r"archive_roots=\(\n(?P<body>.*?)\n\)", package, re.S)
+        self.assertIsNotNone(required_match)
+        self.assertIsNotNone(roots_match)
+        required_files = {
+            line.strip() for line in required_match.group("body").splitlines() if line.strip()
+        }
+        archive_roots = {
+            line.strip() for line in roots_match.group("body").splitlines() if line.strip()
+        }
+        self.assertTrue(set(hosted_group).issubset(required_files))
+        self.assertTrue(set(hosted_group[-2:]).issubset(archive_roots))
+        self.assertTrue({"traceguard", "demo"}.issubset(archive_roots))
+
+        docs = "\n".join(
+            (ROOT / path).read_text(encoding="utf-8") for path in HOSTED_REVIEWER_DOC_PATHS
+        )
+        for claim in (
+            "Bundled MCP Compatibility",
+            "Live Third-Party",
+            "Hosted Streamable HTTP Vendor",
+            "https://mcp.context7.com/mcp",
+            "https://docs.mcp.cloudflare.com/mcp",
+            "credential-free",
+            "no API key",
+            "observed versions",
+            "mutable evidence, not pins",
+            "resolve-library-id",
+            "query-docs",
+            "search_cloudflare_documentation",
+            "migrate_pages_to_workers_guide",
+            "safe benign",
+            "fake secret",
+            "independent drift reprobe",
+            "transport",
+            "provenance",
+            "cleanup",
+            "python -m traceguard.cli hosted-mcp-eval",
+            "bash demo/scripts/42_real_mcp_eval.sh",
+            "bash demo/scripts/43_live_third_party_mcp_eval.sh",
+            "bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+            "scripts 43 and 46",
+            "run_checks.sh",
+            "authenticated hosted vendor breadth remains open",
+            "OAuth",
+            "Copilot bearer",
+            "Task 7",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, docs)
+        self.assertNotIn("hosted remains open", docs.lower())
+        self.assertNotIn("2/2", docs)
+        self.assertNotRegex(docs, r"(?i)(?:Context7|Cloudflare)[^\n]{0,80}\bversion\s+\d")
+        self.assertNotRegex(docs, r"(?i)current observed version")
+
     def _assert_each_current_live_evidence_doc_uses_v2_six_category_claims(self):
         forbidden_patterns = (
             r"live_third_party_mcp_eval\.v1",
@@ -192,13 +272,13 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("Bundled MCP Compatibility Eval", reviewer_docs)
         self.assertIn("live third-party", reviewer_docs)
 
-    def test_offline_runner_executes_resilience_and_only_skips_live_network_demo(self):
+    def test_offline_runner_executes_resilience_and_skips_both_network_demos(self):
         runner = (ROOT / "demo/run_all_demos.sh").read_text()
         self.assertIn("45_streamable_http_resilience.sh", runner)
-        skipped_scripts = re.findall(
-            r'basename "\$\{script\}"\)" = "([^"]+\.sh)"', runner
+        self.assertIn(
+            "43_live_third_party_mcp_eval.sh|46_hosted_streamable_http_mcp_eval.sh",
+            runner,
         )
-        self.assertEqual(skipped_scripts, ["43_live_third_party_mcp_eval.sh"])
 
     def test_streamable_http_docs_describe_protocol_and_evidence_contract(self):
         reviewer_docs = "\n".join(

@@ -257,7 +257,32 @@ Expected result:
 - The networked script 43 is not part of `run_checks.sh`; unit tests use
   injected fakes and the committed report is reviewable offline.
 
-## 3i. Bundled Fault Server Resilience
+## 3i. Hosted Streamable HTTP Vendor Eval
+
+Run only with explicit public network permission:
+
+```bash
+bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh
+```
+
+The direct CLI is `python -m traceguard.cli hosted-mcp-eval --config
+demo/hosted_mcp_targets.json --out
+reports/hosted-streamable-http-mcp-eval.json --html-out
+reports/hosted-streamable-http-mcp-eval.html`. The credential-free/no API key
+targets are Context7 at `https://mcp.context7.com/mcp` and Cloudflare Docs at
+`https://docs.mcp.cloudflare.com/mcp`. Required tools are
+`resolve-library-id`, `query-docs`, `search_cloudflare_documentation`, and
+`migrate_pages_to_workers_guide`.
+
+Each target must forward a safe benign request, block a fake secret locally,
+complete an independent drift reprobe, and pass transport, provenance, and
+cleanup gates. Any observed versions are mutable evidence, not pins. The
+implementation is ready; live report generation remains pending Task 7.
+Scripts 43 and 46 are network-only and excluded from `run_checks.sh`.
+Authenticated GitHub hosted evaluation is deferred because it needs OAuth or a
+Copilot bearer token; authenticated hosted vendor breadth remains open.
+
+## 3j. Bundled Fault Server Resilience
 
 Run the deterministic offline transport fault matrix:
 
@@ -270,8 +295,10 @@ Expected result:
 - The httpx default and urllib fallback each pass eight scenarios, 16/16 total.
 - POST/GET/DELETE session lifecycle, SSE resume with `Last-Event-ID`, protocol retry, session recovery, ambiguous tools/list refusal, bounded queue overflow, and bounded close are exercised.
 - `reports/streamable-http-resilience.json` has schema `streamable_http_resilience.v1`; JSON and HTML expose canonical hashes and provenance complete results.
-- The script runs in the offline suite. Only `43_live_third_party_mcp_eval.sh` is skipped for network access.
-- Evidence labels remain distinct: Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live Third-Party. The bundled fault server is not live evidence.
+- The script runs in the offline suite. Scripts 43 and 46 are skipped for network access.
+- Evidence labels remain distinct: Bundled MCP Compatibility, Live Third-Party,
+  and Hosted Streamable HTTP Vendor. Bundled Fault Server Resilience is not
+  live evidence.
 
 ## 3h. Aggregate Evaluation Summary
 

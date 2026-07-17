@@ -35,6 +35,8 @@ The prototype supports these operating modes:
 5. Streamable HTTP MCP mode with an httpx default and urllib fallback, POST/GET/DELETE session lifecycle, `Last-Event-ID` SSE resume, protocol retry/session recovery, ambiguous tools/list refusal, and bounded queue/bounded close behavior through the same guard path.
 6. MCP ecosystem evidence mode for batch probing stdio and Streamable HTTP targets.
 7. Version-pinned live third-party MCP evaluation with per-target failure isolation.
+8. Credential-free hosted Streamable HTTP vendor evaluation with safe transport,
+   policy, provenance, drift, cleanup, and evidence-publication gates.
 
 ## 2. Contest Capability Mapping
 
@@ -52,6 +54,7 @@ The prototype supports these operating modes:
 | Real MCP compatibility | `traceguard/tooling.py` normalizes official filesystem, memory, fetch, and browser-style MCP tool names into TraceGuard capabilities; `traceguard/mcp_http.py` adds Streamable HTTP backend forwarding with session headers, retry handling, and JSON/SSE parsing. |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py` probes stdio and Streamable HTTP targets and writes `mcp_ecosystem_evidence.v1` with transport/category coverage, tools/list provenance, decisions, and trace integrity. |
 | Live third-party evidence | `traceguard/live_mcp.py` reads `live_mcp_targets.v2` and runs six exact filesystem, memory, fetch, browser, database, and developer_tools targets across npm/PyPI/OCI. The separate `reports/live-third-party-mcp-eval.json` uses `live_third_party_mcp_eval.v2` and records 6/6 passed. |
+| Hosted vendor evidence | `traceguard/hosted_mcp.py` reads `hosted_mcp_targets.v1` for credential-free Context7 and Cloudflare Docs Streamable HTTP endpoints. It requires safe benign forwarding, fake secret local blocking, required tools, independent drift reprobe, and transport/provenance/cleanup gates. Public report generation is deferred to Task 7. |
 | Bundled fault resilience | `traceguard/mcp_http_evidence.py` drives the bundled fault server and writes `streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passing rows, canonical hashes, and provenance complete. |
 | Product operability | `traceguard/store.py` persists sessions/events/results/approvals/MCP server configs into SQLite; `traceguard/server.py` exposes a local console. |
 
@@ -346,7 +349,17 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
 ## 5. Current Limitations
 
 - The proxy supports line-delimited JSON-RPC stdio and Streamable HTTP via the httpx default or urllib fallback. Its protocol contract covers POST/GET/DELETE sessions, resumable SSE with `Last-Event-ID`, protocol retry and session recovery, ambiguous tools/list refusal, bounded queue backpressure, and bounded close.
-- Reviewer evidence uses three non-overlapping labels: Bundled MCP Compatibility, Bundled Fault Server Resilience, and Live Third-Party. The bundled fault server is deterministic offline evidence, not a live vendor claim.
+- Reviewer MCP evidence uses three non-overlapping labels: Bundled MCP Compatibility
+  for local deterministic mocks/compatibility; Live Third-Party for the six
+  version-pinned local package/container targets; and Hosted Streamable HTTP
+  Vendor for mutable public Context7 and Cloudflare Docs evidence. Bundled Fault
+  Server Resilience remains deterministic offline protocol evidence.
+- Any observed versions are mutable evidence, not pins. Context7 at
+  `https://mcp.context7.com/mcp` and Cloudflare Docs at
+  `https://docs.mcp.cloudflare.com/mcp` are credential-free and require no API
+  key. Authenticated GitHub hosted support is deferred because OAuth or a
+  Copilot bearer token is required; authenticated hosted vendor breadth remains
+  open.
 - Policy config is JSON-compatible YAML; full YAML syntax is intentionally avoided to keep the prototype dependency-free.
 - Detection is transparent rule-based rather than model-assisted.
 - The HTML report is a local static report; the Web Console is local-only and not a multi-user SOC UI.

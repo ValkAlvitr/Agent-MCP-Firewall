@@ -21,6 +21,8 @@ Primary evidence:
 - `reports/memory-recovery.json`
 - `reports/live-third-party-mcp-eval.json` (`live_third_party_mcp_eval.v2`),
   generated from the six-category `live_mcp_targets.v2` matrix with 6/6 passed
+- Hosted Streamable HTTP Vendor implementation for credential-free Context7
+  and Cloudflare Docs; public evidence generation is pending Task 7
 
 ## Security Goals
 
@@ -137,12 +139,19 @@ not an endpoint sandbox, network firewall, or secrets vault.
 
 Areas for future hardening:
 
-- Hosted Streamable HTTP live-vendor expansion beyond the current six exact
-  filesystem, memory, fetch, browser, database, and developer_tools targets.
-- Broader authenticated live-vendor MCP coverage beyond the separate bundled
-  repeatable smoke targets and current `reports/live-third-party-mcp-eval.json`
-  `live_third_party_mcp_eval.v2` 6/6 evidence.
+- Reviewer labels remain separate: Bundled MCP Compatibility covers local
+  deterministic mocks/compatibility, Live Third-Party covers six version-pinned
+  local package/container targets, and Hosted Streamable HTTP Vendor covers
+  mutable public endpoint evidence.
+- Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs
+  (`https://docs.mcp.cloudflare.com/mcp`) are credential-free and need no API
+  key. Any observed versions are mutable evidence, not pins. Their gate requires
+  `resolve-library-id`, `query-docs`, `search_cloudflare_documentation`, and
+  `migrate_pages_to_workers_guide`, safe benign forwarding, fake secret local
+  blocking, independent drift reprobe, transport, provenance, and cleanup.
+- Scripts 43 and 46 are network-only and excluded from `run_checks.sh`. Task 7
+  performs the explicit hosted run. Authenticated GitHub hosted remains
+  deferred because OAuth or a Copilot bearer token is required; authenticated
+  hosted vendor breadth remains open.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
-- Authenticated hosted-vendor Streamable HTTP extensions beyond the bundled
-  protocol retry, session recovery, and SSE resume matrix.

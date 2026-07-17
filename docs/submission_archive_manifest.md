@@ -25,6 +25,10 @@ The audit sidecar records required evidence coverage and verifies that runtime
 state such as `data/`, `*.db`, `*.sqlite*`, browser profiles/caches, container
 state, `.env.live-mcp`, and secret `.env.*` files is absent. The documented
 fake `demo/.env.sample` remains present.
+Hosted evaluator recovery directories (`.hosted-mcp-eval.*`), private evidence
+publication `.tmp`/`.source`/`.backup` containers and probes, semantic
+cookie/credential files, and session/runtime-state directories are also
+forbidden.
 
 Core reviewer entrypoints:
 
@@ -52,6 +56,7 @@ Primary evidence artifacts:
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
+| Hosted Streamable HTTP Vendor Eval | `reports/hosted-streamable-http-mcp-eval.json`, `reports/hosted-streamable-http-mcp-eval.html` (Task 7 output) |
 | Bundled Fault Server Resilience | `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
@@ -69,6 +74,7 @@ Implementation highlights:
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` |
 | Bundled MCP Compatibility Eval | `traceguard/mcp_ecosystem.py`, `demo/scripts/42_real_mcp_eval.sh` |
 | Live Third-Party MCP Eval | `traceguard/live_mcp.py`, `traceguard/live_mcp_credentials.py`, `traceguard/live_mcp_fixtures.py`, `demo/live_mcp_targets.json`, `demo/scripts/43_live_third_party_mcp_eval.sh` |
+| Hosted Streamable HTTP Vendor Eval | `traceguard/hosted_mcp.py`, `traceguard/evidence_publication.py`, `demo/hosted_mcp_targets.json`, `demo/scripts/46_hosted_streamable_http_mcp_eval.sh` |
 | Agent Hook | `traceguard/agent_hook.py` |
 | Agent framework payload adapters | `traceguard/agent_frameworks.py`, `demo/scripts/41_agent_framework_hooks.sh` |
 | SDK-native LangChain/LangGraph and AutoGen wrappers | `traceguard/agent_sdk.py`, `traceguard/langchain_hook.py`, `traceguard/autogen_hook.py`, `demo/scripts/44_native_agent_sdk_hooks.sh` |
@@ -119,14 +125,31 @@ the credential present and Docker available, execution failure is hard. Use root
 `python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json`.
 Script 43 is excluded from the offline suite.
 
-Archive audit counts distinguish unique files from group membership: the 10
-required groups contain 58 unique required files and 59 memberships because
-`traceguard/mcp_http.py` intentionally belongs to both `mcp_runtime` and
+The independent `hosted_mcp_evidence` group contains exactly
+`traceguard/hosted_mcp.py`, `demo/hosted_mcp_targets.json`,
+`demo/scripts/46_hosted_streamable_http_mcp_eval.sh`, and the hosted JSON/HTML
+report pair. It does not overlap `live_mcp_evidence` or Bundled MCP
+Compatibility. The Hosted Streamable HTTP Vendor command is
+`bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh`, with direct CLI
+`python -m traceguard.cli hosted-mcp-eval --config
+demo/hosted_mcp_targets.json`. Context7 (`https://mcp.context7.com/mcp`) and
+Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) are credential-free and
+require no API key. Any observed versions are mutable evidence, not pins. Required
+tools, safe benign forwarding, fake secret local block, independent drift
+reprobe, and transport/provenance/cleanup gates must all pass. Scripts 43 and
+46 are network-only; `run_checks.sh` is unchanged. The hosted report pair and
+new canonical archive remain deferred to Task 7. GitHub hosted needs OAuth or
+a Copilot bearer token, so authenticated hosted vendor breadth remains open.
+
+Archive audit counts distinguish unique files from group membership and are
+derived from `REQUIRED_ARCHIVE_GROUPS`; final entry/count values will be
+recorded after Task 7 produces the required report pair. `traceguard/mcp_http.py`
+intentionally belongs to both `mcp_runtime` and
 `streamable_http_resilience`. `missing_required` is the stable, first-seen
 unique file list; each group retains its own required/present/missing counts.
 Required paths count as present only when their tar member is a regular file.
 The audit's `unsafe_members` rejects absolute/traversal/backslash names and all
 member types other than regular files/directories; links are rejected without
 publishing link targets. `duplicate_members` rejects repeated tar names. The
-packager clears `TAR_OPTIONS` and refuses symlinks below every included root
-before invoking tar.
+packager clears `TAR_OPTIONS` and refuses symlinks, hardlinks, FIFOs, and other
+special files below every included root before invoking tar.

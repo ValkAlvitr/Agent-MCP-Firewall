@@ -16,6 +16,7 @@ Use this checklist before packaging or submitting the project.
 | Demo scripts | `demo/scripts/*.sh`, `demo/run_all_demos.sh` | Present |
 | MCP ecosystem evidence | `traceguard/mcp_http.py`, `traceguard/mcp_ecosystem.py`, `demo/mcp_ecosystem_targets.json` | Present |
 | Live third-party MCP evidence | `traceguard/live_mcp.py`, `traceguard/live_mcp_credentials.py`, `traceguard/live_mcp_fixtures.py`, `demo/live_mcp_targets.json`, `reports/live-third-party-mcp-eval.*` | Present, schema v2, 6/6 passed |
+| Hosted Streamable HTTP Vendor evidence | `traceguard/hosted_mcp.py`, `demo/hosted_mcp_targets.json`, `demo/scripts/46_hosted_streamable_http_mcp_eval.sh`, `reports/hosted-streamable-http-mcp-eval.*` | Implementation ready; Task 7 public reports pending |
 | SDK-native agent framework evidence | `demo/scripts/44_native_agent_sdk_hooks.sh`, `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` | Present |
 | Bundled Fault Server Resilience evidence | `demo/scripts/45_streamable_http_resilience.sh`, `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` | Present, 16/16 passed |
 | Packaging script | `package_submission.sh` | Present |
@@ -138,6 +139,26 @@ credential is present and Docker is available, execution failure is hard. Direct
 `python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json
 --env-file .env.live-mcp`; script 43 remains excluded from the offline suite.
 
+Run the separate Hosted Streamable HTTP Vendor command only with explicit
+public network permission:
+
+```bash
+bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh
+```
+
+The direct command is `python -m traceguard.cli hosted-mcp-eval --config
+demo/hosted_mcp_targets.json`. It probes credential-free/no API key Context7 at
+`https://mcp.context7.com/mcp` and Cloudflare Docs at
+`https://docs.mcp.cloudflare.com/mcp`. Required tools are
+`resolve-library-id`, `query-docs`, `search_cloudflare_documentation`, and
+`migrate_pages_to_workers_guide`. Require safe benign forwarding, fake secret
+local blocking, independent drift reprobe, and transport, provenance, and
+cleanup gates. Any observed versions are mutable evidence, not pins. Scripts 43 and
+46 are network-only and excluded from unchanged `run_checks.sh`; live report
+generation is pending Task 7. GitHub hosted remains deferred because OAuth or a
+Copilot bearer token is required; authenticated hosted vendor breadth remains
+open.
+
 Optional real MCP server smoke test when Node.js and npm network access are available:
 
 ```bash
@@ -183,6 +204,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
+| Hosted Streamable HTTP Vendor Eval | `reports/hosted-streamable-http-mcp-eval.json`, `reports/hosted-streamable-http-mcp-eval.html` (generated in Task 7) |
 | Bundled Fault Server Resilience | `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
@@ -273,7 +295,7 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 
 | Risk | Current handling |
 |---|---|
-| MCP interoperability | Five bundled mock targets remain independent offline evidence; the separate live v2 matrix covers six exact categories/targets with 6/6 passed; hosted Streamable HTTP vendor breadth remains open |
+| MCP interoperability | Bundled MCP Compatibility covers five local deterministic mocks; Live Third-Party covers six version-pinned local package/container targets with 6/6 evidence; Hosted Streamable HTTP Vendor support is ready for the explicit Task 7 run; authenticated hosted vendor breadth remains open |
 | False positives | 31 benign fixtures cover README/docs reads, code review, deployment, database read-only queries, GitHub/issue triage, package metadata fetches, normal install/test commands, and official MCP filesystem/memory aliases |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |

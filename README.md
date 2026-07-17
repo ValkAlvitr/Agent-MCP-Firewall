@@ -67,6 +67,7 @@ python -m traceguard.cli run-scenario read_then_blind_exfiltration --policy poli
 python -m traceguard.cli mcp-ecosystem-evidence --config demo/mcp_ecosystem_targets.json
 python -m traceguard.cli real-mcp-eval --config demo/mcp_ecosystem_targets.json
 python -m traceguard.cli live-mcp-eval --config demo/live_mcp_targets.json
+python -m traceguard.cli hosted-mcp-eval --config demo/hosted_mcp_targets.json
 python -m traceguard.cli mcp-http-resilience-eval
 python -m traceguard.cli evaluation-summary
 python -m traceguard.cli memory-recovery-report
@@ -147,6 +148,32 @@ python -m traceguard.cli live-mcp-eval \
 This script requires network/package-manager access and is intentionally
 excluded from `run_checks.sh`; script 43 is not an offline demo.
 
+Build the Hosted Streamable HTTP Vendor evidence only during an explicit
+networked run:
+
+```bash
+bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh
+```
+
+The credential-free manifest targets `https://mcp.context7.com/mcp` and
+`https://docs.mcp.cloudflare.com/mcp`; neither endpoint requires an API key.
+Context7 must expose `resolve-library-id` and `query-docs`. Cloudflare Docs
+must expose `search_cloudflare_documentation` and
+`migrate_pages_to_workers_guide`. For each vendor a safe benign call must be
+forwarded, while a fake secret call must be blocked locally. Acceptance also
+requires an independent drift reprobe plus transport, provenance, and cleanup
+gates. Any observed versions are mutable evidence, not pins.
+
+The equivalent direct command is `python -m traceguard.cli hosted-mcp-eval
+--config demo/hosted_mcp_targets.json --out
+reports/hosted-streamable-http-mcp-eval.json --html-out
+reports/hosted-streamable-http-mcp-eval.html`. Implementation is ready, but
+live report generation is pending the explicit network Task 7. Scripts 43 and
+46 are network-only and excluded from the unchanged `run_checks.sh` offline
+flow. Authenticated GitHub hosted MCP remains deferred because it requires
+OAuth or a Copilot bearer token; authenticated hosted vendor breadth remains
+open.
+
 Build the deterministic Bundled Fault Server Resilience artifact:
 
 ```bash
@@ -161,9 +188,11 @@ refusal, business overflow through a bounded queue, and bounded close. The
 canonical hashes, and provenance complete results for reviewer recomputation.
 
 Evidence labels are intentionally separate: Bundled MCP Compatibility covers
-repeatable target breadth, Bundled Fault Server Resilience covers deterministic
-transport faults, and Live Third-Party covers the networked pinned package
-matrix. The bundled fault server is not live third-party evidence.
+local deterministic mocks and compatibility, Live Third-Party covers six
+version-pinned local package/container targets with existing 6/6 evidence, and
+Hosted Streamable HTTP Vendor covers mutable public vendor endpoints. Bundled
+Fault Server Resilience remains deterministic transport-fault evidence, not a
+live third-party claim.
 Build a judge-facing aggregate evaluation summary:
 
 ```bash
@@ -410,6 +439,7 @@ traceguard/
   mcp_stdio.py       Line-delimited stdio proxy transport
   mcp_http.py        Streamable HTTP backend adapter
   mcp_ecosystem.py   MCP ecosystem evidence package generator
+  hosted_mcp.py      Hosted Streamable HTTP vendor evidence runner
   mcp_config.py      MCP client config import/protection and normalization
   agent_frameworks.py LangChain/AutoGen/CrewAI Agent Hook adapters
   agent_sdk.py        Shared SDK-native enforcement contract
@@ -429,7 +459,7 @@ scenarios/
 
 ## Near-Term Roadmap
 
-1. Add hosted Streamable HTTP vendors while preserving the six-category live matrix evidence contract.
+1. Run Task 7 against the two public hosted vendors and publish the report pair.
 2. Add customer-style benign traces from live MCP/Agent workflows.
 3. Add authenticated multi-user SOC mode and RBAC.
 4. Continue external model-assisted semantic judging and calibration.

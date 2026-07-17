@@ -173,7 +173,23 @@
 
 ### 下一阶段顺序
 
-1. Phase 1.4：在不降低凭据脱敏、digest pin 和 hard-failure 语义的前提下，
-   增加 hosted Streamable HTTP vendor 证据。
+1. Task 7：显式联网执行 `bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh`，
+   生成 hosted JSON/HTML 证据并再更新最终 archive；本阶段不联网生成报告。
 2. 扩充 live MCP/Agent customer-style benign traces。
 3. 推进 authenticated multi-user SOC/RBAC，再继续外部 judge 校准。
+
+## 2026-07-18 Hosted Streamable HTTP Vendor 归档契约
+
+- Reviewer 标签明确分为 Bundled MCP Compatibility、Live Third-Party 和
+  Hosted Streamable HTTP Vendor。前两者分别表示本地 deterministic
+  mocks/compatibility 与六个 version-pinned 本地 package/container targets；
+  hosted 类表示可变的公共 vendor 服务。
+- `traceguard/hosted_mcp.py`、`demo/hosted_mcp_targets.json` 与 script 46 已就绪。
+  Context7 `https://mcp.context7.com/mcp` 和 Cloudflare Docs
+  `https://docs.mcp.cloudflare.com/mcp` 均为 credential-free、no API key。
+- Any observed versions 都是 mutable evidence, not pins。验收要求 required
+  tools、safe benign 转发、fake secret 本地 block、independent drift reprobe，
+  以及 transport、provenance、cleanup gates。
+- scripts 43 and 46 均为 network-only，保持排除在未改变的 `run_checks.sh`
+  offline flow 外。GitHub hosted 因需要 OAuth 或 Copilot bearer token 而延期；
+  authenticated hosted vendor breadth remains open。

@@ -52,6 +52,12 @@ required_files=(
   demo/scripts/45_streamable_http_resilience.sh
   reports/streamable-http-resilience.json
   reports/streamable-http-resilience.html
+  traceguard/hosted_mcp.py
+  traceguard/evidence_publication.py
+  demo/hosted_mcp_targets.json
+  demo/scripts/46_hosted_streamable_http_mcp_eval.sh
+  reports/hosted-streamable-http-mcp-eval.json
+  reports/hosted-streamable-http-mcp-eval.html
 )
 
 missing_files=()
@@ -87,6 +93,21 @@ exclude_args=(
   --exclude='container_state'
   --exclude='containers'
   --exclude='ms-playwright'
+  --exclude='runtime'
+  --exclude='runtime-state'
+  --exclude='runtime_state'
+  --exclude='session'
+  --exclude='sessions'
+  --exclude='.hosted-mcp-eval.*'
+  --exclude='.evidence-noreplace-*.probe'
+  --exclude='.*.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].tmp'
+  --exclude='.*.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].source'
+  --exclude='.*.[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].backup'
+  --exclude='cookie.json'
+  --exclude='cookies.json'
+  --exclude='credential.json'
+  --exclude='credentials.json'
+  --exclude='.credentials'
 )
 
 while IFS= read -r -d '' env_path
@@ -130,7 +151,35 @@ archive_roots=(
   reports/agent-framework-integration.html
   reports/streamable-http-resilience.json
   reports/streamable-http-resilience.html
+  reports/hosted-streamable-http-mcp-eval.json
+  reports/hosted-streamable-http-mcp-eval.html
 )
+
+hardlink_paths=()
+while IFS= read -r -d '' hardlink_path
+do
+  hardlink_paths+=("${hardlink_path#./}")
+done < <(find "${archive_roots[@]}" -type f -links +1 -print0)
+
+if [ "${#hardlink_paths[@]}" -gt 0 ]
+then
+  echo "refusing submission archive with hardlink members:" >&2
+  printf '  %s\n' "${hardlink_paths[@]}" >&2
+  exit 1
+fi
+
+special_paths=()
+while IFS= read -r -d '' special_path
+do
+  special_paths+=("${special_path#./}")
+done < <(find "${archive_roots[@]}" ! -type f ! -type d ! -type l -print0)
+
+if [ "${#special_paths[@]}" -gt 0 ]
+then
+  echo "refusing submission archive with fifo or other special file members:" >&2
+  printf '  %s\n' "${special_paths[@]}" >&2
+  exit 1
+fi
 
 symlink_paths=()
 while IFS= read -r -d '' symlink_path

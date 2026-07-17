@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tarfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -79,6 +80,13 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/live-third-party-mcp-eval.json",
         "reports/live-third-party-mcp-eval.html",
     ),
+    "hosted_mcp_evidence": (
+        "traceguard/hosted_mcp.py",
+        "demo/hosted_mcp_targets.json",
+        "demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+        "reports/hosted-streamable-http-mcp-eval.json",
+        "reports/hosted-streamable-http-mcp-eval.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",
@@ -104,7 +112,24 @@ FORBIDDEN_ARCHIVE_DIRECTORY_NAMES = frozenset(
         "container_state",
         "containers",
         "ms-playwright",
+        "runtime",
+        "runtime-state",
+        "runtime_state",
+        "session",
+        "sessions",
     }
+)
+FORBIDDEN_ARCHIVE_FILE_NAMES = frozenset(
+    {
+        ".credentials",
+        "cookie.json",
+        "cookies.json",
+        "credential.json",
+        "credentials.json",
+    }
+)
+PRIVATE_EVIDENCE_ENTRY_PATTERN = re.compile(
+    r"^\..+\.[0-9a-f]{16}\.(?:backup|source|tmp)$"
 )
 
 
@@ -123,9 +148,21 @@ def _is_forbidden_archive_entry(entry: str) -> bool:
     if not parts:
         return False
     name = parts[-1]
+    if any(part.startswith(".hosted-mcp-eval.") for part in parts):
+        return True
+    if any(
+        PRIVATE_EVIDENCE_ENTRY_PATTERN.fullmatch(part)
+        or (part.startswith(".evidence-noreplace-") and part.endswith(".probe"))
+        for part in parts
+    ):
+        return True
     if (name == ".env" or name.startswith(".env.")) and name != ".env.sample":
         return True
-    return name.endswith(".db") or ".sqlite" in name
+    return (
+        name.lower() in FORBIDDEN_ARCHIVE_FILE_NAMES
+        or name.endswith(".db")
+        or ".sqlite" in name
+    )
 
 
 def _unsafe_name_reasons(name: str) -> list[str]:
