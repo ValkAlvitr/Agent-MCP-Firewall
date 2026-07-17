@@ -1218,12 +1218,12 @@ class LiveMCPBuilderTests(unittest.TestCase):
             json_path.write_bytes(b"old-json")
             html_path.write_bytes(b"old-html")
             original_replace = evidence_publication.os.replace
-            calls = 0
+            failed = False
 
             def fail_second_replace(source: object, destination: object) -> None:
-                nonlocal calls
-                calls += 1
-                if calls == 2:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
                     raise OSError("html replace failed")
                 original_replace(source, destination)
 

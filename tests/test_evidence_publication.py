@@ -3,6 +3,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Callable
 from unittest.mock import patch
 
 from traceguard import evidence_publication
@@ -211,6 +212,60 @@ class EvidencePublicationTests(unittest.TestCase):
     def test_publish_pair_second_replace_failure_rolls_back_both_destinations(self) -> None:
         self._assert_replace_failure_rolls_back(failing_call=2)
 
+    def test_publish_pair_second_replace_failure_restores_original_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            json_path.chmod(0o640)
+            original_replace = evidence_publication.os.replace
+            failed = False
+
+            def fail_html_publish(source: object, destination: object) -> None:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
+                    raise OSError("html replace failed")
+                original_replace(source, destination)
+
+            with patch.object(
+                evidence_publication.os, "replace", side_effect=fail_html_publish
+            ):
+                with self.assertRaisesRegex(OSError, "html replace failed"):
+                    publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
+
+            self.assertEqual(json_path.read_text(encoding="utf-8"), "old-json")
+            self.assertEqual(stat.S_IMODE(json_path.stat().st_mode), 0o640)
+
+    def test_publish_pair_second_replace_failure_restores_original_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "target.json"
+            target.write_text("target-content", encoding="utf-8")
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.symlink_to(target.name)
+            html_path.write_text("old-html", encoding="utf-8")
+            original_replace = evidence_publication.os.replace
+            failed = False
+
+            def fail_html_publish(source: object, destination: object) -> None:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
+                    raise OSError("html replace failed")
+                original_replace(source, destination)
+
+            with patch.object(
+                evidence_publication.os, "replace", side_effect=fail_html_publish
+            ):
+                with self.assertRaisesRegex(OSError, "html replace failed"):
+                    publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
+
+            self.assertTrue(json_path.is_symlink())
+            self.assertEqual(os.readlink(json_path), target.name)
+            self.assertEqual(target.read_text(encoding="utf-8"), "target-content")
+
     def _assert_replace_failure_rolls_back(self, failing_call: int) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "report.json"
@@ -218,12 +273,13 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
-            calls = 0
+            failure_destination = json_path if failing_call == 1 else html_path
+            failed = False
 
             def fail_replace(source: object, destination: object) -> None:
-                nonlocal calls
-                calls += 1
-                if calls == failing_call:
+                nonlocal failed
+                if Path(destination) == failure_destination and not failed:
+                    failed = True
                     raise OSError(f"replace {failing_call} failed")
                 original_replace(source, destination)
 
@@ -241,12 +297,12 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
-            calls = 0
+            failed = False
 
             def fail_second_replace(source: object, destination: object) -> None:
-                nonlocal calls
-                calls += 1
-                if calls == 2:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
                     raise OSError("html replace failed")
                 original_replace(source, destination)
 
@@ -268,13 +324,13 @@ class EvidencePublicationTests(unittest.TestCase):
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
             original_open = evidence_publication.os.open
-            calls = 0
+            failed = False
             opened_parents: list[Path] = []
 
             def fail_second_replace(source: object, destination: object) -> None:
-                nonlocal calls
-                calls += 1
-                if calls == 2:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
                     raise OSError("html replace failed")
                 original_replace(source, destination)
 
@@ -290,6 +346,211 @@ class EvidencePublicationTests(unittest.TestCase):
 
             self.assertIn(json_path.parent, opened_parents)
 
+    def test_publish_pair_success_fsyncs_each_parent_after_backup_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "json" / "report.json"
+            html_path = Path(tmp) / "html" / "report.html"
+            json_path.parent.mkdir()
+            html_path.parent.mkdir()
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            events = self._record_cleanup_and_parent_open_events(
+                lambda: publish_text_pair_atomic(
+                    (json_path, "new-json"), (html_path, "new-html")
+                )
+            )
+
+            self._assert_parent_opens_follow_cleanup(
+                events, {json_path.parent, html_path.parent}
+            )
+
+    def test_publish_pair_success_surfaces_parent_fsync_failure_after_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+
+            with patch.object(
+                evidence_publication,
+                "_fsync_parents",
+                side_effect=OSError("parent fsync failed"),
+            ):
+                with self.assertRaisesRegex(OSError, "parent fsync failed"):
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertEqual(json_path.read_text(encoding="utf-8"), "new-json")
+            self.assertEqual(html_path.read_text(encoding="utf-8"), "new-html")
+            self.assert_no_publication_siblings(json_path, html_path)
+
+    def test_publish_pair_second_staging_failure_fsyncs_parents_after_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "json" / "report.json"
+            html_path = Path(tmp) / "html" / "report.html"
+            original_write = evidence_publication._write_text_and_sync
+            calls = 0
+
+            def fail_second_write(file_handle: object, text: str) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise OSError("html staging failed")
+                original_write(file_handle, text)
+
+            def publish() -> None:
+                with patch.object(
+                    evidence_publication,
+                    "_write_text_and_sync",
+                    side_effect=fail_second_write,
+                ):
+                    with self.assertRaisesRegex(OSError, "html staging failed"):
+                        publish_text_pair_atomic(
+                            (json_path, "new-json"), (html_path, "new-html")
+                        )
+
+            events = self._record_cleanup_and_parent_open_events(publish)
+
+            self._assert_parent_opens_follow_cleanup(
+                events, {json_path.parent, html_path.parent}
+            )
+
+    def test_publish_pair_primary_failure_attempts_fsync_for_every_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "json" / "report.json"
+            html_path = Path(tmp) / "html" / "report.html"
+            json_path.parent.mkdir()
+            html_path.parent.mkdir()
+            parents = {json_path.parent, html_path.parent}
+            first_parent = next(iter(parents))
+            original_write = evidence_publication._write_text_and_sync
+            original_open = evidence_publication.os.open
+            write_calls = 0
+            attempted_parents: list[Path] = []
+
+            def fail_second_write(file_handle: object, text: str) -> None:
+                nonlocal write_calls
+                write_calls += 1
+                if write_calls == 2:
+                    raise OSError("html staging failed")
+                original_write(file_handle, text)
+
+            def fail_first_parent_open(path: object, flags: int, *args: object) -> int:
+                path_value = Path(path)
+                if path_value in parents:
+                    attempted_parents.append(path_value)
+                    if path_value == first_parent:
+                        raise OSError("parent fsync failed")
+                return original_open(path, flags, *args)
+
+            with patch.object(
+                evidence_publication,
+                "_write_text_and_sync",
+                side_effect=fail_second_write,
+            ), patch.object(
+                evidence_publication.os, "open", side_effect=fail_first_parent_open
+            ):
+                with self.assertRaisesRegex(OSError, "html staging failed"):
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertEqual(set(attempted_parents), parents)
+
+    def test_publish_pair_cross_parent_rollback_fsyncs_both_after_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "json" / "report.json"
+            html_path = Path(tmp) / "html" / "report.html"
+            json_path.parent.mkdir()
+            html_path.parent.mkdir()
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            original_replace = evidence_publication.os.replace
+            failed = False
+
+            def fail_html_publish(source: object, destination: object) -> None:
+                nonlocal failed
+                if Path(destination) == html_path and not failed:
+                    failed = True
+                    raise OSError("html replace failed")
+                original_replace(source, destination)
+
+            def publish() -> None:
+                with patch.object(
+                    evidence_publication.os, "replace", side_effect=fail_html_publish
+                ):
+                    with self.assertRaisesRegex(OSError, "html replace failed"):
+                        publish_text_pair_atomic(
+                            (json_path, "new-json"), (html_path, "new-html")
+                        )
+
+            events = self._record_cleanup_and_parent_open_events(publish)
+
+            self._assert_parent_opens_follow_cleanup(
+                events, {json_path.parent, html_path.parent}
+            )
+
+    def test_publish_pair_rejects_directory_destination_without_mutating_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.mkdir()
+
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
+
+            self.assertTrue(json_path.is_dir())
+            self.assertFalse(html_path.exists())
+
+    def test_publish_pair_rejects_special_file_destination_without_mutating_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            os.mkfifo(json_path, 0o600)
+
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
+
+            self.assertTrue(stat.S_ISFIFO(json_path.lstat().st_mode))
+            self.assertFalse(html_path.exists())
+
+    def _record_cleanup_and_parent_open_events(
+        self, action: Callable[[], None]
+    ) -> list[tuple[str, Path]]:
+        events: list[tuple[str, Path]] = []
+        original_unlink = Path.unlink
+        original_open = evidence_publication.os.open
+
+        def record_unlink(path: Path, *args: object, **kwargs: object) -> None:
+            events.append(("cleanup", path.parent))
+            original_unlink(path, *args, **kwargs)
+
+        def record_open(path: object, flags: int, *args: object) -> int:
+            if Path(path).is_dir():
+                events.append(("parent-open", Path(path)))
+            return original_open(path, flags, *args)
+
+        with patch.object(Path, "unlink", new=record_unlink), patch.object(
+            evidence_publication.os, "open", side_effect=record_open
+        ):
+            action()
+        return events
+
+    def _assert_parent_opens_follow_cleanup(
+        self, events: list[tuple[str, Path]], expected_parents: set[Path]
+    ) -> None:
+        cleanup_indexes = [index for index, event in enumerate(events) if event[0] == "cleanup"]
+        parent_open_indexes = [
+            index for index, event in enumerate(events) if event[0] == "parent-open"
+        ]
+        self.assertTrue(cleanup_indexes)
+        self.assertTrue(parent_open_indexes)
+        self.assertLess(max(cleanup_indexes), min(parent_open_indexes))
+        self.assertEqual(
+            {events[index][1] for index in parent_open_indexes}, expected_parents
+        )
+
     def test_publish_pair_cleans_staging_and_backups_when_rollback_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "report.json"
@@ -297,13 +558,16 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.write_text("old-json", encoding="utf-8")
             html_path.write_text("old-html", encoding="utf-8")
             original_replace = evidence_publication.os.replace
-            calls = 0
+            publication_failed = False
 
             def fail_publish_and_rollback(source: object, destination: object) -> None:
-                nonlocal calls
-                calls += 1
-                if calls in {2, 3}:
-                    raise OSError("publication failed" if calls == 2 else "rollback failed")
+                nonlocal publication_failed
+                destination_path = Path(destination)
+                if destination_path == html_path and not publication_failed:
+                    publication_failed = True
+                    raise OSError("publication failed")
+                if destination_path == json_path and publication_failed:
+                    raise OSError("rollback failed")
                 original_replace(source, destination)
 
             with patch.object(
