@@ -28,9 +28,10 @@ def write_text_atomic(path: str | Path, text: str) -> None:
 
 def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
     destinations = _validated_pair(entries)
-    _validate_supported_destinations(destinations)
+    original_modes = _validate_supported_destinations(destinations)
     staged: dict[Path, Path] = {}
     backups: dict[Path, Path | None] = {}
+    secured_backups: set[Path] = set()
     backup_candidates: list[Path] = []
     affected: list[Path] = []
     try:
@@ -43,6 +44,10 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 backup_candidates.append(backup)
                 os.replace(destination, backup)
                 backups[destination] = backup
+                original_mode = original_modes.get(destination)
+                if original_mode is not None and stat.S_ISREG(original_mode):
+                    os.chmod(backup, 0o600, follow_symlinks=False)
+                    secured_backups.add(destination)
             else:
                 backups[destination] = None
         for destination, _ in destinations:
@@ -56,6 +61,12 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 if backup is None:
                     destination.unlink(missing_ok=True)
                 else:
+                    if destination in secured_backups:
+                        os.chmod(
+                            backup,
+                            stat.S_IMODE(original_modes[destination]),
+                            follow_symlinks=False,
+                        )
                     os.replace(backup, destination)
                     backups[destination] = None
             except Exception:
@@ -85,7 +96,8 @@ def _validated_pair(
 
 def _validate_supported_destinations(
     destinations: tuple[tuple[Path, str], tuple[Path, str]],
-) -> None:
+) -> dict[Path, int]:
+    original_modes: dict[Path, int] = {}
     for destination, _ in destinations:
         try:
             mode = destination.lstat().st_mode
@@ -93,6 +105,8 @@ def _validate_supported_destinations(
             continue
         if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
             raise ValueError(f"Atomic text destination has unsupported type: {destination}")
+        original_modes[destination] = mode
+    return original_modes
 
 
 def _write_text_and_sync(file_handle: Any, text: str) -> None:

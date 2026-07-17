@@ -146,6 +146,36 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(json_path.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(html_path.stat().st_mode), 0o600)
 
+    def test_publish_pair_moved_regular_backups_have_private_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            json_path.chmod(0o640)
+            html_path.chmod(0o644)
+            original_replace = evidence_publication.os.replace
+            backup_modes: list[int] = []
+            backup_paths: dict[Path, Path] = {}
+
+            def inspect_moved_backup(source: object, destination: object) -> None:
+                source_path = Path(source)
+                destination_path = Path(destination)
+                if destination_path in backup_paths:
+                    backup_modes.append(
+                        stat.S_IMODE(backup_paths.pop(destination_path).stat().st_mode)
+                    )
+                original_replace(source, destination)
+                if source_path in {json_path, html_path}:
+                    backup_paths[source_path] = destination_path
+
+            with patch.object(
+                evidence_publication.os, "replace", side_effect=inspect_moved_backup
+            ):
+                publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
+
+            self.assertEqual(backup_modes, [0o600, 0o600])
+
     def test_publish_pair_fsyncs_files_and_each_unique_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "json" / "report.json"
@@ -221,13 +251,22 @@ class EvidencePublicationTests(unittest.TestCase):
             json_path.chmod(0o640)
             original_replace = evidence_publication.os.replace
             failed = False
+            backup_modes: list[int] = []
+            backup_path: Path | None = None
 
             def fail_html_publish(source: object, destination: object) -> None:
-                nonlocal failed
+                nonlocal backup_path, failed
+                source_path = Path(source)
+                destination_path = Path(destination)
                 if Path(destination) == html_path and not failed:
                     failed = True
                     raise OSError("html replace failed")
+                if destination_path == json_path and backup_path is not None:
+                    backup_modes.append(stat.S_IMODE(backup_path.stat().st_mode))
+                    backup_path = None
                 original_replace(source, destination)
+                if source_path == json_path:
+                    backup_path = destination_path
 
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_html_publish
@@ -237,11 +276,43 @@ class EvidencePublicationTests(unittest.TestCase):
 
             self.assertEqual(json_path.read_text(encoding="utf-8"), "old-json")
             self.assertEqual(stat.S_IMODE(json_path.stat().st_mode), 0o640)
+            self.assertEqual(backup_modes, [0o600])
+
+    def test_publish_pair_backup_chmod_failure_rolls_back_original(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            json_path.chmod(0o640)
+            original_chmod = evidence_publication.os.chmod
+            failed = False
+
+            def fail_backup_chmod(path: object, mode: int, *args: object, **kwargs: object) -> None:
+                nonlocal failed
+                if Path(path).name.startswith(f".{json_path.name}.") and not failed:
+                    failed = True
+                    raise OSError("backup chmod failed")
+                original_chmod(path, mode, *args, **kwargs)
+
+            with patch.object(
+                evidence_publication.os, "chmod", side_effect=fail_backup_chmod
+            ):
+                with self.assertRaisesRegex(OSError, "backup chmod failed"):
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertEqual(json_path.read_text(encoding="utf-8"), "old-json")
+            self.assertEqual(stat.S_IMODE(json_path.stat().st_mode), 0o640)
+            self.assertEqual(html_path.read_text(encoding="utf-8"), "old-html")
+            self.assert_no_publication_siblings(json_path, html_path)
 
     def test_publish_pair_second_replace_failure_restores_original_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "target.json"
             target.write_text("target-content", encoding="utf-8")
+            target.chmod(0o640)
             json_path = Path(tmp) / "report.json"
             html_path = Path(tmp) / "report.html"
             json_path.symlink_to(target.name)
@@ -265,6 +336,7 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertTrue(json_path.is_symlink())
             self.assertEqual(os.readlink(json_path), target.name)
             self.assertEqual(target.read_text(encoding="utf-8"), "target-content")
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
 
     def _assert_replace_failure_rolls_back(self, failing_call: int) -> None:
         with tempfile.TemporaryDirectory() as tmp:
