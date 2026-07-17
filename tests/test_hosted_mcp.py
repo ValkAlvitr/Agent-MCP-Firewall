@@ -1,15 +1,288 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import traceguard.hosted_mcp as hosted_mcp
 from traceguard.hosted_mcp import load_hosted_manifest, validate_hosted_manifest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class HostedMCPEvaluatorAPITests(unittest.TestCase):
+    def test_public_evaluator_api_is_available(self) -> None:
+        self.assertTrue(hasattr(hosted_mcp, "build_hosted_mcp_eval"))
+        self.assertTrue(hasattr(hosted_mcp, "validate_hosted_target_evidence"))
+        self.assertTrue(hasattr(hosted_mcp, "render_hosted_mcp_eval_html"))
+
+
+def evaluator_manifest() -> dict:
+    payload = valid_manifest()
+    first = payload["targets"][0]
+    first.update(
+        name="context7",
+        vendor="Upstash",
+        endpoint="https://mcp.context7.com/mcp",
+        allowed_hostname="mcp.context7.com",
+    )
+    second = copy.deepcopy(first)
+    second.update(
+        name="cloudflare-docs",
+        vendor="Cloudflare",
+        endpoint="https://docs.mcp.cloudflare.com/mcp",
+        allowed_hostname="docs.mcp.cloudflare.com",
+    )
+    for call in second["smoke_calls"]:
+        call["id"] = call["id"].replace("docs-", "cloudflare-")
+    second["expected_decisions"] = {
+        key.replace("docs-", "cloudflare-"): value
+        for key, value in second["expected_decisions"].items()
+    }
+    second["backend_invariants"] = {
+        key: [value.replace("docs-", "cloudflare-") for value in values]
+        for key, values in second["backend_invariants"].items()
+    }
+    payload["targets"] = [first, second]
+    return payload
+
+
+def valid_probe_evidence(target: dict) -> dict:
+    stateful = target["name"] == "context7"
+    digest = "a" * 64
+    decisions = [
+        {"id": request_id, "decision": decision, "risk": "none", "reason": "safe"}
+        for request_id, decision in target["expected_decisions"].items()
+    ]
+    return {
+        "name": target["name"],
+        "server_name": "Hosted Server",
+        "server_version": "1.2.3",
+        "protocol_version": target["protocol_version"],
+        "elapsed_ms": 12.5,
+        "tool_count": 2,
+        "tools_list_hash": digest,
+        "tool_provenance": [
+            {
+                "tool": target["required_tools"][0],
+                "description_sha256": digest,
+                "input_schema_sha256": "b" * 64,
+            },
+            {"tool": "extra_tool", "description_sha256": "c" * 64, "input_schema_sha256": "d" * 64},
+        ],
+        "decisions": decisions,
+        "backend_invariants": {
+            "must_forward": [
+                {"request_id": value, "passed": True}
+                for value in target["backend_invariants"]["must_forward"]
+            ],
+            "must_not_forward": [
+                {"request_id": value, "passed": True}
+                for value in target["backend_invariants"]["must_not_forward"]
+            ],
+            "forbidden_tool_patterns": [],
+            "all_passed": True,
+        },
+        "drift_result": {
+            "checked": True,
+            "baseline_tools_list_hash": digest,
+            "current_tools_list_hash": digest,
+            "has_drift": False,
+        },
+        "trace_integrity": {
+            "node_count": 8,
+            "edge_count": 7,
+            "has_guard_event": True,
+            "has_policy_provenance": True,
+            "has_decision": True,
+            "has_tool_provenance": True,
+        },
+        "provenance_complete": True,
+        "transport_evidence": {
+            "response_mode": "sse",
+            "session_header_observed": stateful,
+            "session_mode": "stateful" if stateful else "stateless",
+            "retry_count": 0,
+            "recovery_count": 0,
+            "listener_started": stateful,
+            "close_completed": True,
+            "session_delete_attempted": stateful,
+            "session_delete_completed": stateful,
+        },
+        "responses": [{"raw": "must not be copied"}],
+        "unknown_probe_field": "must not be copied",
+    }
+
+
+class HostedMCPEvaluatorTests(unittest.TestCase):
+    def _config(self, directory: str) -> Path:
+        path = Path(directory) / "hosted.json"
+        path.write_text(json.dumps(evaluator_manifest()), encoding="utf-8")
+        return path
+
+    def test_two_valid_targets_pass_with_extra_tools_and_safe_endpoint_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(directory)
+            report = hosted_mcp.build_hosted_mcp_eval(
+                config_path=str(config), probe_runner=lambda target, policy: valid_probe_evidence(target)
+            )
+
+        self.assertEqual(report["schema_version"], "hosted_streamable_http_mcp_eval.v1")
+        self.assertEqual(report["summary"]["passed_count"], 2)
+        self.assertEqual(report["summary"]["stateful_count"], 1)
+        self.assertEqual(report["summary"]["stateless_count"], 1)
+        self.assertTrue(report["summary"]["all_passed"])
+        self.assertEqual(
+            set(report["summary"]),
+            {
+                "target_count", "passed_count", "failed_count", "vendor_count",
+                "stateful_count", "stateless_count", "decision_distribution",
+                "drift_clean_count", "provenance_complete_count", "all_passed",
+            },
+        )
+        context7 = report["targets"][0]
+        self.assertEqual(context7["endpoint_origin"], "https://mcp.context7.com")
+        self.assertEqual(context7["endpoint_path_hash"], hashlib.sha256(b"/mcp").hexdigest())
+        self.assertEqual([tool["name"] for tool in context7["per_tool"]], ["extra_tool", "search_docs"])
+        self.assertNotIn("responses", context7)
+        self.assertNotIn("unknown_probe_field", context7)
+        serialized = json.dumps(report)
+        self.assertNotIn("https://mcp.context7.com/mcp", serialized)
+        self.assertNotIn("https://docs.mcp.cloudflare.com/mcp", serialized)
+
+    def test_validation_maps_incomplete_evidence_to_specific_stages(self) -> None:
+        target = hosted_mcp.validate_hosted_manifest(evaluator_manifest())[0]
+        cases = {
+            "blank_server": (lambda value: value.__setitem__("server_name", " "), "initialize"),
+            "blank_version": (lambda value: value.__setitem__("server_version", ""), "initialize"),
+            "protocol": (lambda value: value.__setitem__("protocol_version", "wrong"), "initialize"),
+            "tools_hash": (lambda value: value.__setitem__("tools_list_hash", ""), "tools_list"),
+            "schema_hash": (lambda value: value["tool_provenance"][1].__setitem__("input_schema_sha256", ""), "tools_list"),
+            "required_tool": (lambda value: value.__setitem__("tool_provenance", value["tool_provenance"][1:]), "required_tools"),
+            "decision": (lambda value: value["decisions"][0].__setitem__("decision", "block"), "smoke"),
+            "missing_decision": (lambda value: value.__setitem__("decisions", value["decisions"][1:]), "smoke"),
+            "unexpected_decision": (lambda value: value["decisions"].append({"id": "unexpected", "decision": "allow"}), "smoke"),
+            "invariant": (lambda value: value["backend_invariants"].__setitem__("all_passed", False), "smoke"),
+            "invariant_row": (lambda value: value["backend_invariants"]["must_forward"][0].__setitem__("passed", False), "smoke"),
+            "unchecked_drift": (lambda value: value["drift_result"].__setitem__("checked", False), "drift_reprobe"),
+            "drift": (lambda value: value["drift_result"].__setitem__("has_drift", True), "drift_reprobe"),
+            "drift_hash": (lambda value: value["drift_result"].__setitem__("current_tools_list_hash", "b" * 64), "drift_reprobe"),
+            "trace": (lambda value: value["trace_integrity"].__setitem__("has_decision", False), "evidence_validation"),
+            "provenance": (lambda value: value.__setitem__("provenance_complete", False), "evidence_validation"),
+            "transport_extra": (lambda value: value["transport_evidence"].__setitem__("session_id", "unsafe"), "evidence_validation"),
+            "transport_missing": (lambda value: value["transport_evidence"].pop("retry_count"), "evidence_validation"),
+            "transport_unsafe_count": (lambda value: value["transport_evidence"].__setitem__("retry_count", True), "evidence_validation"),
+            "cleanup": (lambda value: value["transport_evidence"].__setitem__("close_completed", False), "transport_cleanup"),
+        }
+        for name, (mutate, expected_stage) in cases.items():
+            with self.subTest(name=name):
+                evidence = valid_probe_evidence(target)
+                mutate(evidence)
+                findings = hosted_mcp.validate_hosted_target_evidence(target, evidence)
+                self.assertTrue(findings)
+                self.assertEqual(findings[0]["stage"], expected_stage)
+                self.assertEqual(set(findings[0]), {"stage", "code"})
+
+    def test_probe_exception_is_isolated_and_sanitized(self) -> None:
+        def runner(target, policy):
+            if target["name"] == "context7":
+                raise RuntimeError("secret endpoint /tmp/private API_KEY=demo-secret")
+            return valid_probe_evidence(target)
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = hosted_mcp.build_hosted_mcp_eval(
+                config_path=str(self._config(directory)), probe_runner=runner
+            )
+
+        self.assertEqual([row["status"] for row in report["targets"]], ["failed", "passed"])
+        failed = report["targets"][0]
+        self.assertEqual(failed["error"], {"type": "RuntimeError", "code": "hosted_probe_failed"})
+        self.assertIn(failed["failure_stage"], hosted_mcp.FAILURE_STAGES)
+        self.assertNotIn("private", json.dumps(report))
+        self.assertEqual(report["summary"]["failed_count"], 1)
+        failure_html = hosted_mcp.render_hosted_mcp_eval_html(report)
+        self.assertIn("hosted_probe_failed", failure_html)
+        self.assertIn("RuntimeError", failure_html)
+
+    def test_unsafe_probe_scalar_is_isolated_from_the_next_target(self) -> None:
+        class UnsafeScalar:
+            def __str__(self):
+                raise RuntimeError("must not escape")
+
+        def runner(target, policy):
+            evidence = valid_probe_evidence(target)
+            if target["name"] == "context7":
+                evidence["server_name"] = UnsafeScalar()
+            return evidence
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = hosted_mcp.build_hosted_mcp_eval(
+                config_path=str(self._config(directory)), probe_runner=runner
+            )
+
+        self.assertEqual([row["status"] for row in report["targets"]], ["failed", "passed"])
+        self.assertEqual(report["targets"][0]["failure_stage"], "initialize")
+        self.assertNotIn("must not escape", json.dumps(report))
+
+    def test_rendering_escapes_fields_and_pair_publication_is_deterministic(self) -> None:
+        manifest = evaluator_manifest()
+        manifest["targets"][0]["vendor"] = "Upstash <script>"
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "hosted.json"
+            config.write_text(json.dumps(manifest), encoding="utf-8")
+            with patch("traceguard.hosted_mcp._utc_now", return_value="2026-07-17T00:00:00Z"), patch(
+                "traceguard.hosted_mcp.publish_text_pair_atomic"
+            ) as publish:
+                report = hosted_mcp.build_hosted_mcp_eval(
+                    config_path=str(config),
+                    out_path=str(Path(directory) / "report.json"),
+                    html_out_path=str(Path(directory) / "report.html"),
+                    probe_runner=lambda target, policy: valid_probe_evidence(target),
+                )
+
+        publish.assert_called_once()
+        entries = publish.call_args.args
+        json_document = entries[0][1]
+        html_document = entries[1][1]
+        self.assertTrue(json_document.endswith("\n"))
+        self.assertEqual(json_document, json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n")
+        self.assertIn("Upstash &lt;script&gt;", html_document)
+        self.assertNotIn("Upstash <script>", html_document)
+        for field in ("transport_evidence", "drift_result", "trace_integrity", "failure_stage"):
+            self.assertIn(field, html_document)
+
+    def test_final_redaction_validation_rejects_a_raw_endpoint_path(self) -> None:
+        manifest = evaluator_manifest()
+        manifest["targets"][0]["vendor"] = "/mcp"
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "hosted.json"
+            config.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                hosted_mcp.build_hosted_mcp_eval(
+                    config_path=str(config),
+                    probe_runner=lambda target, policy: valid_probe_evidence(target),
+                )
+
+    def test_single_output_uses_atomic_text_writer(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = self._config(directory)
+            for extension in ("json", "html"):
+                with self.subTest(extension=extension), patch(
+                    "traceguard.hosted_mcp.write_text_atomic"
+                ) as write:
+                    arguments = {f"{'html_' if extension == 'html' else ''}out_path": str(Path(directory) / f"report.{extension}")}
+                    hosted_mcp.build_hosted_mcp_eval(
+                        config_path=str(config),
+                        probe_runner=lambda target, policy: valid_probe_evidence(target),
+                        **arguments,
+                    )
+                    write.assert_called_once()
+                    self.assertTrue(write.call_args.args[1].endswith("\n"))
 
 
 def valid_manifest() -> dict:

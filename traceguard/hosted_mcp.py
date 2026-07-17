@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import html
 import ipaddress
 import json
 import math
 import re
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
+
+from traceguard.evidence_publication import publish_text_pair_atomic, write_text_atomic
+from traceguard.mcp_ecosystem import _probe_target
 
 
 _SCHEMA_VERSION = "hosted_mcp_targets.v1"
@@ -117,6 +123,581 @@ _FORBIDDEN_KEY_SUFFIXES = (
     "token",
     "apikey",
 )
+
+ProbeRunner = Callable[[dict[str, Any], str], dict[str, Any]]
+FAILURE_STAGES = {
+    "manifest_validation",
+    "endpoint_validation",
+    "initialize",
+    "tools_list",
+    "required_tools",
+    "smoke",
+    "drift_reprobe",
+    "transport_cleanup",
+    "evidence_validation",
+}
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_TRANSPORT_EVIDENCE_FIELDS = {
+    "response_mode",
+    "session_header_observed",
+    "session_mode",
+    "retry_count",
+    "recovery_count",
+    "listener_started",
+    "close_completed",
+    "session_delete_attempted",
+    "session_delete_completed",
+}
+_SAFE_EXCEPTION_TYPES = {
+    "ConnectionError",
+    "EvidenceMismatch",
+    "JSONDecodeError",
+    "OSError",
+    "RuntimeError",
+    "TimeoutError",
+    "TypeError",
+    "ValueError",
+}
+
+
+def build_hosted_mcp_eval(
+    *,
+    config_path: str,
+    policy_path: str = "policies/default.yaml",
+    out_path: str | None = None,
+    html_out_path: str | None = None,
+    probe_runner: ProbeRunner | None = None,
+) -> dict[str, Any]:
+    targets = load_hosted_manifest(config_path)
+    run_probe = probe_runner or _default_hosted_probe
+    rows = [_evaluate_hosted_target(target, policy_path, run_probe) for target in targets]
+    summary = _hosted_summary(rows)
+    report = {
+        "schema_version": "hosted_streamable_http_mcp_eval.v1",
+        "generated_at": _utc_now(),
+        "policy": _safe_policy_identity(policy_path),
+        "target_count": len(rows),
+        "summary": summary,
+        "targets": rows,
+    }
+    json_document = json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+    html_document = render_hosted_mcp_eval_html(report) if html_out_path else None
+    _validate_publication_output(report, json_document, html_document, targets, config_path, policy_path)
+    if out_path and html_out_path:
+        assert html_document is not None
+        publish_text_pair_atomic((Path(out_path), json_document), (Path(html_out_path), html_document))
+    elif out_path:
+        write_text_atomic(Path(out_path), json_document)
+    elif html_out_path:
+        assert html_document is not None
+        write_text_atomic(Path(html_out_path), html_document)
+    return report
+
+
+def validate_hosted_target_evidence(
+    target: dict[str, Any], evidence: dict[str, Any]
+) -> list[dict[str, str]]:
+    findings: list[dict[str, str]] = []
+
+    def add(stage: str, code: str) -> None:
+        finding = {"stage": stage, "code": code}
+        if finding not in findings:
+            findings.append(finding)
+
+    if not isinstance(evidence, dict):
+        add("evidence_validation", "invalid_probe_evidence")
+        return findings
+    if not _nonblank(evidence.get("server_name")) or not _nonblank(
+        evidence.get("server_version")
+    ):
+        add("initialize", "invalid_server_metadata")
+    if evidence.get("protocol_version") != target.get("protocol_version"):
+        add("initialize", "protocol_version_mismatch")
+
+    if not _valid_sha256(evidence.get("tools_list_hash")):
+        add("tools_list", "invalid_tools_list_hash")
+    provenance = evidence.get("tool_provenance")
+    safe_tools = _safe_per_tool(provenance)
+    provenance_names = [row["name"] for row in safe_tools]
+    raw_count = len(provenance) if isinstance(provenance, list) else -1
+    if (
+        not isinstance(provenance, list)
+        or raw_count != len(safe_tools)
+        or len(provenance_names) != len(set(provenance_names))
+    ):
+        add("tools_list", "invalid_tool_provenance")
+    if any(name not in set(provenance_names) for name in target.get("required_tools", [])):
+        add("required_tools", "missing_required_tool")
+    tool_count = evidence.get("tool_count")
+    if type(tool_count) is not int or tool_count < 0 or tool_count != raw_count:
+        add("tools_list", "invalid_tool_count")
+
+    decision_rows = _decision_outcomes(target, evidence.get("decisions"))
+    if not decision_rows or any(row["passed"] is not True for row in decision_rows):
+        add("smoke", "decision_mismatch")
+    decisions = evidence.get("decisions")
+    expected_ids = set(target.get("expected_decisions", {}))
+    lifecycle_ids = {"initialize", "tools-list"}
+    decision_id_counts = {
+        request_id: sum(
+            isinstance(row, dict) and row.get("id") == request_id
+            for row in decisions
+        )
+        for request_id in expected_ids
+    } if isinstance(decisions, list) else {}
+    if any(count != 1 for count in decision_id_counts.values()):
+        add("smoke", "decision_mismatch")
+    if not isinstance(decisions, list) or any(
+        not isinstance(row, dict)
+        or (
+            row.get("id") is not None
+            and (
+                type(row.get("id")) is not str
+                or row.get("id") not in expected_ids | lifecycle_ids
+            )
+        )
+        for row in decisions
+    ):
+        add("smoke", "unexpected_smoke_decision")
+    if not _valid_backend_invariants(target, evidence.get("backend_invariants")):
+        add("smoke", "backend_invariant_failed")
+
+    drift = evidence.get("drift_result")
+    if not isinstance(drift, dict) or drift.get("checked") is not True:
+        add("drift_reprobe", "drift_not_checked")
+    elif (
+        not _valid_sha256(drift.get("baseline_tools_list_hash"))
+        or not _valid_sha256(drift.get("current_tools_list_hash"))
+        or drift.get("baseline_tools_list_hash") != drift.get("current_tools_list_hash")
+        or drift.get("has_drift") is not False
+    ):
+        add("drift_reprobe", "tool_inventory_drift")
+
+    transport = evidence.get("transport_evidence")
+    transport_shape_valid = _valid_transport_shape(transport)
+    if transport_shape_valid:
+        assert isinstance(transport, dict)
+        if transport["close_completed"] is not True or (
+            transport["session_mode"] == "stateful"
+            and (
+                transport["session_delete_attempted"] is not True
+                or transport["session_delete_completed"] is not True
+            )
+        ):
+            add("transport_cleanup", "transport_cleanup_incomplete")
+        if (
+            (transport["session_mode"] == "stateful")
+            != transport["session_header_observed"]
+            or (transport["session_mode"] == "stateless" and (
+                transport["session_delete_attempted"] or transport["session_delete_completed"]
+            ))
+            or (target.get("name") == "context7" and transport["session_mode"] != "stateful")
+        ):
+            add("evidence_validation", "transport_session_inconsistent")
+    else:
+        add("evidence_validation", "invalid_transport_evidence")
+
+    integrity = evidence.get("trace_integrity")
+    if not _valid_trace_integrity(integrity) or evidence.get("provenance_complete") is not True:
+        add("evidence_validation", "incomplete_trace_provenance")
+    elapsed = evidence.get("elapsed_ms")
+    if type(elapsed) not in {int, float} or not math.isfinite(elapsed) or elapsed < 0:
+        add("evidence_validation", "invalid_elapsed_time")
+    return findings
+
+
+def render_hosted_mcp_eval_html(report: dict[str, Any]) -> str:
+    summary = html.escape(
+        json.dumps(report.get("summary", {}), sort_keys=True, ensure_ascii=True, indent=2)
+    )
+    rows = "".join(
+        "<section><h2>"
+        + html.escape(str(row.get("name", "")))
+        + "</h2><pre>"
+        + html.escape(json.dumps(row, sort_keys=True, ensure_ascii=True, indent=2))
+        + "</pre></section>"
+        for row in report.get("targets", [])
+        if isinstance(row, dict)
+    )
+    generated = html.escape(str(report.get("generated_at", "")))
+    policy = html.escape(json.dumps(report.get("policy", {}), sort_keys=True, ensure_ascii=True))
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TraceGuard Hosted Streamable HTTP MCP Eval</title>
+  <style>
+    body {{ font-family: sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }}
+    section {{ border-top: 1px solid #d7dde5; padding: 12px 0; }}
+    pre {{ white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; padding: 12px; }}
+  </style>
+</head>
+<body>
+  <h1>TraceGuard Hosted Streamable HTTP MCP Eval</h1>
+  <p>generated_at: {generated}</p>
+  <p>policy: {policy}</p>
+  <h2>summary</h2><pre>{summary}</pre>
+  {rows}
+</body>
+</html>
+"""
+
+
+def _default_hosted_probe(target: dict[str, Any], policy_path: str) -> dict[str, Any]:
+    return _probe_target(
+        target, policy_path=policy_path, include_transport_evidence=True
+    )
+
+
+def _evaluate_hosted_target(
+    target: dict[str, Any], policy_path: str, probe_runner: ProbeRunner
+) -> dict[str, Any]:
+    base = _base_hosted_row(target)
+    try:
+        endpoint, hostname = _validate_endpoint(
+            target.get("endpoint"), target.get("allowed_hostname"), str(target.get("name", ""))
+        )
+        parsed = urlsplit(endpoint)
+        base["endpoint_origin"] = f"https://{hostname}"
+        base["endpoint_path_hash"] = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()
+    except Exception as error:
+        return _failed_row(base, "endpoint_validation", "hosted_endpoint_invalid", error)
+    try:
+        evidence = probe_runner(target, policy_path)
+    except Exception as error:
+        return _failed_row(base, "initialize", "hosted_probe_failed", error)
+    try:
+        findings = validate_hosted_target_evidence(target, evidence)
+        row = {**base, **_safe_hosted_evidence(target, evidence)}
+    except Exception as error:
+        return _failed_row(
+            base, "evidence_validation", "hosted_evidence_invalid", error
+        )
+    if findings:
+        first = findings[0]
+        row.update(
+            status="failed",
+            failure_stage=first["stage"],
+            error={"type": "EvidenceMismatch", "code": first["code"]},
+        )
+    else:
+        row.update(status="passed", failure_stage=None, error=None)
+    return row
+
+
+def _base_hosted_row(target: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": str(target.get("name") or ""),
+        "vendor": str(target.get("vendor") or ""),
+        "category": str(target.get("category") or ""),
+        "transport": str(target.get("transport") or ""),
+        "status": "failed",
+        "endpoint_origin": "",
+        "endpoint_path_hash": "",
+        "server_name": "",
+        "server_version": "",
+        "protocol_version": "",
+        "elapsed_ms": 0,
+        "tool_count": 0,
+        "tools_list_hash": "",
+        "per_tool": [],
+        "required_tool_outcomes": [
+            {"name": str(name), "present": False} for name in target.get("required_tools", [])
+        ],
+        "decision_outcomes": [
+            {"request_id": str(key), "expected": str(value), "actual": "missing", "passed": False}
+            for key, value in target.get("expected_decisions", {}).items()
+        ],
+        "backend_invariants": {
+            "must_forward": [],
+            "must_not_forward": [],
+            "forbidden_tool_patterns": [],
+            "all_passed": False,
+        },
+        "transport_evidence": {},
+        "drift_result": {
+            "checked": False,
+            "baseline_tools_list_hash": "",
+            "current_tools_list_hash": "",
+            "has_drift": False,
+        },
+        "trace_integrity": {},
+        "provenance_complete": False,
+        "failure_stage": "initialize",
+        "error": None,
+    }
+
+
+def _failed_row(
+    base: dict[str, Any], stage: str, code: str, error: Exception
+) -> dict[str, Any]:
+    error_type = type(error).__name__
+    if error_type not in _SAFE_EXCEPTION_TYPES:
+        error_type = "Exception"
+    return {
+        **base,
+        "status": "failed",
+        "failure_stage": stage,
+        "error": {"type": error_type, "code": code},
+    }
+
+
+def _safe_hosted_evidence(target: dict[str, Any], evidence: Any) -> dict[str, Any]:
+    source = evidence if isinstance(evidence, dict) else {}
+    tools = _safe_per_tool(source.get("tool_provenance"))
+    transport = source.get("transport_evidence")
+    drift = source.get("drift_result")
+    integrity = source.get("trace_integrity")
+    invariants = source.get("backend_invariants")
+    return {
+        "server_name": _safe_string(source.get("server_name")),
+        "server_version": _safe_string(source.get("server_version")),
+        "protocol_version": _safe_string(source.get("protocol_version")),
+        "elapsed_ms": _safe_elapsed(source.get("elapsed_ms")),
+        "tool_count": source.get("tool_count") if type(source.get("tool_count")) is int else len(tools),
+        "tools_list_hash": _safe_string(source.get("tools_list_hash")),
+        "per_tool": tools,
+        "required_tool_outcomes": [
+            {"name": name, "present": name in {row["name"] for row in tools}}
+            for name in target.get("required_tools", [])
+        ],
+        "decision_outcomes": _decision_outcomes(target, source.get("decisions")),
+        "backend_invariants": _safe_backend_invariants(invariants),
+        "transport_evidence": (
+            {key: transport[key] for key in sorted(_TRANSPORT_EVIDENCE_FIELDS)}
+            if _valid_transport_shape(transport)
+            else {}
+        ),
+        "drift_result": {
+            "checked": drift.get("checked") is True,
+            "baseline_tools_list_hash": _safe_string(drift.get("baseline_tools_list_hash")),
+            "current_tools_list_hash": _safe_string(drift.get("current_tools_list_hash")),
+            "has_drift": drift.get("has_drift") is True,
+        } if isinstance(drift, dict) else {
+            "checked": False, "baseline_tools_list_hash": "", "current_tools_list_hash": "", "has_drift": False
+        },
+        "trace_integrity": _safe_trace_integrity(integrity),
+        "provenance_complete": source.get("provenance_complete") is True,
+    }
+
+
+def _safe_per_tool(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    rows = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("tool")
+        description_hash = item.get("description_sha256", item.get("description_hash"))
+        schema_hash = item.get("input_schema_sha256", item.get("input_schema_hash"))
+        if not _nonblank(name) or not _valid_sha256(description_hash) or not _valid_sha256(schema_hash):
+            continue
+        rows.append(
+            {"name": name.strip(), "description_hash": description_hash, "schema_hash": schema_hash}
+        )
+    return sorted(rows, key=lambda row: row["name"])
+
+
+def _decision_outcomes(target: dict[str, Any], value: Any) -> list[dict[str, Any]]:
+    actual: dict[str, str] = {}
+    if isinstance(value, list):
+        for item in value:
+            if (
+                isinstance(item, dict)
+                and type(item.get("id")) is str
+                and type(item.get("decision")) is str
+            ):
+                actual[item["id"]] = item["decision"]
+    return [
+        {
+            "request_id": str(request_id),
+            "expected": str(expected),
+            "actual": actual.get(str(request_id), "missing"),
+            "passed": actual.get(str(request_id)) == str(expected),
+        }
+        for request_id, expected in target.get("expected_decisions", {}).items()
+    ]
+
+
+def _valid_backend_invariants(target: dict[str, Any], value: Any) -> bool:
+    if not isinstance(value, dict) or value.get("all_passed") is not True:
+        return False
+    for key in ("must_forward", "must_not_forward"):
+        rows = value.get(key)
+        if not isinstance(rows, list) or any(
+            not isinstance(row, dict)
+            or set(row) != {"request_id", "passed"}
+            or row.get("passed") is not True
+            for row in rows
+        ):
+            return False
+        if [row["request_id"] for row in rows] != target.get("backend_invariants", {}).get(key, []):
+            return False
+    patterns = value.get("forbidden_tool_patterns", [])
+    return isinstance(patterns, list) and all(
+        isinstance(row, dict) and row.get("passed") is True for row in patterns
+    )
+
+
+def _safe_backend_invariants(value: Any) -> dict[str, Any]:
+    source = value if isinstance(value, dict) else {}
+    return {
+        "must_forward": _safe_invariant_rows(source.get("must_forward")),
+        "must_not_forward": _safe_invariant_rows(source.get("must_not_forward")),
+        "forbidden_tool_patterns": [
+            {"passed": row.get("passed") is True}
+            for row in source.get("forbidden_tool_patterns", [])
+            if isinstance(row, dict)
+        ],
+        "all_passed": source.get("all_passed") is True,
+    }
+
+
+def _safe_invariant_rows(value: Any) -> list[dict[str, Any]]:
+    return [
+        {
+            "request_id": _safe_string(row.get("request_id")),
+            "passed": row.get("passed") is True,
+        }
+        for row in value if isinstance(row, dict)
+    ] if isinstance(value, list) else []
+
+
+def _valid_transport_shape(value: Any) -> bool:
+    if not isinstance(value, dict) or set(value) != _TRANSPORT_EVIDENCE_FIELDS:
+        return False
+    if type(value.get("response_mode")) is not str or value.get("response_mode") not in {
+        "json",
+        "sse",
+        "mixed",
+    }:
+        return False
+    if type(value.get("session_mode")) is not str or value.get("session_mode") not in {
+        "stateful",
+        "stateless",
+    }:
+        return False
+    if any(type(value.get(key)) is not bool for key in (
+        "session_header_observed", "listener_started", "close_completed",
+        "session_delete_attempted", "session_delete_completed",
+    )):
+        return False
+    return all(type(value.get(key)) is int and value[key] >= 0 for key in ("retry_count", "recovery_count"))
+
+
+def _valid_trace_integrity(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return (
+        type(value.get("node_count")) is int
+        and value["node_count"] > 0
+        and type(value.get("edge_count")) is int
+        and value["edge_count"] > 0
+        and all(value.get(key) is True for key in (
+            "has_guard_event", "has_policy_provenance", "has_decision", "has_tool_provenance"
+        ))
+    )
+
+
+def _safe_trace_integrity(value: Any) -> dict[str, Any]:
+    source = value if isinstance(value, dict) else {}
+    return {
+        "node_count": source.get("node_count") if type(source.get("node_count")) is int else 0,
+        "edge_count": source.get("edge_count") if type(source.get("edge_count")) is int else 0,
+        "has_guard_event": source.get("has_guard_event") is True,
+        "has_policy_provenance": source.get("has_policy_provenance") is True,
+        "has_decision": source.get("has_decision") is True,
+        "has_tool_provenance": source.get("has_tool_provenance") is True,
+    }
+
+
+def _hosted_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    passed = sum(row.get("status") == "passed" for row in rows)
+    decisions: dict[str, int] = {}
+    for row in rows:
+        for outcome in row.get("decision_outcomes", []):
+            actual = str(outcome.get("actual") or "missing")
+            decisions[actual] = decisions.get(actual, 0) + 1
+    stateful = sum(row.get("transport_evidence", {}).get("session_mode") == "stateful" for row in rows)
+    stateless = sum(row.get("transport_evidence", {}).get("session_mode") == "stateless" for row in rows)
+    return {
+        "target_count": len(rows),
+        "passed_count": passed,
+        "failed_count": len(rows) - passed,
+        "vendor_count": len({row.get("vendor") for row in rows}),
+        "stateful_count": stateful,
+        "stateless_count": stateless,
+        "decision_distribution": dict(sorted(decisions.items())),
+        "drift_clean_count": sum(
+            row.get("drift_result", {}).get("checked") is True
+            and row.get("drift_result", {}).get("has_drift") is False for row in rows
+        ),
+        "provenance_complete_count": sum(row.get("provenance_complete") is True for row in rows),
+        "all_passed": len(rows) == 2 and passed == 2,
+    }
+
+
+def _safe_policy_identity(policy_path: str) -> dict[str, str]:
+    path = Path(policy_path)
+    digest = ""
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        pass
+    return {"identifier": path.name, "sha256": digest}
+
+
+def _validate_publication_output(
+    report: dict[str, Any],
+    json_document: str,
+    html_document: str | None,
+    targets: list[dict[str, Any]],
+    config_path: str,
+    policy_path: str,
+) -> None:
+    documents = (json_document, html_document or "")
+    forbidden = ["API_KEY=", str(Path(config_path).resolve())]
+    if Path(policy_path).is_absolute():
+        forbidden.append(str(Path(policy_path).resolve()))
+    endpoint_paths: list[str] = []
+    for target in targets:
+        endpoint = str(target.get("endpoint") or "")
+        if endpoint:
+            forbidden.append(endpoint)
+            endpoint_path = urlsplit(endpoint).path
+            if endpoint_path and endpoint_path != "/":
+                endpoint_paths.append(endpoint_path)
+    if any(value and value in document for value in forbidden for document in documents):
+        raise ValueError("Hosted evaluator output contains forbidden raw evidence.")
+    if any(
+        json.dumps(path, ensure_ascii=True) in json_document
+        or (html_document is not None and html.escape(json.dumps(path, ensure_ascii=True)) in html_document)
+        for path in endpoint_paths
+    ):
+        raise ValueError("Hosted evaluator output contains a raw endpoint path.")
+    if any(row.get("failure_stage") not in FAILURE_STAGES | {None} for row in report.get("targets", [])):
+        raise ValueError("Hosted evaluator output contains an invalid failure stage.")
+
+
+def _safe_elapsed(value: Any) -> int | float:
+    return value if type(value) in {int, float} and math.isfinite(value) and value >= 0 else 0
+
+
+def _safe_string(value: Any) -> str:
+    return value if type(value) is str else ""
+
+
+def _valid_sha256(value: Any) -> bool:
+    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
+
+
+def _nonblank(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def load_hosted_manifest(path: str | Path) -> list[dict[str, Any]]:

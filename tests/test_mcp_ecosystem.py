@@ -17,6 +17,7 @@ class InventoryBackend(BackendTransport):
             for tool in tools
         ]
         self.received_call_ids = []
+        self.closed = False
 
     def request(self, request):
         method = request.get("method")
@@ -27,6 +28,45 @@ class InventoryBackend(BackendTransport):
         if method == "tools/list":
             return {"jsonrpc": "2.0", "id": request.get("id"), "result": {"tools": self.tools}}
         return {"jsonrpc": "2.0", "id": request.get("id"), "result": {}}
+
+    def close(self):
+        self.closed = True
+
+
+class EvidenceBackend(InventoryBackend):
+    def __init__(self, tools, snapshot=None):
+        super().__init__(tools)
+        self.snapshot = snapshot or {
+            "response_mode": "sse",
+            "session_header_observed": True,
+            "session_mode": "stateful",
+            "retry_count": 0,
+            "recovery_count": 0,
+            "listener_started": True,
+            "close_completed": False,
+            "session_delete_attempted": False,
+            "session_delete_completed": False,
+        }
+        self.snapshot_calls = []
+
+    def request(self, request):
+        response = super().request(request)
+        if request.get("method") == "initialize":
+            response["result"]["protocolVersion"] = "2025-06-18"
+        return response
+
+    def close(self):
+        super().close()
+        self.snapshot.update(
+            close_completed=True,
+            session_delete_attempted=True,
+            session_delete_completed=True,
+        )
+
+    def evidence_snapshot(self):
+        value = dict(self.snapshot)
+        self.snapshot_calls.append(value)
+        return value
 
 
 class MCPEcosystemBackendTests(unittest.TestCase):
@@ -69,6 +109,96 @@ class MCPEcosystemBackendTests(unittest.TestCase):
 
         self.assertEqual(launched_paths, ["/tmp/primary.sqlite3", "/tmp/drift.sqlite3"])
         self.assertTrue(result["drift_result"]["checked"])
+
+    def test_hosted_probe_factory_owns_distinct_primary_and_drift_backends(self) -> None:
+        target = self._target([])
+        target.update(transport="streamable_http", protocol_version="2025-06-18")
+        backends = []
+
+        def factory(selected):
+            backend = EvidenceBackend(["fs.read"])
+            backends.append(backend)
+            return backend
+
+        result = _probe_target(
+            target,
+            policy_path="policies/default.yaml",
+            backend_factory=factory,
+            include_transport_evidence=True,
+        )
+
+        self.assertEqual(len(backends), 2)
+        self.assertIsNot(backends[0], backends[1])
+        self.assertTrue(all(backend.closed for backend in backends))
+        self.assertEqual(len(backends[0].snapshot_calls), 2)
+        self.assertFalse(backends[0].snapshot_calls[0]["close_completed"])
+        self.assertTrue(result["transport_evidence"]["close_completed"])
+        self.assertTrue(result["transport_evidence"]["session_delete_completed"])
+        self.assertEqual(result["protocol_version"], "2025-06-18")
+
+    def test_transport_evidence_is_strict_and_opt_in_only(self) -> None:
+        target = self._target([])
+        target.update(transport="streamable_http", protocol_version="2025-06-18")
+        backends = []
+
+        def factory(selected):
+            backend = EvidenceBackend(["fs.read"])
+            backends.append(backend)
+            return backend
+
+        legacy = _probe_target(target, policy_path="policies/default.yaml", backend_factory=factory)
+        self.assertNotIn("transport_evidence", legacy)
+        self.assertNotIn("protocol_version", legacy)
+
+        for mutation in ("missing", "extra", "unsafe_type"):
+            with self.subTest(mutation=mutation):
+                snapshot = dict(EvidenceBackend([]).snapshot)
+                if mutation == "missing":
+                    del snapshot["retry_count"]
+                elif mutation == "extra":
+                    snapshot["session_id"] = "unsafe"
+                else:
+                    snapshot["retry_count"] = True
+                with self.assertRaises(ValueError):
+                    _probe_target(
+                        target,
+                        policy_path="policies/default.yaml",
+                        backend_factory=lambda selected, value=snapshot: EvidenceBackend(
+                            ["fs.read"], value
+                        ),
+                        include_transport_evidence=True,
+                    )
+
+    def test_transport_snapshot_is_attempted_after_close_failure(self) -> None:
+        class CloseFailBackend(EvidenceBackend):
+            def close(self):
+                super().close()
+                raise RuntimeError("unsafe close detail")
+
+        target = self._target([])
+        backend = CloseFailBackend(["fs.read"])
+        with self.assertRaises(RuntimeError):
+            _probe_target(
+                target,
+                policy_path="policies/default.yaml",
+                backend_factory=lambda selected: backend,
+                include_transport_evidence=True,
+            )
+
+        self.assertTrue(backend.closed)
+        self.assertEqual(len(backend.snapshot_calls), 2)
+        self.assertTrue(backend.snapshot_calls[-1]["close_completed"])
+
+    def test_transport_evidence_requires_snapshot_capability_and_still_closes(self) -> None:
+        backend = InventoryBackend(["fs.read"])
+        with self.assertRaises(ValueError):
+            _probe_target(
+                self._target([]),
+                policy_path="policies/default.yaml",
+                backend_factory=lambda selected: backend,
+                include_transport_evidence=True,
+            )
+        self.assertTrue(backend.closed)
 
     def test_probe_fails_for_forbidden_inventory_and_invalid_regex_without_raising(self) -> None:
         with patch("traceguard.mcp_ecosystem._backend_for_target", return_value=InventoryBackend(["read_query", "write_query"])):

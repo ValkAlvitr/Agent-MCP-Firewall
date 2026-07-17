@@ -6,11 +6,11 @@ import re
 import shlex
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, Callable
 
 from traceguard.mcp_http import StreamableHTTPBackend
 from traceguard.mcp_proxy import MCPGuardProxy
-from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy, ProcessBackend
+from traceguard.mcp_stdio import BackendTransport, EchoBackend, MCPStdioProxy, ProcessBackend
 from traceguard.models import ContextSource
 from traceguard.policy_provenance import sha256_json, sha256_text
 from traceguard.runtime import TraceGuardRuntime
@@ -157,7 +157,13 @@ def write_real_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
     path.write_text(document, encoding="utf-8")
 
 
-def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]:
+def _probe_target(
+    target: dict[str, Any],
+    *,
+    policy_path: str,
+    backend_factory: Callable[[dict[str, Any]], BackendTransport] | None = None,
+    include_transport_evidence: bool = False,
+) -> dict[str, Any]:
     name = str(target.get("name") or "unnamed")
     transport = str(target.get("transport") or "stdio")
     category = str(target.get("category") or "unknown")
@@ -173,20 +179,47 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
             "category": category,
         },
     )
-    backend = _RecordingBackend(_backend_for_target(target))
+    build_backend = backend_factory or _backend_for_target
+    transport_backend = build_backend(target)
+    backend = _RecordingBackend(transport_backend)
     proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime=runtime), backend=backend, user_request=user_request, mcp_server=name)
     configured_sources = _source_contexts(target)
     if configured_sources:
         proxy.state.tool_sources = configured_sources
     start = perf_counter()
     responses: list[dict[str, Any]] = []
+    request_error: BaseException | None = None
+    evidence_error: Exception | None = None
+    close_error: BaseException | None = None
+    transport_evidence: dict[str, Any] | None = None
     try:
         for request in _default_requests(target):
             response = proxy.handle_request(request)
             if response is not None:
                 responses.append(response)
-    finally:
+    except BaseException as error:
+        request_error = error
+    if include_transport_evidence:
+        try:
+            _safe_transport_evidence_snapshot(transport_backend)
+        except Exception as error:
+            evidence_error = error
+    try:
         proxy.close()
+    except BaseException as error:
+        close_error = error
+    if include_transport_evidence:
+        try:
+            transport_evidence = _safe_transport_evidence_snapshot(transport_backend)
+        except Exception as error:
+            if evidence_error is None:
+                evidence_error = error
+    if close_error is not None:
+        raise close_error
+    if request_error is not None:
+        raise request_error
+    if evidence_error is not None:
+        raise evidence_error
     elapsed_ms = round((perf_counter() - start) * 1000, 3)
     trace = recorder.to_dict()
     initialize_response = next((response for response in responses if _response_id(response) == "initialize"), None)
@@ -201,14 +234,19 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
         server_info = initialize_response.get("result", {}).get("serverInfo", {})
         if not isinstance(server_info, dict):
             server_info = {}
-    drift_result = _reprobe_tools_list(target, policy_path=policy_path, baseline_hash=tools_list_hash)
+    drift_result = _reprobe_tools_list(
+        target,
+        policy_path=policy_path,
+        baseline_hash=tools_list_hash,
+        backend_factory=build_backend,
+    )
     decisions = [_decision_from_response(response) for response in responses]
     backend_invariants = _backend_invariant_evidence(
         target.get("backend_invariants"),
         backend.received_call_ids,
         _tools_list_names(tool_list_response),
     )
-    return {
+    result = {
         "name": name,
         "server_name": str(server_info.get("name") or name),
         "server_version": str(server_info.get("version") or ""),
@@ -234,6 +272,67 @@ def _probe_target(target: dict[str, Any], *, policy_path: str) -> dict[str, Any]
         "traceguard_tools_list": _safe_tools_list_meta(traceguard_meta),
         "responses": [_safe_response(response) for response in responses],
     }
+    if include_transport_evidence:
+        result["transport_evidence"] = transport_evidence
+        result["protocol_version"] = _initialize_protocol_version(initialize_response)
+    return result
+
+
+_TRANSPORT_EVIDENCE_KEYS = {
+    "response_mode",
+    "session_header_observed",
+    "session_mode",
+    "retry_count",
+    "recovery_count",
+    "listener_started",
+    "close_completed",
+    "session_delete_attempted",
+    "session_delete_completed",
+}
+
+
+def _safe_transport_evidence_snapshot(backend: BackendTransport) -> dict[str, Any]:
+    snapshotter = getattr(backend, "evidence_snapshot", None)
+    if not callable(snapshotter):
+        raise ValueError("Hosted transport backend does not expose safe evidence.")
+    snapshot = snapshotter()
+    if not isinstance(snapshot, dict) or set(snapshot) != _TRANSPORT_EVIDENCE_KEYS:
+        raise ValueError("Hosted transport evidence fields are invalid.")
+    if type(snapshot["response_mode"]) is not str or snapshot["response_mode"] not in {
+        "none",
+        "json",
+        "sse",
+        "mixed",
+    }:
+        raise ValueError("Hosted transport response mode is invalid.")
+    if type(snapshot["session_mode"]) is not str or snapshot["session_mode"] not in {
+        "stateful",
+        "stateless",
+    }:
+        raise ValueError("Hosted transport session mode is invalid.")
+    for key in (
+        "session_header_observed",
+        "listener_started",
+        "close_completed",
+        "session_delete_attempted",
+        "session_delete_completed",
+    ):
+        if type(snapshot[key]) is not bool:
+            raise ValueError("Hosted transport boolean evidence is invalid.")
+    for key in ("retry_count", "recovery_count"):
+        if type(snapshot[key]) is not int or snapshot[key] < 0:
+            raise ValueError("Hosted transport count evidence is invalid.")
+    return {key: snapshot[key] for key in sorted(_TRANSPORT_EVIDENCE_KEYS)}
+
+
+def _initialize_protocol_version(response: dict[str, Any] | None) -> str:
+    if not isinstance(response, dict):
+        return ""
+    result = response.get("result")
+    if not isinstance(result, dict):
+        return ""
+    value = result.get("protocolVersion")
+    return value if isinstance(value, str) else ""
 
 
 def _backend_invariant_evidence(
@@ -439,7 +538,13 @@ def _tools_list_hash(response: dict[str, Any]) -> str:
     return sha256_json(tools)
 
 
-def _reprobe_tools_list(target: dict[str, Any], *, policy_path: str, baseline_hash: str) -> dict[str, Any]:
+def _reprobe_tools_list(
+    target: dict[str, Any],
+    *,
+    policy_path: str,
+    baseline_hash: str,
+    backend_factory: Callable[[dict[str, Any]], BackendTransport] | None = None,
+) -> dict[str, Any]:
     if not baseline_hash:
         return {"checked": False, "has_drift": False, "reason": "No baseline tools/list hash."}
     injected_target = target.get("_traceguard_drift_target")
@@ -459,7 +564,7 @@ def _reprobe_tools_list(target: dict[str, Any], *, policy_path: str, baseline_ha
     )
     proxy = MCPStdioProxy(
         guard=MCPGuardProxy(runtime=runtime),
-        backend=_backend_for_target(target),
+        backend=(backend_factory or _backend_for_target)(target),
         user_request=str(target.get("user_request") or "Inspect MCP server tools."),
         mcp_server=name,
     )
