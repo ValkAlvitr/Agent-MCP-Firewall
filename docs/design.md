@@ -54,7 +54,7 @@ The prototype supports these operating modes:
 | Real MCP compatibility | `traceguard/tooling.py` normalizes official filesystem, memory, fetch, and browser-style MCP tool names into TraceGuard capabilities; `traceguard/mcp_http.py` adds Streamable HTTP backend forwarding with session headers, retry handling, and JSON/SSE parsing. |
 | MCP ecosystem evidence | `traceguard/mcp_ecosystem.py` probes stdio and Streamable HTTP targets and writes `mcp_ecosystem_evidence.v1` with transport/category coverage, tools/list provenance, decisions, and trace integrity. |
 | Live third-party evidence | `traceguard/live_mcp.py` reads `live_mcp_targets.v2` and runs six exact filesystem, memory, fetch, browser, database, and developer_tools targets across npm/PyPI/OCI. The separate `reports/live-third-party-mcp-eval.json` uses `live_third_party_mcp_eval.v2` and records 6/6 passed. |
-| Hosted vendor evidence | `traceguard/hosted_mcp.py` reads `hosted_mcp_targets.v1` for credential-free Context7 and Cloudflare Docs Streamable HTTP endpoints. It requires safe benign forwarding, fake secret local blocking, required tools, independent drift reprobe, and transport/provenance/cleanup gates. Public report generation is deferred to Task 7. |
+| Hosted vendor evidence | `traceguard/hosted_mcp.py` reads `hosted_mcp_targets.v1` for credential-free Context7 and Cloudflare Docs Streamable HTTP endpoints. It requires safe benign forwarding, fake secret local blocking, required tools, independent drift reprobe, and transport/provenance/cleanup gates. The committed report records 2/2 passed: Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9, observed on 2026-07-17; these versions are mutable evidence, not pins. |
 | Bundled fault resilience | `traceguard/mcp_http_evidence.py` drives the bundled fault server and writes `streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passing rows, canonical hashes, and provenance complete. |
 | Product operability | `traceguard/store.py` persists sessions/events/results/approvals/MCP server configs into SQLite; `traceguard/server.py` exposes a local console. |
 
@@ -355,7 +355,8 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
   and Hosted Streamable HTTP Vendor for mutable public Context7 and Cloudflare
   Docs evidence. Bundled Fault Server Resilience remains deterministic offline
   protocol evidence.
-- Any observed versions are mutable evidence, not pins. Context7 at
+- The hosted report records 2/2 passed: Context7 3.2.3 and Cloudflare Docs
+  docs-ai-search 0.4.9, observed on 2026-07-17. These versions are mutable evidence, not pins. Context7 at
   `https://mcp.context7.com/mcp` and Cloudflare Docs at
   `https://docs.mcp.cloudflare.com/mcp` are credential-free and require no API
   key. Authenticated GitHub hosted support is deferred because OAuth or a

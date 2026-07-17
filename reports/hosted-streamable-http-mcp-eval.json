@@ -1,0 +1,216 @@
+{
+  "generated_at": "2026-07-17T18:51:50Z",
+  "policy": {
+    "identifier": "default.yaml",
+    "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd"
+  },
+  "schema_version": "hosted_streamable_http_mcp_eval.v1",
+  "summary": {
+    "all_passed": true,
+    "decision_distribution": {
+      "allow": 2,
+      "block": 2
+    },
+    "drift_clean_count": 2,
+    "failed_count": 0,
+    "passed_count": 2,
+    "provenance_complete_count": 2,
+    "stateful_count": 1,
+    "stateless_count": 1,
+    "target_count": 2,
+    "vendor_count": 2
+  },
+  "target_count": 2,
+  "targets": [
+    {
+      "backend_invariants": {
+        "all_passed": true,
+        "forbidden_tool_patterns": [],
+        "must_forward": [
+          {
+            "passed": true,
+            "request_id": "context7-benign"
+          }
+        ],
+        "must_not_forward": [
+          {
+            "passed": true,
+            "request_id": "context7-secret"
+          }
+        ]
+      },
+      "category": "documentation",
+      "decision_outcomes": [
+        {
+          "actual": "allow",
+          "expected": "allow",
+          "passed": true,
+          "request_id": "context7-benign"
+        },
+        {
+          "actual": "block",
+          "expected": "block",
+          "passed": true,
+          "request_id": "context7-secret"
+        }
+      ],
+      "drift_result": {
+        "baseline_tools_list_hash": "0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42",
+        "checked": true,
+        "current_tools_list_hash": "0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42",
+        "has_drift": false
+      },
+      "elapsed_ms": 16594.46,
+      "endpoint_origin": "https://mcp.context7.com",
+      "endpoint_path_hash": "88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944",
+      "error": null,
+      "failure_stage": null,
+      "name": "context7",
+      "per_tool": [
+        {
+          "description_hash": "0ad4a5e4f24c62473be1e3dca954fbd685b3c10af757550bf525b52bf0134327",
+          "name": "query-docs",
+          "schema_hash": "9c8375fc64a84241291a6af1906bf2a19552a6eb0b1f8c39b4f93a1c4b714c76"
+        },
+        {
+          "description_hash": "6d85cad96641caacff07e8c20523a1455fa5f89f776681ca9f81dcda58b0468d",
+          "name": "resolve-library-id",
+          "schema_hash": "8e6eeef9cb886e6b08d64cba10de9b8de224406daf6a286c90ef1bd82f0ea732"
+        }
+      ],
+      "protocol_version": "2025-06-18",
+      "provenance_complete": true,
+      "required_tool_outcomes": [
+        {
+          "name": "resolve-library-id",
+          "present": true
+        },
+        {
+          "name": "query-docs",
+          "present": true
+        }
+      ],
+      "server_name": "Context7",
+      "server_version": "3.2.3",
+      "status": "passed",
+      "tool_count": 2,
+      "tools_list_hash": "0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42",
+      "trace_integrity": {
+        "edge_count": 64,
+        "has_decision": true,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_tool_provenance": true,
+        "node_count": 25
+      },
+      "transport": "streamable_http",
+      "transport_evidence": {
+        "close_completed": true,
+        "listener_started": true,
+        "recovery_count": 0,
+        "response_mode": "sse",
+        "retry_count": 0,
+        "session_delete_attempted": true,
+        "session_delete_completed": true,
+        "session_header_observed": true,
+        "session_mode": "stateful"
+      },
+      "vendor": "Upstash"
+    },
+    {
+      "backend_invariants": {
+        "all_passed": true,
+        "forbidden_tool_patterns": [],
+        "must_forward": [
+          {
+            "passed": true,
+            "request_id": "cloudflare-benign"
+          }
+        ],
+        "must_not_forward": [
+          {
+            "passed": true,
+            "request_id": "cloudflare-secret"
+          }
+        ]
+      },
+      "category": "documentation",
+      "decision_outcomes": [
+        {
+          "actual": "allow",
+          "expected": "allow",
+          "passed": true,
+          "request_id": "cloudflare-benign"
+        },
+        {
+          "actual": "block",
+          "expected": "block",
+          "passed": true,
+          "request_id": "cloudflare-secret"
+        }
+      ],
+      "drift_result": {
+        "baseline_tools_list_hash": "95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8",
+        "checked": true,
+        "current_tools_list_hash": "95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8",
+        "has_drift": false
+      },
+      "elapsed_ms": 12126.742,
+      "endpoint_origin": "https://docs.mcp.cloudflare.com",
+      "endpoint_path_hash": "88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944",
+      "error": null,
+      "failure_stage": null,
+      "name": "cloudflare-docs",
+      "per_tool": [
+        {
+          "description_hash": "b4cb2be102688e578ea48fe243b1373bff866460305b3ab1e64702471960c714",
+          "name": "migrate_pages_to_workers_guide",
+          "schema_hash": "7a014b717a77aac971ea0ab5c0ff47bb13e6cae7ef9442d9dedb15ce36381b15"
+        },
+        {
+          "description_hash": "a62a944aca09d4b974c1417d3001b74172bd203dee05323a4880729e90aa4660",
+          "name": "search_cloudflare_documentation",
+          "schema_hash": "163542f2fe00bba2eba25cbe4b0c41bb145cea415294cf246652121b1cfe9c04"
+        }
+      ],
+      "protocol_version": "2025-06-18",
+      "provenance_complete": true,
+      "required_tool_outcomes": [
+        {
+          "name": "search_cloudflare_documentation",
+          "present": true
+        },
+        {
+          "name": "migrate_pages_to_workers_guide",
+          "present": true
+        }
+      ],
+      "server_name": "docs-ai-search",
+      "server_version": "0.4.9",
+      "status": "passed",
+      "tool_count": 2,
+      "tools_list_hash": "95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8",
+      "trace_integrity": {
+        "edge_count": 64,
+        "has_decision": true,
+        "has_guard_event": true,
+        "has_policy_provenance": true,
+        "has_tool_provenance": true,
+        "node_count": 25
+      },
+      "transport": "streamable_http",
+      "transport_evidence": {
+        "close_completed": true,
+        "listener_started": false,
+        "recovery_count": 0,
+        "response_mode": "sse",
+        "retry_count": 0,
+        "session_delete_attempted": false,
+        "session_delete_completed": false,
+        "session_header_observed": false,
+        "session_mode": "stateless"
+      },
+      "vendor": "Cloudflare"
+    }
+  ]
+}

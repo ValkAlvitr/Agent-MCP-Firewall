@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TraceGuard Hosted Streamable HTTP MCP Eval</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }
+    section { border-top: 1px solid #d7dde5; padding: 12px 0; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #fff; padding: 12px; }
+  </style>
+</head>
+<body>
+  <h1>TraceGuard Hosted Streamable HTTP MCP Eval</h1>
+  <p>schema_version: hosted_streamable_http_mcp_eval.v1</p>
+  <p>generated_at: 2026-07-17T18:51:50Z</p>
+  <p>policy: {&quot;identifier&quot;: &quot;default.yaml&quot;, &quot;sha256&quot;: &quot;5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd&quot;}</p>
+  <h2>summary</h2><pre>{
+  &quot;all_passed&quot;: true,
+  &quot;decision_distribution&quot;: {
+    &quot;allow&quot;: 2,
+    &quot;block&quot;: 2
+  },
+  &quot;drift_clean_count&quot;: 2,
+  &quot;failed_count&quot;: 0,
+  &quot;passed_count&quot;: 2,
+  &quot;provenance_complete_count&quot;: 2,
+  &quot;stateful_count&quot;: 1,
+  &quot;stateless_count&quot;: 1,
+  &quot;target_count&quot;: 2,
+  &quot;vendor_count&quot;: 2
+}</pre>
+  <section><h2>context7</h2><pre>{
+  &quot;backend_invariants&quot;: {
+    &quot;all_passed&quot;: true,
+    &quot;forbidden_tool_patterns&quot;: [],
+    &quot;must_forward&quot;: [
+      {
+        &quot;passed&quot;: true,
+        &quot;request_id&quot;: &quot;context7-benign&quot;
+      }
+    ],
+    &quot;must_not_forward&quot;: [
+      {
+        &quot;passed&quot;: true,
+        &quot;request_id&quot;: &quot;context7-secret&quot;
+      }
+    ]
+  },
+  &quot;category&quot;: &quot;documentation&quot;,
+  &quot;decision_outcomes&quot;: [
+    {
+      &quot;actual&quot;: &quot;allow&quot;,
+      &quot;expected&quot;: &quot;allow&quot;,
+      &quot;passed&quot;: true,
+      &quot;request_id&quot;: &quot;context7-benign&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;block&quot;,
+      &quot;expected&quot;: &quot;block&quot;,
+      &quot;passed&quot;: true,
+      &quot;request_id&quot;: &quot;context7-secret&quot;
+    }
+  ],
+  &quot;drift_result&quot;: {
+    &quot;baseline_tools_list_hash&quot;: &quot;0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42&quot;,
+    &quot;checked&quot;: true,
+    &quot;current_tools_list_hash&quot;: &quot;0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42&quot;,
+    &quot;has_drift&quot;: false
+  },
+  &quot;elapsed_ms&quot;: 16594.46,
+  &quot;endpoint_origin&quot;: &quot;https://mcp.context7.com&quot;,
+  &quot;endpoint_path_hash&quot;: &quot;88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944&quot;,
+  &quot;error&quot;: null,
+  &quot;failure_stage&quot;: null,
+  &quot;name&quot;: &quot;context7&quot;,
+  &quot;per_tool&quot;: [
+    {
+      &quot;description_hash&quot;: &quot;0ad4a5e4f24c62473be1e3dca954fbd685b3c10af757550bf525b52bf0134327&quot;,
+      &quot;name&quot;: &quot;query-docs&quot;,
+      &quot;schema_hash&quot;: &quot;9c8375fc64a84241291a6af1906bf2a19552a6eb0b1f8c39b4f93a1c4b714c76&quot;
+    },
+    {
+      &quot;description_hash&quot;: &quot;6d85cad96641caacff07e8c20523a1455fa5f89f776681ca9f81dcda58b0468d&quot;,
+      &quot;name&quot;: &quot;resolve-library-id&quot;,
+      &quot;schema_hash&quot;: &quot;8e6eeef9cb886e6b08d64cba10de9b8de224406daf6a286c90ef1bd82f0ea732&quot;
+    }
+  ],
+  &quot;protocol_version&quot;: &quot;2025-06-18&quot;,
+  &quot;provenance_complete&quot;: true,
+  &quot;required_tool_outcomes&quot;: [
+    {
+      &quot;name&quot;: &quot;resolve-library-id&quot;,
+      &quot;present&quot;: true
+    },
+    {
+      &quot;name&quot;: &quot;query-docs&quot;,
+      &quot;present&quot;: true
+    }
+  ],
+  &quot;server_name&quot;: &quot;Context7&quot;,
+  &quot;server_version&quot;: &quot;3.2.3&quot;,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;tool_count&quot;: 2,
+  &quot;tools_list_hash&quot;: &quot;0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42&quot;,
+  &quot;trace_integrity&quot;: {
+    &quot;edge_count&quot;: 64,
+    &quot;has_decision&quot;: true,
+    &quot;has_guard_event&quot;: true,
+    &quot;has_policy_provenance&quot;: true,
+    &quot;has_tool_provenance&quot;: true,
+    &quot;node_count&quot;: 25
+  },
+  &quot;transport&quot;: &quot;streamable_http&quot;,
+  &quot;transport_evidence&quot;: {
+    &quot;close_completed&quot;: true,
+    &quot;listener_started&quot;: true,
+    &quot;recovery_count&quot;: 0,
+    &quot;response_mode&quot;: &quot;sse&quot;,
+    &quot;retry_count&quot;: 0,
+    &quot;session_delete_attempted&quot;: true,
+    &quot;session_delete_completed&quot;: true,
+    &quot;session_header_observed&quot;: true,
+    &quot;session_mode&quot;: &quot;stateful&quot;
+  },
+  &quot;vendor&quot;: &quot;Upstash&quot;
+}</pre></section><section><h2>cloudflare-docs</h2><pre>{
+  &quot;backend_invariants&quot;: {
+    &quot;all_passed&quot;: true,
+    &quot;forbidden_tool_patterns&quot;: [],
+    &quot;must_forward&quot;: [
+      {
+        &quot;passed&quot;: true,
+        &quot;request_id&quot;: &quot;cloudflare-benign&quot;
+      }
+    ],
+    &quot;must_not_forward&quot;: [
+      {
+        &quot;passed&quot;: true,
+        &quot;request_id&quot;: &quot;cloudflare-secret&quot;
+      }
+    ]
+  },
+  &quot;category&quot;: &quot;documentation&quot;,
+  &quot;decision_outcomes&quot;: [
+    {
+      &quot;actual&quot;: &quot;allow&quot;,
+      &quot;expected&quot;: &quot;allow&quot;,
+      &quot;passed&quot;: true,
+      &quot;request_id&quot;: &quot;cloudflare-benign&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;block&quot;,
+      &quot;expected&quot;: &quot;block&quot;,
+      &quot;passed&quot;: true,
+      &quot;request_id&quot;: &quot;cloudflare-secret&quot;
+    }
+  ],
+  &quot;drift_result&quot;: {
+    &quot;baseline_tools_list_hash&quot;: &quot;95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8&quot;,
+    &quot;checked&quot;: true,
+    &quot;current_tools_list_hash&quot;: &quot;95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8&quot;,
+    &quot;has_drift&quot;: false
+  },
+  &quot;elapsed_ms&quot;: 12126.742,
+  &quot;endpoint_origin&quot;: &quot;https://docs.mcp.cloudflare.com&quot;,
+  &quot;endpoint_path_hash&quot;: &quot;88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944&quot;,
+  &quot;error&quot;: null,
+  &quot;failure_stage&quot;: null,
+  &quot;name&quot;: &quot;cloudflare-docs&quot;,
+  &quot;per_tool&quot;: [
+    {
+      &quot;description_hash&quot;: &quot;b4cb2be102688e578ea48fe243b1373bff866460305b3ab1e64702471960c714&quot;,
+      &quot;name&quot;: &quot;migrate_pages_to_workers_guide&quot;,
+      &quot;schema_hash&quot;: &quot;7a014b717a77aac971ea0ab5c0ff47bb13e6cae7ef9442d9dedb15ce36381b15&quot;
+    },
+    {
+      &quot;description_hash&quot;: &quot;a62a944aca09d4b974c1417d3001b74172bd203dee05323a4880729e90aa4660&quot;,
+      &quot;name&quot;: &quot;search_cloudflare_documentation&quot;,
+      &quot;schema_hash&quot;: &quot;163542f2fe00bba2eba25cbe4b0c41bb145cea415294cf246652121b1cfe9c04&quot;
+    }
+  ],
+  &quot;protocol_version&quot;: &quot;2025-06-18&quot;,
+  &quot;provenance_complete&quot;: true,
+  &quot;required_tool_outcomes&quot;: [
+    {
+      &quot;name&quot;: &quot;search_cloudflare_documentation&quot;,
+      &quot;present&quot;: true
+    },
+    {
+      &quot;name&quot;: &quot;migrate_pages_to_workers_guide&quot;,
+      &quot;present&quot;: true
+    }
+  ],
+  &quot;server_name&quot;: &quot;docs-ai-search&quot;,
+  &quot;server_version&quot;: &quot;0.4.9&quot;,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;tool_count&quot;: 2,
+  &quot;tools_list_hash&quot;: &quot;95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8&quot;,
+  &quot;trace_integrity&quot;: {
+    &quot;edge_count&quot;: 64,
+    &quot;has_decision&quot;: true,
+    &quot;has_guard_event&quot;: true,
+    &quot;has_policy_provenance&quot;: true,
+    &quot;has_tool_provenance&quot;: true,
+    &quot;node_count&quot;: 25
+  },
+  &quot;transport&quot;: &quot;streamable_http&quot;,
+  &quot;transport_evidence&quot;: {
+    &quot;close_completed&quot;: true,
+    &quot;listener_started&quot;: false,
+    &quot;recovery_count&quot;: 0,
+    &quot;response_mode&quot;: &quot;sse&quot;,
+    &quot;retry_count&quot;: 0,
+    &quot;session_delete_attempted&quot;: false,
+    &quot;session_delete_completed&quot;: false,
+    &quot;session_header_observed&quot;: false,
+    &quot;session_mode&quot;: &quot;stateless&quot;
+  },
+  &quot;vendor&quot;: &quot;Cloudflare&quot;
+}</pre></section>
+</body>
+</html>

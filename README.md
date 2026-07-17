@@ -162,14 +162,14 @@ must expose `search_cloudflare_documentation` and
 `migrate_pages_to_workers_guide`. For each vendor a safe benign call must be
 forwarded, while a fake secret call must be blocked locally. Acceptance also
 requires an independent drift reprobe plus transport, provenance, and cleanup
-gates. Any observed versions are mutable evidence, not pins.
+gates. The committed report records 2/2 passed: Context7 3.2.3 and
+Cloudflare Docs docs-ai-search 0.4.9, observed on 2026-07-17. These versions are mutable evidence, not pins.
 
 The equivalent direct command is `python -m traceguard.cli hosted-mcp-eval
 --config demo/hosted_mcp_targets.json --out
 reports/hosted-streamable-http-mcp-eval.json --html-out
-reports/hosted-streamable-http-mcp-eval.html`. Implementation is ready, but
-live report generation is pending the explicit network Task 7. Scripts 43 and
-46 are network-only and excluded from the unchanged `run_checks.sh` offline flow.
+reports/hosted-streamable-http-mcp-eval.html`. Scripts 43 and 46 are network-only
+and excluded from the unchanged `run_checks.sh` offline flow.
 Authenticated GitHub hosted MCP remains deferred because it requires
 OAuth or a Copilot bearer token; authenticated hosted vendor breadth remains
 open.
@@ -459,7 +459,7 @@ scenarios/
 
 ## Near-Term Roadmap
 
-1. Run Task 7 against the two public hosted vendors and publish the report pair.
+1. Add authenticated hosted MCP vendors without weakening evidence isolation.
 2. Add customer-style benign traces from live MCP/Agent workflows.
 3. Add authenticated multi-user SOC mode and RBAC.
 4. Continue external model-assisted semantic judging and calibration.

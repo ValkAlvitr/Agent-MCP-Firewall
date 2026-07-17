@@ -173,8 +173,7 @@
 
 ### 下一阶段顺序
 
-1. Task 7：显式联网执行 `bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh`，
-   生成 hosted JSON/HTML 证据并再更新最终 archive；本阶段不联网生成报告。
+1. 扩充 authenticated hosted MCP vendor，保持凭据脱敏与证据隔离。
 2. 扩充 live MCP/Agent customer-style benign traces。
 3. 推进 authenticated multi-user SOC/RBAC，再继续外部 judge 校准。
 
@@ -190,7 +189,8 @@
   demo/hosted_mcp_targets.json`。
   Context7 `https://mcp.context7.com/mcp` 和 Cloudflare Docs
   `https://docs.mcp.cloudflare.com/mcp` 均为 credential-free、no API key。
-- Any observed versions 都是 mutable evidence, not pins。验收要求 required
+- 已提交报告记录 2/2 passed：Context7 3.2.3 和
+  Cloudflare Docs docs-ai-search 0.4.9，observed on 2026-07-17；这些观测版本是 mutable evidence, not pins。验收要求 required
   tools、safe benign 转发、fake secret 本地 block、independent drift reprobe，
   以及 transport、provenance、cleanup gates。
 - scripts 43 and 46 均为 network-only，保持排除在未改变的 `run_checks.sh` offline flow

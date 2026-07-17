@@ -139,8 +139,8 @@ bypass categories, with no missing core categories.
 
 - CrewAI SDK-native integration and distributed cross-process trace correlation; the current CrewAI path remains a payload adapter.
 - Authenticated multi-user console.
-- Hosted Streamable HTTP vendor expansion beyond the current credentialed
-  six-category live matrix.
+- Authenticated Hosted Streamable HTTP vendor expansion beyond the committed
+  credential-free Context7/Cloudflare evidence.
 - Enterprise approval workflow and RBAC.
 - Model-assisted semantic judge calibration.
 - Real vector database/RAG connector isolation executors.

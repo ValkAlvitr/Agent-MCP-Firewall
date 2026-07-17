@@ -132,9 +132,58 @@ class SubmissionDocumentationTests(unittest.TestCase):
             (ROOT / path).read_text(encoding="utf-8") for path in HOSTED_REVIEWER_DOC_PATHS
         )
         self.assertNotIn("hosted remains open", docs.lower())
-        self.assertNotIn("2/2", docs)
-        self.assertNotRegex(docs, r"(?i)(?:Context7|Cloudflare)[^\n]{0,80}\bversion\s+\d")
         self.assertNotRegex(docs, r"(?i)current observed version")
+
+        report = json.loads(
+            (ROOT / "reports/hosted-streamable-http-mcp-eval.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            report["schema_version"], "hosted_streamable_http_mcp_eval.v1"
+        )
+        self.assertEqual(
+            report["summary"],
+            {
+                "all_passed": True,
+                "decision_distribution": {"allow": 2, "block": 2},
+                "drift_clean_count": 2,
+                "failed_count": 0,
+                "passed_count": 2,
+                "provenance_complete_count": 2,
+                "stateful_count": 1,
+                "stateless_count": 1,
+                "target_count": 2,
+                "vendor_count": 2,
+            },
+        )
+        self.assertEqual(
+            {
+                row["name"]: (
+                    row["status"],
+                    row["server_name"],
+                    row["server_version"],
+                )
+                for row in report["targets"]
+            },
+            {
+                "context7": ("passed", "Context7", "3.2.3"),
+                "cloudflare-docs": ("passed", "docs-ai-search", "0.4.9"),
+            },
+        )
+
+        observed_claims = (
+            "2/2 passed",
+            "Context7 3.2.3",
+            "Cloudflare Docs docs-ai-search 0.4.9",
+            "observed on 2026-07-17",
+            "mutable evidence, not pins",
+        )
+        for path in HOSTED_REVIEWER_DOC_PATHS:
+            content = (ROOT / path).read_text(encoding="utf-8")
+            for claim in observed_claims:
+                with self.subTest(path=path, claim=claim):
+                    self.assertIn(claim, content)
 
     def test_each_hosted_reviewer_doc_uses_all_three_exact_evidence_labels(self):
         labels = (

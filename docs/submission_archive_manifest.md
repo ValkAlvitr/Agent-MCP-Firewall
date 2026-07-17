@@ -56,7 +56,7 @@ Primary evidence artifacts:
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |
-| Hosted Streamable HTTP Vendor Eval | `reports/hosted-streamable-http-mcp-eval.json`, `reports/hosted-streamable-http-mcp-eval.html` (Task 7 output) |
+| Hosted Streamable HTTP Vendor Eval | `reports/hosted-streamable-http-mcp-eval.json`, `reports/hosted-streamable-http-mcp-eval.html` (2/2 passed) |
 | Bundled Fault Server Resilience | `reports/streamable-http-resilience.json`, `reports/streamable-http-resilience.html` |
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
@@ -134,16 +134,17 @@ Compatibility. The Hosted Streamable HTTP Vendor command is
 `python -m traceguard.cli hosted-mcp-eval --config
 demo/hosted_mcp_targets.json`. Context7 (`https://mcp.context7.com/mcp`) and
 Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) are credential-free and
-require no API key. Any observed versions are mutable evidence, not pins. Required
+require no API key. The committed report records 2/2 passed: Context7 3.2.3 and
+Cloudflare Docs docs-ai-search 0.4.9, observed on 2026-07-17; these versions are
+mutable evidence, not pins. Required
 tools, safe benign forwarding, fake secret local block, independent drift
 reprobe, and transport/provenance/cleanup gates must all pass. Scripts 43 and
-46 are network-only; `run_checks.sh` is unchanged. The hosted report pair and
-new canonical archive remain deferred to Task 7. GitHub hosted needs OAuth or
+46 are network-only; `run_checks.sh` is unchanged. GitHub hosted needs OAuth or
 a Copilot bearer token, so authenticated hosted vendor breadth remains open.
 
 Archive audit counts distinguish unique files from group membership and are
-derived from `REQUIRED_ARCHIVE_GROUPS`; final entry/count values will be
-recorded after Task 7 produces the required report pair. `traceguard/mcp_http.py`
+derived from `REQUIRED_ARCHIVE_GROUPS`; final entry/count values are recorded
+after packaging the committed report pair. `traceguard/mcp_http.py`
 intentionally belongs to both `mcp_runtime` and
 `streamable_http_resilience`. `missing_required` is the stable, first-seen
 unique file list; each group retains its own required/present/missing counts.

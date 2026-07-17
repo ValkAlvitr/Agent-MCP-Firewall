@@ -276,8 +276,9 @@ targets are Context7 at `https://mcp.context7.com/mcp` and Cloudflare Docs at
 
 Each target must forward a safe benign request, block a fake secret locally,
 complete an independent drift reprobe, and pass transport, provenance, and
-cleanup gates. Any observed versions are mutable evidence, not pins. The
-implementation is ready; live report generation remains pending Task 7.
+cleanup gates. The committed report records 2/2 passed: Context7 3.2.3 and
+Cloudflare Docs docs-ai-search 0.4.9, observed on 2026-07-17; these versions are
+mutable evidence, not pins.
 Scripts 43 and 46 are network-only and excluded from `run_checks.sh`.
 Authenticated GitHub hosted evaluation is deferred because it needs OAuth or a
 Copilot bearer token; authenticated hosted vendor breadth remains open.

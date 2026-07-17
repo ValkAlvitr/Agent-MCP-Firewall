@@ -21,8 +21,9 @@ Primary evidence:
 - `reports/memory-recovery.json`
 - `reports/live-third-party-mcp-eval.json` (`live_third_party_mcp_eval.v2`),
   generated from the six-category `live_mcp_targets.v2` matrix with 6/6 passed
-- Hosted Streamable HTTP Vendor implementation for credential-free Context7
-  and Cloudflare Docs; public evidence generation is pending Task 7
+- Hosted Streamable HTTP Vendor report with 2/2 passed: Context7 3.2.3 and
+  Cloudflare Docs docs-ai-search 0.4.9, observed on 2026-07-17 as mutable
+  evidence, not pins
 
 ## Security Goals
 
@@ -145,12 +146,13 @@ Areas for future hardening:
   mutable public endpoint evidence.
 - Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs
   (`https://docs.mcp.cloudflare.com/mcp`) are credential-free and need no API
-  key. Any observed versions are mutable evidence, not pins. Their gate requires
+  key. The report records 2/2 passed: Context7 3.2.3 and Cloudflare Docs
+  docs-ai-search 0.4.9, observed on 2026-07-17; these versions are mutable evidence, not pins. Their gate requires
   `resolve-library-id`, `query-docs`, `search_cloudflare_documentation`, and
   `migrate_pages_to_workers_guide`, safe benign forwarding, fake secret local
   blocking, independent drift reprobe, transport, provenance, and cleanup.
-- Scripts 43 and 46 are network-only and excluded from `run_checks.sh`. Task 7
-  performs the explicit hosted run. Authenticated GitHub hosted remains
+- Scripts 43 and 46 are network-only and excluded from `run_checks.sh`.
+  Authenticated GitHub hosted remains
   deferred because OAuth or a Copilot bearer token is required; authenticated hosted vendor breadth remains open.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
