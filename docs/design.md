@@ -349,11 +349,12 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
 ## 5. Current Limitations
 
 - The proxy supports line-delimited JSON-RPC stdio and Streamable HTTP via the httpx default or urllib fallback. Its protocol contract covers POST/GET/DELETE sessions, resumable SSE with `Last-Event-ID`, protocol retry and session recovery, ambiguous tools/list refusal, bounded queue backpressure, and bounded close.
-- Reviewer MCP evidence uses three non-overlapping labels: Bundled MCP Compatibility
-  for local deterministic mocks/compatibility; Live Third-Party for the six
-  version-pinned local package/container targets; and Hosted Streamable HTTP
-  Vendor for mutable public Context7 and Cloudflare Docs evidence. Bundled Fault
-  Server Resilience remains deterministic offline protocol evidence.
+- Reviewer MCP evidence uses three non-overlapping labels:
+  Bundled MCP Compatibility for local deterministic mocks/compatibility;
+  Live Third-Party for the six version-pinned local package/container targets;
+  and Hosted Streamable HTTP Vendor for mutable public Context7 and Cloudflare
+  Docs evidence. Bundled Fault Server Resilience remains deterministic offline
+  protocol evidence.
 - Any observed versions are mutable evidence, not pins. Context7 at
   `https://mcp.context7.com/mcp` and Cloudflare Docs at
   `https://docs.mcp.cloudflare.com/mcp` are credential-free and require no API

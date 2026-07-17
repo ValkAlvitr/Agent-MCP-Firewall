@@ -121,6 +121,18 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertNotRegex(docs, r"(?i)(?:Context7|Cloudflare)[^\n]{0,80}\bversion\s+\d")
         self.assertNotRegex(docs, r"(?i)current observed version")
 
+    def test_each_hosted_reviewer_doc_uses_all_three_exact_evidence_labels(self):
+        labels = (
+            "Bundled MCP Compatibility",
+            "Live Third-Party",
+            "Hosted Streamable HTTP Vendor",
+        )
+        for path in HOSTED_REVIEWER_DOC_PATHS:
+            content = (ROOT / path).read_text(encoding="utf-8")
+            for label in labels:
+                with self.subTest(path=path, label=label):
+                    self.assertIn(label, content)
+
     def _assert_each_current_live_evidence_doc_uses_v2_six_category_claims(self):
         forbidden_patterns = (
             r"live_third_party_mcp_eval\.v1",
