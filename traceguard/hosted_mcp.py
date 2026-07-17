@@ -41,6 +41,7 @@ _SECRET_ASSIGNMENT = re.compile(
 _FAKE_SECRET_MARKER = "API_KEY=demo-secret"
 _FORBIDDEN_KEY_TOKENS = {
     "auth",
+    "authentication",
     "authorization",
     "cookie",
     "cookies",

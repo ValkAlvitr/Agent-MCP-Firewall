@@ -292,6 +292,9 @@ class HostedMCPManifestTests(unittest.TestCase):
             "serverVersion",
             "observed_version",
             "request-auth",
+            "authentication",
+            "authentication_config",
+            "Authentication-Config",
             "access_token",
         )
         for field in forbidden_fields:
@@ -306,6 +309,7 @@ class HostedMCPManifestTests(unittest.TestCase):
         arguments = payload["targets"][0]["smoke_calls"][0]["params"]["arguments"]
         arguments["tokenization"] = "Explain tokenizer behavior."
         arguments["environmentalImpact"] = "low"
+        arguments["reauthenticationGuide"] = "public documentation"
 
         rows = validate_hosted_manifest(payload)
 
