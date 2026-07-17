@@ -1676,12 +1676,6 @@ class StreamableHTTPBackend(BackendTransport):
                 error = exc
         if error is not None:
             raise error
-        with self._state_lock:
-            if (
-                time.monotonic() < absolute_deadline
-                and "delete_timeout" not in self._close_errors
-            ):
-                self._session_delete_completed = True
 
     def _run_bounded_delete(
         self,
@@ -1692,6 +1686,7 @@ class StreamableHTTPBackend(BackendTransport):
     ) -> None:
         cancel_event = threading.Event()
         deadline = absolute_deadline or (time.monotonic() + self.close_timeout)
+        delete_succeeded_at: list[float] = []
 
         def delete() -> None:
             try:
@@ -1708,6 +1703,8 @@ class StreamableHTTPBackend(BackendTransport):
                     self._record_close_error("delete", status=error.status)
             except Exception:
                 self._record_close_error("delete")
+            else:
+                delete_succeeded_at.append(time.monotonic())
 
         worker = self._start_cleanup_worker(
             "delete",
@@ -1719,6 +1716,14 @@ class StreamableHTTPBackend(BackendTransport):
         if worker.is_alive():
             cancel_event.set()
             self._record_close_error("delete_timeout")
+            return
+        with self._state_lock:
+            if (
+                delete_succeeded_at
+                and delete_succeeded_at[0] < deadline
+                and not {"delete", "delete_timeout"}.intersection(self._close_errors)
+            ):
+                self._session_delete_completed = True
 
     def _run_bounded_candidate_delete(
         self,

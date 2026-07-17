@@ -2543,6 +2543,39 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
         self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
 
+    def test_successful_delete_worker_that_exits_late_remains_incomplete(self) -> None:
+        adapter = _DeleteAdapter(204)
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                close_timeout=0.04,
+                listener_join_timeout=0.04,
+            )
+        _initialize(backend)
+        delete_succeeded = threading.Event()
+        release_worker = threading.Event()
+        original_delete_session = backend._delete_session
+
+        def delayed_worker_return(*args, **kwargs) -> None:
+            original_delete_session(*args, **kwargs)
+            delete_succeeded.set()
+            release_worker.wait(1)
+
+        try:
+            with patch.object(backend, "_delete_session", side_effect=delayed_worker_return):
+                backend.close()
+            self.assertTrue(delete_succeeded.is_set())
+            self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
+            self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
+        finally:
+            release_worker.set()
+        deadline = time.monotonic() + 1
+        while backend.diagnostics["delete_worker_alive"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertFalse(backend.diagnostics["delete_worker_alive"])
+        self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
+        self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
+
     def test_close_finalizes_state_when_every_transport_cleanup_stage_raises(self) -> None:
         adapter = _FailingCloseAdapter()
         with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
