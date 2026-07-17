@@ -155,6 +155,37 @@ archive_roots=(
   reports/hosted-streamable-http-mcp-eval.html
 )
 
+forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+from traceguard.submission_archive import (
+    _is_forbidden_archive_entry,
+    _unsafe_name_reasons,
+)
+
+rejected = set()
+for archive_root in sys.argv[1:]:
+    path = Path(archive_root)
+    candidates = (path, *path.rglob("*")) if path.is_dir() else (path,)
+    for candidate in candidates:
+        relative = candidate.as_posix()
+        if _is_forbidden_archive_entry(relative) or _unsafe_name_reasons(relative):
+            rejected.add(relative)
+
+for relative in sorted(rejected):
+    print(json.dumps(relative, ensure_ascii=True))
+PY
+)"
+
+if [ -n "${forbidden_entries}" ]
+then
+  echo "refusing submission archive with forbidden or unsafe members:" >&2
+  printf '  %s\n' "${forbidden_entries}" >&2
+  exit 1
+fi
+
 hardlink_paths=()
 while IFS= read -r -d '' hardlink_path
 do

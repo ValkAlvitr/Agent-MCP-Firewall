@@ -194,7 +194,9 @@ requirements.
   Streamable HTTP transport resilience. Bundled Fault Server Resilience is
   16/16 with `streamable_http_resilience.v1`, canonical hashes, and provenance
   complete. Bundled MCP Compatibility and Live Third-Party remain separate
-  evidence classes; credentialed/hosted vendor HTTP remains product hardening.
+  evidence classes; authenticated hosted vendor breadth remains product
+  hardening, while credential-free Context7/Cloudflare implementation awaits a
+  real evidence run.
 
 ### Week 3 - Forensics and Demo Console
 

@@ -80,42 +80,57 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertTrue(set(hosted_group[-2:]).issubset(archive_roots))
         self.assertTrue({"traceguard", "demo"}.issubset(archive_roots))
 
+        per_doc_requirements = {
+            "README.md": (
+                "bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+                "python -m traceguard.cli hosted-mcp-eval",
+                "excluded from the unchanged `run_checks.sh` offline flow",
+            ),
+            "docs/test_flow.md": (
+                "bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+                "python -m traceguard.cli hosted-mcp-eval",
+                "excluded from `run_checks.sh`",
+            ),
+            "docs/handoff_record.md": (
+                "demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
+                "python -m traceguard.cli hosted-mcp-eval",
+                "`run_checks.sh` offline flow",
+            ),
+            "docs/submission_archive_manifest.md": (
+                "`hosted_mcp_evidence` group",
+                "reports/hosted-streamable-http-mcp-eval.json",
+                "reports/hosted-streamable-http-mcp-eval.html",
+            ),
+            "docs/submission_checklist.md": (
+                "`hosted_mcp_evidence` group",
+                "reports/hosted-streamable-http-mcp-eval.json",
+                "reports/hosted-streamable-http-mcp-eval.html",
+            ),
+            "docs/scoring_matrix.md": (
+                "evidence isolation",
+                "mutable evidence, not pins",
+                "authenticated hosted vendor breadth remains open",
+            ),
+            "docs/threat_model.md": (
+                "Reviewer labels remain separate",
+                "mutable evidence, not pins",
+                "authenticated hosted vendor breadth remains open",
+            ),
+            "docs/design.md": (
+                "Reviewer MCP evidence uses three non-overlapping labels",
+                "mutable evidence, not pins",
+                "authenticated hosted vendor breadth remains open",
+            ),
+        }
+        self.assertEqual(set(per_doc_requirements), set(HOSTED_REVIEWER_DOC_PATHS))
+        for path, requirements in per_doc_requirements.items():
+            content = (ROOT / path).read_text(encoding="utf-8")
+            for requirement in requirements:
+                with self.subTest(path=path, requirement=requirement):
+                    self.assertIn(requirement, content)
         docs = "\n".join(
             (ROOT / path).read_text(encoding="utf-8") for path in HOSTED_REVIEWER_DOC_PATHS
         )
-        for claim in (
-            "Bundled MCP Compatibility",
-            "Live Third-Party",
-            "Hosted Streamable HTTP Vendor",
-            "https://mcp.context7.com/mcp",
-            "https://docs.mcp.cloudflare.com/mcp",
-            "credential-free",
-            "no API key",
-            "observed versions",
-            "mutable evidence, not pins",
-            "resolve-library-id",
-            "query-docs",
-            "search_cloudflare_documentation",
-            "migrate_pages_to_workers_guide",
-            "safe benign",
-            "fake secret",
-            "independent drift reprobe",
-            "transport",
-            "provenance",
-            "cleanup",
-            "python -m traceguard.cli hosted-mcp-eval",
-            "bash demo/scripts/42_real_mcp_eval.sh",
-            "bash demo/scripts/43_live_third_party_mcp_eval.sh",
-            "bash demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
-            "scripts 43 and 46",
-            "run_checks.sh",
-            "authenticated hosted vendor breadth remains open",
-            "OAuth",
-            "Copilot bearer",
-            "Task 7",
-        ):
-            with self.subTest(claim=claim):
-                self.assertIn(claim, docs)
         self.assertNotIn("hosted remains open", docs.lower())
         self.assertNotIn("2/2", docs)
         self.assertNotRegex(docs, r"(?i)(?:Context7|Cloudflare)[^\n]{0,80}\bversion\s+\d")

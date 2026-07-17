@@ -12,7 +12,11 @@ from collections import Counter
 from pathlib import Path
 
 from traceguard.scenarios import load_scenarios
-from traceguard.submission_archive import REQUIRED_ARCHIVE_GROUPS, audit_submission_archive
+from traceguard.submission_archive import (
+    REQUIRED_ARCHIVE_GROUPS,
+    _is_forbidden_archive_entry,
+    audit_submission_archive,
+)
 
 
 class DemoScriptTests(unittest.TestCase):
@@ -29,7 +33,9 @@ class DemoScriptTests(unittest.TestCase):
         ]
 
     @staticmethod
-    def _copy_submission_tree(destination: Path) -> Path:
+    def _copy_submission_tree(
+        destination: Path, *, include_hosted_report_fixtures: bool = True
+    ) -> Path:
         root = destination / "submission"
 
         def ignore_secrets(directory: str, names: list[str]) -> set[str]:
@@ -51,15 +57,41 @@ class DemoScriptTests(unittest.TestCase):
             root,
             ignore=ignore_secrets,
         )
-        reports = root / "reports"
-        reports.mkdir(exist_ok=True)
-        hosted_json = reports / "hosted-streamable-http-mcp-eval.json"
-        hosted_html = reports / "hosted-streamable-http-mcp-eval.html"
-        if not hosted_json.exists():
-            hosted_json.write_text("{}\n", encoding="utf-8")
-        if not hosted_html.exists():
-            hosted_html.write_text("<html></html>\n", encoding="utf-8")
+        if include_hosted_report_fixtures:
+            reports = root / "reports"
+            reports.mkdir(exist_ok=True)
+            (reports / "hosted-streamable-http-mcp-eval.json").write_text(
+                "{}\n", encoding="utf-8"
+            )
+            (reports / "hosted-streamable-http-mcp-eval.html").write_text(
+                "<html></html>\n", encoding="utf-8"
+            )
         return root
+
+    @staticmethod
+    def _archive_roots() -> list[str]:
+        script = Path("package_submission.sh").read_text(encoding="utf-8")
+        match = re.search(r"archive_roots=\(\n(?P<body>.*?)\n\)", script, re.S)
+        if match is None:
+            raise AssertionError("package_submission.sh must declare archive_roots")
+        return [line.strip() for line in match.group("body").splitlines() if line.strip()]
+
+    @classmethod
+    def _expected_archive_members(cls, root: Path) -> tuple[set[str], set[str]]:
+        files: set[str] = set()
+        directories: set[str] = set()
+        for archive_root in cls._archive_roots():
+            path = root / archive_root
+            candidates = (path, *path.rglob("*")) if path.is_dir() else (path,)
+            for candidate in candidates:
+                relative = candidate.relative_to(root).as_posix()
+                if _is_forbidden_archive_entry(relative):
+                    continue
+                if candidate.is_file():
+                    files.add(relative)
+                elif candidate.is_dir():
+                    directories.add(relative)
+        return files, directories
 
     @staticmethod
     def _package_copy(root: Path, output_dir: Path, name: str) -> Path:
@@ -485,13 +517,15 @@ exit "${FAKE_STATUS:-0}"
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             root = self._copy_submission_tree(tmp_path)
+            expected_files, expected_directories = self._expected_archive_members(root)
             archive = self._package_copy(root, tmp_path, "headers")
             with tarfile.open(archive, "r:gz") as tar:
                 members = {member.name.rstrip("/"): member for member in tar.getmembers()}
 
-        self.assertTrue(members)
-        self.assertGreater(sum(member.isfile() for member in members.values()), 0)
-        self.assertGreater(sum(member.isdir() for member in members.values()), 0)
+        self.assertEqual(sum(member.isfile() for member in members.values()), len(expected_files))
+        self.assertEqual(
+            sum(member.isdir() for member in members.values()), len(expected_directories)
+        )
         self.assertEqual(
             sum(not member.isfile() and not member.isdir() for member in members.values()),
             0,
@@ -600,14 +634,46 @@ exit "${FAKE_STATUS:-0}"
         canonical_audit = Path("dist/traceguard-mcp-submission-audit.json")
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            root = self._copy_submission_tree(tmp_path)
-            output_dir = tmp_path / "dist"
-            archive = self._package_copy(
-                root,
-                output_dir,
-                "traceguard-mcp-submission",
+            root = self._copy_submission_tree(
+                tmp_path, include_hosted_report_fixtures=False
             )
+            output_dir = tmp_path / "dist"
+            output_dir.mkdir()
+            archive = output_dir / "traceguard-mcp-submission.tar.gz"
             audit = output_dir / "traceguard-mcp-submission-audit.json"
+            source_reports = (
+                Path("reports/hosted-streamable-http-mcp-eval.json"),
+                Path("reports/hosted-streamable-http-mcp-eval.html"),
+            )
+            if not all(path.is_file() for path in source_reports):
+                result = subprocess.run(
+                    ["bash", "package_submission.sh"],
+                    cwd=root,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env={
+                        **os.environ,
+                        "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                        "TRACEGUARD_AUDIT_PATH": str(audit),
+                    },
+                )
+                missing_lines = {
+                    line.strip()
+                    for line in result.stderr.splitlines()
+                    if line.startswith("  ")
+                }
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(
+                    missing_lines,
+                    {str(path) for path in source_reports},
+                )
+                self.assertFalse(archive.exists())
+                self.assertFalse(audit.exists())
+                self.skipTest(
+                    "Task 7 prerequisite: hosted JSON/HTML report pair is not committed"
+                )
+            archive = self._package_copy(root, output_dir, "traceguard-mcp-submission")
             self.assertEqual(archive.read_bytes(), canonical_archive.read_bytes())
             self.assertEqual(audit.read_bytes(), canonical_audit.read_bytes())
 
@@ -719,10 +785,15 @@ exit "${FAKE_STATUS:-0}"
             self.assertNotIn("/host/private/credential", encoded_report)
             self.assertNotIn("../outside", encoded_report)
 
-    def test_submission_archive_excludes_secrets_and_runtime_state(self) -> None:
+    def test_submission_archive_refuses_secrets_and_runtime_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             root = self._copy_submission_tree(tmp_path)
+            clean_archive = self._package_copy(root, tmp_path, "clean")
+            with tarfile.open(clean_archive, "r:gz") as tar:
+                names = {member.name.rstrip("/") for member in tar.getmembers()}
+            self.assertIn("demo/.env.sample", names)
+
             generated = {
                 "demo/.env.live-mcp": "placeholder",
                 "demo/.env.local": "placeholder",
@@ -748,12 +819,25 @@ exit "${FAKE_STATUS:-0}"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
 
-            archive = self._package_copy(root, tmp_path, "safe")
-            with tarfile.open(archive, "r:gz") as tar:
-                names = {member.name.rstrip("/") for member in tar.getmembers()}
+            rejected_archive = tmp_path / "forbidden.tar.gz"
+            result = subprocess.run(
+                ["bash", "package_submission.sh"],
+                cwd=root,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "TRACEGUARD_ARCHIVE_PATH": str(rejected_archive),
+                    "TRACEGUARD_AUDIT_PATH": str(tmp_path / "forbidden.json"),
+                },
+            )
 
-        self.assertIn("demo/.env.sample", names)
-        self.assertTrue(set(generated).isdisjoint(names))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing submission archive with forbidden or unsafe members", result.stderr)
+        self.assertIn("demo/runtime.db", result.stderr)
+        self.assertNotIn("placeholder", result.stdout + result.stderr)
+        self.assertFalse(rejected_archive.exists())
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -848,6 +932,16 @@ exit "${FAKE_STATUS:-0}"
             "reports/.hosted-streamable-http-mcp-eval.json.0123456789abcdef.source/original",
             "reports/.hosted-streamable-http-mcp-eval.html.0123456789abcdef.backup/original",
             "reports/.evidence-noreplace-0123456789abcdef.probe",
+            "Runtime/worker.json",
+            "demo/Session/STATE.DB",
+            "demo/.ENV.secret",
+            "demo/.Env.Sample",
+            ".env.sample",
+            "demo/cache/STATE.Sqlite3",
+            "reports/.HOSTED-MCP-EVAL.recovery/report.json",
+            "reports/.HOSTED-streamable-http-mcp-eval.json.0123456789ABCDEF.SOURCE/original",
+            "demo/CONTAINER-STATE/meta.json",
+            "demo/RUNTİME/state.json",
         )
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "unsafe.tar.gz"
@@ -861,6 +955,32 @@ exit "${FAKE_STATUS:-0}"
 
         self.assertFalse(report["ok"])
         self.assertEqual(report["forbidden_present"], list(forbidden))
+
+    def test_package_submission_refuses_mixed_case_forbidden_state_before_tar(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = self._copy_submission_tree(tmp_path)
+            forbidden = root / "demo" / "Session" / "STATE.DB"
+            forbidden.parent.mkdir()
+            forbidden.write_text("secret marker must not be printed", encoding="utf-8")
+            archive = tmp_path / "mixed-case.tar.gz"
+            result = subprocess.run(
+                ["bash", "package_submission.sh"],
+                cwd=root,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "TRACEGUARD_ARCHIVE_PATH": str(archive),
+                    "TRACEGUARD_AUDIT_PATH": str(tmp_path / "mixed-case.json"),
+                },
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("demo/Session/STATE.DB", result.stderr)
+        self.assertNotIn("secret marker", result.stdout + result.stderr)
+        self.assertFalse(archive.exists())
 
     def test_external_alignment_scorecard_writes_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

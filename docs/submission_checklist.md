@@ -209,6 +209,10 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | SDK-native agent framework evidence | `reports/agent-framework-integration.json`, `reports/agent-framework-integration.html` |
 | Aggregate evaluation summary | `reports/evaluation-summary.json`, `reports/evaluation-summary.html` |
 | Memory/RAG recovery evidence | `reports/memory-recovery.json` |
+
+The independent `hosted_mcp_evidence` group requires both
+`reports/hosted-streamable-http-mcp-eval.json` and
+`reports/hosted-streamable-http-mcp-eval.html`.
 | Threat model | `docs/threat_model.md` |
 | Archive manifest | `docs/submission_archive_manifest.md` |
 | Archive audit sidecar | `dist/traceguard-mcp-submission-audit.json` |

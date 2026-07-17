@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import tarfile
+import unicodedata
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -134,20 +135,25 @@ PRIVATE_EVIDENCE_ENTRY_PATTERN = re.compile(
 
 
 def _is_forbidden_archive_entry(entry: str) -> bool:
-    normalized = "/".join(
+    raw_parts = tuple(
         part for part in entry.rstrip("/").split("/") if part != "."
     )
+    if any(not part.isascii() for part in raw_parts):
+        return True
+    parts = tuple(unicodedata.normalize("NFKC", part).casefold() for part in raw_parts)
+    normalized = "/".join(parts)
     if any(
         normalized == prefix.rstrip("/") or normalized.startswith(prefix)
         for prefix in FORBIDDEN_ARCHIVE_PREFIXES
     ):
         return True
-    parts = tuple(part for part in normalized.split("/") if part)
     if any(part in FORBIDDEN_ARCHIVE_DIRECTORY_NAMES for part in parts):
         return True
     if not parts:
         return False
     name = parts[-1]
+    if entry == "demo/.env.sample":
+        return False
     if any(part.startswith(".hosted-mcp-eval.") for part in parts):
         return True
     if any(
@@ -156,10 +162,10 @@ def _is_forbidden_archive_entry(entry: str) -> bool:
         for part in parts
     ):
         return True
-    if (name == ".env" or name.startswith(".env.")) and name != ".env.sample":
+    if name == ".env" or name.startswith(".env."):
         return True
     return (
-        name.lower() in FORBIDDEN_ARCHIVE_FILE_NAMES
+        name in FORBIDDEN_ARCHIVE_FILE_NAMES
         or name.endswith(".db")
         or ".sqlite" in name
     )

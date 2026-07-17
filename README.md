@@ -169,8 +169,8 @@ The equivalent direct command is `python -m traceguard.cli hosted-mcp-eval
 reports/hosted-streamable-http-mcp-eval.json --html-out
 reports/hosted-streamable-http-mcp-eval.html`. Implementation is ready, but
 live report generation is pending the explicit network Task 7. Scripts 43 and
-46 are network-only and excluded from the unchanged `run_checks.sh` offline
-flow. Authenticated GitHub hosted MCP remains deferred because it requires
+46 are network-only and excluded from the unchanged `run_checks.sh` offline flow.
+Authenticated GitHub hosted MCP remains deferred because it requires
 OAuth or a Copilot bearer token; authenticated hosted vendor breadth remains
 open.
 

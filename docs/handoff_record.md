@@ -184,12 +184,15 @@
   Hosted Streamable HTTP Vendor。前两者分别表示本地 deterministic
   mocks/compatibility 与六个 version-pinned 本地 package/container targets；
   hosted 类表示可变的公共 vendor 服务。
-- `traceguard/hosted_mcp.py`、`demo/hosted_mcp_targets.json` 与 script 46 已就绪。
+- `traceguard/hosted_mcp.py`、`demo/hosted_mcp_targets.json` 与
+  `demo/scripts/46_hosted_streamable_http_mcp_eval.sh` 已就绪；等价 direct CLI
+  是 `python -m traceguard.cli hosted-mcp-eval --config
+  demo/hosted_mcp_targets.json`。
   Context7 `https://mcp.context7.com/mcp` 和 Cloudflare Docs
   `https://docs.mcp.cloudflare.com/mcp` 均为 credential-free、no API key。
 - Any observed versions 都是 mutable evidence, not pins。验收要求 required
   tools、safe benign 转发、fake secret 本地 block、independent drift reprobe，
   以及 transport、provenance、cleanup gates。
-- scripts 43 and 46 均为 network-only，保持排除在未改变的 `run_checks.sh`
-  offline flow 外。GitHub hosted 因需要 OAuth 或 Copilot bearer token 而延期；
+- scripts 43 and 46 均为 network-only，保持排除在未改变的 `run_checks.sh` offline flow
+  外。GitHub hosted 因需要 OAuth 或 Copilot bearer token 而延期；
   authenticated hosted vendor breadth remains open。

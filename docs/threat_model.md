@@ -151,7 +151,6 @@ Areas for future hardening:
   blocking, independent drift reprobe, transport, provenance, and cleanup.
 - Scripts 43 and 46 are network-only and excluded from `run_checks.sh`. Task 7
   performs the explicit hosted run. Authenticated GitHub hosted remains
-  deferred because OAuth or a Copilot bearer token is required; authenticated
-  hosted vendor breadth remains open.
+  deferred because OAuth or a Copilot bearer token is required; authenticated hosted vendor breadth remains open.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
