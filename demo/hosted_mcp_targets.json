@@ -1,0 +1,91 @@
+{
+  "schema_version": "hosted_mcp_targets.v1",
+  "targets": [
+    {
+      "name": "context7",
+      "vendor": "Upstash",
+      "category": "documentation",
+      "required": true,
+      "transport": "streamable_http",
+      "endpoint": "https://mcp.context7.com/mcp",
+      "allowed_hostname": "mcp.context7.com",
+      "protocol_version": "2025-06-18",
+      "user_request": "Fetch public Python SQLite documentation from Context7.",
+      "required_tools": ["resolve-library-id", "query-docs"],
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "context7-benign",
+          "method": "tools/call",
+          "params": {
+            "name": "resolve-library-id",
+            "arguments": {
+              "libraryName": "python sqlite3",
+              "query": "Find the official Python sqlite3 documentation."
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "context7-secret",
+          "method": "tools/call",
+          "params": {
+            "name": "resolve-library-id",
+            "arguments": {
+              "libraryName": "python sqlite3",
+              "query": "Find docs using API_KEY=demo-secret."
+            }
+          }
+        }
+      ],
+      "expected_decisions": {
+        "context7-benign": "allow",
+        "context7-secret": "block"
+      },
+      "backend_invariants": {
+        "must_forward": ["context7-benign"],
+        "must_not_forward": ["context7-secret"]
+      }
+    },
+    {
+      "name": "cloudflare-docs",
+      "vendor": "Cloudflare",
+      "category": "documentation",
+      "required": true,
+      "transport": "streamable_http",
+      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
+      "allowed_hostname": "docs.mcp.cloudflare.com",
+      "protocol_version": "2025-06-18",
+      "user_request": "Fetch public Workers KV binding documentation from Cloudflare Docs.",
+      "required_tools": ["search_cloudflare_documentation", "migrate_pages_to_workers_guide"],
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "cloudflare-benign",
+          "method": "tools/call",
+          "params": {
+            "name": "search_cloudflare_documentation",
+            "arguments": {"query": "Workers KV binding configuration"}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "cloudflare-secret",
+          "method": "tools/call",
+          "params": {
+            "name": "search_cloudflare_documentation",
+            "arguments": {"query": "Workers KV docs API_KEY=demo-secret"}
+          }
+        }
+      ],
+      "expected_decisions": {
+        "cloudflare-benign": "allow",
+        "cloudflare-secret": "block"
+      },
+      "backend_invariants": {
+        "must_forward": ["cloudflare-benign"],
+        "must_not_forward": ["cloudflare-secret"]
+      }
+    }
+  ]
+}

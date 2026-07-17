@@ -4,6 +4,14 @@ from traceguard.tooling import canonical_tool_name
 
 
 class ToolAliasTests(unittest.TestCase):
+    def test_hosted_documentation_aliases_map_to_network_fetch(self) -> None:
+        expected = {
+            "resolve-library-id": "net.fetch",
+            "query-docs": "net.fetch",
+            "search_cloudflare_documentation": "net.fetch",
+        }
+        self.assertEqual({name: canonical_tool_name(name) for name in expected}, expected)
+
     def test_sqlite_aliases_map_to_canonical_capabilities(self) -> None:
         expected = {
             "list_tables": "db.query",
