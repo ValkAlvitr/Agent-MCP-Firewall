@@ -1677,7 +1677,11 @@ class StreamableHTTPBackend(BackendTransport):
         if error is not None:
             raise error
         with self._state_lock:
-            self._session_delete_completed = True
+            if (
+                time.monotonic() < absolute_deadline
+                and "delete_timeout" not in self._close_errors
+            ):
+                self._session_delete_completed = True
 
     def _run_bounded_delete(
         self,

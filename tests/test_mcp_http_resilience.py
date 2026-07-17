@@ -2533,7 +2533,15 @@ class StreamableHTTPResilienceTests(unittest.TestCase):
         self.assertTrue(adapter.close_started.is_set())
         self.assertEqual(backend.diagnostics["state"], "closed")
         self.assertNotIn("sensitive-session", repr(backend.diagnostics))
+        self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
+        self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
         adapter.release.set()
+        deadline = time.monotonic() + 1
+        while backend.diagnostics["delete_worker_alive"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertFalse(backend.diagnostics["delete_worker_alive"])
+        self.assertIn("delete_timeout", backend.diagnostics["close_errors"])
+        self.assertFalse(backend.evidence_snapshot()["session_delete_completed"])
 
     def test_close_finalizes_state_when_every_transport_cleanup_stage_raises(self) -> None:
         adapter = _FailingCloseAdapter()
