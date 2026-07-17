@@ -242,6 +242,85 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(json_path.stat().st_mode), 0o644)
             self.assertEqual(stat.S_IMODE(alias_path.stat().st_mode), 0o644)
 
+    def test_publish_pair_failed_restore_preserves_private_recovery_container(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            json_path = parent / "report.json"
+            html_path = parent / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            original_replace = evidence_publication.os.replace
+            publication_failed = False
+            restore_failed = False
+
+            def fail_publish_and_first_restore(source: object, destination: object) -> None:
+                nonlocal publication_failed, restore_failed
+                source_path = Path(source)
+                destination_path = Path(destination)
+                if destination_path == html_path and not publication_failed:
+                    publication_failed = True
+                    raise OSError("html publication failed")
+                if (
+                    publication_failed
+                    and source_path.parent.name.endswith(".backup")
+                    and not restore_failed
+                ):
+                    restore_failed = True
+                    raise OSError("restore failed")
+                original_replace(source, destination)
+
+            with patch.object(
+                evidence_publication.os,
+                "replace",
+                side_effect=fail_publish_and_first_restore,
+            ):
+                with self.assertRaisesRegex(OSError, "html publication failed") as raised:
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            recovery_error = raised.exception.__cause__
+            self.assertIsNotNone(recovery_error)
+            self.assertEqual(getattr(recovery_error, "stage_code", None), "rollback_failed")
+            self.assertNotIn(str(parent), str(recovery_error))
+            containers = list(parent.glob(".*.backup"))
+            self.assertEqual(len(containers), 1)
+            self.assertEqual(stat.S_IMODE(containers[0].stat().st_mode), 0o700)
+            self.assertEqual((containers[0] / "original").read_text(encoding="utf-8"), "old-html")
+            self.assertEqual(json_path.read_text(encoding="utf-8"), "old-json")
+            self.assertFalse(html_path.exists())
+
+    def test_publish_pair_revalidates_actual_object_after_staging_race(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "report.json"
+            html_path = Path(tmp) / "report.html"
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            original_write = evidence_publication._write_text_and_sync
+            calls = 0
+
+            def swap_json_for_directory(file_handle: object, text: str) -> None:
+                nonlocal calls
+                calls += 1
+                original_write(file_handle, text)
+                if calls == 1:
+                    json_path.unlink()
+                    json_path.mkdir()
+
+            with patch.object(
+                evidence_publication,
+                "_write_text_and_sync",
+                side_effect=swap_json_for_directory,
+            ):
+                with self.assertRaises(ValueError):
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertTrue(json_path.is_dir())
+            self.assertEqual(html_path.read_text(encoding="utf-8"), "old-html")
+            self.assert_no_publication_siblings(json_path, html_path)
+
     def test_publish_pair_fsyncs_files_and_each_unique_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "json" / "report.json"
@@ -483,6 +562,52 @@ class EvidencePublicationTests(unittest.TestCase):
             self.assertEqual(html_path.read_text(encoding="utf-8"), "new-html")
             self.assert_no_publication_siblings(json_path, html_path)
 
+    def test_publish_pair_preserves_cleanup_and_fsync_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            json_path = parent / "json" / "report.json"
+            html_path = parent / "html" / "report.html"
+            json_path.parent.mkdir()
+            html_path.parent.mkdir()
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            original_cleanup = evidence_publication._cleanup_backup_containers
+            original_open = evidence_publication.os.open
+            parents = {json_path.parent, html_path.parent}
+            failing_parent = next(iter(parents))
+            attempted_parents: list[Path] = []
+
+            def fail_cleanup(containers: object) -> OSError:
+                original_cleanup(containers)  # type: ignore[arg-type]
+                return OSError("cleanup failed")
+
+            def fail_one_parent(path: object, flags: int, *args: object) -> int:
+                path_value = Path(path)
+                if path_value in parents:
+                    attempted_parents.append(path_value)
+                    if path_value == failing_parent:
+                        raise OSError("fsync failed")
+                return original_open(path, flags, *args)
+
+            with patch.object(
+                evidence_publication,
+                "_cleanup_backup_containers",
+                side_effect=fail_cleanup,
+            ), patch.object(
+                evidence_publication.os, "open", side_effect=fail_one_parent
+            ):
+                with self.assertRaises(Exception) as raised:
+                    publish_text_pair_atomic(
+                        (json_path, "new-json"), (html_path, "new-html")
+                    )
+
+            self.assertEqual(getattr(raised.exception, "stage_code", None), "cleanup_failed")
+            self.assertEqual(
+                getattr(raised.exception, "related_stage_codes", ()), ("fsync_failed",)
+            )
+            self.assertNotIn(str(parent), str(raised.exception))
+            self.assertEqual(set(attempted_parents), parents)
+
     def test_publish_pair_second_staging_failure_fsyncs_parents_after_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "json" / "report.json"
@@ -511,7 +636,7 @@ class EvidencePublicationTests(unittest.TestCase):
             events = self._record_cleanup_and_parent_open_events(publish)
 
             self._assert_parent_opens_follow_cleanup(
-                events, {json_path.parent, html_path.parent}
+                events, {Path(tmp), json_path.parent, html_path.parent}
             )
 
     def test_publish_pair_primary_failure_attempts_fsync_for_every_parent(self) -> None:
@@ -555,6 +680,42 @@ class EvidencePublicationTests(unittest.TestCase):
                     )
 
             self.assertEqual(set(attempted_parents), parents)
+
+    def test_publish_pair_fsyncs_new_directory_chain_bottom_up(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            json_parent = root / "json" / "nested"
+            html_parent = root / "html" / "nested"
+            json_path = json_parent / "report.json"
+            html_path = html_parent / "report.html"
+            expected = {
+                root,
+                root / "json",
+                json_parent,
+                root / "html",
+                html_parent,
+            }
+            original_open = evidence_publication.os.open
+            attempted: list[Path] = []
+
+            def fail_one_directory(path: object, flags: int, *args: object) -> int:
+                path_value = Path(path)
+                if path_value in expected:
+                    attempted.append(path_value)
+                    if path_value == json_parent:
+                        raise OSError("json parent fsync failed")
+                return original_open(path, flags, *args)
+
+            with patch.object(
+                evidence_publication.os, "open", side_effect=fail_one_directory
+            ):
+                with self.assertRaisesRegex(OSError, "json parent fsync failed"):
+                    publish_text_pair_atomic((json_path, "json"), (html_path, "html"))
+
+            self.assertEqual(set(attempted), expected)
+            self.assertLess(attempted.index(json_parent), attempted.index(root / "json"))
+            self.assertLess(attempted.index(root / "json"), attempted.index(root))
+            self.assertLess(attempted.index(html_parent), attempted.index(root / "html"))
 
     def test_publish_pair_cross_parent_rollback_fsyncs_both_after_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -654,7 +815,7 @@ class EvidencePublicationTests(unittest.TestCase):
             {events[index][1] for index in parent_open_indexes}, expected_parents
         )
 
-    def test_publish_pair_cleans_staging_and_backups_when_rollback_fails(self) -> None:
+    def test_publish_pair_cleans_staging_but_preserves_failed_restore_backup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "report.json"
             html_path = Path(tmp) / "report.html"
@@ -676,10 +837,17 @@ class EvidencePublicationTests(unittest.TestCase):
             with patch.object(
                 evidence_publication.os, "replace", side_effect=fail_publish_and_rollback
             ):
-                with self.assertRaisesRegex(OSError, "publication failed"):
+                with self.assertRaisesRegex(OSError, "publication failed") as raised:
                     publish_text_pair_atomic((json_path, "new-json"), (html_path, "new-html"))
 
-            self.assert_no_publication_siblings(json_path, html_path)
+            self.assertEqual(
+                getattr(raised.exception.__cause__, "stage_code", None), "rollback_failed"
+            )
+            self.assertEqual(list(Path(tmp).glob(".*.tmp")), [])
+            containers = list(Path(tmp).glob(".report.json.*.backup"))
+            self.assertEqual(len(containers), 1)
+            self.assertEqual(stat.S_IMODE(containers[0].stat().st_mode), 0o700)
+            self.assertEqual((containers[0] / "original").read_text(), "old-json")
 
     def test_publish_pair_requires_exactly_two_entries_before_touching_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
