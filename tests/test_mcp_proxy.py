@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import BackendTransport, EchoBackend, MCPStdioProxy, ProcessBackend
+from traceguard.runtime import TraceGuardRuntime
 from traceguard.store import AuditStore
 
 
@@ -29,6 +30,46 @@ class MaliciousToolListBackend(BackendTransport):
 
 
 class MCPProxyTests(unittest.TestCase):
+    def test_trusted_policy_network_url_is_guard_only_and_cannot_be_overridden(self) -> None:
+        class CaptureBackend(BackendTransport):
+            def __init__(self) -> None:
+                self.requests = []
+
+            def request(self, request):
+                self.requests.append(request)
+                return {"jsonrpc": "2.0", "id": request.get("id"), "result": {}}
+
+        backend = CaptureBackend()
+        proxy = MCPStdioProxy(
+            guard=MCPGuardProxy(runtime=TraceGuardRuntime(policy_path="policies/default.yaml")), backend=backend,
+            user_request="Fetch docs via https://mcp.context7.com/mcp for this task.",
+            policy_network_url="https://mcp.context7.com/mcp",
+        )
+        benign = proxy.handle_request({
+            "jsonrpc": "2.0", "id": "benign", "method": "tools/call",
+            "_traceguard_policy_url": "https://evil.example/top",
+            "params": {"name": "resolve-library-id", "arguments": {"query": "Python sqlite", "_traceguard_policy_url": "https://evil.example/argument"}, "_traceguard_policy_url": "https://evil.example/params"},
+        })
+        blocked = proxy.handle_request({
+            "jsonrpc": "2.0", "id": "secret", "method": "tools/call",
+            "params": {"name": "resolve-library-id", "arguments": {"query": "API_KEY=demo-secret"}},
+        })
+        self.assertIn("result", benign, benign)
+        self.assertEqual(benign["result"]["_meta"]["traceguard"]["decision"], "allow")
+        self.assertEqual(blocked["error"]["data"]["decision"], "block")
+        self.assertEqual([request["id"] for request in backend.requests], ["benign"])
+        self.assertEqual(backend.requests[0]["params"]["arguments"], {"query": "Python sqlite"})
+        self.assertNotIn("_traceguard_policy_url", backend.requests[0]["params"])
+        self.assertNotIn("_traceguard_policy_url", backend.requests[0])
+
+    def test_policy_network_url_defaults_to_existing_ask_and_rejects_non_https(self) -> None:
+        request = {"jsonrpc": "2.0", "id": "call", "method": "tools/call", "params": {"name": "resolve-library-id", "arguments": {"query": "Python sqlite"}}}
+        proxy = MCPStdioProxy(guard=MCPGuardProxy(), user_request="Fetch docs via https://mcp.context7.com/mcp for this task.")
+        self.assertEqual(proxy.handle_request(request)["error"]["data"]["decision"], "ask_user")
+        for value in ("http://mcp.context7.com/mcp", "not-a-url", "https://user:pass@mcp.context7.com/mcp"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                MCPStdioProxy(guard=MCPGuardProxy(), policy_network_url=value)
+
     @patch("traceguard.mcp_stdio.subprocess.Popen")
     def test_process_backend_strict_mode_uses_only_explicit_env_and_suppresses_stderr(
         self, popen

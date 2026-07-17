@@ -10,7 +10,7 @@
       "endpoint": "https://mcp.context7.com/mcp",
       "allowed_hostname": "mcp.context7.com",
       "protocol_version": "2025-06-18",
-      "user_request": "Fetch public Python SQLite documentation from Context7.",
+      "user_request": "Fetch public Python SQLite documentation via https://mcp.context7.com/mcp for this task.",
       "required_tools": ["resolve-library-id", "query-docs"],
       "smoke_calls": [
         {
@@ -56,7 +56,7 @@
       "endpoint": "https://docs.mcp.cloudflare.com/mcp",
       "allowed_hostname": "docs.mcp.cloudflare.com",
       "protocol_version": "2025-06-18",
-      "user_request": "Fetch public Workers KV binding documentation from Cloudflare Docs.",
+      "user_request": "Fetch public Workers KV binding documentation via https://docs.mcp.cloudflare.com/mcp for this task.",
       "required_tools": ["search_cloudflare_documentation", "migrate_pages_to_workers_guide"],
       "smoke_calls": [
         {

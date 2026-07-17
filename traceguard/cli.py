@@ -19,6 +19,7 @@ from traceguard.alignment_batch import build_alignment_batch_report, build_defau
 from traceguard.ablation import run_ablation_suite
 from traceguard.attack_paths import write_attack_paths
 from traceguard.evaluation import build_evaluation_summary
+from traceguard.hosted_mcp import build_hosted_mcp_eval
 from traceguard.memory_recovery import build_memory_recovery_report
 from traceguard.metrics import summarize_run
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
@@ -259,6 +260,24 @@ def main() -> None:
         help="Optional credential environment file",
     )
     live_mcp_parser.set_defaults(func=_live_mcp_eval)
+
+    hosted_mcp_parser = subparsers.add_parser(
+        "hosted-mcp-eval",
+        help="Run credential-free hosted Streamable HTTP MCP targets and write JSON/HTML evidence",
+    )
+    hosted_mcp_parser.add_argument("--config", required=True, help="Hosted MCP target manifest JSON")
+    hosted_mcp_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    hosted_mcp_parser.add_argument(
+        "--out",
+        default="reports/hosted-streamable-http-mcp-eval.json",
+        help="Path to write hosted eval JSON",
+    )
+    hosted_mcp_parser.add_argument(
+        "--html-out",
+        default="reports/hosted-streamable-http-mcp-eval.html",
+        help="Path to write hosted eval HTML",
+    )
+    hosted_mcp_parser.set_defaults(func=_hosted_mcp_eval)
 
     evaluation_parser = subparsers.add_parser(
         "evaluation-summary",
@@ -790,6 +809,18 @@ def _live_mcp_eval(args: argparse.Namespace) -> None:
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"live third-party mcp eval written: {args.out}", file=sys.stderr)
     print(f"live third-party mcp eval html written: {args.html_out}", file=sys.stderr)
+    if not report.get("summary", {}).get("all_passed"):
+        raise SystemExit(2)
+
+
+def _hosted_mcp_eval(args: argparse.Namespace) -> None:
+    report = build_hosted_mcp_eval(
+        config_path=args.config,
+        policy_path=args.policy,
+        out_path=args.out,
+        html_out_path=args.html_out,
+    )
+    print(json.dumps(report.get("summary", {}), ensure_ascii=False, separators=(",", ":")))
     if not report.get("summary", {}).get("all_passed"):
         raise SystemExit(2)
 

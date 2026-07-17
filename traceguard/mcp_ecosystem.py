@@ -212,7 +212,20 @@ def _probe_target(
     build_backend = backend_factory or _backend_for_target
     transport_backend = build_backend(target)
     backend = _RecordingBackend(transport_backend)
-    proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime=runtime), backend=backend, user_request=user_request, mcp_server=name)
+    policy_network_url = (
+        str(target.get("endpoint"))
+        if include_transport_evidence
+        and transport == "streamable_http"
+        and target.get("endpoint")
+        else None
+    )
+    proxy = MCPStdioProxy(
+        guard=MCPGuardProxy(runtime=runtime),
+        backend=backend,
+        user_request=user_request,
+        mcp_server=name,
+        policy_network_url=policy_network_url,
+    )
     configured_sources = _source_contexts(target)
     if configured_sources:
         proxy.state.tool_sources = configured_sources

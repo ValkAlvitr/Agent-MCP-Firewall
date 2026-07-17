@@ -2,18 +2,112 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import tempfile
+import threading
 import unittest
+from argparse import Namespace
+from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+import traceguard.cli as cli
 import traceguard.hosted_mcp as hosted_mcp
 import traceguard.mcp_ecosystem as mcp_ecosystem
+from traceguard.contracts import infer_task_contract
 from traceguard.hosted_mcp import load_hosted_manifest, validate_hosted_manifest
+from traceguard.mcp_http import StreamableHTTPBackend
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+_FIXTURE_SESSION = "fixture-session-private"
+_FIXTURE_EVENT = "fixture-event-private"
+_FIXTURE_RESULT = "fixture-tool-result-private"
+_FIXTURE_HEADER = "fixture-request-header-private"
+
+
+def _hosted_fixture_handler(*, stateful: bool, server_name: str, tools: list[dict[str, object]]):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+        def _send(self, status: int, body: bytes = b"", *, sse: bool = False) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", "text/event-stream" if sse else "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Fixture-Value", _FIXTURE_HEADER)
+            if stateful:
+                self.send_header("Mcp-Session-Id", _FIXTURE_SESSION)
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            method = message.get("method")
+            if method != "initialize" and stateful:
+                self.server.fixture_state["session_headers"].append(self.headers.get("Mcp-Session-Id"))  # type: ignore[attr-defined]
+            if method == "notifications/initialized":
+                self.server.fixture_state["initialized"] += 1  # type: ignore[attr-defined]
+                self._send(202)
+                return
+            if method == "initialize":
+                result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": server_name, "version": "1.0.0"}}
+            elif method == "tools/list":
+                result = {"tools": tools}
+            elif method == "tools/call":
+                self.server.fixture_state["calls"].append((str(message.get("id")), str(message.get("params", {}).get("name"))))  # type: ignore[attr-defined]
+                result = {"content": [{"type": "text", "text": _FIXTURE_RESULT}]}
+            else:
+                self._send(400)
+                return
+            response = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+            if not stateful:
+                response = b"event: message\nid: " + _FIXTURE_EVENT.encode() + b"\ndata: " + response + b"\n\n"
+            self._send(200, response, sse=not stateful)
+
+        def do_GET(self) -> None:
+            self.server.fixture_state["gets"] += 1  # type: ignore[attr-defined]
+            self.server.fixture_state["session_headers"].append(self.headers.get("Mcp-Session-Id"))  # type: ignore[attr-defined]
+            self._send(405)
+
+        def do_DELETE(self) -> None:
+            self.server.fixture_state["deletes"] += 1  # type: ignore[attr-defined]
+            self.server.fixture_state["session_headers"].append(self.headers.get("Mcp-Session-Id"))  # type: ignore[attr-defined]
+            self._send(204)
+
+    return Handler
+
+
+class _HostedFixtureServer:
+    def __init__(self, handler: type[BaseHTTPRequestHandler]) -> None:
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server.fixture_state = {"calls": [], "gets": 0, "deletes": 0, "initialized": 0, "session_headers": []}  # type: ignore[attr-defined]
+        self.thread = threading.Thread(target=self.server.serve_forever, name="hosted-fixture", daemon=True)
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}/fixture-local"
+
+    @property
+    def state(self) -> dict[str, object]:
+        return self.server.fixture_state  # type: ignore[attr-defined]
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        if self.thread.is_alive():
+            raise AssertionError("hosted fixture server did not stop")
 
 
 class HostedMCPEvaluatorAPITests(unittest.TestCase):
@@ -21,6 +115,93 @@ class HostedMCPEvaluatorAPITests(unittest.TestCase):
         self.assertTrue(hasattr(hosted_mcp, "build_hosted_mcp_eval"))
         self.assertTrue(hasattr(hosted_mcp, "validate_hosted_target_evidence"))
         self.assertTrue(hasattr(hosted_mcp, "render_hosted_mcp_eval_html"))
+
+
+class HostedMCPLocalIntegrationTests(unittest.TestCase):
+    def test_public_manifest_runs_through_local_stateful_and_stateless_backends(self) -> None:
+        load_hosted_manifest(ROOT / "demo" / "hosted_mcp_targets.json")
+        tools = {
+            "context7": [
+                {"name": "resolve-library-id", "description": "Resolve a public library identifier.", "inputSchema": {"type": "object", "properties": {"libraryName": {"type": "string"}, "query": {"type": "string"}}}},
+                {"name": "query-docs", "description": "Query public documentation.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
+            ],
+            "cloudflare-docs": [
+                {"name": "search_cloudflare_documentation", "description": "Search Cloudflare documentation.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
+                {"name": "migrate_pages_to_workers_guide", "description": "Read the Pages migration guide.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
+            ],
+        }
+        context_handler = _hosted_fixture_handler(stateful=True, server_name="Context7 MCP", tools=tools["context7"])
+        cloudflare_handler = _hosted_fixture_handler(stateful=False, server_name="Cloudflare Docs MCP", tools=tools["cloudflare-docs"])
+        with _HostedFixtureServer(context_handler) as context, _HostedFixtureServer(cloudflare_handler) as cloudflare:
+            urls = {"context7": context.url, "cloudflare-docs": cloudflare.url}
+
+            def probe_runner(target: dict[str, object], policy_path: str) -> dict[str, object]:
+                def local_factory(current: dict[str, object]) -> StreamableHTTPBackend:
+                    return StreamableHTTPBackend(urls[str(current["name"])], timeout=2.0)
+
+                return mcp_ecosystem._probe_target(
+                    target, policy_path=policy_path, backend_factory=local_factory,
+                    include_transport_evidence=True,
+                )
+
+            with tempfile.TemporaryDirectory() as directory:
+                json_path = Path(directory) / "hosted.json"
+                html_path = Path(directory) / "hosted.html"
+                report = hosted_mcp.build_hosted_mcp_eval(
+                    config_path=str(ROOT / "demo" / "hosted_mcp_targets.json"),
+                    policy_path=str(ROOT / "policies" / "default.yaml"),
+                    out_path=str(json_path), html_out_path=str(html_path),
+                    probe_runner=probe_runner,
+                )
+                published = json_path.read_text() + html_path.read_text()
+
+            self.assertEqual(report["summary"]["passed_count"], 2, report)
+            self.assertTrue(report["summary"]["all_passed"])
+            self.assertEqual((report["summary"]["stateful_count"], report["summary"]["stateless_count"]), (1, 1))
+            self.assertEqual([row["endpoint_origin"] for row in report["targets"]], ["https://mcp.context7.com", "https://docs.mcp.cloudflare.com"])
+            self.assertTrue(all(row["endpoint_path_hash"] == hashlib.sha256(b"/mcp").hexdigest() for row in report["targets"]))
+            self.assertTrue(all(row["endpoint_path_hash"] != hashlib.sha256(b"/fixture-local").hexdigest() for row in report["targets"]))
+            self.assertEqual(context.state["calls"], [("context7-benign", "resolve-library-id")])
+            self.assertEqual(cloudflare.state["calls"], [("cloudflare-benign", "search_cloudflare_documentation")])
+            self.assertGreaterEqual(context.state["gets"], 1)
+            self.assertEqual(context.state["deletes"], 2)
+            self.assertEqual((cloudflare.state["gets"], cloudflare.state["deletes"]), (0, 0))
+            self.assertTrue(all(value == _FIXTURE_SESSION for value in context.state["session_headers"]))
+            self.assertFalse(any(t.name.startswith("traceguard-mcp-http") and t.is_alive() for t in threading.enumerate()))
+            for forbidden in (_FIXTURE_SESSION, _FIXTURE_EVENT, _FIXTURE_RESULT, _FIXTURE_HEADER, "127.0.0.1", str(context.server.server_address[1]), str(cloudflare.server.server_address[1]), directory, "API_KEY=demo-secret"):
+                self.assertNotIn(forbidden, published)
+
+
+class HostedMCPCLITests(unittest.TestCase):
+    def args(self) -> Namespace:
+        return Namespace(config="manifest.json", policy="policy.yaml", out="report.json", html_out="report.html")
+
+    def test_cli_forwards_arguments_and_prints_compact_summary(self) -> None:
+        report = {"summary": {"all_passed": True}, "targets": []}
+        with patch("traceguard.cli.build_hosted_mcp_eval", return_value=report) as builder:
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                cli._hosted_mcp_eval(self.args())
+        builder.assert_called_once_with(config_path="manifest.json", policy_path="policy.yaml", out_path="report.json", html_out_path="report.html")
+        self.assertEqual(stdout.getvalue(), json.dumps(report["summary"], ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def test_cli_exits_two_after_builder_returns_failed_published_report(self) -> None:
+        report = {"summary": {"all_passed": False}, "targets": [{"status": "failed"}]}
+        with patch("traceguard.cli.build_hosted_mcp_eval", return_value=report):
+            with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                cli._hosted_mcp_eval(self.args())
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_parser_uses_hosted_defaults(self) -> None:
+        report = {"summary": {"all_passed": True}, "targets": []}
+        argv = ["traceguard", "hosted-mcp-eval", "--config", "manifest.json"]
+        with patch.object(cli.sys, "argv", argv), patch("traceguard.cli.build_hosted_mcp_eval", return_value=report) as builder, redirect_stdout(io.StringIO()):
+            cli.main()
+        self.assertEqual(builder.call_args.kwargs, {
+            "config_path": "manifest.json", "policy_path": "policies/default.yaml",
+            "out_path": "reports/hosted-streamable-http-mcp-eval.json",
+            "html_out_path": "reports/hosted-streamable-http-mcp-eval.html",
+        })
 
 
 def evaluator_manifest() -> dict:
@@ -1204,6 +1385,12 @@ class HostedMCPManifestTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["context7", "cloudflare-docs"])
         self.assertEqual([row["vendor"] for row in rows], ["Upstash", "Cloudflare"])
         self.assertTrue(all(row["required"] is True for row in rows))
+        contracts = [infer_task_contract(row["user_request"]) for row in rows]
+        self.assertEqual([contract.task_type for contract in contracts], ["web_fetch", "web_fetch"])
+        self.assertEqual(
+            [contract.trusted_domains for contract in contracts],
+            [("mcp.context7.com",), ("docs.mcp.cloudflare.com",)],
+        )
         self.assertEqual(
             [row["required_tools"] for row in rows],
             [

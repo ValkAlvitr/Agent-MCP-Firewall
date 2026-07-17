@@ -71,13 +71,88 @@ class DemoScriptTests(unittest.TestCase):
         )
         return archive
 
-    def test_networked_live_demo_is_excluded_from_offline_suite(self) -> None:
+    def test_networked_demos_are_excluded_from_offline_suite(self) -> None:
         runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
         self.assertIn("43_live_third_party_mcp_eval.sh", runner)
-        self.assertIn('if [ "$(basename "${script}")" = "43_live_third_party_mcp_eval.sh" ]', runner)
+        self.assertIn("46_hosted_streamable_http_mcp_eval.sh", runner)
+        self.assertIn("43_live_third_party_mcp_eval.sh|46_hosted_streamable_http_mcp_eval.sh", runner)
         self.assertIn("continue", runner)
         self.assertIn("44_native_agent_sdk_hooks.sh", runner)
-        self.assertNotIn('= "44_native_agent_sdk_hooks.sh"', runner)
+        self.assertIn("45_streamable_http_resilience.sh", runner)
+
+    def test_hosted_eval_script_is_fresh_atomic_and_credential_free(self) -> None:
+        path = Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh")
+        script = path.read_text(encoding="utf-8")
+        self.assertTrue(os.access(path, os.X_OK))
+        self.assertIn("set -euo pipefail", script)
+        self.assertIn("mktemp -d", script)
+        self.assertIn("chmod 700", script)
+        self.assertIn("publish_text_pair_atomic", script)
+        self.assertIn('status="$?"', script)
+        self.assertIn('exit "${status}"', script)
+        self.assertNotIn("jq", script)
+        self.assertNotIn(".env.live-mcp", script)
+        self.assertNotIn("source ", script)
+
+    def test_hosted_eval_script_publishes_only_fresh_pair_and_preserves_cli_status(self) -> None:
+        fake_python = """#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" != "-m" ]]; then exec "${REAL_PYTHON}" "$@"; fi
+out=""; html=""
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --out) out="$2"; shift 2 ;;
+    --html-out) html="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [[ "${FAKE_WRITE_PAIR:-0}" = 1 ]]; then
+  printf '%s\n' '{"schema_version":"hosted_streamable_http_mcp_eval.v1","summary":{"all_passed":false}}' >"${out}"
+  printf '%s\n' '<!doctype html><title>fresh</title>' >"${html}"
+fi
+exit "${FAKE_STATUS:-0}"
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bin_dir = root / "bin"
+            reports = root / "reports"
+            bin_dir.mkdir()
+            reports.mkdir()
+            python = bin_dir / "python"
+            python.write_text(fake_python, encoding="utf-8")
+            python.chmod(0o755)
+            out = reports / "hosted.json"
+            html = reports / "hosted.html"
+            out.write_text("stale-json", encoding="utf-8")
+            html.write_text("stale-html", encoding="utf-8")
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "REAL_PYTHON": os.sys.executable,
+                "FAKE_WRITE_PAIR": "1",
+                "FAKE_STATUS": "7",
+            }
+            result = subprocess.run(
+                ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            )
+            self.assertEqual(result.returncode, 7)
+            self.assertIn('"schema_version":"hosted_streamable_http_mcp_eval.v1"', result.stdout)
+            self.assertEqual(json.loads(out.read_text())["summary"]["all_passed"], False)
+            self.assertIn("fresh", html.read_text())
+            self.assertNotIn(".hosted-mcp-eval.", result.stdout + result.stderr)
+
+            out.write_text("stale-json", encoding="utf-8")
+            html.write_text("stale-html", encoding="utf-8")
+            env.update(FAKE_WRITE_PAIR="0", FAKE_STATUS="9")
+            missing = subprocess.run(
+                ["bash", "demo/scripts/46_hosted_streamable_http_mcp_eval.sh", str(out), str(html)],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            )
+            self.assertEqual(missing.returncode, 9)
+            self.assertEqual(missing.stdout, "")
+            self.assertEqual(out.read_text(), "stale-json")
+            self.assertEqual(html.read_text(), "stale-html")
 
     def test_live_demo_uses_optional_env_file_without_shell_loading_or_secret_output(self) -> None:
         script = Path("demo/scripts/43_live_third_party_mcp_eval.sh").read_text(encoding="utf-8")
@@ -271,6 +346,7 @@ class DemoScriptTests(unittest.TestCase):
             Path("demo/scripts/43_live_third_party_mcp_eval.sh"),
             Path("demo/scripts/44_native_agent_sdk_hooks.sh"),
             Path("demo/scripts/45_streamable_http_resilience.sh"),
+            Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh"),
             Path("demo/optional/real_filesystem_mcp_smoke.sh"),
             Path("demo/optional/real_memory_mcp_smoke.sh"),
             Path("demo/run_all_demos.sh"),
@@ -353,7 +429,7 @@ class DemoScriptTests(unittest.TestCase):
                 members = {member.name.rstrip("/"): member for member in tar.getmembers()}
 
         self.assertTrue(members)
-        self.assertEqual(sum(member.isfile() for member in members.values()), 262)
+        self.assertEqual(sum(member.isfile() for member in members.values()), 270)
         self.assertEqual(sum(member.isdir() for member in members.values()), 13)
         self.assertEqual(
             sum(not member.isfile() and not member.isdir() for member in members.values()),
@@ -374,6 +450,7 @@ class DemoScriptTests(unittest.TestCase):
             "demo/run_all_demos.sh",
             "demo/scripts/44_native_agent_sdk_hooks.sh",
             "demo/scripts/45_streamable_http_resilience.sh",
+            "demo/scripts/46_hosted_streamable_http_mcp_eval.sh",
         ):
             with self.subTest(script=script):
                 self.assertEqual(members[script].mode & 0o777, 0o755)

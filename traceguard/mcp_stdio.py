@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import os
 import queue
@@ -8,10 +9,12 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from typing import IO, Any
+from urllib.parse import urlsplit
 
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.models import ContextSource, Decision, Taint
 from traceguard.taint import derive_taints, merge_taints
+from traceguard.tooling import canonical_tool_name
 
 
 @dataclass
@@ -150,6 +153,19 @@ class MCPStdioProxy:
     state: StdioProxyState = field(default_factory=StdioProxyState)
     audit_store: Any | None = None
     session_id: str | None = None
+    policy_network_url: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.policy_network_url is None:
+            return
+        parsed = urlsplit(self.policy_network_url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("policy_network_url must be a credential-free HTTPS URL")
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
@@ -169,8 +185,9 @@ class MCPStdioProxy:
                         "policy_matches": [],
                     },
                 )
+            guard_request = _policy_guard_request(request, self.policy_network_url)
             guard_response, guard_result, guarded_call = self.guard.guard_tool_call_with_result(
-                request,
+                guard_request,
                 user_request=self.user_request,
                 sources=self.state.tool_sources,
                 mcp_server=self.mcp_server,
@@ -352,15 +369,44 @@ def _is_notification(request: dict[str, Any]) -> bool:
 
 
 def _strip_traceguard_params(request: dict[str, Any]) -> dict[str, Any]:
+    clean_request = dict(request)
+    clean_request.pop("_traceguard_policy_url", None)
     params = request.get("params")
     if not isinstance(params, dict):
-        return request
+        return clean_request
     clean_params = dict(params)
     clean_params.pop("_traceguard_confirm", None)
     clean_params.pop("_traceguard_approval_id", None)
-    clean_request = dict(request)
+    clean_params.pop("_traceguard_policy_url", None)
+    arguments = clean_params.get("arguments")
+    if isinstance(arguments, dict):
+        clean_arguments = dict(arguments)
+        clean_arguments.pop("_traceguard_policy_url", None)
+        clean_params["arguments"] = clean_arguments
     clean_request["params"] = clean_params
     return clean_request
+
+
+def _policy_guard_request(
+    request: dict[str, Any], policy_network_url: str | None
+) -> dict[str, Any]:
+    guarded = copy.deepcopy(request)
+    guarded.pop("_traceguard_policy_url", None)
+    params = guarded.get("params")
+    if not isinstance(params, dict):
+        return guarded
+    params.pop("_traceguard_policy_url", None)
+    arguments = params.get("arguments")
+    if isinstance(arguments, dict):
+        arguments.pop("_traceguard_policy_url", None)
+    if (
+        policy_network_url is not None
+        and isinstance(arguments, dict)
+        and not arguments.get("url")
+        and canonical_tool_name(str(params.get("name") or "")) == "net.fetch"
+    ):
+        arguments["url"] = policy_network_url
+    return guarded
 
 
 def _merge_sources(existing: tuple[ContextSource, ...], incoming: tuple[ContextSource, ...]) -> tuple[ContextSource, ...]:
