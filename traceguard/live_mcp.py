@@ -9,11 +9,11 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from traceguard.evidence_publication import publish_text_pair_atomic, write_text_atomic
 from traceguard.live_mcp_credentials import (
     is_valid_env_name,
     load_env_file,
@@ -328,19 +328,19 @@ def build_live_mcp_eval(
     json_document = json.dumps(report, ensure_ascii=False, indent=2)
     if out_path and html_out_path:
         html_document = render_live_mcp_eval_html(report)
-        _atomic_write_text_pair(
+        publish_text_pair_atomic(
             (Path(out_path), json_document),
             (Path(html_out_path), html_document),
         )
     elif out_path:
-        _atomic_write_text(Path(out_path), json_document)
+        write_text_atomic(Path(out_path), json_document)
     elif html_out_path:
         write_live_mcp_eval_html(report, Path(html_out_path))
     return report
 
 
 def write_live_mcp_eval_html(report: dict[str, Any], path: Path) -> None:
-    _atomic_write_text(path, render_live_mcp_eval_html(report))
+    write_text_atomic(path, render_live_mcp_eval_html(report))
 
 
 def render_live_mcp_eval_html(report: dict[str, Any]) -> str:
@@ -413,105 +413,6 @@ def render_live_mcp_eval_html(report: dict[str, Any]) -> str:
 </html>
 """
     return document
-
-
-def _write_text_and_sync(file_handle: Any, text: str) -> None:
-    file_handle.write(text)
-    file_handle.flush()
-    os.fsync(file_handle.fileno())
-
-
-def _atomic_write_text(path: Path, text: str) -> None:
-    temporary_path = _stage_text(path, text)
-    try:
-        os.replace(temporary_path, path)
-        _fsync_parent(path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
-
-
-def _atomic_write_text_pair(*entries: tuple[Path, str]) -> None:
-    if len({path for path, _ in entries}) != len(entries):
-        raise ValueError("Atomic report destinations must be distinct.")
-    staged: dict[Path, Path] = {}
-    backups: dict[Path, Path | None] = {}
-    published: list[Path] = []
-    try:
-        for path, text in entries:
-            staged[path] = _stage_text(path, text)
-        for path, _ in entries:
-            backups[path] = _stage_bytes(path, path.read_bytes()) if path.exists() else None
-        for path, _ in entries:
-            os.replace(staged[path], path)
-            published.append(path)
-            _fsync_parent(path)
-        staged.clear()
-    except Exception:
-        for path in reversed(published):
-            try:
-                backup = backups.get(path)
-                if backup is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    os.replace(backup, path)
-                    backups[path] = None
-                _fsync_parent(path)
-            except Exception:
-                pass
-        raise
-    finally:
-        for temporary_path in (*staged.values(), *(path for path in backups.values() if path)):
-            temporary_path.unlink(missing_ok=True)
-
-
-def _stage_text(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as file_handle:
-            file_descriptor = -1
-            _write_text_and_sync(file_handle, text)
-        return temporary_path
-    except Exception:
-        if file_descriptor >= 0:
-            os.close(file_descriptor)
-        temporary_path.unlink(missing_ok=True)
-        raise
-
-
-def _stage_bytes(path: Path, content: bytes) -> Path:
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(file_descriptor, "wb") as file_handle:
-            file_descriptor = -1
-            file_handle.write(content)
-            file_handle.flush()
-            os.fsync(file_handle.fileno())
-        return temporary_path
-    except Exception:
-        if file_descriptor >= 0:
-            os.close(file_descriptor)
-        temporary_path.unlink(missing_ok=True)
-        raise
-
-
-def _fsync_parent(path: Path) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    directory_descriptor = os.open(path.parent, flags)
-    try:
-        os.fsync(directory_descriptor)
-    finally:
-        os.close(directory_descriptor)
 
 
 def _evaluate_target(

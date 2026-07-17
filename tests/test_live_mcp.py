@@ -11,9 +11,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from traceguard import cli, live_mcp
+from traceguard import cli, evidence_publication, live_mcp
+from traceguard.evidence_publication import write_text_atomic
 from traceguard.live_mcp import (
-    _atomic_write_text,
     build_live_mcp_eval,
     validate_live_manifest,
     write_live_mcp_eval_html,
@@ -1157,9 +1157,12 @@ class LiveMCPBuilderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
             destination.write_bytes(b"old-report")
-            with patch("traceguard.live_mcp._write_text_and_sync", side_effect=OSError("disk full")):
+            with patch(
+                "traceguard.evidence_publication._write_text_and_sync",
+                side_effect=OSError("disk full"),
+            ):
                 with self.assertRaises(OSError):
-                    _atomic_write_text(destination, "new-report")
+                    write_text_atomic(destination, "new-report")
             self.assertEqual(destination.read_bytes(), b"old-report")
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
 
@@ -1167,9 +1170,12 @@ class LiveMCPBuilderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.html"
             destination.write_bytes(b"old-report")
-            with patch("traceguard.live_mcp.os.replace", side_effect=OSError("replace failed")):
+            with patch(
+                "traceguard.evidence_publication.os.replace",
+                side_effect=OSError("replace failed"),
+            ):
                 with self.assertRaises(OSError):
-                    _atomic_write_text(destination, "new-report")
+                    write_text_atomic(destination, "new-report")
             self.assertEqual(destination.read_bytes(), b"old-report")
             self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
 
@@ -1179,7 +1185,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             json_path.write_bytes(b"old-json")
             html_path.write_bytes(b"old-html")
-            original_write = live_mcp._write_text_and_sync
+            original_write = evidence_publication._write_text_and_sync
             calls = 0
 
             def fail_second_write(file_handle: object, text: str) -> None:
@@ -1189,7 +1195,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     raise OSError("html staging failed")
                 original_write(file_handle, text)
 
-            with patch("traceguard.live_mcp._write_text_and_sync", side_effect=fail_second_write):
+            with patch(
+                "traceguard.evidence_publication._write_text_and_sync",
+                side_effect=fail_second_write,
+            ):
                 with self.assertRaisesRegex(OSError, "html staging failed"):
                     build_live_mcp_eval(
                         config_path="demo/live_mcp_targets.json",
@@ -1208,7 +1217,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
             html_path = Path(tmp) / "report.html"
             json_path.write_bytes(b"old-json")
             html_path.write_bytes(b"old-html")
-            original_replace = live_mcp.os.replace
+            original_replace = evidence_publication.os.replace
             calls = 0
 
             def fail_second_replace(source: object, destination: object) -> None:
@@ -1218,7 +1227,10 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     raise OSError("html replace failed")
                 original_replace(source, destination)
 
-            with patch("traceguard.live_mcp.os.replace", side_effect=fail_second_replace):
+            with patch(
+                "traceguard.evidence_publication.os.replace",
+                side_effect=fail_second_replace,
+            ):
                 with self.assertRaisesRegex(OSError, "html replace failed"):
                     build_live_mcp_eval(
                         config_path="demo/live_mcp_targets.json",
@@ -1234,8 +1246,8 @@ class LiveMCPBuilderTests(unittest.TestCase):
     def test_atomic_write_fsyncs_parent_directory_after_replace(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             destination = Path(tmp) / "report.json"
-            original_open = live_mcp.os.open
-            original_fsync = live_mcp.os.fsync
+            original_open = evidence_publication.os.open
+            original_fsync = evidence_publication.os.fsync
             directory_fds: list[int] = []
             fsynced_fds: list[int] = []
 
@@ -1249,10 +1261,12 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 fsynced_fds.append(descriptor)
                 original_fsync(descriptor)
 
-            with patch("traceguard.live_mcp.os.open", side_effect=recording_open), patch(
-                "traceguard.live_mcp.os.fsync", side_effect=recording_fsync
+            with patch(
+                "traceguard.evidence_publication.os.open", side_effect=recording_open
+            ), patch(
+                "traceguard.evidence_publication.os.fsync", side_effect=recording_fsync
             ):
-                _atomic_write_text(destination, "new-report")
+                write_text_atomic(destination, "new-report")
             self.assertTrue(directory_fds)
             self.assertTrue(set(directory_fds).issubset(fsynced_fds))
 
