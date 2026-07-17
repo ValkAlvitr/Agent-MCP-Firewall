@@ -11,6 +11,7 @@ class EvidencePublicationError(RuntimeError):
     _MESSAGES = {
         "rollback_failed": "Evidence publication failed and automatic rollback was incomplete.",
         "cleanup_failed": "Evidence publication succeeded but cleanup failed.",
+        "fsync_failed": "Evidence publication failed and rollback durability could not be confirmed.",
     }
 
     def __init__(
@@ -19,11 +20,13 @@ class EvidencePublicationError(RuntimeError):
         *,
         related_stage_codes: tuple[str, ...] = (),
         errors: tuple[Exception, ...] = (),
+        recovery_hints: tuple[str, ...] = (),
     ) -> None:
         super().__init__(self._MESSAGES[stage_code])
         self.stage_code = stage_code
         self.related_stage_codes = related_stage_codes
         self.errors = errors
+        self.recovery_hints = recovery_hints
 
 
 def write_text_atomic(path: str | Path, text: str) -> None:
@@ -42,9 +45,12 @@ def write_text_atomic(path: str | Path, text: str) -> None:
         _fsync_parents_quietly((destination,), durability_directories)
         raise
     cleanup_error = _cleanup_paths((temporary_path,))
-    _fsync_parents((destination,), durability_directories)
-    if cleanup_error is not None:
-        raise cleanup_error
+    fsync_error: Exception | None = None
+    try:
+        _fsync_parents((destination,), durability_directories)
+    except Exception as exc:
+        fsync_error = exc
+    _raise_finalization_errors(cleanup_error, fsync_error)
 
 
 def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
@@ -53,6 +59,7 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
     staged: dict[Path, Path] = {}
     backups: dict[Path, Path | None] = {}
     backup_containers: list[Path] = []
+    published_owned: dict[Path, tuple[int, int]] = {}
     affected: list[Path] = []
     durability_directories: set[Path] = set()
     try:
@@ -73,17 +80,47 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
             else:
                 backups[destination] = None
         for destination, _ in destinations:
-            os.replace(staged[destination], destination)
+            if backups[destination] is None:
+                staged_stat = staged[destination].lstat()
+                try:
+                    os.link(
+                        staged[destination],
+                        destination,
+                        follow_symlinks=False,
+                    )
+                except FileExistsError:
+                    raise FileExistsError(
+                        "Atomic text destination appeared during publication."
+                    ) from None
+                published_owned[destination] = (
+                    staged_stat.st_dev,
+                    staged_stat.st_ino,
+                )
+            else:
+                os.replace(staged[destination], destination)
     except Exception as primary_error:
         recovery_containers: set[Path] = set()
+        recovery_destination_indexes: set[int] = set()
         rollback_errors: list[Exception] = []
-        for destination, _ in reversed(destinations):
+        for destination_index in range(len(destinations) - 1, -1, -1):
+            destination = destinations[destination_index][0]
             if destination not in backups:
                 continue
             try:
                 backup = backups[destination]
                 if backup is None:
-                    destination.unlink(missing_ok=True)
+                    if destination in published_owned:
+                        try:
+                            current_stat = destination.lstat()
+                        except FileNotFoundError:
+                            pass
+                        else:
+                            current_identity = (
+                                current_stat.st_dev,
+                                current_stat.st_ino,
+                            )
+                            if current_identity == published_owned[destination]:
+                                destination.unlink()
                 else:
                     os.replace(backup, destination)
                     backups[destination] = None
@@ -92,34 +129,47 @@ def publish_text_pair_atomic(*entries: tuple[str | Path, str]) -> None:
                 backup = backups[destination]
                 if backup is not None:
                     recovery_containers.add(backup.parent)
+                    recovery_destination_indexes.add(destination_index)
         _cleanup_paths_quietly(staged.values())
         _cleanup_backup_containers_quietly(
             container for container in backup_containers if container not in recovery_containers
         )
-        _fsync_parents_quietly(
-            affected, durability_directories | recovery_containers
-        )
+        rollback_fsync_error: Exception | None = None
+        try:
+            _fsync_parents(affected, durability_directories | recovery_containers)
+        except Exception as exc:
+            rollback_fsync_error = exc
         if rollback_errors:
+            related_stage_codes = (
+                ("fsync_failed",) if rollback_fsync_error is not None else ()
+            )
+            recovery_hints = tuple(
+                "Original retained in mode-0700 sibling recovery container "
+                f"for destination index {destination_index}."
+                for destination_index in sorted(recovery_destination_indexes)
+            )
             recovery_error = EvidencePublicationError(
-                "rollback_failed", errors=tuple(rollback_errors)
+                "rollback_failed",
+                related_stage_codes=related_stage_codes,
+                errors=tuple(rollback_errors)
+                + ((rollback_fsync_error,) if rollback_fsync_error is not None else ()),
+                recovery_hints=recovery_hints,
             )
             raise primary_error from recovery_error
+        if rollback_fsync_error is not None:
+            raise primary_error from EvidencePublicationError(
+                "fsync_failed", errors=(rollback_fsync_error,)
+            )
         raise
     cleanup_error = _cleanup_paths(staged.values())
     container_error = _cleanup_backup_containers(backup_containers)
     first_cleanup_error = cleanup_error or container_error
+    fsync_error: Exception | None = None
     try:
         _fsync_parents(affected, durability_directories)
-    except Exception as fsync_error:
-        if first_cleanup_error is not None:
-            raise EvidencePublicationError(
-                "cleanup_failed",
-                related_stage_codes=("fsync_failed",),
-                errors=(first_cleanup_error, fsync_error),
-            ) from None
-        raise
-    if first_cleanup_error is not None:
-        raise first_cleanup_error
+    except Exception as exc:
+        fsync_error = exc
+    _raise_finalization_errors(first_cleanup_error, fsync_error)
 
 
 def _validated_pair(
@@ -262,6 +312,21 @@ def _cleanup_backup_containers(containers: Iterable[Path]) -> Exception | None:
 
 def _cleanup_backup_containers_quietly(containers: Iterable[Path]) -> None:
     _cleanup_backup_containers(containers)
+
+
+def _raise_finalization_errors(
+    cleanup_error: Exception | None, fsync_error: Exception | None
+) -> None:
+    if cleanup_error is not None and fsync_error is not None:
+        raise EvidencePublicationError(
+            "cleanup_failed",
+            related_stage_codes=("fsync_failed",),
+            errors=(cleanup_error, fsync_error),
+        ) from None
+    if fsync_error is not None:
+        raise fsync_error
+    if cleanup_error is not None:
+        raise cleanup_error
 
 
 def _fsync_parents(
