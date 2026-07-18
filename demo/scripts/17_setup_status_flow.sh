@@ -12,17 +12,24 @@ from urllib.request import Request, urlopen
 
 from traceguard.server import _make_handler
 
+AUTH_TOKEN = ""
 
 def request(base_url, path, *, method="GET", payload=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    req = Request(base_url + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if AUTH_TOKEN:
+        headers["Authorization"] = f"Bearer {AUTH_TOKEN}"
+    req = Request(base_url + path, data=data, method=method, headers=headers)
     with urlopen(req, timeout=10) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
 def request_allow_error(base_url, path, *, method="GET", payload=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    req = Request(base_url + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if AUTH_TOKEN:
+        headers["Authorization"] = f"Bearer {AUTH_TOKEN}"
+    req = Request(base_url + path, data=data, method=method, headers=headers)
     try:
         with urlopen(req, timeout=10) as response:
             return {"status": response.status, "body": json.loads(response.read().decode("utf-8"))}
@@ -57,11 +64,25 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     invalid_config_path.write_text('{"mcpServers": ', encoding="utf-8")
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(root / "traceguard.db"))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        _make_handler(
+            root / "traceguard.db",
+            auth_bootstrap_username="admin",
+            auth_bootstrap_password="demo-setup-password-17",
+        ),
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
+        login = request(
+            base_url,
+            "/api/auth/login",
+            method="POST",
+            payload={"username": "admin", "password": "demo-setup-password-17"},
+        )
+        AUTH_TOKEN = login["token"]
         print("=== discover client configs ===")
         discovered = request(base_url, f"/api/mcp-client-configs?home={tmpdir}&include_missing=1")
         print(
