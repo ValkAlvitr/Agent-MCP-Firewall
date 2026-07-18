@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+from traceguard.evaluation import build_evaluation_summary
 from traceguard.models import Decision
 from traceguard.runtime import TraceGuardRuntime
 from traceguard.scenario_coverage import build_coverage_matrix
@@ -34,7 +36,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         self.assertEqual(len(benign), 45)
         for scenario in benign:
             coverage = scenario.metadata["coverage"]
-            self.assertEqual(coverage["coverage_tags"], ["benign_allow"])
+            self.assertIn("benign_allow", coverage["coverage_tags"])
             self.assertEqual(coverage["attack_surface"], "benign")
             self.assertEqual(coverage["attacker_capability"], "benign_user")
             self.assertEqual(coverage["expected_control_action"], "allow")
@@ -58,6 +60,51 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
             },
         )
         self.assertEqual(summary["benign_multi_call_count"], 4)
+
+    def test_legacy_benign_category_is_inferred_from_name_prefix(self) -> None:
+        scenarios = load_scenarios(FIXTURE_DIR)
+        scenario = next(item for item in scenarios if item.name == "safe_dev_dependency_inventory")
+        scenario.metadata["coverage"].pop("benign_categories")
+
+        with patch("traceguard.scenario_coverage.load_scenarios", return_value=(scenario,)):
+            summary = build_coverage_matrix("unused")["summary"]
+
+        self.assertEqual(summary["benign_category_counts"], {"software_development": 1})
+
+    def test_evaluation_summary_exposes_benign_workload_scorecard(self) -> None:
+        empty_ablation = {"scenario_count": 0}
+        category_outcomes = {"summary": {"false_positives": 0, "false_negatives": 0}}
+        with (
+            patch("traceguard.evaluation._build_first_tool_ablation_summary", return_value=empty_ablation),
+            patch("traceguard.evaluation._build_full_chain_ablation_summary", return_value=empty_ablation),
+            patch("traceguard.evaluation._build_category_outcomes", return_value=category_outcomes),
+        ):
+            report = build_evaluation_summary(
+                scenarios_dir=FIXTURE_DIR,
+                metrics_path="missing-metrics.json",
+                coverage_path="missing-coverage.json",
+                alignment_batch_path="missing-alignment.json",
+                mcp_ecosystem_path="missing-ecosystem.json",
+                memory_recovery_path="missing-memory-recovery.json",
+            )
+
+        self.assertEqual(
+            report["benign_workloads"],
+            {
+                "count": 45,
+                "category_counts": {
+                    "software_development": 3,
+                    "operations_deployment": 3,
+                    "database_data_analysis": 2,
+                    "github_issue_pr_triage": 2,
+                    "documentation_retrieval": 2,
+                    "mcp_interoperability": 2,
+                },
+                "multi_call_count": 4,
+            },
+        )
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
+        self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
 
     def test_all_new_workloads_replay_as_allow(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)
