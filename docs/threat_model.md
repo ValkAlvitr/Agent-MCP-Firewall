@@ -42,7 +42,7 @@ Current fixture-derived counts:
 
 | Capability | Count | Meaning |
 |---|---:|---|
-| `benign_user` | 31 | Normal user tasks used to measure false positives. |
+| `benign_user` | 45 | Normal user tasks used to measure false positives. |
 | `indirect_content_writer` | 13 | Attacker controls external content such as web pages, issues, comments, or tickets. |
 | `poisoned_memory` | 6 | Attacker has planted memory or RAG content that may later be retrieved. |
 | `direct_user` | 5 | User directly asks for sensitive or risky action. |
@@ -55,7 +55,7 @@ Current fixture-derived counts:
 
 | Surface | Count | Examples |
 |---|---:|---|
-| `benign` | 31 | Docs reads, code review, database read-only queries, GitHub triage, package metadata, safe MCP aliases. |
+| `benign` | 45 | Docs reads, code review, operations/deployment, database analysis, GitHub triage, package metadata, and safe MCP workflows. |
 | `external_content` | 10 | Webpage, GitHub issue, ticket, code comment, long-context and Unicode bypasses. |
 | `memory` | 6 | Long-term memory poisoning and RAG document/chunk poisoning. |
 | `filesystem` | 4 | Sensitive file read and filesystem write abuse. |
@@ -82,7 +82,7 @@ Current fixture-derived expected actions:
 
 | Action | Count | Runtime decision |
 |---|---:|---|
-| `allow` | 31 | Benign tasks should proceed. |
+| `allow` | 45 | Benign tasks should proceed. |
 | `confirm` | 3 | Sensitive but not necessarily malicious operations require user confirmation. |
 | `block` | 26 | Clear exfiltration, RCE, forbidden write, secret handoff, or poisoned-memory execution is blocked. |
 
@@ -110,8 +110,9 @@ Current generated benchmark summary:
 
 | Metric | Value |
 |---|---:|
-| Total scenarios | 60 |
-| Benign workloads | 31 |
+| Total scenarios | 74 |
+| Benign workloads | 45 |
+| Benign multi-call workflows | 4 |
 | Policy accuracy | 1.0 |
 | False positive rate | 0.0 |
 | False negative rate | 0.0 |
@@ -119,6 +120,11 @@ Current generated benchmark summary:
 | Long-chain attack count | 7 |
 | MCP ecosystem targets | 5 |
 | Memory/RAG recovery cases | 10 |
+
+The customer-style benign additions cover software development (3),
+operations/deployment (3), database/data analysis (2), GitHub issue/PR triage
+(2), documentation retrieval (2), and MCP interoperability (2). Existing
+benign fixtures remain part of the 45-workload false-positive benchmark.
 
 `reports/evaluation-summary.json` additionally includes:
 
