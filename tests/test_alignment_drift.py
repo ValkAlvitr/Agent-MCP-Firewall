@@ -22,6 +22,7 @@ from traceguard.models import Risk
 from traceguard.contracts import infer_task_contract
 from traceguard.ir import build_guard_event
 from traceguard.models import ToolCall
+from traceguard.tooling import canonical_tool_name
 
 
 PRIVATE_PATH = "/home/alice/private/alignment-fixtures"
@@ -115,7 +116,7 @@ class _FixedProvider:
         self.provider_config = provider_config
 
     def evaluate(self, _contract, event):
-        score, risk, conflict_kinds = self.results[event.tool_call.tool]
+        score, risk, conflict_kinds = self.results[canonical_tool_name(event.tool_call.tool)]
         evidence = {"semantic_model": self.name, "raw_prompt": RAW_PROMPT}
         if self.provider_config is not None:
             evidence["external_provider_config"] = dict(self.provider_config)
