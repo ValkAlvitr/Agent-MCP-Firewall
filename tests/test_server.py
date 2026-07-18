@@ -216,6 +216,28 @@ class ConsoleServerTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=2)
+
+    def test_admin_can_install_protected_client_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / ".cursor" / "mcp.json"
+            config_path.parent.mkdir(parents=True)
+            config_path.write_text(json.dumps({"mcpServers": {"local": {"command": "python", "args": ["demo/mock_mcp_server.py"]}}}), encoding="utf-8")
+            server, thread, base_url = self._start_auth_server(tmpdir)
+            try:
+                token = _json_request(f"{base_url}/api/auth/login", method="POST", payload={"username": "admin", "password": "admin-password"})["token"]
+                result = _json_request_allow_error(
+                    f"{base_url}/api/mcp-client-configs/install",
+                    method="POST",
+                    payload={"path": str(config_path), "home": tmpdir, "auto_probe": False, "verify_proxy": False},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertNotEqual(result["status"], 403)
+                self.assertEqual(result["status"], 201, result)
+                self.assertTrue(result["body"]["install"]["protected_entry_count"] >= 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
     def test_console_html_contains_control_views(self) -> None:
         html = render_console_html_for_test()
         self.assertIn("TraceGuard-MCP Console", html)
