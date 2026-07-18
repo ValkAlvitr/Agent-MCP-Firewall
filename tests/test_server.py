@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -115,9 +116,9 @@ class ConsoleServerTests(unittest.TestCase):
                     )["token"]
 
                 matrix = {
-                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403)),
-                    "security_reviewer": (("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403)),
-                    "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400)),
+                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403), ("GET", "/api/approvals", 403), ("GET", "/api/memory-recovery", 403)),
+                    "security_reviewer": (("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403), ("POST", "/api/setup/install", 403), ("POST", "/api/mcp-servers", 403)),
+                    "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400), ("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/simulate", 403)),
                 }
                 for role, routes in matrix.items():
                     for method, path, expected in routes:
@@ -128,6 +129,20 @@ class ConsoleServerTests(unittest.TestCase):
                         serialized = json.dumps(response)
                         self.assertNotIn(tokens[role], serialized)
                         self.assertNotIn("password", serialized.lower())
+
+                db = sqlite3.connect(Path(tmpdir) / "audit.db")
+                try:
+                    columns = {row[1] for row in db.execute("PRAGMA table_info(auth_events)").fetchall()}
+                    self.assertTrue({"event_type", "result", "user_id", "role", "route"}.issubset(columns))
+                    rows = db.execute("SELECT * FROM auth_events").fetchall()
+                    self.assertTrue(rows)
+                    serialized_rows = json.dumps(rows)
+                    for secret in (*tokens.values(), "admin-password", "dev-password", "reviewer-password", "/home/private"):
+                        self.assertNotIn(secret, serialized_rows)
+                    denial_rows = [row for row in rows if "deny" in json.dumps(row).lower() or "forbidden" in json.dumps(row).lower()]
+                    self.assertTrue(denial_rows)
+                finally:
+                    db.close()
             finally:
                 server.shutdown()
                 server.server_close()
