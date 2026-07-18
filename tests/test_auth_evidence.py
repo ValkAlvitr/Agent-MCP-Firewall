@@ -65,6 +65,20 @@ class AuthEvidenceTests(unittest.TestCase):
         self.assertFalse(evidence["summary"]["all_passed"])
         self.assertTrue(all(evidence["auth_lifecycle"].values()))
 
+    def test_route_matrix_mismatch_fails_contract(self) -> None:
+        evidence = build_auth_evidence(
+            users=[
+                {"username": "a", "role": "admin"},
+                {"username": "d", "role": "developer"},
+                {"username": "r", "role": "security_reviewer"},
+            ],
+            route_decisions=[{"id": "anonymous_health", "role": "anonymous", "method": "POST", "path": "/api/health", "status": 200, "decision": "allow"}],
+            auth_events=[{"event": name} for name in ("login_success", "logout", "session_expired", "session_revoked")],
+            migration_idempotent=True,
+        )
+        self.assertFalse(evidence["summary"]["all_passed"])
+        self.assertFalse(evidence["route_decisions"]["cases"][0]["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

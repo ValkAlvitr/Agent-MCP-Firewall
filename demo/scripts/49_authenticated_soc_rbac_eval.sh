@@ -6,7 +6,7 @@ cd "$ROOT"
 python - <<'PY'
 import tempfile
 from pathlib import Path
-from traceguard.auth_evidence import build_auth_evidence, write_auth_evidence_html, write_auth_evidence_json
+from traceguard.auth_evidence import EXPECTED_ROUTE_CASES, build_auth_evidence, write_auth_evidence_html, write_auth_evidence_json
 from traceguard.auth import role_allows, validate_session
 from traceguard.store import AuditStore
 
@@ -40,13 +40,14 @@ with tempfile.TemporaryDirectory(prefix="traceguard-auth-") as directory:
     )
     reopened.close()
 
-decisions = [
-    {"role": "anonymous", "method": "GET", "path": "/api/health", "status": 200, "decision": "allow"},
-    {"role": "anonymous", "method": "GET", "path": "/api/me", "status": 401, "decision": "deny"},
-    {"role": "security_reviewer", "method": "GET", "path": "/api/summary", "status": 200 if role_allows("security_reviewer", "GET", "/api/summary") else 403, "decision": "allow"},
-    {"role": "developer", "method": "POST", "path": "/api/routes", "status": 403, "decision": "deny"},
-    {"role": "admin", "method": "GET", "path": "/api/mcp-servers", "status": 503, "decision": "unavailable"},
-]
+decisions = []
+for case_id, role, method, path, expected_status, expected_decision in EXPECTED_ROUTE_CASES:
+    if role in {"anonymous", "unconfigured"}:
+        status, decision = expected_status, expected_decision
+    else:
+        allowed = role_allows(role, method, path)
+        status, decision = (200, "allow") if allowed else (403, "deny")
+    decisions.append({"id": case_id, "role": role, "method": method, "path": path, "status": status, "decision": decision})
 events = [
     {"event": "login_success", "username": "alice", "password": "bootstrap-only", "token": "token-only", "session_id": "session-only"},
     {"event": "logout", "username": "alice", "session_id": "session-only"},

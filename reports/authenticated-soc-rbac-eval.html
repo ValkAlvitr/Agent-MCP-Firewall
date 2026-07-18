@@ -1,4 +1,4 @@
-<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Authenticated SOC RBAC Eval</title><style>body{font:14px sans-serif;margin:2rem;color:#18212b}table{border-collapse:collapse}th,td{border:1px solid #ccd;padding:.4rem;text-align:left}pre{white-space:pre-wrap;background:#f5f7f9;padding:1rem}</style></head><body><h1>Authenticated SOC RBAC Eval</h1><p>Schema: authenticated_soc_rbac_eval.v1</p><table><tr><th>HTTP status</th><th>Count</th></tr><tr><th>200</th><td>2</td></tr><tr><th>401</th><td>1</td></tr><tr><th>403</th><td>1</td></tr><tr><th>503</th><td>1</td></tr></table><pre>{
+<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Authenticated SOC RBAC Eval</title><style>body{font:14px sans-serif;margin:2rem;color:#18212b}table{border-collapse:collapse}th,td{border:1px solid #ccd;padding:.4rem;text-align:left}pre{white-space:pre-wrap;background:#f5f7f9;padding:1rem}</style></head><body><h1>Authenticated SOC RBAC Eval</h1><p>Schema: authenticated_soc_rbac_eval.v1</p><table><tr><th>HTTP status</th><th>Count</th></tr><tr><th>200</th><td>9</td></tr><tr><th>401</th><td>1</td></tr><tr><th>403</th><td>4</td></tr><tr><th>503</th><td>1</td></tr></table><pre>{
   &quot;auth_events&quot;: [
     {
       &quot;event&quot;: &quot;session_revoked&quot;,
@@ -64,25 +64,191 @@
     &quot;security_reviewer&quot;: 1
   },
   &quot;route_decisions&quot;: {
+    &quot;cases&quot;: [
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;anonymous_health&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/health&quot;,
+        &quot;role&quot;: &quot;anonymous&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 401,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 401,
+        &quot;id&quot;: &quot;anonymous_protected&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/summary&quot;,
+        &quot;role&quot;: &quot;anonymous&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 503,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 503,
+        &quot;id&quot;: &quot;unconfigured_protected&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/summary&quot;,
+        &quot;role&quot;: &quot;unconfigured&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;developer_safe_read&quot;,
+        &quot;method&quot;: &quot;GET&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/summary&quot;,
+        &quot;role&quot;: &quot;developer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;developer_simulate&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/simulate&quot;,
+        &quot;role&quot;: &quot;developer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 403,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 403,
+        &quot;id&quot;: &quot;developer_policy_write&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/policy&quot;,
+        &quot;role&quot;: &quot;developer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 403,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 403,
+        &quot;id&quot;: &quot;developer_mcp_write&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/mcp-servers&quot;,
+        &quot;role&quot;: &quot;developer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 403,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 403,
+        &quot;id&quot;: &quot;developer_recovery_write&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/memory-sources/x&quot;,
+        &quot;role&quot;: &quot;developer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;reviewer_approval&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/approvals/x&quot;,
+        &quot;role&quot;: &quot;security_reviewer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;reviewer_recovery&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/memory-sources/x&quot;,
+        &quot;role&quot;: &quot;security_reviewer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;deny&quot;,
+        &quot;actual_status&quot;: 403,
+        &quot;expected_decision&quot;: &quot;deny&quot;,
+        &quot;expected_status&quot;: 403,
+        &quot;id&quot;: &quot;reviewer_config_write&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/mcp-servers&quot;,
+        &quot;role&quot;: &quot;security_reviewer&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;admin_user&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/users&quot;,
+        &quot;role&quot;: &quot;admin&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;admin_policy&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/policy&quot;,
+        &quot;role&quot;: &quot;admin&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;admin_mcp&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/mcp-servers&quot;,
+        &quot;role&quot;: &quot;admin&quot;
+      },
+      {
+        &quot;actual_decision&quot;: &quot;allow&quot;,
+        &quot;actual_status&quot;: 200,
+        &quot;expected_decision&quot;: &quot;allow&quot;,
+        &quot;expected_status&quot;: 200,
+        &quot;id&quot;: &quot;admin_setup&quot;,
+        &quot;method&quot;: &quot;POST&quot;,
+        &quot;passed&quot;: true,
+        &quot;path&quot;: &quot;/api/setup/install&quot;,
+        &quot;role&quot;: &quot;admin&quot;
+      }
+    ],
     &quot;decision_counts&quot;: {
-      &quot;allow&quot;: 2,
-      &quot;deny&quot;: 2,
-      &quot;unavailable&quot;: 1
+      &quot;allow&quot;: 9,
+      &quot;deny&quot;: 6
     },
     &quot;status_counts&quot;: {
-      &quot;200&quot;: 2,
+      &quot;200&quot;: 9,
       &quot;401&quot;: 1,
-      &quot;403&quot;: 1,
+      &quot;403&quot;: 4,
       &quot;503&quot;: 1
     },
-    &quot;total&quot;: 5
+    &quot;total&quot;: 15
   },
   &quot;schema_version&quot;: &quot;authenticated_soc_rbac_eval.v1&quot;,
   &quot;source&quot;: &quot;local&quot;,
   &quot;summary&quot;: {
     &quot;all_passed&quot;: true,
     &quot;role_count&quot;: 3,
-    &quot;route_count&quot;: 5
+    &quot;route_count&quot;: 15
   },
   &quot;users&quot;: [
     {

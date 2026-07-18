@@ -13,6 +13,23 @@ _SENSITIVE = {
     "cookie", "session_id", "private_path", "secret", "bearer",
 }
 _REDACTED = "[REDACTED]"
+EXPECTED_ROUTE_CASES = (
+    ("anonymous_health", "anonymous", "GET", "/api/health", 200, "allow"),
+    ("anonymous_protected", "anonymous", "GET", "/api/summary", 401, "deny"),
+    ("unconfigured_protected", "unconfigured", "GET", "/api/summary", 503, "deny"),
+    ("developer_safe_read", "developer", "GET", "/api/summary", 200, "allow"),
+    ("developer_simulate", "developer", "POST", "/api/simulate", 200, "allow"),
+    ("developer_policy_write", "developer", "POST", "/api/policy", 403, "deny"),
+    ("developer_mcp_write", "developer", "POST", "/api/mcp-servers", 403, "deny"),
+    ("developer_recovery_write", "developer", "POST", "/api/memory-sources/x", 403, "deny"),
+    ("reviewer_approval", "security_reviewer", "POST", "/api/approvals/x", 200, "allow"),
+    ("reviewer_recovery", "security_reviewer", "POST", "/api/memory-sources/x", 200, "allow"),
+    ("reviewer_config_write", "security_reviewer", "POST", "/api/mcp-servers", 403, "deny"),
+    ("admin_user", "admin", "POST", "/api/users", 200, "allow"),
+    ("admin_policy", "admin", "POST", "/api/policy", 200, "allow"),
+    ("admin_mcp", "admin", "POST", "/api/mcp-servers", 200, "allow"),
+    ("admin_setup", "admin", "POST", "/api/setup/install", 200, "allow"),
+)
 _PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[-=: ]+|token[-=: ]+)[^\s,;]+)", re.I)
 
 
@@ -70,7 +87,13 @@ def build_auth_evidence(
     }
     required_roles = {"admin", "developer", "security_reviewer"}
     actual_roles = set(role_names)
-    role_cases = all(str(row.get("status", "")) in {"200", "401", "403", "503"} for row in decisions) and required_roles.issubset({str(row.get("role", "")) for row in decisions})
+    by_id = {str(row.get("id", "")): row for row in decisions}
+    route_results = []
+    for case_id, role, method, path, status, decision in EXPECTED_ROUTE_CASES:
+        row = by_id.get(case_id)
+        passed = bool(row) and all(str(row.get(key, "")) == str(value) for key, value in (("role", role), ("method", method), ("path", path), ("status", status), ("decision", decision)))
+        route_results.append({"id": case_id, "role": role, "method": method, "path": path, "expected_status": status, "expected_decision": decision, "actual_status": row.get("status") if row else None, "actual_decision": row.get("decision") if row else None, "passed": passed})
+    role_cases = all(item["passed"] for item in route_results)
     invariants = {
         "users_nonempty": bool(users),
         "roles_complete": actual_roles == required_roles and not invalid_roles,
@@ -88,6 +111,7 @@ def build_auth_evidence(
         "role_counts": role_counts,
         "route_decisions": {
             "total": len(decisions),
+            "cases": route_results,
             "status_counts": dict(sorted(status_counts.items())),
             "decision_counts": dict(sorted(decision_counts.items())),
         },
