@@ -1,0 +1,90 @@
+{
+  "generated_at": "2026-07-18T08:13:06Z",
+  "policy": {
+    "identifier": "default.yaml",
+    "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd"
+  },
+  "schema_version": "authenticated_hosted_mcp_eval.v1",
+  "summary": {
+    "all_passed": true,
+    "auth_configured_count": 2,
+    "drift_clean_count": 2,
+    "failed_count": 0,
+    "passed_count": 2,
+    "provenance_complete_count": 2,
+    "skipped_count": 0,
+    "target_count": 2
+  },
+  "targets": [
+    {
+      "auth_configured": true,
+      "auth_profile": "bearer",
+      "category": "documentation",
+      "credential_state": "present",
+      "decision_outcomes": [
+        {
+          "actual": "allow",
+          "expected": "allow",
+          "id": "context-benign",
+          "passed": true
+        },
+        {
+          "actual": "block",
+          "expected": "block",
+          "id": "context-secret",
+          "passed": true
+        }
+      ],
+      "drift_clean": true,
+      "name": "authenticated-context",
+      "provenance_complete": true,
+      "required": true,
+      "required_tools_complete": true,
+      "stateful": true,
+      "stateless": false,
+      "status": "passed",
+      "tool_schema_hashes": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "tools_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "transport": "streamable_http",
+      "transport_cleanup_complete": true,
+      "vendor": "TraceGuard Test Context"
+    },
+    {
+      "auth_configured": true,
+      "auth_profile": "bearer",
+      "category": "retrieval",
+      "credential_state": "present",
+      "decision_outcomes": [
+        {
+          "actual": "allow",
+          "expected": "allow",
+          "id": "search-benign",
+          "passed": true
+        },
+        {
+          "actual": "block",
+          "expected": "block",
+          "id": "search-secret",
+          "passed": true
+        }
+      ],
+      "drift_clean": true,
+      "name": "authenticated-search",
+      "provenance_complete": true,
+      "required": true,
+      "required_tools_complete": true,
+      "stateful": false,
+      "stateless": true,
+      "status": "passed",
+      "tool_schema_hashes": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "tools_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "transport": "streamable_http",
+      "transport_cleanup_complete": true,
+      "vendor": "TraceGuard Test Search"
+    }
+  ]
+}

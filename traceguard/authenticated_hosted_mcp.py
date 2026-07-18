@@ -4,11 +4,15 @@ import json
 import math
 import os
 import stat
+import hashlib
+import html
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from traceguard.hosted_mcp import validate_hosted_manifest
+from traceguard.evidence_publication import publish_text_pair_atomic
 from traceguard.live_mcp_credentials import is_valid_env_name, parse_env_text, select_target_env
 
 
@@ -123,6 +127,176 @@ def safe_authenticated_target(target: dict[str, Any]) -> dict[str, Any]:
         "transport": "streamable_http",
         "auth_profile": "bearer",
     }
+
+
+def build_authenticated_hosted_mcp_eval(
+    *,
+    config_path: str,
+    policy_path: str = "policies/default.yaml",
+    token_values: dict[str, str] | None = None,
+    out_path: str | None = None,
+    html_out_path: str | None = None,
+    probe_runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    targets = load_authenticated_manifest(config_path)
+    values = token_values or {}
+    rows = []
+    for target in targets:
+        env_name = target["required_env"][0]
+        token = values.get(env_name)
+        safe_target = safe_authenticated_target(target)
+        if not isinstance(token, str) or not token:
+            rows.append(
+                {
+                    **safe_target,
+                    "credential_state": "missing",
+                    "auth_configured": False,
+                    "status": "skipped",
+                    "skip_code": "credential_missing",
+                }
+            )
+            continue
+        try:
+            evidence = (
+                probe_runner(target, policy_path)
+                if probe_runner is not None
+                else _authenticated_probe_unconfigured(target, policy_path)
+            )
+            rows.append(_authenticated_row(safe_target, evidence))
+        except Exception as error:
+            rows.append(
+                {
+                    **safe_target,
+                    "credential_state": "present",
+                    "auth_configured": True,
+                    "status": "failed",
+                    "failure_stage": "evidence_validation",
+                    "error": {"type": _safe_error_type(error), "code": "authenticated_probe_failed"},
+                }
+            )
+
+    summary = {
+        "target_count": len(rows),
+        "passed_count": sum(row.get("status") == "passed" for row in rows),
+        "failed_count": sum(row.get("status") == "failed" for row in rows),
+        "skipped_count": sum(row.get("status") == "skipped" for row in rows),
+        "auth_configured_count": sum(row.get("auth_configured") is True for row in rows),
+        "drift_clean_count": sum(row.get("drift_clean") is True for row in rows),
+        "provenance_complete_count": sum(row.get("provenance_complete") is True for row in rows),
+    }
+    summary["all_passed"] = bool(rows) and summary["passed_count"] == len(rows)
+    report = {
+        "schema_version": "authenticated_hosted_mcp_eval.v1",
+        "generated_at": _utc_now(),
+        "policy": {"identifier": Path(policy_path).name, "sha256": _policy_hash(policy_path)},
+        "summary": summary,
+        "targets": rows,
+    }
+    json_document = json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+    html_document = _render_authenticated_html(report)
+    if out_path and html_out_path:
+        publish_text_pair_atomic((Path(out_path), json_document), (Path(html_out_path), html_document))
+    return report
+
+
+def _authenticated_row(safe_target: dict[str, Any], evidence: Any) -> dict[str, Any]:
+    if not isinstance(evidence, dict):
+        return {
+            **safe_target,
+            "credential_state": "present",
+            "auth_configured": True,
+            "status": "failed",
+            "failure_stage": "evidence_validation",
+            "error": {"type": "ValueError", "code": "invalid_probe_evidence"},
+        }
+    decisions = evidence.get("decision_outcomes")
+    decisions_safe = []
+    if isinstance(decisions, list):
+        for item in decisions:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+                continue
+            decisions_safe.append(
+                {
+                    "id": item["id"],
+                    "expected": item.get("expected") if item.get("expected") in {"allow", "block"} else "",
+                    "actual": item.get("actual") if item.get("actual") in {"allow", "block"} else "",
+                    "passed": item.get("passed") is True,
+                }
+            )
+    safe = {
+        **safe_target,
+        "credential_state": "present",
+        "auth_configured": evidence.get("auth_configured") is True,
+        "decision_outcomes": decisions_safe,
+        "required_tools_complete": evidence.get("required_tools_complete") is True,
+        "stateful": evidence.get("stateful") is True,
+        "stateless": evidence.get("stateless") is True,
+        "tools_hash": evidence.get("tools_hash") if _valid_hash(evidence.get("tools_hash")) else "",
+        "tool_schema_hashes": [value for value in evidence.get("tool_schema_hashes", []) if _valid_hash(value)],
+        "drift_clean": evidence.get("drift_clean") is True,
+        "provenance_complete": evidence.get("provenance_complete") is True,
+        "transport_cleanup_complete": evidence.get("transport_cleanup_complete") is True,
+    }
+    passed = (
+        safe["auth_configured"]
+        and safe["required_tools_complete"]
+        and bool(safe["decision_outcomes"])
+        and all(item["passed"] for item in safe["decision_outcomes"])
+        and safe["stateful"] != safe["stateless"]
+        and bool(safe["tools_hash"])
+        and safe["drift_clean"]
+        and safe["provenance_complete"]
+        and safe["transport_cleanup_complete"]
+    )
+    safe["status"] = "passed" if passed else "failed"
+    if not passed:
+        safe["failure_stage"] = "evidence_validation"
+        safe["error"] = {"type": "EvidenceMismatch", "code": "authenticated_evidence_incomplete"}
+    return safe
+
+
+def _authenticated_probe_unconfigured(_target: dict[str, Any], _policy_path: str) -> dict[str, Any]:
+    raise ValueError("Authenticated probe requires an injected credential-aware probe runner.")
+
+
+def _valid_hash(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+
+
+def _safe_error_type(error: Exception) -> str:
+    name = type(error).__name__
+    return name if name.isidentifier() and len(name) <= 64 else "Exception"
+
+
+def _policy_hash(path: str) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _render_authenticated_html(report: dict[str, Any]) -> str:
+    rows = "".join(
+        "<tr>"
+        f"<td>{html.escape(str(row.get('name', '')))}</td>"
+        f"<td>{html.escape(str(row.get('status', '')))}</td>"
+        f"<td>{html.escape(str(row.get('credential_state', '')))}</td>"
+        f"<td>{html.escape(str(row.get('drift_clean', '')))}</td>"
+        f"<td>{html.escape(str(row.get('provenance_complete', '')))}</td>"
+        "</tr>"
+        for row in report.get("targets", [])
+    )
+    summary = html.escape(json.dumps(report.get("summary", {}), sort_keys=True, ensure_ascii=True))
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'><title>TraceGuard Authenticated Hosted MCP Eval</title>"
+        "</head><body><h1>TraceGuard Authenticated Hosted MCP Eval</h1>"
+        f"<pre>{summary}</pre><table><thead><tr><th>Target</th><th>Status</th><th>Credential</th><th>Drift</th><th>Provenance</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table></body></html>"
+    )
 
 
 def load_authenticated_credentials(

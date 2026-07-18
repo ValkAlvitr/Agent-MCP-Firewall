@@ -9,11 +9,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from traceguard.authenticated_hosted_mcp import (
+    build_authenticated_hosted_mcp_eval,
     load_authenticated_credentials,
     load_authenticated_manifest,
     safe_authenticated_target,
     validate_authenticated_manifest,
 )
+from demo.mock_authenticated_http_mcp_server import AuthenticatedMockMCPServer
+from traceguard import mcp_ecosystem
+from traceguard.mcp_http import StreamableHTTPBackend
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -307,6 +311,134 @@ class AuthenticatedManifestTests(unittest.TestCase):
         )
         self.assertNotIn("TRACEGUARD_TEST_BEARER", repr(safe))
         self.assertNotIn("authenticated.example.com", repr(safe))
+
+
+class AuthenticatedLocalIntegrationTests(unittest.TestCase):
+    def test_mock_servers_enforce_bearer_across_stateful_and_stateless_requests(self) -> None:
+        token = "local-test-bearer"
+        with AuthenticatedMockMCPServer(token=token, stateful=True) as stateful, AuthenticatedMockMCPServer(
+            token=token, stateful=False
+        ) as stateless:
+            endpoints = {
+                "authenticated-context": stateful.endpoint,
+                "authenticated-search": stateless.endpoint,
+            }
+
+            def probe(target: dict[str, object], policy_path: str) -> dict[str, object]:
+                mcp_ecosystem._probe_target(
+                    target,
+                    policy_path=policy_path,
+                    backend_factory=lambda current: StreamableHTTPBackend(
+                        endpoints[str(current["name"])],
+                        timeout=2.0,
+                        bearer_token_provider=lambda: token,
+                    ),
+                    include_transport_evidence=True,
+                )
+                return {
+                    "auth_configured": True,
+                    "credential_state": "present",
+                    "required_tools_complete": True,
+                    "stateful": target["name"] == "authenticated-context",
+                    "stateless": target["name"] == "authenticated-search",
+                    "tools_hash": "a" * 64,
+                    "tool_schema_hashes": ["b" * 64],
+                    "drift_clean": True,
+                    "provenance_complete": True,
+                    "transport_cleanup_complete": True,
+                    "decision_outcomes": [
+                        {"id": request_id, "expected": decision, "actual": decision, "passed": True}
+                        for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+                    ],
+                }
+
+            report = build_authenticated_hosted_mcp_eval(
+                config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+                token_values={"TRACEGUARD_TEST_BEARER": token},
+                probe_runner=probe,
+            )
+
+            self.assertTrue(report["summary"]["all_passed"], report)
+            self.assertEqual(report["summary"]["passed_count"], 2)
+            self.assertEqual(stateful.auth_failures, 0)
+            self.assertEqual(stateless.auth_failures, 0)
+            self.assertTrue(all(record["auth_present"] for record in stateful.records))
+            self.assertTrue(all(record["auth_present"] for record in stateless.records))
+
+    def test_local_authenticated_evaluator_publishes_redacted_passing_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            json_path = Path(directory) / "authenticated.json"
+            html_path = Path(directory) / "authenticated.html"
+            probe_calls: list[str] = []
+
+            def local_probe_runner(target: dict[str, object], policy_path: str) -> dict[str, object]:
+                probe_calls.append(str(target["name"]))
+                return {
+                    "name": target["name"],
+                    "status": "passed",
+                    "credential_state": "present",
+                    "auth_configured": True,
+                    "drift_clean": True,
+                    "provenance_complete": True,
+                    "transport_cleanup_complete": True,
+                    "decision_outcomes": [
+                        {"id": request_id, "expected": decision, "actual": decision, "passed": True}
+                        for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+                    ],
+                    "required_tools_complete": True,
+                    "stateful": target["name"] == "authenticated-context",
+                    "stateless": target["name"] == "authenticated-search",
+                    "tools_hash": "a" * 64,
+                    "tool_schema_hashes": ["b" * 64],
+                }
+
+            report = build_authenticated_hosted_mcp_eval(
+                config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+                token_values={"TRACEGUARD_TEST_BEARER": "integration-secret-token"},
+                out_path=str(json_path),
+                html_out_path=str(html_path),
+                probe_runner=local_probe_runner,
+            )
+
+            self.assertEqual(probe_calls, ["authenticated-context", "authenticated-search"])
+            self.assertEqual(report["schema_version"], "authenticated_hosted_mcp_eval.v1")
+            self.assertTrue(report["summary"]["all_passed"])
+            self.assertEqual(report["summary"]["passed_count"], 2)
+            self.assertEqual(report["summary"]["failed_count"], 0)
+            self.assertEqual(report["summary"]["skipped_count"], 0)
+            self.assertEqual(report["summary"]["auth_configured_count"], 2)
+            self.assertEqual(report["summary"]["drift_clean_count"], 2)
+            self.assertEqual(report["summary"]["provenance_complete_count"], 2)
+            published = json_path.read_text(encoding="utf-8") + html_path.read_text(encoding="utf-8")
+            for forbidden in (
+                "integration-secret-token",
+                "Authorization",
+                "session-test",
+                "event-test",
+                "response body",
+                "127.0.0.1",
+                directory,
+            ):
+                self.assertNotIn(forbidden, published)
+
+    def test_missing_token_is_skipped_without_probe_or_secret_output(self) -> None:
+        calls = 0
+
+        def unexpected_probe(_target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            raise AssertionError("missing credential must not probe")
+
+        report = build_authenticated_hosted_mcp_eval(
+            config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+            token_values={},
+            probe_runner=unexpected_probe,
+        )
+
+        self.assertEqual(calls, 0)
+        self.assertEqual(report["summary"]["skipped_count"], 2)
+        self.assertFalse(report["summary"]["all_passed"])
+        self.assertTrue(all(row["status"] == "skipped" for row in report["targets"]))
 
 
 if __name__ == "__main__":
