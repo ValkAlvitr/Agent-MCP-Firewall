@@ -1,4 +1,7 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from traceguard.evaluation import build_evaluation_summary
@@ -105,6 +108,54 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         )
         self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
         self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
+
+    def test_evaluation_summary_enriches_legacy_coverage_artifact(self) -> None:
+        empty_ablation = {"scenario_count": 0}
+        category_outcomes = {"summary": {"false_positives": 0, "false_negatives": 0}}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            coverage_path = Path(tmpdir) / "legacy-coverage.json"
+            coverage_path.write_text(
+                json.dumps(
+                    {
+                        "summary": {
+                            "scenario_count": 60,
+                            "core_category_count": 5,
+                            "covered_core_category_count": 5,
+                        },
+                        "missing_core_categories": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with (
+                patch("traceguard.evaluation._build_first_tool_ablation_summary", return_value=empty_ablation),
+                patch("traceguard.evaluation._build_full_chain_ablation_summary", return_value=empty_ablation),
+                patch("traceguard.evaluation._build_category_outcomes", return_value=category_outcomes),
+            ):
+                report = build_evaluation_summary(
+                    scenarios_dir=FIXTURE_DIR,
+                    metrics_path="missing-metrics.json",
+                    coverage_path=str(coverage_path),
+                    alignment_batch_path="missing-alignment.json",
+                    mcp_ecosystem_path="missing-ecosystem.json",
+                    memory_recovery_path="missing-memory-recovery.json",
+                )
+
+        self.assertEqual(report["adversarial_coverage"]["scenario_count"], 60)
+        self.assertEqual(report["benign_workloads"]["count"], 45)
+        self.assertEqual(
+            report["benign_workloads"]["category_counts"],
+            {
+                "software_development": 3,
+                "operations_deployment": 3,
+                "database_data_analysis": 2,
+                "github_issue_pr_triage": 2,
+                "documentation_retrieval": 2,
+                "mcp_interoperability": 2,
+            },
+        )
+        self.assertEqual(report["benign_workloads"]["multi_call_count"], 4)
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
 
     def test_all_new_workloads_replay_as_allow(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)

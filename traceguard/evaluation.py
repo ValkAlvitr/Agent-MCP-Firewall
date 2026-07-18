@@ -29,7 +29,11 @@ def build_evaluation_summary(
     html_out_path: str | None = None,
 ) -> dict[str, Any]:
     scenarios = load_scenarios(scenarios_dir)
-    coverage = _read_json_or_none(coverage_path) or build_coverage_matrix(scenarios_dir)
+    coverage = _read_json_or_none(coverage_path)
+    if not coverage:
+        coverage = build_coverage_matrix(scenarios_dir)
+    else:
+        coverage = _enrich_legacy_benign_coverage(coverage, scenarios_dir=scenarios_dir)
     metrics = _read_json_or_none(metrics_path) or {}
     alignment = _read_json_or_none(alignment_batch_path) or {}
     ecosystem = _read_json_or_none(mcp_ecosystem_path) or {}
@@ -403,6 +407,20 @@ def _coverage_summary(coverage: dict[str, Any]) -> dict[str, Any]:
         "benign_category_counts": summary.get("benign_category_counts", {}),
         "benign_multi_call_count": summary.get("benign_multi_call_count", 0),
     }
+
+
+def _enrich_legacy_benign_coverage(coverage: dict[str, Any], *, scenarios_dir: str) -> dict[str, Any]:
+    benign_fields = ("benign_workload_count", "benign_category_counts", "benign_multi_call_count")
+    summary = coverage.get("summary", {}) if isinstance(coverage, dict) else {}
+    if isinstance(summary, dict) and all(field in summary for field in benign_fields):
+        return coverage
+
+    current_summary = build_coverage_matrix(scenarios_dir)["summary"]
+    enriched = dict(coverage)
+    enriched_summary = dict(summary) if isinstance(summary, dict) else {}
+    enriched_summary.update({field: current_summary[field] for field in benign_fields})
+    enriched["summary"] = enriched_summary
+    return enriched
 
 
 def _benign_workloads(coverage_summary: dict[str, Any]) -> dict[str, Any]:
