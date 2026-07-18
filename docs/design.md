@@ -361,6 +361,10 @@ Scenario: confirmed sensitive read followed by blind exfiltration.
   `https://docs.mcp.cloudflare.com/mcp` are credential-free and require no API
   key. Authenticated GitHub hosted support is deferred because OAuth or a
   Copilot bearer token is required; authenticated hosted vendor breadth remains open.
+
+Authenticated Hosted MCP is an isolated bearer-env surface using schema
+`authenticated_hosted_mcp_eval.v1`; script 47 is deterministic and archived,
+while optional script 48 is network-only with sanitized skip/hard-fail behavior.
 - Policy config is JSON-compatible YAML; full YAML syntax is intentionally avoided to keep the prototype dependency-free.
 - Detection is transparent rule-based rather than model-assisted.
 - The HTML report is a local static report; the Web Console is local-only and not a multi-user SOC UI.

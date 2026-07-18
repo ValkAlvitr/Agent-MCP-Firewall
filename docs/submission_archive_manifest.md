@@ -154,3 +154,9 @@ member types other than regular files/directories; links are rejected without
 publishing link targets. `duplicate_members` rejects repeated tar names. The
 packager clears `TAR_OPTIONS` and refuses symlinks, hardlinks, FIFOs, and other
 special files below every included root before invoking tar.
+Authenticated Hosted MCP is packaged in the exact
+`authenticated_hosted_mcp_evidence` group: implementation, manifest, mock,
+script 47, and JSON/HTML report pair. Script 48, `.env.hosted-mcp`, GitHub live
+output, credentials, and runtime state are excluded. The report schema is
+`authenticated_hosted_mcp_eval.v1`; optional missing credentials skip while
+unsafe or present-token failures hard-fail.

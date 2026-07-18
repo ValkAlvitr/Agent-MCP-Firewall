@@ -463,3 +463,10 @@ scenarios/
 2. Add customer-style benign traces from live MCP/Agent workflows.
 3. Add authenticated multi-user SOC mode and RBAC.
 4. Continue external model-assisted semantic judging and calibration.
+
+Authenticated Hosted MCP uses `authenticated_hosted_mcp_targets.v1` and
+`authenticated_hosted_mcp_eval.v1`. Run deterministic local evidence with
+`bash demo/scripts/47_authenticated_hosted_mcp_eval.sh`; optional GitHub smoke
+script 48 skips missing credentials and hard-fails unsafe/present-token errors.
+`.env.hosted-mcp` and live output are excluded, and this path is separate from
+credential-free Hosted Streamable HTTP Vendor evidence.

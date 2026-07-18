@@ -197,6 +197,21 @@ class DemoScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(json.loads(invalid.read_text())["status"], "failed")
 
+    def test_authenticated_archive_group_is_exact_and_secret_free(self) -> None:
+        self.assertEqual(
+            REQUIRED_ARCHIVE_GROUPS["authenticated_hosted_mcp_evidence"],
+            (
+                "traceguard/authenticated_hosted_mcp.py",
+                "demo/authenticated_hosted_mcp_targets.json",
+                "demo/mock_authenticated_http_mcp_server.py",
+                "demo/scripts/47_authenticated_hosted_mcp_eval.sh",
+                "reports/authenticated-hosted-mcp-eval.json",
+                "reports/authenticated-hosted-mcp-eval.html",
+            ),
+        )
+        self.assertNotIn("demo/scripts/48_github_hosted_mcp_smoke.sh", REQUIRED_ARCHIVE_GROUPS["authenticated_hosted_mcp_evidence"])
+        self.assertNotIn(".env.hosted-mcp", self._package_required_files())
+
     def test_hosted_eval_script_is_fresh_atomic_and_credential_free(self) -> None:
         path = Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh")
         script = path.read_text(encoding="utf-8")

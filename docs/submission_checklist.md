@@ -306,3 +306,6 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
 | Local console scope | Local UI exists for audit, approvals, and MCP configs; auth/RBAC is future work |
 | Rule-based detector | Transparent and reproducible; HTTP JSON and OpenAI-compatible alignment adapters are implemented, while operating a production model judge remains optional |
+archive group and script 47 report pair. Script 48 is optional network-only;
+missing credentials skip, unsafe or present-token errors hard-fail, and
+`.env.hosted-mcp`/live output are excluded.

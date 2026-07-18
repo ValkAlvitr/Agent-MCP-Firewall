@@ -156,3 +156,6 @@ Areas for future hardening:
   deferred because OAuth or a Copilot bearer token is required; authenticated hosted vendor breadth remains open.
 - Automated execution of quarantine/delete actions in external memory and RAG
   stores.
+script 47 is deterministic local evidence, while script 48 is optional
+network-only. Missing credentials skip; unsafe or present-token failures
+hard-fail. `.env.hosted-mcp` and live output are never archived.

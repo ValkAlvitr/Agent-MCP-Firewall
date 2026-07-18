@@ -638,3 +638,6 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 ```
 
 For a narrated 5-minute or 10-minute flow, see `docs/presentation.md`.
+`bash demo/scripts/47_authenticated_hosted_mcp_eval.sh`. Optional script 48 is
+network-only: missing credentials skip, unsafe or present-token failures are
+nonzero; `.env.hosted-mcp` and live output are excluded.

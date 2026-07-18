@@ -88,6 +88,14 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/hosted-streamable-http-mcp-eval.json",
         "reports/hosted-streamable-http-mcp-eval.html",
     ),
+    "authenticated_hosted_mcp_evidence": (
+        "traceguard/authenticated_hosted_mcp.py",
+        "demo/authenticated_hosted_mcp_targets.json",
+        "demo/mock_authenticated_http_mcp_server.py",
+        "demo/scripts/47_authenticated_hosted_mcp_eval.sh",
+        "reports/authenticated-hosted-mcp-eval.json",
+        "reports/authenticated-hosted-mcp-eval.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",

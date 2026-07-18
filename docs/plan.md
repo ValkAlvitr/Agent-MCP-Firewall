@@ -223,3 +223,8 @@ requirements.
 - SIEM/SOC export.
 - Model-assisted semantic judge with local fallback.
 - Multi-tenant deployment and RBAC.
+
+Authenticated Hosted MCP local evidence is complete under
+`authenticated_hosted_mcp_targets.v1`/`authenticated_hosted_mcp_eval.v1`.
+Script 47 is offline and archived; script 48 is optional network-only and
+excluded from the archive with `.env.hosted-mcp`.
