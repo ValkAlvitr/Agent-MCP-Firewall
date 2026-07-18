@@ -131,7 +131,7 @@ class AuthenticatedMockMCPServer:
                     result = {
                         "tools": [
                             {
-                                "name": "search_docs",
+                                "name": "fs.read",
                                 "description": "Search public documentation.",
                                 "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}},
                             }

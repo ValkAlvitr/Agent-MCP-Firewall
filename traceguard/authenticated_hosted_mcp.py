@@ -215,6 +215,17 @@ def _authenticated_row(
             "error": {"type": "ValueError", "code": "invalid_probe_evidence"},
         }
     decisions = evidence.get("decision_outcomes")
+    if decisions is None and isinstance(evidence.get("decisions"), list):
+        decisions = [
+            {
+                "id": item.get("id"),
+                "actual": item.get("decision"),
+                "expected": target.get("expected_decisions", {}).get(item.get("id")),
+                "passed": item.get("decision") == target.get("expected_decisions", {}).get(item.get("id")),
+            }
+            for item in evidence["decisions"]
+            if isinstance(item, dict) and item.get("id") in target.get("expected_decisions", {})
+        ]
     decisions_safe = []
     allowed_ids = set(target.get("expected_decisions", {}))
     if isinstance(decisions, list):
@@ -251,14 +262,14 @@ def _authenticated_row(
         "credential_state": "present",
         "auth_configured": evidence.get("auth_configured") is True,
         "decision_outcomes": decisions_safe,
-        "required_tools_complete": evidence.get("required_tools_complete") is True,
-        "stateful": evidence.get("stateful") is True,
-        "stateless": evidence.get("stateless") is True,
-        "tools_hash": evidence.get("tools_hash") if _valid_hash(evidence.get("tools_hash")) else "",
-        "tool_schema_hashes": [value for value in evidence.get("tool_schema_hashes", []) if _valid_hash(value)],
-        "drift_clean": evidence.get("drift_clean") is True,
+        "required_tools_complete": evidence.get("required_tools_complete") is True or set(target.get("required_tools", [])) <= {item.get("tool") for item in evidence.get("tool_provenance", []) if isinstance(item, dict)},
+        "stateful": evidence.get("stateful") is True or evidence.get("transport_evidence", {}).get("session_mode") == "stateful",
+        "stateless": evidence.get("stateless") is True or evidence.get("transport_evidence", {}).get("session_mode") == "stateless",
+        "tools_hash": (evidence.get("tools_hash") or evidence.get("tools_list_hash")) if _valid_hash(evidence.get("tools_hash") or evidence.get("tools_list_hash")) else "",
+        "tool_schema_hashes": [value for value in (evidence.get("tool_schema_hashes", []) or [item.get("input_schema_sha256") for item in evidence.get("tool_provenance", []) if isinstance(item, dict)]) if _valid_hash(value)],
+        "drift_clean": evidence.get("drift_clean") is True or (evidence.get("drift_result", {}).get("checked") is True and evidence.get("drift_result", {}).get("has_drift") is False),
         "provenance_complete": evidence.get("provenance_complete") is True,
-        "transport_cleanup_complete": evidence.get("transport_cleanup_complete") is True,
+        "transport_cleanup_complete": evidence.get("transport_cleanup_complete") is True or (evidence.get("transport_evidence", {}).get("close_completed") is True and (evidence.get("transport_evidence", {}).get("session_mode") != "stateful" or evidence.get("transport_evidence", {}).get("session_delete_completed") is True)),
     }
     passed = (
         safe["auth_configured"]

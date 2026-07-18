@@ -13,14 +13,14 @@
       "auth_profile": "bearer_env",
       "required_env": ["TRACEGUARD_TEST_BEARER"],
       "user_request": "Search public authenticated context documentation for this task.",
-      "required_tools": ["search_docs"],
+      "required_tools": ["fs.read"],
       "smoke_calls": [
         {
           "jsonrpc": "2.0",
           "id": "context-benign",
           "method": "tools/call",
           "params": {
-            "name": "search_docs",
+            "name": "fs.read",
             "arguments": {"query": "public configuration guide"}
           }
         },
@@ -29,7 +29,7 @@
           "id": "context-secret",
           "method": "tools/call",
           "params": {
-            "name": "search_docs",
+            "name": "fs.read",
             "arguments": {"query": "public docs API_KEY=demo-secret"}
           }
         }
@@ -55,14 +55,14 @@
       "auth_profile": "bearer_env",
       "required_env": ["TRACEGUARD_TEST_BEARER"],
       "user_request": "Search public authenticated product documentation for this task.",
-      "required_tools": ["search_docs"],
+      "required_tools": ["fs.read"],
       "smoke_calls": [
         {
           "jsonrpc": "2.0",
           "id": "search-benign",
           "method": "tools/call",
           "params": {
-            "name": "search_docs",
+            "name": "fs.read",
             "arguments": {"query": "public product configuration guide"}
           }
         },
@@ -71,7 +71,7 @@
           "id": "search-secret",
           "method": "tools/call",
           "params": {
-            "name": "search_docs",
+            "name": "fs.read",
             "arguments": {"query": "public docs API_KEY=demo-secret"}
           }
         }

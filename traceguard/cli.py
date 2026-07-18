@@ -871,7 +871,7 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
         }
 
         def probe_runner(target: dict[str, object], _policy_path: str) -> dict[str, object]:
-            mcp_ecosystem._probe_target(
+            evidence = mcp_ecosystem._probe_target(
                 target,
                 policy_path=_policy_path,
                 backend_factory=lambda current: StreamableHTTPBackend(
@@ -880,21 +880,8 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
                 ),
                 include_transport_evidence=True,
             )
-            return {
-                "auth_configured": True,
-                "required_tools_complete": True,
-                "stateful": target["name"] == "authenticated-context",
-                "stateless": target["name"] == "authenticated-search",
-                "tools_hash": "a" * 64,
-                "tool_schema_hashes": ["b" * 64],
-                "drift_clean": True,
-                "provenance_complete": True,
-                "transport_cleanup_complete": True,
-                "decision_outcomes": [
-                    {"id": request_id, "expected": decision, "actual": decision, "passed": True}
-                    for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
-                ],
-            }
+            evidence["auth_configured"] = True
+            return evidence
     try:
         report = build_authenticated_hosted_mcp_eval(
             config_path=args.config,
