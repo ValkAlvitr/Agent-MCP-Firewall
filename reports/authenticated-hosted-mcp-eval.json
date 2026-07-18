@@ -45,9 +45,9 @@
       "stateless": false,
       "status": "passed",
       "tool_schema_hashes": [
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761"
       ],
-      "tools_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tools_hash": "69915d9d5a3092251328acf51921ec44e1e999fea9f98d45290917f63b23202f",
       "transport": "streamable_http",
       "transport_cleanup_complete": true,
       "vendor": "TraceGuard Test Context"
@@ -80,9 +80,9 @@
       "stateless": true,
       "status": "passed",
       "tool_schema_hashes": [
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761"
       ],
-      "tools_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tools_hash": "69915d9d5a3092251328acf51921ec44e1e999fea9f98d45290917f63b23202f",
       "transport": "streamable_http",
       "transport_cleanup_complete": true,
       "vendor": "TraceGuard Test Search"
