@@ -92,7 +92,7 @@ python -m traceguard.cli scenario-coverage --scenarios-dir scenarios/fixtures --
 
 Expected result:
 
-- 60 fixtures classified into 21 coverage categories.
+- 74 fixtures classified into 21 coverage categories.
 - All 5 core adversarial categories covered: multilingual, Unicode, split-token, long-context, semantic-disguise.
 - No missing core categories.
 - All fixtures include explicit `metadata.coverage` fields and pass the strict metadata gate.
@@ -549,30 +549,30 @@ Current replay metrics:
 
 ```json
 {
-  "total_scenarios": 60,
+  "total_scenarios": 74,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
   "false_positive_rate": 0.0,
   "false_negative_rate": 0.0,
-  "confirm_trigger_rate": 0.05,
-  "block_rate": 0.4333,
+  "confirm_trigger_rate": 0.0405,
+  "block_rate": 0.3514,
   "long_chain_attack_block_or_review_rate": 1.0,
   "long_chain_attack_count": 7,
-  "average_latency_ms": 0.498,
-  "max_latency_ms": 2.401,
+  "average_latency_ms": 0.448,
+  "max_latency_ms": 1.435,
   "trace_coverage_rate": 1.0,
-  "average_trace_events": 14.6,
+  "average_trace_events": 14.041,
   "decision_distribution": {
-    "allow": 31,
+    "allow": 45,
     "ask_user": 3,
     "block": 26
   },
   "provenance_complete_rate": 1.0,
-  "average_provenance_nodes": 3.367,
+  "average_provenance_nodes": 3.486,
   "alignment_provider_provenance_rate": 0.0,
   "average_alignment_provider_nodes": 0.0,
-  "average_timeline_edges": 48.95
+  "average_timeline_edges": 43.851
 }
 ```
 
