@@ -64,6 +64,84 @@ class _RecordingAdapter:
         return
 
 
+class _SessionRecoveryAdapter:
+    name = "fake"
+
+    def __init__(self, expired_status: int) -> None:
+        self.calls: list[tuple[str, dict[str, str], str | None]] = []
+        self._expired_status = expired_status
+        self._initialize_count = 0
+        self._expired = False
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del timeout
+        self.calls.append((method, dict(headers), body))
+        payload = json.loads(body)
+        if payload["method"] == "initialize":
+            self._initialize_count += 1
+            return _Exchange(
+                200,
+                {
+                    "content-type": "application/json",
+                    "mcp-session-id": f"session-{self._initialize_count}",
+                },
+                [json.dumps({"jsonrpc": "2.0", "id": payload["id"], "result": {}}).encode()],
+            )
+        if not self._expired:
+            self._expired = True
+            return _Exchange(self._expired_status, {})
+        return _Exchange(
+            200,
+            {"content-type": "application/json"},
+            [json.dumps({"jsonrpc": "2.0", "id": payload["id"], "result": {}}).encode()],
+        )
+
+    def open_control(self, method, _endpoint, **kwargs):
+        self.calls.append((method, dict(kwargs["headers"]), None))
+        return _Exchange(405 if method == "GET" else 204, {})
+
+    def close(self) -> None:
+        return
+
+
+class _SSEReconnectAdapter:
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self._get_count = 0
+
+    def open(self, method, _endpoint, *, headers, body, timeout):
+        del timeout
+        self.calls.append((method, dict(headers)))
+        request_id = json.loads(body)["id"]
+        return _Exchange(
+            200,
+            {
+                "content-type": "application/json",
+                "mcp-session-id": "session-test",
+            },
+            [json.dumps({"jsonrpc": "2.0", "id": request_id, "result": {}}).encode()],
+        )
+
+    def open_control(self, method, _endpoint, **kwargs):
+        headers = dict(kwargs["headers"])
+        self.calls.append((method, headers))
+        if method == "DELETE":
+            return _Exchange(204, {})
+        self._get_count += 1
+        if self._get_count == 1:
+            return _Exchange(
+                200,
+                {"content-type": "text/event-stream"},
+                [b"id: event-1\ndata:\n\n"],
+            )
+        return _Exchange(405, {})
+
+    def close(self) -> None:
+        return
+
+
 class StreamableHTTPBearerTests(unittest.TestCase):
     def test_provider_is_called_once_per_wire_request(self) -> None:
         adapter = _RecordingAdapter()
@@ -181,6 +259,102 @@ class StreamableHTTPBearerTests(unittest.TestCase):
             self.assertNotIn(secret, repr(backend.diagnostics))
         finally:
             backend.close()
+
+    def test_bearer_header_survives_session_recovery_posts(self) -> None:
+        for expired_status in (404, 410):
+            with self.subTest(expired_status=expired_status):
+                adapter = _SessionRecoveryAdapter(expired_status)
+                with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+                    backend = StreamableHTTPBackend(
+                        "http://safe.invalid/mcp",
+                        bearer_token_provider=lambda: "recovery-bearer",
+                        retry_backoff_seconds=0,
+                    )
+                try:
+                    backend.request(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "initialize",
+                            "params": {},
+                        }
+                    )
+                    response = backend.request(
+                        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+                    )
+                    self.assertEqual(response["id"], 2)
+                finally:
+                    backend.close()
+
+                post_calls = [call for call in adapter.calls if call[0] == "POST"]
+                self.assertEqual(
+                    [json.loads(body)["method"] for _method, _headers, body in post_calls],
+                    ["initialize", "tools/list", "initialize", "tools/list"],
+                )
+                self.assertTrue(
+                    all(headers.get("Authorization") == "Bearer recovery-bearer" for _, headers, _ in post_calls)
+                )
+
+    def test_bearer_header_survives_sse_reconnect_with_resume_cursor(self) -> None:
+        adapter = _SSEReconnectAdapter()
+        with patch("traceguard.mcp_http.build_http_adapter", return_value=adapter):
+            backend = StreamableHTTPBackend(
+                "http://safe.invalid/mcp",
+                bearer_token_provider=lambda: "resume-bearer",
+                retry_backoff_seconds=0,
+            )
+        try:
+            backend.request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {},
+                }
+            )
+            deadline = time.monotonic() + 1
+            while sum(method == "GET" for method, _headers in adapter.calls) < 2:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.001)
+        finally:
+            backend.close()
+
+        get_calls = [headers for method, headers in adapter.calls if method == "GET"]
+        self.assertEqual(len(get_calls), 2)
+        self.assertNotIn("Last-Event-ID", get_calls[0])
+        self.assertEqual(get_calls[1]["Last-Event-ID"], "event-1")
+        self.assertEqual(
+            [headers.get("Authorization") for headers in get_calls],
+            ["Bearer resume-bearer", "Bearer resume-bearer"],
+        )
+
+    def test_invalid_provider_returns_are_sanitized(self) -> None:
+        invalid_values = (
+            "",
+            123,
+            " leading",
+            "trailing ",
+            "embedded\rreturn",
+            "embedded\nnewline",
+            "embedded\x00nul",
+        )
+        for value in invalid_values:
+            with self.subTest(value_type=type(value).__name__, value_length=len(str(value))):
+                backend = StreamableHTTPBackend(
+                    "http://safe.invalid/mcp",
+                    bearer_token_provider=lambda value=value: value,
+                )
+                try:
+                    with self.assertRaises(MCPHTTPProtocolError) as raised:
+                        backend.request(
+                            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+                        )
+                    failure = f"{raised.exception!s} {raised.exception.__dict__!r} {backend.diagnostics!r}"
+                    if value:
+                        self.assertNotIn(str(value), failure)
+                    self.assertNotIn("authorization", failure.lower())
+                finally:
+                    backend.close()
 
 
 if __name__ == "__main__":
