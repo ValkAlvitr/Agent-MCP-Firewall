@@ -9,10 +9,21 @@ from typing import Any
 class AuthenticatedMockMCPServer:
     """Deterministic in-memory Streamable HTTP MCP fixture for local evidence."""
 
-    def __init__(self, *, token: str, stateful: bool, server_name: str = "TraceGuard Mock MCP") -> None:
+    def __init__(
+        self,
+        *,
+        token: str,
+        stateful: bool,
+        server_name: str = "TraceGuard Mock MCP",
+        recover_once: bool = False,
+    ) -> None:
         self._token = token
         self.stateful = stateful
         self.server_name = server_name
+        self.recover_once = recover_once
+        self._expired = False
+        self._initialize_count = 0
+        self._get_count = 0
         self.records: list[dict[str, Any]] = []
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._thread = threading.Thread(
@@ -89,6 +100,7 @@ class AuthenticatedMockMCPServer:
                     return
                 method = request.get("method")
                 if method == "initialize":
+                    owner._initialize_count += 1
                     result = {
                         "protocolVersion": "2025-06-18",
                         "capabilities": {"tools": {}},
@@ -109,6 +121,11 @@ class AuthenticatedMockMCPServer:
                     self._send(202)
                     return
                 if method == "tools/list":
+                    if owner.recover_once and not owner._expired:
+                        owner._expired = True
+                        self._record("POST", 410)
+                        self._send(410)
+                        return
                     result = {
                         "tools": [
                             {
@@ -142,6 +159,12 @@ class AuthenticatedMockMCPServer:
 
             def do_GET(self) -> None:
                 if not self._authorized("GET"):
+                    return
+                owner._get_count += 1
+                if owner._get_count == 1:
+                    payload = b"id: mock-event\ndata: resume\n\n"
+                    self._record("GET", 200)
+                    self._send(200, payload, content_type="text/event-stream")
                     return
                 self._record("GET", 405)
                 self._send(405)

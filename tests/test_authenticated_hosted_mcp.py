@@ -316,7 +316,7 @@ class AuthenticatedManifestTests(unittest.TestCase):
 class AuthenticatedLocalIntegrationTests(unittest.TestCase):
     def test_mock_servers_enforce_bearer_across_stateful_and_stateless_requests(self) -> None:
         token = "local-test-bearer"
-        with AuthenticatedMockMCPServer(token=token, stateful=True) as stateful, AuthenticatedMockMCPServer(
+        with AuthenticatedMockMCPServer(token=token, stateful=True, recover_once=True) as stateful, AuthenticatedMockMCPServer(
             token=token, stateful=False
         ) as stateless:
             endpoints = {
@@ -364,6 +364,11 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
             self.assertEqual(stateless.auth_failures, 0)
             self.assertTrue(all(record["auth_present"] for record in stateful.records))
             self.assertTrue(all(record["auth_present"] for record in stateless.records))
+            stateful_gets = [record for record in stateful.records if record["method"] == "GET"]
+            self.assertGreaterEqual(len(stateful_gets), 2)
+            self.assertTrue(all(record["auth_present"] for record in stateful_gets))
+            self.assertTrue(any(record["status"] == 410 for record in stateful.records))
+            self.assertTrue(all(isinstance(record["resume_header_present"], bool) for record in stateful_gets))
 
     def test_local_authenticated_evaluator_publishes_redacted_passing_pair(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -439,6 +444,39 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["skipped_count"], 2)
         self.assertFalse(report["summary"]["all_passed"])
         self.assertTrue(all(row["status"] == "skipped" for row in report["targets"]))
+
+    def test_decision_ids_must_cover_manifest_exactly_once(self) -> None:
+        for mutation in ("omit", "duplicate"):
+            with self.subTest(mutation=mutation):
+                def invalid_probe(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+                    outcomes = [
+                        {"id": request_id, "expected": decision, "actual": decision, "passed": True}
+                        for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+                    ]
+                    if mutation == "omit":
+                        outcomes.pop()
+                    else:
+                        outcomes.append(dict(outcomes[0]))
+                    return {
+                        "auth_configured": True,
+                        "required_tools_complete": True,
+                        "stateful": True,
+                        "stateless": False,
+                        "tools_hash": "a" * 64,
+                        "tool_schema_hashes": ["b" * 64],
+                        "drift_clean": True,
+                        "provenance_complete": True,
+                        "transport_cleanup_complete": True,
+                        "decision_outcomes": outcomes,
+                    }
+
+                report = build_authenticated_hosted_mcp_eval(
+                    config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+                    token_values={"TRACEGUARD_TEST_BEARER": "test-token"},
+                    probe_runner=invalid_probe,
+                )
+                self.assertEqual(report["summary"]["passed_count"], 0)
+                self.assertEqual(report["summary"]["failed_count"], 2)
 
 
 if __name__ == "__main__":

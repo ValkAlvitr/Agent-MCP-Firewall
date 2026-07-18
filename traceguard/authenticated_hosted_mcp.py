@@ -230,6 +230,12 @@ def _authenticated_row(
                     "passed": item.get("passed") is True,
                 }
             )
+    decision_ids = [item["id"] for item in decisions_safe]
+    decisions_complete = (
+        len(decision_ids) == len(allowed_ids)
+        and len(decision_ids) == len(set(decision_ids))
+        and set(decision_ids) == allowed_ids
+    )
     safe = {
         **safe_target,
         "credential_state": "present",
@@ -247,7 +253,7 @@ def _authenticated_row(
     passed = (
         safe["auth_configured"]
         and safe["required_tools_complete"]
-        and bool(safe["decision_outcomes"])
+        and decisions_complete
         and all(item["passed"] for item in safe["decision_outcomes"])
         and safe["stateful"] != safe["stateless"]
         and bool(safe["tools_hash"])
