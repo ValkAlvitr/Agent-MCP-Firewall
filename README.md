@@ -477,3 +477,13 @@ Authenticated Hosted MCP uses `authenticated_hosted_mcp_targets.v1` and
 script 48 skips missing credentials and hard-fails unsafe/present-token errors.
 `.env.hosted-mcp` and live output are excluded, and this path is separate from
 credential-free Hosted Streamable HTTP Vendor evidence.
+# Semantic alignment drift evidence
+
+Run the offline, credential-free evaluation with:
+
+```bash
+bash demo/scripts/50_alignment_drift_report.sh
+```
+
+The report records the prompt contract hash and local-vs-judge drift without
+including raw prompts, tokens, endpoint queries, or runtime identifiers.

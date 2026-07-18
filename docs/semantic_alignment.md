@@ -319,3 +319,13 @@ report over the built-in fixtures.
 
 Run `demo/scripts/38_alignment_batch_compare_showcase.sh` to generate a
 persistent baseline-comparison report at `reports/alignment-batch-compare.json`.
+# Alignment Judge Drift
+
+`demo/alignment_judge_config.json` defines the versioned
+`alignment_prompt_contract.v1`, including goals, tool/resource boundaries, data
+boundaries, and decision semantics. `alignment-drift-report` compares the local
+semantic-frame baseline with the configured judge and emits deterministic JSON
+and HTML grouped by attack surface, attacker capability, and canonical tool
+category. States are `clean`, `semantic_drift`, `provider_unavailable`, and
+`contract_invalid`. External API credentials are supplied through the explicit
+provider environment mapping and are never persisted in reports.

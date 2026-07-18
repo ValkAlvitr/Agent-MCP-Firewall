@@ -136,3 +136,9 @@ Latest adversarial coverage:
 | Limited authenticated hosted MCP breadth | Credential-free/no API key Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) have committed 2/2 passed evidence; Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 were observed on 2026-07-17 as mutable evidence, not pins; GitHub hosted needs OAuth or a Copilot bearer token | Add authenticated vendors without weakening credential redaction or evidence isolation |
 | Benign coverage realism | 45 benign workloads include customer-style quotas for software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2), including four multi-call workflows | Continue adding live customer-style benign traces over time |
 | Distributed multi-agent correlation | LangChain/LangGraph and AutoGen SDK-native wrappers are complete, while CrewAI remains payload-only; trace context is local to the current process | Add CrewAI SDK-native coverage and cross-process trace propagation later |
+# Alignment drift scoring
+
+Drift reports compare score delta, risk disagreement, conflict-kind changes,
+conformance, and effectiveness. Aggregates are available by attack surface,
+attacker capability, and canonical tool category; provider failures are
+reported separately and never counted as semantic agreement.

@@ -69,6 +69,11 @@ required_files=(
   demo/scripts/49_authenticated_soc_rbac_eval.sh
   reports/authenticated-soc-rbac-eval.json
   reports/authenticated-soc-rbac-eval.html
+  reports/alignment-drift-report.json
+  reports/alignment-drift-report.html
+  traceguard/alignment_drift.py
+  demo/alignment_judge_config.json
+  demo/scripts/50_alignment_drift_report.sh
 )
 
 missing_files=()
@@ -169,6 +174,8 @@ archive_roots=(
   reports/authenticated-hosted-mcp-eval.html
   reports/authenticated-soc-rbac-eval.json
   reports/authenticated-soc-rbac-eval.html
+  reports/alignment-drift-report.json
+  reports/alignment-drift-report.html
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'

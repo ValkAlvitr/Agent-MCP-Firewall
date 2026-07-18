@@ -445,3 +445,9 @@ For presentation flow, see:
 cat docs/presentation.md
 cat docs/one_pager.md
 ```
+# Alignment judge deployment boundary
+
+Judge configuration is explicit and versioned. In production, pass only the
+named token environment variable required by the selected provider; do not put
+credentials in config JSON or submission archives. The local provider remains
+the deterministic offline default.

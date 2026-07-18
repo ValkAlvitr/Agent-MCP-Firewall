@@ -221,3 +221,8 @@ bash demo/optional/real_memory_mcp_smoke.sh
 - 真实生态证据已覆盖 fetch/browser/database/GitHub/filesystem 风格 smoke targets；更多第三方 server 版本矩阵仍需持续扩展。
 
 这些限制不影响当前比赛核心评分路径；后续产品化阶段可继续扩展。
+# Alignment drift evidence
+
+The submission includes the versioned judge config, prompt contract hash, and
+deterministic local-vs-external alignment drift reports. No second-judge
+ensemble or Console UI is included in this phase.

@@ -162,3 +162,9 @@ script 47, and JSON/HTML report pair. Script 48, `.env.hosted-mcp`, GitHub live
 output, credentials, and runtime state are excluded. The report schema is
 `authenticated_hosted_mcp_eval.v1`; optional missing credentials skip while
 unsafe or present-token failures hard-fail.
+
+Alignment drift evidence is packaged in the independent
+`alignment_drift_evidence` group: `traceguard/alignment_drift.py`, the versioned
+`demo/alignment_judge_config.json`, offline script 50, and its deterministic
+JSON/HTML pair. The config uses the local semantic-frame provider by default;
+external credentials are read only at runtime and are never archived.

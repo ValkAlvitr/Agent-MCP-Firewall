@@ -103,6 +103,13 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/authenticated-soc-rbac-eval.json",
         "reports/authenticated-soc-rbac-eval.html",
     ),
+    "alignment_drift_evidence": (
+        "traceguard/alignment_drift.py",
+        "demo/alignment_judge_config.json",
+        "demo/scripts/50_alignment_drift_report.sh",
+        "reports/alignment-drift-report.json",
+        "reports/alignment-drift-report.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",
