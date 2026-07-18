@@ -193,7 +193,7 @@ This Bundled Fault Server Resilience run writes
 `streamable_http_resilience.v1` JSON/HTML evidence with 16/16 passed, canonical
 hashes, and provenance complete. It is distinct from Bundled MCP Compatibility
 and the networked Live Third-Party matrix. The local service mode provides
-authenticated multi-user RBAC (admin, developer, analyst), with 401 for
+authenticated multi-user RBAC (admin, developer, security_reviewer), with 401 for
 anonymous protected requests, 403 for insufficient role permissions, and 503
 when a configured backend is unavailable. Bootstrap users are configured in
 the local SQLite store; credentials and raw session identifiers never enter

@@ -464,7 +464,7 @@ scenarios/
 3. Extend the authenticated multi-user SOC mode and RBAC beyond the local
    bootstrap configuration when enterprise identity integration is required.
 
-The local service mode already enforces admin/developer/analyst role
+The local service mode already enforces admin/developer/security_reviewer role
 boundaries. Anonymous protected routes return 401, insufficient permissions
 return 403, and unavailable backends return 503. Offline evidence is produced
 by `bash demo/scripts/49_authenticated_soc_rbac_eval.sh`; passwords, bearer

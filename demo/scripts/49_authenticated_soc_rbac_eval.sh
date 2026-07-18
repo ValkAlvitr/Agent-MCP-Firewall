@@ -26,7 +26,19 @@ with tempfile.TemporaryDirectory(prefix="traceguard-auth-") as directory:
     store.add_auth_event(event_type="session_expired", result="unauthorized", role="security_reviewer")
     store.add_auth_event(event_type="session_revoked", result="unauthorized", role="developer", session_id=session["id"])
     auth_events = [{"event": row["event_type"], "result": row["result"], "role": row["role"], "route": row["route"], "session_id": row.get("session_id", "")} for row in store.list_auth_events()]
+    schema_before = sorted((row["type"], row["name"], row["tbl_name"], row["sql"] or "") for row in store.conn.execute("select type, name, tbl_name, sql from sqlite_master where name not like 'sqlite_%'"))
     store.close()
+    # Reopen the same database to prove schema migration is idempotent and
+    # that authentication rows survive a second initialization.
+    reopened = AuditStore(Path(directory) / "auth.sqlite")
+    schema = lambda connection: sorted((row["type"], row["name"], row["tbl_name"], row["sql"] or "") for row in connection.execute("select type, name, tbl_name, sql from sqlite_master where name not like 'sqlite_%'"))
+    migration_idempotent = (
+        schema_before == schema(reopened.conn)
+        and reopened.count_users() == len(users)
+        and reopened.conn.execute("select count(*) from auth_sessions").fetchone()[0] == 2
+        and reopened.conn.execute("select count(*) from auth_events").fetchone()[0] == 4
+    )
+    reopened.close()
 
 decisions = [
     {"role": "anonymous", "method": "GET", "path": "/api/health", "status": 200, "decision": "allow"},
@@ -41,7 +53,7 @@ events = [
     {"event": "session_expired", "username": "alice", "session_id": "session-only"},
     {"event": "session_revoked", "username": "alice", "session_id": "session-only"},
 ]
-report = build_auth_evidence(users=users, route_decisions=decisions, auth_events=auth_events, migration={"status": "passed", "result": "schema_current"}, migration_idempotent=True)
+report = build_auth_evidence(users=users, route_decisions=decisions, auth_events=auth_events, migration={"status": "passed" if migration_idempotent else "failed", "result": "schema_reopen_verified" if migration_idempotent else "schema_reopen_failed"}, migration_idempotent=migration_idempotent)
 write_auth_evidence_json(report, "reports/authenticated-soc-rbac-eval.json")
 write_auth_evidence_html(report, "reports/authenticated-soc-rbac-eval.html")
 assert report["summary"]["all_passed"]

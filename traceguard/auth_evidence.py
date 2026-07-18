@@ -46,7 +46,10 @@ def build_auth_evidence(
     users = users or []
     decisions = route_decisions or []
     events = auth_events or []
-    role_names = sorted({str(user.get("role", "")) for user in users if user.get("role")})
+    canonical_roles = {"admin", "developer", "security_reviewer"}
+    observed_roles = {str(user.get("role", "")) for user in users if user.get("role")}
+    role_names = sorted(observed_roles & canonical_roles)
+    invalid_roles = sorted(observed_roles - canonical_roles)
     role_counts = {role: sum(1 for user in users if str(user.get("role", "")) == role) for role in role_names}
     status_counts: dict[str, int] = {}
     decision_counts: dict[str, int] = {}
@@ -62,7 +65,7 @@ def build_auth_evidence(
     lifecycle = {
         "login": any("login" in name and ("success" in name or "succeed" in name) for name in names),
         "logout": any("logout" in name for name in names),
-        "expiry": any("expir" in str(event.get("event", "")).casefold() for event in events),
+        "expiry": any("expir" in name for name in names),
         "revocation": any("revok" in name for name in names),
     }
     required_roles = {"admin", "developer", "security_reviewer"}
@@ -70,17 +73,18 @@ def build_auth_evidence(
     role_cases = all(str(row.get("status", "")) in {"200", "401", "403", "503"} for row in decisions) and required_roles.issubset({str(row.get("role", "")) for row in decisions})
     invariants = {
         "users_nonempty": bool(users),
-        "roles_complete": required_roles.issubset(actual_roles),
+        "roles_complete": actual_roles == required_roles and not invalid_roles,
         "route_decisions_present": bool(decisions) and role_cases,
         "lifecycle_complete": all(lifecycle.values()),
         "auth_event_redaction": all(not _contains_sensitive_value(event) for event in sanitized_events),
-        "migration_idempotent": kwargs.get("migration_idempotent", True) is True,
+        "migration_idempotent": kwargs.get("migration_idempotent") is True,
     }
     report: dict[str, Any] = {
         "schema_version": "authenticated_soc_rbac_eval.v1",
         "source": "local",
         "configured_roles": role_names,
-        "users": [{"username": str(user.get("username", "")), "role": str(user.get("role", "")), "enabled": bool(user.get("enabled", True))} for user in sorted(users, key=lambda item: str(item.get("username", "")))],
+        "invalid_roles": invalid_roles,
+        "users": [{"username": str(user.get("username", "")), "role": str(user.get("role", "")) if str(user.get("role", "")) in canonical_roles else "invalid", "enabled": bool(user.get("enabled", True))} for user in sorted(users, key=lambda item: str(item.get("username", "")))],
         "role_counts": role_counts,
         "route_decisions": {
             "total": len(decisions),

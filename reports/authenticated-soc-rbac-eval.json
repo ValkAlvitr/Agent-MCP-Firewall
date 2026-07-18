@@ -40,6 +40,7 @@
     "developer",
     "security_reviewer"
   ],
+  "invalid_roles": [],
   "invariants": {
     "auth_event_redaction": true,
     "lifecycle_complete": true,
@@ -49,7 +50,7 @@
     "users_nonempty": true
   },
   "migration": {
-    "result": "schema_current",
+    "result": "schema_reopen_verified",
     "status": "passed"
   },
   "redaction": {
