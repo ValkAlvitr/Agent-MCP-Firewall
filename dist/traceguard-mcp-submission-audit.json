@@ -1,10 +1,10 @@
 {
   "schema_version": "traceguard_submission_archive_audit.v1",
   "archive_path": "traceguard-mcp-submission.tar.gz",
-  "entry_count": 286,
-  "required_group_count": 11,
-  "required_file_count": 63,
-  "required_membership_count": 64,
+  "entry_count": 295,
+  "required_group_count": 12,
+  "required_file_count": 69,
+  "required_membership_count": 70,
   "missing_required": [],
   "forbidden_present": [],
   "unsafe_members": [],
@@ -58,6 +58,11 @@
     "hosted_mcp_evidence": {
       "required_count": 5,
       "present_count": 5,
+      "missing": []
+    },
+    "authenticated_hosted_mcp_evidence": {
+      "required_count": 6,
+      "present_count": 6,
       "missing": []
     },
     "docs": {
