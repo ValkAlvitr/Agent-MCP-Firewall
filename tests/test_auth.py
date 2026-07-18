@@ -77,6 +77,23 @@ class AuthPrimitiveTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_last_seen_updates_only_after_successful_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = sqlite3.connect(Path(tmpdir) / "auth.db")
+            try:
+                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
+                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.execute("INSERT INTO auth_sessions VALUES ('s1', 'u1', ?, 110.0, NULL, 100.0)", (hash_session_token("token"),))
+                db.commit()
+                seen = []
+                self.assertIsNone(validate_session(db, "wrong", now=105.0, update_last_seen=lambda sid, ts: seen.append((sid, ts))))
+                self.assertEqual(seen, [])
+                self.assertIsNotNone(validate_session(db, "token", now=105.0, update_last_seen=lambda sid, ts: seen.append((sid, ts))))
+                self.assertEqual(seen, [("s1", 105.0)])
+            finally:
+                db.close()
+
     def test_role_permissions_cover_representative_routes(self) -> None:
         allowed = {
             "developer": [("GET", "/api/summary"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],

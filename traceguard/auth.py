@@ -10,11 +10,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable
 
 
 PASSWORD_VERSION = "pbkdf2_sha256"
@@ -91,13 +92,27 @@ def hash_session_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def validate_session(db: sqlite3.Connection, token: str, *, now: float | None = None) -> SessionValidationResult | None:
+def update_session_last_seen(db: sqlite3.Connection, session_id: str, now: float) -> None:
+    """Persist activity for a validated session."""
+    db.execute("UPDATE auth_sessions SET last_seen_at = ? WHERE id = ?", (now, session_id))
+    db.commit()
+
+
+def validate_session(
+    db: sqlite3.Connection,
+    token: str,
+    *,
+    now: float | None = None,
+    update_last_seen: Callable[[str, float], None] | None = None,
+) -> SessionValidationResult | None:
     """Resolve an active session and enabled user, failing closed on bad input."""
 
     if not isinstance(token, str) or not token:
         return None
     current = time.time() if now is None else now
     try:
+        if not math.isfinite(float(current)):
+            return None
         token_hash = hash_session_token(token)
         row = db.execute(
             """
@@ -113,13 +128,20 @@ def validate_session(db: sqlite3.Connection, token: str, *, now: float | None = 
         if row is None:
             return None
         session_id, user_id, expires_at, revoked_at, username, role, enabled = row
-        if not enabled or expires_at is None or float(expires_at) <= current:
+        if not enabled or expires_at is None or not math.isfinite(float(expires_at)) or float(expires_at) <= current:
             return None
         # A revocation marker invalidates the session immediately, regardless
         # of the timestamp supplied by a deterministic test clock.
+        if revoked_at is not None and not math.isfinite(float(revoked_at)):
+            return None
         if revoked_at is not None:
             return None
-        return SessionValidationResult(str(session_id), str(user_id), str(username), str(role))
+        session = SessionValidationResult(str(session_id), str(user_id), str(username), str(role))
+        if update_last_seen is None:
+            update_session_last_seen(db, session.session_id, current)
+        else:
+            update_last_seen(session.session_id, current)
+        return session
     except (sqlite3.Error, TypeError, ValueError, OverflowError):
         return None
 
@@ -129,11 +151,20 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("GET", "/api/summary", False),
         ("POST", "/api/simulate", False),
         ("GET", "/api/sessions", False),
+        ("GET", "/api/traces", True),
+        ("GET", "/api/reports", True),
+        ("GET", "/api/coverage", True),
+        ("GET", "/api/alignment", True),
+        ("GET", "/api/evaluation", True),
     ),
     "security_reviewer": (
         ("GET", "/api/approvals", False),
         ("POST", "/api/approvals/", True),
         ("GET", "/api/memory-recovery", False),
+        ("POST", "/api/memory-recovery/quarantine", False),
+        ("POST", "/api/memory-recovery/reviewed", False),
+        ("GET", "/api/soc-export", True),
+        ("GET", "/api/soc/export", True),
     ),
     "admin": (
         ("POST", "/api/users", False),
@@ -142,6 +173,9 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("POST", "/api/mcp-servers/import", False),
         ("GET", "/api/approvals", False),
         ("GET", "/api/memory-recovery", False),
+        ("POST", "/api/memory-recovery/", True),
+        ("POST", "/api/scenarios/promote", False),
+        ("POST", "/api/scenario/promote", False),
     ),
 }
 
