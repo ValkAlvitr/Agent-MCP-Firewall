@@ -871,16 +871,24 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
         }
 
         def probe_runner(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            backends: list[StreamableHTTPBackend] = []
+            def factory(current: dict[str, object]) -> StreamableHTTPBackend:
+                backend = StreamableHTTPBackend(
+                    endpoints[str(current["name"])], timeout=2.0,
+                    bearer_token_provider=lambda: "local-test-bearer",
+                )
+                backends.append(backend)
+                return backend
             evidence = mcp_ecosystem._probe_target(
                 target,
                 policy_path=_policy_path,
-                backend_factory=lambda current: StreamableHTTPBackend(
-                    endpoints[str(current["name"])], timeout=2.0,
-                    bearer_token_provider=lambda: "local-test-bearer",
-                ),
+                backend_factory=factory,
                 include_transport_evidence=True,
             )
-            evidence["auth_configured"] = True
+            evidence["auth_configured"] = bool(backends) and all(
+                backend.transport_evidence_snapshot().get("auth_configured") is True
+                for backend in backends
+            )
             return evidence
     try:
         report = build_authenticated_hosted_mcp_eval(

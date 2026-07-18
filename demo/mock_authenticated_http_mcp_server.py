@@ -131,7 +131,7 @@ class AuthenticatedMockMCPServer:
                     result = {
                         "tools": [
                             {
-                                "name": "fs.read",
+                                "name": "search_cloudflare_documentation",
                                 "description": "Search public documentation.",
                                 "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}},
                             }

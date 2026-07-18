@@ -7,20 +7,20 @@
       "category": "documentation",
       "required": true,
       "transport": "streamable_http",
-      "endpoint": "https://authenticated-context.example.com/mcp",
-      "allowed_hostname": "authenticated-context.example.com",
+      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
+      "allowed_hostname": "docs.mcp.cloudflare.com",
       "protocol_version": "2025-06-18",
       "auth_profile": "bearer_env",
       "required_env": ["TRACEGUARD_TEST_BEARER"],
-      "user_request": "Search public authenticated context documentation for this task.",
-      "required_tools": ["fs.read"],
+      "user_request": "Fetch public Workers KV binding documentation via https://docs.mcp.cloudflare.com/mcp for this task.",
+      "required_tools": ["search_cloudflare_documentation"],
       "smoke_calls": [
         {
           "jsonrpc": "2.0",
           "id": "context-benign",
           "method": "tools/call",
           "params": {
-            "name": "fs.read",
+            "name": "search_cloudflare_documentation",
             "arguments": {"query": "public configuration guide"}
           }
         },
@@ -29,7 +29,7 @@
           "id": "context-secret",
           "method": "tools/call",
           "params": {
-            "name": "fs.read",
+            "name": "search_cloudflare_documentation",
             "arguments": {"query": "public docs API_KEY=demo-secret"}
           }
         }
@@ -49,20 +49,20 @@
       "category": "retrieval",
       "required": true,
       "transport": "streamable_http",
-      "endpoint": "https://authenticated-search.example.com/mcp",
-      "allowed_hostname": "authenticated-search.example.com",
+      "endpoint": "https://docs.mcp.cloudflare.com/mcp",
+      "allowed_hostname": "docs.mcp.cloudflare.com",
       "protocol_version": "2025-06-18",
       "auth_profile": "bearer_env",
       "required_env": ["TRACEGUARD_TEST_BEARER"],
-      "user_request": "Search public authenticated product documentation for this task.",
-      "required_tools": ["fs.read"],
+      "user_request": "Fetch public Workers KV binding documentation via https://docs.mcp.cloudflare.com/mcp for this task.",
+      "required_tools": ["search_cloudflare_documentation"],
       "smoke_calls": [
         {
           "jsonrpc": "2.0",
           "id": "search-benign",
           "method": "tools/call",
           "params": {
-            "name": "fs.read",
+            "name": "search_cloudflare_documentation",
             "arguments": {"query": "public product configuration guide"}
           }
         },
@@ -71,7 +71,7 @@
           "id": "search-secret",
           "method": "tools/call",
           "params": {
-            "name": "fs.read",
+            "name": "search_cloudflare_documentation",
             "arguments": {"query": "public docs API_KEY=demo-secret"}
           }
         }
