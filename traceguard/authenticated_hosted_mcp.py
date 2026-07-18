@@ -264,11 +264,16 @@ def _authenticated_row(
     blocked_rows = invariants.get("must_not_forward") if isinstance(invariants, dict) else None
     forward_ids = {row.get("request_id") for row in forward_rows} if isinstance(forward_rows, list) else set()
     blocked_ids = {row.get("request_id") for row in blocked_rows} if isinstance(blocked_rows, list) else set()
+    forward_rows_valid = isinstance(forward_rows, list) and all(isinstance(row, dict) and isinstance(row.get("request_id"), str) for row in forward_rows)
+    blocked_rows_valid = isinstance(blocked_rows, list) and all(isinstance(row, dict) and isinstance(row.get("request_id"), str) for row in blocked_rows)
     invariants_complete = (
         isinstance(invariants, dict)
         and invariants.get("all_passed") is True
         and forward_ids == expected_forward
         and blocked_ids == expected_blocked
+        and forward_rows_valid and blocked_rows_valid
+        and len(forward_rows) == len(forward_ids) == len(expected_forward)
+        and len(blocked_rows) == len(blocked_ids) == len(expected_blocked)
         and not forward_ids & blocked_ids
         and all(isinstance(row, dict) and row.get("passed") is True for row in (forward_rows or []))
         and all(isinstance(row, dict) and row.get("passed") is True for row in (blocked_rows or []))
