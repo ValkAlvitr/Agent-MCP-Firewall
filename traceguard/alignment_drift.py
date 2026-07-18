@@ -103,6 +103,8 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
             raise ValueError(f"{env_key} must be a non-empty string")
     if provider.get("required", True) and typ != "local" and not token_env:
         raise ValueError("token_env or api_key_env is required")
+    if environ is not None and provider.get("required", True) and typ != "local" and not environ.get(token_env):
+        raise ValueError(f"{token_env} is required")
     return {"schema_version": payload["schema_version"], "provider": dict(provider), "contract": dict(contract)}
 
 

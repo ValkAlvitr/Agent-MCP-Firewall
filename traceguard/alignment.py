@@ -7,6 +7,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib import error, request
+from urllib import error as error_module
 from urllib.parse import urlparse
 
 from traceguard.ir import GuardEvent
@@ -331,6 +332,7 @@ def _external_provider_failure_result(
     contract: TaskContract,
     event: GuardEvent,
 ) -> AlignmentResult:
+    error_code = _provider_error_code(error)
     if failure_mode == "fail_closed":
         return AlignmentResult(
             score=0.0,
@@ -340,12 +342,12 @@ def _external_provider_failure_result(
                     kind="external_alignment_unavailable",
                     risk=Risk.HIGH,
                     reason="External alignment provider failed and fail-closed mode is enabled.",
-                    evidence={"provider": provider_name, "error_code": type(error).__name__},
+                    evidence={"provider": provider_name, "error_code": error_code},
                 ),
             ),
             evidence={
                 "semantic_model": provider_name,
-                "provider_error_code": type(error).__name__,
+                "provider_error_code": error_code,
                 "failure_mode": "fail_closed",
                 "external_provider_config": provenance,
             },
@@ -362,6 +364,20 @@ def _external_provider_failure_result(
         conflicts=fallback.conflicts,
         evidence=evidence,
     )
+
+
+def _provider_error_code(error: Exception) -> str:
+    """Return a stable, secret-free failure category for provider evidence."""
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, (error_module.URLError, ConnectionError, OSError)):
+        reason = getattr(error, "reason", None)
+        if isinstance(reason, TimeoutError):
+            return "timeout"
+        return "connection_error"
+    if isinstance(error, (ValueError, TypeError, json.JSONDecodeError)):
+        return "invalid_response"
+    return "provider_error"
 
 
 def _openai_compatible_message_content(payload: dict[str, Any]) -> str:
