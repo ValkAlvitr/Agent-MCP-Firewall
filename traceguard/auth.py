@@ -150,21 +150,22 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
     "developer": tuple(("GET", p, p.endswith("/")) for p in (
         "/api/sessions", "/api/sessions/", "/api/scenario-coverage",
         "/api/alignment-batch", "/api/external-alignment-scorecard",
-        "/api/memory-recovery", "/api/summary")) + (("POST", "/api/simulate", False),),
+        "/api/memory-recovery", "/api/summary", "/api/scenario-drafts/")) + (("POST", "/api/simulate", False),),
     "security_reviewer": tuple(("GET", p, False) for p in (
-        "/api/sessions", "/api/summary", "/api/reports", "/api/scenario-coverage",
+        "/api/sessions", "/api/summary", "/api/scenario-coverage",
         "/api/alignment-batch", "/api/external-alignment-scorecard",
-        "/api/memory-recovery", "/api/approvals", "/api/soc-export")) + (
+        "/api/memory-recovery", "/api/approvals")) + (
         ("POST", "/api/approvals/", True), ("POST", "/api/memory-sources/", True)),
     "admin": (
-        ("POST", "/api/users", False), ("POST", "/api/policy", False),
+        ("GET", "/api/mcp-servers", False), ("GET", "/api/mcp-client-configs", False),
+        ("GET", "/api/setup/status", False), ("GET", "/api/setup/operations", False),
+        ("GET", "/api/setup/report", False), ("GET", "/api/scenario-drafts", False),
+        ("POST", "/api/scenario-drafts", False),
         ("POST", "/api/policy-profiles", False), ("POST", "/api/policy-versions", False),
         ("POST", "/api/scenario-drafts/", True), ("POST", "/api/mcp-servers", False),
         ("POST", "/api/mcp-servers/import", False), ("POST", "/api/mcp-servers/protect-config", False),
         ("POST", "/api/mcp-client-configs/install", False), ("POST", "/api/mcp-client-configs/verify", False),
-        ("POST", "/api/mcp-client-configs/restore", False), ("GET", "/api/setup/status", False),
-        ("POST", "/api/setup/install", False),
-        ("GET", "/api/setup/operations", False), ("GET", "/api/setup/report", False),
+        ("POST", "/api/mcp-client-configs/restore", False), ("DELETE", "/api/mcp-servers/", True),
         ("GET", "/api/approvals", False), ("POST", "/api/approvals/", True),
         ("GET", "/api/memory-recovery", False), ("POST", "/api/memory-recovery/", True),
     ),
