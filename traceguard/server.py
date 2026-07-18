@@ -642,7 +642,30 @@ def _make_handler(
                 )
                 self._send_json({"error": "forbidden"}, status=403)
                 return False
+            if self._is_sensitive_route(method, path):
+                self._record_auth_event(
+                    "authorization_succeeded",
+                    "allowed",
+                    method,
+                    path,
+                    user_id=identity.user_id,
+                    role=identity.role,
+                    session_id=identity.session_id,
+                )
             return True
+
+        @staticmethod
+        def _is_sensitive_route(method: str, path: str) -> bool:
+            if path == "/api/users" or path.startswith((
+                "/api/policy",
+                "/api/mcp-",
+                "/api/setup/",
+                "/api/approvals",
+                "/api/memory-recovery",
+                "/api/memory-sources/",
+            )):
+                return True
+            return method in {"POST", "DELETE"} and path.startswith("/api/scenario-drafts/")
 
         def _request_token(self) -> str | None:
             authorization_values = self.headers.get_all("Authorization", [])

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
+from uuid import uuid4
 
 from demo.mock_streamable_http_mcp_server import MockStreamableMCPHandler
 from traceguard.scenarios import load_scenarios
@@ -20,7 +21,7 @@ _TEST_ADMIN_USERNAME = "fixture-admin"
 _TEST_ADMIN_PASSWORD = "fixture-admin-password"
 _TEST_DEVELOPER_USERNAME = "fixture-developer"
 _TEST_DEVELOPER_PASSWORD = "fixture-developer-password"
-_TEST_AUTH_TOKENS: dict[tuple[str, str], str] = {}
+_TEST_AUTH_TOKENS: dict[tuple[str, str, str], str] = {}
 
 
 def _authenticated_test_handler(db_path: Path, *args, **kwargs):
@@ -41,7 +42,15 @@ def _authenticated_test_handler(db_path: Path, *args, **kwargs):
             )
     finally:
         store.close()
-    return handler
+    identity = uuid4().hex
+    base_handler = handler
+
+    class FixtureHandler(base_handler):
+        def _send_json(self, payload, status=200, headers=None):
+            response_headers = {**(headers or {}), "X-TraceGuard-Test-Identity": identity}
+            return super()._send_json(payload, status=status, headers=response_headers)
+
+    return FixtureHandler
 
 
 class ConsoleServerTests(unittest.TestCase):
@@ -212,6 +221,10 @@ class ConsoleServerTests(unittest.TestCase):
                         self.assertTrue(matches, (role, method, route))
                         self.assertEqual(matches[-1]["event_type"], "authorization_denied")
                         self.assertEqual(matches[-1]["result"], "forbidden")
+                    for route in ("/api/users", "/api/mcp-servers", "/api/approvals", "/api/memory-recovery"):
+                        matches = [row for row in rows if row["route"] == route and row["event_type"] == "authorization_succeeded"]
+                        self.assertTrue(matches, route)
+                        self.assertTrue(all(row["result"] == "allowed" for row in matches))
                 finally:
                     db.close()
             finally:
@@ -1540,7 +1553,14 @@ def _test_auth_headers(url: str) -> dict[str, str]:
         return {}
     role = "developer" if parsed.path == "/api/simulate" else "admin"
     origin = f"{parsed.scheme}://{parsed.netloc}"
-    cache_key = (origin, role)
+    try:
+        with urlopen(Request(f"{origin}/api/health", method="GET"), timeout=5) as response:
+            identity = response.headers.get("X-TraceGuard-Test-Identity", "")
+    except OSError:
+        return {}
+    if not identity:
+        return {}
+    cache_key = (origin, role, identity)
     token = _TEST_AUTH_TOKENS.get(cache_key)
     if token is None:
         username, password = (
