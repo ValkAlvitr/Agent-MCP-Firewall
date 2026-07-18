@@ -68,6 +68,7 @@ class StreamableHTTPBackend(BackendTransport):
         monotonic_clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
         jitter: Callable[..., float] | None = None,
+        bearer_token_provider: Callable[[], str] | None = None,
     ) -> None:
         if type(endpoint) is not str or not endpoint:
             raise ValueError("endpoint must be a non-empty string")
@@ -98,6 +99,8 @@ class StreamableHTTPBackend(BackendTransport):
                 raise TypeError(f"{name} must be callable")
         if jitter is not None and not callable(jitter):
             raise TypeError("jitter must be callable or None")
+        if bearer_token_provider is not None and not callable(bearer_token_provider):
+            raise TypeError("bearer_token_provider must be callable or None")
 
         self.endpoint = endpoint
         self.protocol_version = protocol_version
@@ -106,6 +109,7 @@ class StreamableHTTPBackend(BackendTransport):
         self._monotonic = monotonic_clock
         self._wall_clock = wall_clock
         self._jitter = jitter
+        self._bearer_token_provider = bearer_token_provider
         self._request_lock = threading.Lock()
         self._state_lock = threading.RLock()
         self._condition = threading.Condition(self._state_lock)
@@ -244,6 +248,12 @@ class StreamableHTTPBackend(BackendTransport):
                 "session_delete_attempted": self._session_delete_attempted,
                 "session_delete_completed": self._session_delete_completed,
             }
+
+    def transport_evidence_snapshot(self) -> dict[str, Any]:
+        """Return transport evidence with only a boolean auth presence marker."""
+        snapshot = self.evidence_snapshot()
+        snapshot["auth_configured"] = self._bearer_token_provider is not None
+        return snapshot
 
     def _owned_threads_snapshot(self) -> tuple[threading.Thread, ...]:
         with self._state_lock:
@@ -1101,9 +1111,44 @@ class StreamableHTTPBackend(BackendTransport):
         }
         if session_id is not None:
             headers["Mcp-Session-Id"] = session_id
+        headers = self._authenticated_headers(headers, method="POST")
         with self._state_lock:
-            self._last_request_headers = {key.lower(): value for key, value in headers.items()}
+            self._last_request_headers = {
+                key.lower(): value
+                for key, value in headers.items()
+                if key.lower() != "authorization"
+            }
         return headers
+
+    def _authenticated_headers(
+        self,
+        headers: Mapping[str, str],
+        *,
+        method: str,
+        request_id: Any = None,
+    ) -> dict[str, str]:
+        result = dict(headers)
+        provider = self._bearer_token_provider
+        if provider is None:
+            return result
+        try:
+            token = provider()
+            if (
+                type(token) is not str
+                or not token
+                or token != token.strip()
+                or any(char in token for char in "\r\n\x00")
+            ):
+                raise ValueError("invalid bearer token")
+        except Exception as exc:
+            raise MCPHTTPProtocolError(
+                method=method,
+                request_id=request_id,
+                endpoint=self.endpoint,
+                cause=type(exc),
+            ) from None
+        result["Authorization"] = f"Bearer {token}"
+        return result
 
     def _replace_session(
         self,
@@ -1750,10 +1795,13 @@ class StreamableHTTPBackend(BackendTransport):
             exchange = adapter.open_control(
                 "DELETE",
                 self.endpoint,
-                headers={
-                    "MCP-Protocol-Version": self.protocol_version,
-                    "Mcp-Session-Id": session_id,
-                },
+                headers=self._authenticated_headers(
+                    {
+                        "MCP-Protocol-Version": self.protocol_version,
+                        "Mcp-Session-Id": session_id,
+                    },
+                    method="DELETE",
+                ),
                 body=None,
                 timeout=self.close_timeout,
                 cancel_event=cancel_event,
@@ -1806,12 +1854,13 @@ class StreamableHTTPBackend(BackendTransport):
             or type(resolved_address[1]) is not int
         ):
             raise MCPHTTPProtocolError(method=method, endpoint=self.endpoint)
+        authenticated_headers = self._authenticated_headers(headers, method=method)
         open_control = getattr(self._adapter, "open_control", None)
         if callable(open_control):
             return open_control(
                 method,
                 self.endpoint,
-                headers=headers,
+                headers=authenticated_headers,
                 body=body,
                 timeout=timeout,
                 cancel_event=cancel_event,
@@ -1821,7 +1870,7 @@ class StreamableHTTPBackend(BackendTransport):
         return self._adapter.open(
             method,
             self.endpoint,
-            headers=headers,
+            headers=authenticated_headers,
             body=body,
             timeout=timeout,
         )
