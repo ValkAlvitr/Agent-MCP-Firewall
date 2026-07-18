@@ -154,7 +154,7 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         "/api/alignment-batch", "/api/external-alignment-scorecard",
         "/api/memory-recovery", "/api/summary", "/api/scenario-drafts/")) + (("POST", "/api/simulate", False),),
     "security_reviewer": tuple(("GET", p, False) for p in (
-        "/api/sessions", "/api/summary", "/api/scenario-coverage",
+        "/api/sessions", "/api/sessions/", "/api/summary", "/api/scenario-coverage",
         "/api/alignment-batch", "/api/external-alignment-scorecard",
         "/api/memory-recovery", "/api/approvals")) + (
         ("POST", "/api/approvals/", True), ("POST", "/api/memory-sources/", True)),
