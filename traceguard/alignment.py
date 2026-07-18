@@ -355,7 +355,9 @@ def _external_provider_failure_result(
     fallback = fallback_provider.evaluate(contract, event)
     evidence = dict(fallback.evidence)
     evidence["external_alignment_provider"] = provider_name
-    evidence["external_alignment_error"] = str(error)[:240]
+    # Keep provider failures classifiable without persisting exception text,
+    # which can contain endpoints, tokens, or local paths.
+    evidence["provider_error_code"] = error_code
     evidence["failure_mode"] = "fallback"
     evidence["external_provider_config"] = provenance
     return AlignmentResult(
