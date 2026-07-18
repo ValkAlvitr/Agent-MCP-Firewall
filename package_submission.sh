@@ -64,6 +64,11 @@ required_files=(
   demo/scripts/47_authenticated_hosted_mcp_eval.sh
   reports/authenticated-hosted-mcp-eval.json
   reports/authenticated-hosted-mcp-eval.html
+  traceguard/auth.py
+  traceguard/auth_evidence.py
+  demo/scripts/49_authenticated_soc_rbac_eval.sh
+  reports/authenticated-soc-rbac-eval.json
+  reports/authenticated-soc-rbac-eval.html
 )
 
 missing_files=()
@@ -162,6 +167,8 @@ archive_roots=(
   reports/hosted-streamable-http-mcp-eval.html
   reports/authenticated-hosted-mcp-eval.json
   reports/authenticated-hosted-mcp-eval.html
+  reports/authenticated-soc-rbac-eval.json
+  reports/authenticated-soc-rbac-eval.html
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'

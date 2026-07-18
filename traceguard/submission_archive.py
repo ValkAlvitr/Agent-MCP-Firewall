@@ -96,6 +96,13 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/authenticated-hosted-mcp-eval.json",
         "reports/authenticated-hosted-mcp-eval.html",
     ),
+    "authenticated_soc_rbac_evidence": (
+        "traceguard/auth.py",
+        "traceguard/auth_evidence.py",
+        "demo/scripts/49_authenticated_soc_rbac_eval.sh",
+        "reports/authenticated-soc-rbac-eval.json",
+        "reports/authenticated-soc-rbac-eval.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",

@@ -1,0 +1,83 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Authenticated SOC RBAC Eval</title><style>body{font:14px sans-serif;margin:2rem;color:#18212b}table{border-collapse:collapse}th,td{border:1px solid #ccd;padding:.4rem;text-align:left}pre{white-space:pre-wrap;background:#f5f7f9;padding:1rem}</style></head><body><h1>Authenticated SOC RBAC Eval</h1><p>Schema: authenticated_soc_rbac_eval.v1</p><table><tr><th>HTTP status</th><th>Count</th></tr><tr><th>200</th><td>2</td></tr><tr><th>401</th><td>1</td></tr><tr><th>403</th><td>1</td></tr><tr><th>503</th><td>1</td></tr></table><pre>{
+  &quot;auth_events&quot;: [
+    {
+      &quot;event&quot;: &quot;login_success&quot;,
+      &quot;username&quot;: &quot;alice&quot;
+    },
+    {
+      &quot;event&quot;: &quot;logout&quot;,
+      &quot;username&quot;: &quot;alice&quot;
+    },
+    {
+      &quot;event&quot;: &quot;session_expired&quot;,
+      &quot;username&quot;: &quot;alice&quot;
+    },
+    {
+      &quot;event&quot;: &quot;session_revoked&quot;,
+      &quot;username&quot;: &quot;alice&quot;
+    }
+  ],
+  &quot;auth_lifecycle&quot;: {
+    &quot;expiry&quot;: true,
+    &quot;login&quot;: true,
+    &quot;logout&quot;: true,
+    &quot;revocation&quot;: true
+  },
+  &quot;configured_roles&quot;: [
+    &quot;admin&quot;,
+    &quot;analyst&quot;,
+    &quot;developer&quot;
+  ],
+  &quot;migration&quot;: {
+    &quot;result&quot;: &quot;schema_current&quot;,
+    &quot;status&quot;: &quot;passed&quot;
+  },
+  &quot;redaction&quot;: {
+    &quot;checked&quot;: true,
+    &quot;event_count&quot;: 4,
+    &quot;sensitive_fields_removed&quot;: true
+  },
+  &quot;role_counts&quot;: {
+    &quot;admin&quot;: 1,
+    &quot;analyst&quot;: 1,
+    &quot;developer&quot;: 1
+  },
+  &quot;route_decisions&quot;: {
+    &quot;decision_counts&quot;: {
+      &quot;allow&quot;: 2,
+      &quot;deny&quot;: 2,
+      &quot;unavailable&quot;: 1
+    },
+    &quot;status_counts&quot;: {
+      &quot;200&quot;: 2,
+      &quot;401&quot;: 1,
+      &quot;403&quot;: 1,
+      &quot;503&quot;: 1
+    },
+    &quot;total&quot;: 5
+  },
+  &quot;schema_version&quot;: &quot;authenticated_soc_rbac_eval.v1&quot;,
+  &quot;source&quot;: &quot;local&quot;,
+  &quot;summary&quot;: {
+    &quot;all_passed&quot;: true,
+    &quot;role_count&quot;: 3,
+    &quot;route_count&quot;: 5
+  },
+  &quot;users&quot;: [
+    {
+      &quot;enabled&quot;: true,
+      &quot;role&quot;: &quot;developer&quot;,
+      &quot;username&quot;: &quot;alice&quot;
+    },
+    {
+      &quot;enabled&quot;: true,
+      &quot;role&quot;: &quot;analyst&quot;,
+      &quot;username&quot;: &quot;bob&quot;
+    },
+    {
+      &quot;enabled&quot;: true,
+      &quot;role&quot;: &quot;admin&quot;,
+      &quot;username&quot;: &quot;carol&quot;
+    }
+  ]
+}</pre></body></html>

@@ -1,0 +1,83 @@
+{
+  "auth_events": [
+    {
+      "event": "login_success",
+      "username": "alice"
+    },
+    {
+      "event": "logout",
+      "username": "alice"
+    },
+    {
+      "event": "session_expired",
+      "username": "alice"
+    },
+    {
+      "event": "session_revoked",
+      "username": "alice"
+    }
+  ],
+  "auth_lifecycle": {
+    "expiry": true,
+    "login": true,
+    "logout": true,
+    "revocation": true
+  },
+  "configured_roles": [
+    "admin",
+    "analyst",
+    "developer"
+  ],
+  "migration": {
+    "result": "schema_current",
+    "status": "passed"
+  },
+  "redaction": {
+    "checked": true,
+    "event_count": 4,
+    "sensitive_fields_removed": true
+  },
+  "role_counts": {
+    "admin": 1,
+    "analyst": 1,
+    "developer": 1
+  },
+  "route_decisions": {
+    "decision_counts": {
+      "allow": 2,
+      "deny": 2,
+      "unavailable": 1
+    },
+    "status_counts": {
+      "200": 2,
+      "401": 1,
+      "403": 1,
+      "503": 1
+    },
+    "total": 5
+  },
+  "schema_version": "authenticated_soc_rbac_eval.v1",
+  "source": "local",
+  "summary": {
+    "all_passed": true,
+    "role_count": 3,
+    "route_count": 5
+  },
+  "users": [
+    {
+      "enabled": true,
+      "role": "developer",
+      "username": "alice"
+    },
+    {
+      "enabled": true,
+      "role": "analyst",
+      "username": "bob"
+    },
+    {
+      "enabled": true,
+      "role": "admin",
+      "username": "carol"
+    }
+  ]
+}

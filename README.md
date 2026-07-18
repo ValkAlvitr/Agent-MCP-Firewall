@@ -461,7 +461,14 @@ scenarios/
 
 1. Add authenticated hosted MCP vendors without weakening evidence isolation.
 2. Add customer-style benign traces from live MCP/Agent workflows.
-3. Add authenticated multi-user SOC mode and RBAC.
+3. Extend the authenticated multi-user SOC mode and RBAC beyond the local
+   bootstrap configuration when enterprise identity integration is required.
+
+The local service mode already enforces admin/developer/analyst role
+boundaries. Anonymous protected routes return 401, insufficient permissions
+return 403, and unavailable backends return 503. Offline evidence is produced
+by `bash demo/scripts/49_authenticated_soc_rbac_eval.sh`; passwords, bearer
+tokens, raw session IDs, and private paths are redacted.
 4. Continue external model-assisted semantic judging and calibration.
 
 Authenticated Hosted MCP uses `authenticated_hosted_mcp_targets.v1` and

@@ -368,5 +368,7 @@ while optional script 48 is network-only with sanitized skip/hard-fail behavior.
 - Policy config is JSON-compatible YAML; full YAML syntax is intentionally avoided to keep the prototype dependency-free.
 - Detection is transparent rule-based rather than model-assisted.
 - The HTML report is a local static report; the Web Console is local-only and not a multi-user SOC UI.
-- Policy profile editing, diff, and rollback are implemented locally; enterprise approval workflow and RBAC are future work.
+- Policy profile editing, diff, and rollback are implemented locally. The
+  authenticated service mode adds local multi-user RBAC with admin,
+  developer, and analyst boundaries; auth events are sanitized before export.
 - The `agent-framework-hook` path remains a LangChain, AutoGen, and CrewAI pre-tool payload adapter. LangChain/LangGraph and AutoGen SDK-native wrappers are complete; CrewAI SDK-native wrapping and distributed cross-process trace stitching remain future integration work.
