@@ -142,8 +142,8 @@ class ConsoleServerTests(unittest.TestCase):
                     store.close()
 
                 matrix = {
-                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/simulate", 201), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403), ("GET", "/api/approvals", 403), ("GET", "/api/memory-recovery", 403)),
-                    "security_reviewer": (("GET", "/api/approvals", 200), ("POST", f"/api/approvals/{approval_id}/approve", 200), ("GET", f"/api/sessions/{session_id}/soc-events", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403), ("POST", "/api/setup/install", 403), ("POST", "/api/mcp-servers", 403)),
+                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/simulate", 201), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403), ("GET", "/api/approvals", 403), ("GET", "/api/memory-recovery", 403), ("POST", "/api/memory-sources/stable-77/quarantine", 403)),
+                    "security_reviewer": (("GET", "/api/approvals", 200), ("POST", f"/api/approvals/{approval_id}/approve", 200), ("GET", f"/api/sessions/{session_id}/soc-events", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403), ("POST", "/api/mcp-client-configs/install", 403), ("POST", "/api/mcp-servers", 403)),
                     "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400), ("POST", "/api/mcp-servers", 201), ("POST", "/api/mcp-servers/import", 201), ("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/simulate", 403)),
                 }
                 denied_requests = []
@@ -154,6 +154,8 @@ class ConsoleServerTests(unittest.TestCase):
                             route_payload = {"name": "rbac-mcp", "command_line": "python demo/mock_mcp_server.py"}
                         elif path == "/api/mcp-servers/import":
                             route_payload = {"config": {"mcpServers": {"rbac-import": {"command": "python", "args": ["demo/mock_mcp_server.py"]}}}}
+                        elif path == "/api/mcp-client-configs/install":
+                            route_payload = {"path": str(Path(tmpdir) / "missing-mcp.json"), "home": tmpdir}
                         response = _json_request_allow_error(
                             f"{base_url}{path}", method=method, payload=route_payload, headers={"Authorization": f"Bearer {tokens[role]}"}
                         )
