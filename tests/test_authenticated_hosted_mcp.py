@@ -326,7 +326,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
             return {
                 "auth_configured": True, "required_tools_complete": True,
                 "stateful": True, "stateless": False, "tools_hash": "a" * 64,
-                "tool_schema_hashes": ["b" * 64], "drift_clean": True,
+                "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}], "drift_clean": True,
                 "provenance_complete": True, "transport_cleanup_complete": True,
                 "decision_outcomes": outcomes,
                 "backend_invariants": {
@@ -393,7 +393,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                     "stateful": target["name"] == "authenticated-context",
                     "stateless": target["name"] == "authenticated-search",
                     "tools_hash": "a" * 64,
-                    "tool_schema_hashes": ["b" * 64],
+                    "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}],
                     "backend_invariants": {
                         "all_passed": True,
                         "must_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "allow"],  # type: ignore[union-attr]
@@ -449,7 +449,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                     "stateful": target["name"] == "authenticated-context",
                     "stateless": target["name"] == "authenticated-search",
                     "tools_hash": "a" * 64,
-                    "tool_schema_hashes": ["b" * 64],
+                    "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}],
                     "backend_invariants": {
                         "all_passed": True,
                         "must_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "allow"],  # type: ignore[union-attr]
@@ -523,7 +523,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                         "stateful": True,
                         "stateless": False,
                         "tools_hash": "a" * 64,
-                        "tool_schema_hashes": ["b" * 64],
+                        "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}],
                         "drift_clean": True,
                         "provenance_complete": True,
                         "transport_cleanup_complete": True,
@@ -550,7 +550,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                 "stateful": True,
                 "stateless": False,
                 "tools_hash": "a" * 64,
-                "tool_schema_hashes": ["b" * 64],
+                "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}],
                 "drift_clean": True,
                 "provenance_complete": True,
                 "transport_cleanup_complete": True,
@@ -573,7 +573,7 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                 "stateful": True,
                 "stateless": False,
                 "tools_hash": "a" * 64,
-                "tool_schema_hashes": ["b" * 64],
+                "tool_schema_hashes": [{"tool": target["required_tools"][0], "schema_hash": "b" * 64}],
                 "drift_clean": True,
                 "provenance_complete": True,
                 "transport_cleanup_complete": True,

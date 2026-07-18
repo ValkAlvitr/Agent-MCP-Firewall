@@ -189,6 +189,16 @@ class DemoScriptTests(unittest.TestCase):
                 check=False, capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 2)
+            broken = Path(directory) / "broken.env"
+            broken.symlink_to(Path(directory) / "does-not-exist")
+            broken_json = Path(directory) / "broken.json"
+            broken_html = Path(directory) / "broken.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/48_github_hosted_mcp_smoke.sh", str(broken_json), str(broken_html)],
+                env={**os.environ, "TRACEGUARD_HOSTED_MCP_ENV_FILE": str(broken)},
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
             invalid = Path(directory) / "invalid.json"
             invalid_html = Path(directory) / "invalid.html"
             result = subprocess.run(

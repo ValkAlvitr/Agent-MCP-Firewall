@@ -278,6 +278,27 @@ def _authenticated_row(
         and all(isinstance(row, dict) and row.get("passed") is True for row in (forward_rows or []))
         and all(isinstance(row, dict) and row.get("passed") is True for row in (blocked_rows or []))
     )
+    schema_rows = evidence.get("tool_schema_hashes")
+    if not isinstance(schema_rows, list) or not schema_rows:
+        schema_rows = [
+            {"tool": item.get("tool"), "schema_hash": item.get("input_schema_sha256")}
+            for item in evidence.get("tool_provenance", [])
+            if isinstance(item, dict)
+        ]
+    safe_schema_rows = [
+        {"tool": row.get("tool"), "schema_hash": row.get("schema_hash")}
+        for row in schema_rows
+        if isinstance(row, dict)
+        and isinstance(row.get("tool"), str)
+        and _valid_hash(row.get("schema_hash"))
+    ]
+    schema_names = [row["tool"] for row in safe_schema_rows]
+    required_tool_names = set(target.get("required_tools", []))
+    schema_hashes_complete = (
+        len(safe_schema_rows) == len(schema_rows) == len(required_tool_names)
+        and len(schema_names) == len(set(schema_names))
+        and set(schema_names) == required_tool_names
+    )
     safe = {
         **safe_target,
         "credential_state": "present",
@@ -287,7 +308,8 @@ def _authenticated_row(
         "stateful": evidence.get("stateful") is True or evidence.get("transport_evidence", {}).get("session_mode") == "stateful",
         "stateless": evidence.get("stateless") is True or evidence.get("transport_evidence", {}).get("session_mode") == "stateless",
         "tools_hash": (evidence.get("tools_hash") or evidence.get("tools_list_hash")) if _valid_hash(evidence.get("tools_hash") or evidence.get("tools_list_hash")) else "",
-        "tool_schema_hashes": [value for value in (evidence.get("tool_schema_hashes", []) or [item.get("input_schema_sha256") for item in evidence.get("tool_provenance", []) if isinstance(item, dict)]) if _valid_hash(value)],
+        "tool_schema_hashes": safe_schema_rows,
+        "tool_schema_hashes_complete": schema_hashes_complete,
         "drift_clean": evidence.get("drift_clean") is True or (evidence.get("drift_result", {}).get("checked") is True and evidence.get("drift_result", {}).get("has_drift") is False),
         "provenance_complete": evidence.get("provenance_complete") is True,
         "transport_cleanup_complete": evidence.get("transport_cleanup_complete") is True or (evidence.get("transport_evidence", {}).get("close_completed") is True and (evidence.get("transport_evidence", {}).get("session_mode") != "stateful" or evidence.get("transport_evidence", {}).get("session_delete_completed") is True)),
@@ -301,6 +323,7 @@ def _authenticated_row(
         and all(item["passed"] for item in safe["decision_outcomes"])
         and safe["stateful"] != safe["stateless"]
         and bool(safe["tools_hash"])
+        and safe["tool_schema_hashes_complete"]
         and safe["drift_clean"]
         and safe["provenance_complete"]
         and safe["transport_cleanup_complete"]
@@ -366,6 +389,24 @@ def load_authenticated_credentials(
         or not all(isinstance(name, str) and is_valid_env_name(name) for name in required_env)
     ):
         raise ValueError("Authenticated credential environment name is invalid.")
+    loaded = load_authenticated_env_values(env_file)
+    selected = select_target_env(loaded, required_env)
+    token = selected.get(required_env[0])
+    if not isinstance(token, str) or not token:
+        raise ValueError("Authenticated credential is missing or empty.")
+
+    def token_provider() -> str:
+        return token
+
+    return AuthenticatedCredentials(
+        credential_state="present",
+        auth_profile="bearer",
+        token_provider=token_provider,
+    )
+
+
+def load_authenticated_env_values(env_file: str | Path) -> dict[str, str]:
+    """Read and parse one strict credential file through a bound descriptor."""
     path = Path(env_file)
     descriptor: int | None = None
     try:
@@ -384,7 +425,6 @@ def load_authenticated_credentials(
             if total > _MAX_CREDENTIAL_FILE_BYTES:
                 raise ValueError("Authenticated credential file is too large.")
         loaded = parse_env_text(b"".join(chunks).decode("utf-8"))
-        selected = select_target_env(loaded, required_env)
     except (OSError, UnicodeError, ValueError):
         raise ValueError("Authenticated credential file could not be loaded safely.") from None
     finally:
@@ -393,18 +433,7 @@ def load_authenticated_credentials(
                 os.close(descriptor)
             except OSError:
                 pass
-    token = selected.get(required_env[0])
-    if not isinstance(token, str) or not token:
-        raise ValueError("Authenticated credential is missing or empty.")
-
-    def token_provider() -> str:
-        return token
-
-    return AuthenticatedCredentials(
-        credential_state="present",
-        auth_profile="bearer",
-        token_provider=token_provider,
-    )
+    return loaded
 
 
 def _json_object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
