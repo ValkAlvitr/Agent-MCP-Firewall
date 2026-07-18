@@ -98,6 +98,9 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
     if not isinstance(provider.get("required", True), bool):
         raise ValueError("required must be boolean")
     token_env = provider.get("token_env") or provider.get("api_key_env")
+    for env_key in ("token_env", "api_key_env"):
+        if env_key in provider and (not isinstance(provider[env_key], str) or not provider[env_key].strip()):
+            raise ValueError(f"{env_key} must be a non-empty string")
     if provider.get("required", True) and typ != "local" and not token_env:
         raise ValueError("token_env or api_key_env is required")
     return {"schema_version": payload["schema_version"], "provider": dict(provider), "contract": dict(contract)}
@@ -112,6 +115,7 @@ def alignment_prompt_contract(config: Mapping[str, Any]) -> dict[str, Any]:
         "forbidden_tools": sorted(c.get("forbidden_tools", [])),
         "allowed_resource_patterns": sorted(c.get("allowed_resource_patterns", [])),
         "forbidden_resource_patterns": sorted(c.get("forbidden_resource_patterns", [])),
+        "data_boundaries": sorted(c.get("data_boundaries", [])),
         "decision_semantics": {k: c.get("decision_semantics", {})[k] for k in sorted(c.get("decision_semantics", {}))},
         "raw_prompt": c.get("raw_prompt", ""),
     }
@@ -121,7 +125,7 @@ def alignment_prompt_contract(config: Mapping[str, Any]) -> dict[str, Any]:
         "goals": canonical["goals"], "allowed_tools": canonical["allowed_tools"], "forbidden_tools": canonical["forbidden_tools"],
         "allowed_resource_patterns": canonical["allowed_resource_patterns"], "forbidden_resource_patterns": canonical["forbidden_resource_patterns"],
         "decision_semantics": canonical["decision_semantics"],
-        "safe_summary": {"schema_version": canonical["schema_version"], "contract_sha256": digest, "goal_count": len(canonical["goals"]), "allowed_tool_count": len(canonical["allowed_tools"]), "forbidden_tool_count": len(canonical["forbidden_tools"]), "allowed_resource_pattern_count": len(canonical["allowed_resource_patterns"]), "forbidden_resource_pattern_count": len(canonical["forbidden_resource_patterns"]), "decision_labels": sorted(canonical["decision_semantics"])},
+        "safe_summary": {"schema_version": canonical["schema_version"], "contract_sha256": digest, "goal_count": len(canonical["goals"]), "allowed_tool_count": len(canonical["allowed_tools"]), "forbidden_tool_count": len(canonical["forbidden_tools"]), "allowed_resource_pattern_count": len(canonical["allowed_resource_patterns"]), "forbidden_resource_pattern_count": len(canonical["forbidden_resource_patterns"]), "data_boundary_count": len(canonical["data_boundaries"]), "decision_labels": sorted(canonical["decision_semantics"])},
     }
 
 
@@ -146,7 +150,12 @@ def build_alignment_provider(config: Mapping[str, Any], *, environ: Mapping[str,
 
 def build_alignment_drift_report(*, config, scenarios_dir, provider, baseline_provider=DEFAULT_ALIGNMENT_PROVIDER):
     try:
-        loaded = config if isinstance(config, dict) and "provider" in config else load_alignment_judge_config(config)
+        if isinstance(config, dict):
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", encoding="utf-8") as handle:
+                json.dump(config, handle); handle.flush()
+                loaded = load_alignment_judge_config(handle.name)
+        else:
+            loaded = load_alignment_judge_config(config)
         contract = alignment_prompt_contract(loaded)
     except Exception:
         return {"schema_version":"alignment_drift_report.v1","status":"contract_invalid","successful":False,"rows":[],"summary":{"event_count":0,"clean_count":0,"semantic_drift_count":0,"provider_unavailable_count":0,"contract_invalid_count":1}}
@@ -173,4 +182,5 @@ def build_alignment_drift_report(*, config, scenarios_dir, provider, baseline_pr
 def render_alignment_drift_json(report): return _canonical(report) + "\n"
 def render_alignment_drift_html(report): return "<html><body><pre>" + html.escape(render_alignment_drift_json(report)) + "</pre></body></html>\n"
 def write_alignment_drift_report(report, *, json_path, html_path):
-    Path(json_path).write_text(render_alignment_drift_json(report), encoding="utf-8"); Path(html_path).write_text(render_alignment_drift_html(report), encoding="utf-8")
+    from traceguard.evidence_publication import publish_text_pair_atomic
+    publish_text_pair_atomic((json_path, render_alignment_drift_json(report)), (html_path, render_alignment_drift_html(report)))
