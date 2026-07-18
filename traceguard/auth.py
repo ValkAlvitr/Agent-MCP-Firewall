@@ -94,6 +94,8 @@ def hash_session_token(token: str) -> str:
 
 def update_session_last_seen(db: sqlite3.Connection, session_id: str, now: float) -> None:
     """Persist activity for a validated session."""
+    if not isinstance(session_id, str) or not session_id or not math.isfinite(float(now)):
+        raise ValueError("invalid session activity")
     db.execute("UPDATE auth_sessions SET last_seen_at = ? WHERE id = ?", (now, session_id))
     db.commit()
 
@@ -161,12 +163,13 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("POST", "/api/users", False),
         ("POST", "/api/policy", False),
         ("POST", "/api/setup/install", False),
-        ("GET", "/api/mcp-servers", False), ("GET", "/api/mcp-client-configs", False),
+        ("GET", "/api/mcp-servers", False), ("GET", "/api/mcp-servers/", True), ("GET", "/api/mcp-client-configs", False),
+        ("GET", "/api/policy", False), ("GET", "/api/policy-profiles", False), ("GET", "/api/policy-versions", False),
         ("GET", "/api/setup/status", False), ("GET", "/api/setup/operations", False),
         ("GET", "/api/setup/report", False), ("GET", "/api/scenario-drafts", False),
         ("POST", "/api/scenario-drafts", False),
         ("POST", "/api/policy-profiles", False), ("POST", "/api/policy-versions", False),
-        ("POST", "/api/scenario-drafts/", True), ("POST", "/api/mcp-servers", False),
+        ("POST", "/api/scenario-drafts/", True), ("POST", "/api/mcp-servers", False), ("POST", "/api/mcp-servers/", True),
         ("POST", "/api/mcp-servers/import", False), ("POST", "/api/mcp-servers/protect-config", False),
         ("POST", "/api/mcp-client-configs/install", False), ("POST", "/api/mcp-client-configs/verify", False),
         ("POST", "/api/mcp-client-configs/restore", False), ("DELETE", "/api/mcp-servers/", True),
