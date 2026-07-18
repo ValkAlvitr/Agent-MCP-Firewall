@@ -399,7 +399,7 @@ def build_alignment_drift_report(
             conflict_delta = len(provider_conflicts) - len(baseline_conflicts)
             status = (
                 "clean"
-                if score_delta == 0.0 and not risk_disagreement and provider_conflicts == baseline_conflicts
+                if score_delta == 0.0 and not risk_disagreement and sorted(provider_conflicts) == sorted(baseline_conflicts)
                 else "semantic_drift"
             )
             rows.append(
@@ -463,6 +463,10 @@ def _provider_failure_code(evidence: Any) -> str | None:
     if isinstance(code, str) and code in {"timeout", "connection_error", "invalid_response", "provider_error"}:
         return code
     if "external_alignment_error" in evidence:
+        return "provider_error"
+    # Fail-closed providers expose a stable provider_error payload rather than
+    # the legacy external_alignment_error marker.
+    if "provider_error" in evidence:
         return "provider_error"
     return None
 
