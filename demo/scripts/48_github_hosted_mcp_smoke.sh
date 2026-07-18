@@ -10,11 +10,10 @@ set +e
 python - "${env_file}" "${out}" "${html_out}" <<'PY'
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 from traceguard.evidence_publication import publish_text_pair_atomic
-from traceguard.authenticated_hosted_mcp import load_authenticated_credentials, load_authenticated_env_values
+from traceguard.authenticated_hosted_mcp import build_authenticated_hosted_mcp_eval, load_authenticated_env_values
 
 env_path, json_path, html_path = map(Path, sys.argv[1:])
 token = None
@@ -24,9 +23,8 @@ path_present = os.path.lexists(env_path)
 if path_present:
     try:
         values = load_authenticated_env_values(env_path)
-        missing_token = not values.get("GITHUB_MCP_BEARER_TOKEN")
-        if not missing_token:
-            token = load_authenticated_credentials(env_path, ["GITHUB_MCP_BEARER_TOKEN"]).token_provider()
+        token = values.get("GITHUB_MCP_BEARER_TOKEN")
+        missing_token = not token
     except Exception:
         configuration_error = True
 report = {
@@ -37,13 +35,14 @@ report = {
     "reason": "credential_missing" if (not path_present or missing_token) else ("auth_configuration_failed" if configuration_error else "live_smoke_not_configured"),
 }
 if token:
-    result = subprocess.run(
-        [sys.executable, "-m", "traceguard.cli", "authenticated-hosted-mcp-eval",
-         "--config", "demo/authenticated_hosted_mcp_targets.json", "--env-file", str(env_path),
-         "--out", str(json_path), "--html-out", str(html_path)],
-        check=False,
+    live_report = build_authenticated_hosted_mcp_eval(
+        config_path="demo/authenticated_hosted_mcp_targets.json",
+        token_values={"TRACEGUARD_TEST_BEARER": token},
+        out_path=str(json_path),
+        html_out_path=str(html_path),
+        source="github-live",
     )
-    sys.exit(result.returncode)
+    sys.exit(0 if live_report["summary"]["all_passed"] else 2)
 document = json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
 html = "<!doctype html><html><body><pre>" + json.dumps(report, sort_keys=True) + "</pre></body></html>"
 publish_text_pair_atomic((json_path, document), (html_path, html))

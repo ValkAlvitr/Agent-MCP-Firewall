@@ -20,6 +20,7 @@
     {
       "auth_configured": true,
       "auth_profile": "bearer",
+      "backend_invariants_complete": true,
       "category": "documentation",
       "credential_state": "present",
       "decision_outcomes": [
@@ -45,8 +46,12 @@
       "stateless": false,
       "status": "passed",
       "tool_schema_hashes": [
-        "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761"
+        {
+          "schema_hash": "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761",
+          "tool": "search_cloudflare_documentation"
+        }
       ],
+      "tool_schema_hashes_complete": true,
       "tools_hash": "69915d9d5a3092251328acf51921ec44e1e999fea9f98d45290917f63b23202f",
       "transport": "streamable_http",
       "transport_cleanup_complete": true,
@@ -55,6 +60,7 @@
     {
       "auth_configured": true,
       "auth_profile": "bearer",
+      "backend_invariants_complete": true,
       "category": "retrieval",
       "credential_state": "present",
       "decision_outcomes": [
@@ -80,8 +86,12 @@
       "stateless": true,
       "status": "passed",
       "tool_schema_hashes": [
-        "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761"
+        {
+          "schema_hash": "094ec29d007cce150c65abf0756d79ad5b62a1acfdb6e0841f69f1377ef41761",
+          "tool": "search_cloudflare_documentation"
+        }
       ],
+      "tool_schema_hashes_complete": true,
       "tools_hash": "69915d9d5a3092251328acf51921ec44e1e999fea9f98d45290917f63b23202f",
       "transport": "streamable_http",
       "transport_cleanup_complete": true,

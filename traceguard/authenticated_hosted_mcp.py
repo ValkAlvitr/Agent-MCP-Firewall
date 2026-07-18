@@ -283,7 +283,7 @@ def _authenticated_row(
         schema_rows = [
             {"tool": item.get("tool"), "schema_hash": item.get("input_schema_sha256")}
             for item in evidence.get("tool_provenance", [])
-            if isinstance(item, dict)
+            if isinstance(item, dict) and item.get("tool") in set(target.get("required_tools", []))
         ]
     safe_schema_rows = [
         {"tool": row.get("tool"), "schema_hash": row.get("schema_hash")}
