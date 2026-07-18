@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -51,7 +52,7 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
     unknown = set(provider) - allowed_provider
     if unknown:
         raise ValueError("unknown provider field: " + sorted(unknown)[0])
-    allowed_contract = {"schema_version", "goals", "allowed_tools", "forbidden_tools", "allowed_resource_patterns", "forbidden_resource_patterns", "decision_semantics", "raw_prompt"}
+    allowed_contract = {"schema_version", "goals", "allowed_tools", "forbidden_tools", "allowed_resource_patterns", "forbidden_resource_patterns", "data_boundaries", "decision_semantics", "raw_prompt"}
     unknown = set(contract) - allowed_contract
     if unknown:
         raise ValueError("unknown contract field: " + sorted(unknown)[0])
@@ -60,14 +61,20 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
     typ = provider.get("type")
     if typ not in {"local", "local_semantic_frame_v1", "http_json", "http_json_alignment_provider", "openai_compatible", "openai_compatible_alignment_provider"}:
         raise ValueError("provider type is unsupported")
-    if typ != "local" and not str(provider.get("endpoint", "")).strip():
+    endpoint = str(provider.get("endpoint", "")).strip()
+    if typ != "local" and not endpoint:
         raise ValueError("endpoint is required")
+    if typ != "local":
+        parsed_endpoint = urlsplit(endpoint)
+        if parsed_endpoint.scheme not in {"http", "https"} or not parsed_endpoint.netloc:
+            raise ValueError("endpoint must be an http/https URL")
     if typ in {"openai_compatible", "openai_compatible_alignment_provider"} and not str(provider.get("model", "")).strip():
         raise ValueError("model is required")
     if provider.get("failure_mode", "fallback") not in {"fallback", "fail_closed"}:
         raise ValueError("failure_mode must be fallback or fail_closed")
     try:
-        if float(provider.get("timeout_seconds", 3.0)) <= 0:
+        timeout = float(provider.get("timeout_seconds", 3.0))
+        if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout_seconds must be positive")
     except (TypeError, ValueError) as exc:
         raise ValueError("timeout_seconds must be positive") from exc
@@ -75,22 +82,25 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
         vals = contract.get(key)
         if not isinstance(vals, list) or any(not isinstance(v, str) or not v.strip() for v in vals):
             raise ValueError(f"{key[:-1] if key.endswith('s') else key} must contain non-empty strings")
+    if not contract["goals"]:
+        raise ValueError("goal list must be non-empty")
+    if "data_boundaries" in contract:
+        boundaries = contract["data_boundaries"]
+        if not isinstance(boundaries, list) or any(not isinstance(v, str) or not v.strip() for v in boundaries):
+            raise ValueError("data_boundaries must contain strings")
     if set(contract["allowed_tools"]) & set(contract["forbidden_tools"]):
         raise ValueError("tool lists overlap")
     semantics = contract.get("decision_semantics")
-    if not isinstance(semantics, dict) or any(not isinstance(k, str) or not isinstance(v, str) or not v.strip() for k, v in semantics.items()):
+    if not isinstance(semantics, dict) or not semantics or any(not isinstance(k, str) or not isinstance(v, str) or not v.strip() for k, v in semantics.items()):
         raise ValueError("decision semantics must contain non-empty values")
-    if not isinstance(contract.get("raw_prompt", ""), str):
-        raise ValueError("raw_prompt must be a string")
+    if not isinstance(contract.get("raw_prompt"), str) or not contract["raw_prompt"].strip():
+        raise ValueError("raw_prompt must be a non-empty string")
     if not isinstance(provider.get("required", True), bool):
         raise ValueError("required must be boolean")
-    env = dict(os.environ) if environ is None else dict(environ)
     token_env = provider.get("token_env") or provider.get("api_key_env")
     if provider.get("required", True) and typ != "local" and not token_env:
         raise ValueError("token_env or api_key_env is required")
-    if provider.get("required", True) and typ != "local" and token_env and not env.get(token_env):
-        raise ValueError(f"{token_env} is required")
-    return {"schema_version": payload["schema_version"], "provider": dict(provider), "contract": dict(contract), "_environ": env}
+    return {"schema_version": payload["schema_version"], "provider": dict(provider), "contract": dict(contract)}
 
 
 def alignment_prompt_contract(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -116,10 +126,12 @@ def alignment_prompt_contract(config: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def build_alignment_provider(config: Mapping[str, Any], *, environ: Mapping[str, str] | None = None):
-    p = dict(config["provider"]); env = dict(environ) if environ is not None else dict(config.get("_environ", {}))
+    p = dict(config["provider"]); env = dict(environ or {})
     typ = p.get("type", "local")
     timeout = float(p.get("timeout_seconds", 3.0)); failure = p.get("failure_mode", "fallback")
     token_name = p.get("token_env") or p.get("api_key_env"); token = env.get(token_name) if token_name else None
+    if p.get("required", True) and typ not in {"local", "local_semantic_frame_v1"} and not token:
+        raise ValueError(f"{token_name or 'token_env'} is required")
     if typ in {"local", "local_semantic_frame_v1"}:
         provider = DEFAULT_ALIGNMENT_PROVIDER
     elif typ in {"http_json", "http_json_alignment_provider"}:
