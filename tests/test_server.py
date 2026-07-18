@@ -7,12 +7,41 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from demo.mock_streamable_http_mcp_server import MockStreamableMCPHandler
 from traceguard.scenarios import load_scenarios
 from traceguard.server import _make_handler, render_console_html_for_test, test_mcp_stdio_server, test_mcp_streamable_http_server
 from traceguard.store import AuditStore
+
+
+_TEST_ADMIN_USERNAME = "fixture-admin"
+_TEST_ADMIN_PASSWORD = "fixture-admin-password"
+_TEST_DEVELOPER_USERNAME = "fixture-developer"
+_TEST_DEVELOPER_PASSWORD = "fixture-developer-password"
+_TEST_AUTH_TOKENS: dict[tuple[str, str], str] = {}
+
+
+def _authenticated_test_handler(db_path: Path, *args, **kwargs):
+    handler = _make_handler(
+        db_path,
+        *args,
+        auth_bootstrap_username=_TEST_ADMIN_USERNAME,
+        auth_bootstrap_password=_TEST_ADMIN_PASSWORD,
+        **kwargs,
+    )
+    store = AuditStore(db_path)
+    try:
+        if store.get_user_by_username(_TEST_DEVELOPER_USERNAME) is None:
+            store.create_user(
+                username=_TEST_DEVELOPER_USERNAME,
+                password=_TEST_DEVELOPER_PASSWORD,
+                role="developer",
+            )
+    finally:
+        store.close()
+    return handler
 
 
 class ConsoleServerTests(unittest.TestCase):
@@ -86,7 +115,7 @@ class ConsoleServerTests(unittest.TestCase):
             server, thread, base_url = self._start_auth_server(tmpdir)
             try:
                 for path in ("/api/summary", "/api/sessions", "/api/policy"):
-                    response = _json_request_allow_error(f"{base_url}{path}")
+                    response = _json_request_allow_error(f"{base_url}{path}", authenticate=False)
                     self.assertEqual(response["status"], 401)
                     self.assertEqual(response["body"]["error"], "authentication_required")
                 db = sqlite3.connect(Path(tmpdir) / "audit.db")
@@ -340,7 +369,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -361,7 +390,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -420,7 +449,7 @@ class ConsoleServerTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmpdir:
                 console_server = ThreadingHTTPServer(
                     ("127.0.0.1", 0),
-                    _make_handler(Path(tmpdir) / "audit.db"),
+                    _authenticated_test_handler(Path(tmpdir) / "audit.db"),
                 )
                 console_thread = threading.Thread(target=console_server.serve_forever, daemon=True)
                 console_thread.start()
@@ -470,7 +499,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -515,7 +544,7 @@ class ConsoleServerTests(unittest.TestCase):
             )
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -573,7 +602,7 @@ class ConsoleServerTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(Path(tmpdir) / "audit.db"))
+            server = ThreadingHTTPServer(("127.0.0.1", 0), _authenticated_test_handler(Path(tmpdir) / "audit.db"))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base_url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -601,7 +630,7 @@ class ConsoleServerTests(unittest.TestCase):
             missing_path = Path(tmpdir) / "missing-scorecard.json"
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -623,7 +652,7 @@ class ConsoleServerTests(unittest.TestCase):
             scorecard_path.write_text("{bad json", encoding="utf-8")
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -641,7 +670,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -680,7 +709,7 @@ class ConsoleServerTests(unittest.TestCase):
             endpoint = f"http://127.0.0.1:{backend.server_address[1]}/mcp/fetch"
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -716,7 +745,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -773,7 +802,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -832,7 +861,7 @@ class ConsoleServerTests(unittest.TestCase):
             config_path.write_text(json.dumps(original), encoding="utf-8")
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -901,7 +930,7 @@ class ConsoleServerTests(unittest.TestCase):
             )
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -942,7 +971,7 @@ class ConsoleServerTests(unittest.TestCase):
             config_path.write_text('{"mcpServers": ', encoding="utf-8")
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -974,7 +1003,7 @@ class ConsoleServerTests(unittest.TestCase):
             missing_backup = config_path.with_name("mcp.json.traceguard-backup-missing")
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1014,7 +1043,7 @@ class ConsoleServerTests(unittest.TestCase):
             )
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1064,7 +1093,7 @@ class ConsoleServerTests(unittest.TestCase):
             )
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1104,7 +1133,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1124,7 +1153,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1143,7 +1172,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1183,7 +1212,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1259,7 +1288,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1278,7 +1307,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1318,7 +1347,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1360,7 +1389,7 @@ class ConsoleServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db"),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db"),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1394,7 +1423,7 @@ class ConsoleServerTests(unittest.TestCase):
             draft_dir = Path(tmpdir) / "drafts"
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(Path(tmpdir) / "audit.db", scenario_draft_dir=draft_dir),
+                _authenticated_test_handler(Path(tmpdir) / "audit.db", scenario_draft_dir=draft_dir),
             )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -1428,7 +1457,7 @@ class ConsoleServerTests(unittest.TestCase):
             fixture_dir = Path(tmpdir) / "fixtures"
             server = ThreadingHTTPServer(
                 ("127.0.0.1", 0),
-                _make_handler(
+                _authenticated_test_handler(
                     Path(tmpdir) / "audit.db",
                     scenario_draft_dir=draft_dir,
                     scenario_fixture_dir=fixture_dir,
@@ -1462,9 +1491,18 @@ class ConsoleServerTests(unittest.TestCase):
                 thread.join(timeout=2)
 
 
-def _json_request(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict | None = None) -> dict:
+def _json_request(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+    headers: dict | None = None,
+    authenticate: bool = True,
+) -> dict:
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request_headers = {"Content-Type": "application/json", **(headers or {})}
+    if authenticate and not headers:
+        request_headers.update(_test_auth_headers(url))
     request = Request(url, data=data, method=method, headers=request_headers)
     with urlopen(request, timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -1474,17 +1512,53 @@ def _json_request_with_headers(url: str, *, method: str = "GET", payload: dict |
     return _json_request(url, method=method, payload=payload, headers=headers)
 
 
-def _json_request_allow_error(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict | None = None) -> dict:
+def _json_request_allow_error(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+    headers: dict | None = None,
+    authenticate: bool = True,
+) -> dict:
     from urllib.error import HTTPError
 
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request_headers = {"Content-Type": "application/json", **(headers or {})}
+    if authenticate and not headers:
+        request_headers.update(_test_auth_headers(url))
     request = Request(url, data=data, method=method, headers=request_headers)
     try:
         with urlopen(request, timeout=5) as response:
             return {"status": response.status, "body": json.loads(response.read().decode("utf-8"))}
     except HTTPError as exc:
         return {"status": exc.code, "body": json.loads(exc.read().decode("utf-8"))}
+
+
+def _test_auth_headers(url: str) -> dict[str, str]:
+    parsed = urlparse(url)
+    if parsed.path == "/api/health" or parsed.path.startswith("/api/auth/"):
+        return {}
+    role = "developer" if parsed.path == "/api/simulate" else "admin"
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    cache_key = (origin, role)
+    token = _TEST_AUTH_TOKENS.get(cache_key)
+    if token is None:
+        username, password = (
+            (_TEST_DEVELOPER_USERNAME, _TEST_DEVELOPER_PASSWORD)
+            if role == "developer"
+            else (_TEST_ADMIN_USERNAME, _TEST_ADMIN_PASSWORD)
+        )
+        login = _json_request_allow_error(
+            f"{origin}/api/auth/login",
+            method="POST",
+            payload={"username": username, "password": password},
+            authenticate=False,
+        )
+        token = login.get("body", {}).get("token") if login["status"] == 200 else None
+        if token is None:
+            return {}
+        _TEST_AUTH_TOKENS[cache_key] = token
+    return {"Authorization": f"Bearer {token}"}
 
 
 if __name__ == "__main__":
