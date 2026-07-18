@@ -157,6 +157,10 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         "/api/memory-recovery", "/api/approvals")) + (
         ("POST", "/api/approvals/", True), ("POST", "/api/memory-sources/", True)),
     "admin": (
+        # Reserved user-management endpoint retained for backwards compatibility.
+        ("POST", "/api/users", False),
+        ("POST", "/api/policy", False),
+        ("POST", "/api/setup/install", False),
         ("GET", "/api/mcp-servers", False), ("GET", "/api/mcp-client-configs", False),
         ("GET", "/api/setup/status", False), ("GET", "/api/setup/operations", False),
         ("GET", "/api/setup/report", False), ("GET", "/api/scenario-drafts", False),
