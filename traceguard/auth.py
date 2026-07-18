@@ -158,33 +158,59 @@ def validate_session(
         return None
 
 
+_REPORT_READS = (
+    "/api/summary",
+    "/api/sessions",
+    "/api/scenario-coverage",
+    "/api/alignment-batch",
+    "/api/external-alignment-scorecard",
+)
+
 _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
-    "developer": tuple(("GET", p, p.endswith("/")) for p in (
-        "/api/sessions", "/api/sessions/", "/api/scenario-coverage",
-        "/api/alignment-batch", "/api/external-alignment-scorecard",
-        "/api/memory-recovery", "/api/summary", "/api/scenario-drafts/")) + (("POST", "/api/simulate", False),),
-    "security_reviewer": tuple(("GET", p, False) for p in (
-        "/api/sessions", "/api/summary", "/api/scenario-coverage",
-        "/api/alignment-batch", "/api/external-alignment-scorecard",
-        "/api/memory-recovery", "/api/approvals")) + (
-        ("GET", "/api/sessions/", True), ("POST", "/api/approvals/", True), ("POST", "/api/memory-sources/", True)),
-    "admin": (
-        # Reserved user-management endpoint retained for backwards compatibility.
+    "developer": tuple(("GET", path, False) for path in _REPORT_READS) + (
+        ("GET", "/api/sessions/", True),
+        ("POST", "/api/simulate", False),
+    ),
+    "security_reviewer": tuple(("GET", path, False) for path in _REPORT_READS) + (
+        ("GET", "/api/sessions/", True),
+        ("GET", "/api/approvals", False),
+        ("GET", "/api/approvals/", True),
+        ("POST", "/api/approvals/", True),
+        ("GET", "/api/memory-recovery", False),
+        ("POST", "/api/memory-sources/", True),
+    ),
+    "admin": tuple(("GET", path, False) for path in _REPORT_READS) + (
+        ("GET", "/api/sessions/", True),
         ("POST", "/api/users", False),
+        ("GET", "/api/policy", False),
         ("POST", "/api/policy", False),
-        ("POST", "/api/setup/install", False),
-        ("GET", "/api/mcp-servers", False), ("GET", "/api/mcp-servers/", True), ("GET", "/api/mcp-client-configs", False),
-        ("GET", "/api/policy", False), ("GET", "/api/policy-profiles", False), ("GET", "/api/policy-versions", False),
-        ("GET", "/api/setup/status", False), ("GET", "/api/setup/operations", False),
-        ("GET", "/api/setup/report", False), ("GET", "/api/scenario-drafts", False),
+        ("GET", "/api/policy-profiles", False),
+        ("POST", "/api/policy-profiles", False),
+        ("GET", "/api/policy-versions", False),
+        ("POST", "/api/policy-versions", False),
+        ("GET", "/api/scenario-drafts", False),
         ("POST", "/api/scenario-drafts", False),
-        ("POST", "/api/policy-profiles", False), ("POST", "/api/policy-versions", False),
-        ("POST", "/api/scenario-drafts/", True), ("POST", "/api/mcp-servers", False), ("POST", "/api/mcp-servers/", True),
-        ("POST", "/api/mcp-servers/import", False), ("POST", "/api/mcp-servers/protect-config", False),
-        ("POST", "/api/mcp-client-configs/install", False), ("POST", "/api/mcp-client-configs/verify", False),
-        ("POST", "/api/mcp-client-configs/restore", False), ("DELETE", "/api/mcp-servers/", True),
-        ("GET", "/api/approvals", False), ("POST", "/api/approvals/", True),
-        ("GET", "/api/memory-recovery", False), ("POST", "/api/memory-recovery/", True),
+        ("POST", "/api/scenario-drafts/", True),
+        ("GET", "/api/mcp-servers", False),
+        ("GET", "/api/mcp-servers/", True),
+        ("POST", "/api/mcp-servers", False),
+        ("POST", "/api/mcp-servers/", True),
+        ("DELETE", "/api/mcp-servers/", True),
+        ("POST", "/api/mcp-servers/import", False),
+        ("POST", "/api/mcp-servers/protect-config", False),
+        ("GET", "/api/mcp-client-configs", False),
+        ("POST", "/api/mcp-client-configs/install", False),
+        ("POST", "/api/mcp-client-configs/verify", False),
+        ("POST", "/api/mcp-client-configs/restore", False),
+        ("GET", "/api/setup/status", False),
+        ("GET", "/api/setup/operations", False),
+        ("GET", "/api/setup/report", False),
+        ("POST", "/api/setup/install", False),
+        ("GET", "/api/approvals", False),
+        ("GET", "/api/approvals/", True),
+        ("POST", "/api/approvals/", True),
+        ("GET", "/api/memory-recovery", False),
+        ("POST", "/api/memory-sources/", True),
     ),
 }
 _VALID_ROLES = frozenset(_ROLE_RULES)

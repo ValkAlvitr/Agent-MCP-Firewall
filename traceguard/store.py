@@ -81,10 +81,10 @@ class AuditStore:
     def update_auth_session_last_seen(self, session_id: str, now: float | None = None) -> None:
         self.conn.execute("update auth_sessions set last_seen_at = ? where id = ?", (time() if now is None else now, session_id)); self.conn.commit()
 
-    def add_auth_event(self, *, event_type: str, result: str, route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
+    def add_auth_event(self, *, event_type: str, result: str, method: str = "", route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
         event_id = str(uuid4()); safe = _sanitize_auth_detail(detail or {})
         session_ref = hash_session_token(session_id) if session_id else ""
-        self.conn.execute("insert into auth_events (id, event_type, result, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, route, user_id, role, "", _json({**safe, "session_id_hash": session_ref} if session_ref else safe), time())); self.conn.commit(); return event_id
+        self.conn.execute("insert into auth_events (id, event_type, result, method, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, method.upper(), route, user_id, role, "", _json({**safe, "session_id_hash": session_ref} if session_ref else safe), time())); self.conn.commit(); return event_id
 
     insert_auth_event = add_auth_event
 
@@ -733,6 +733,7 @@ class AuditStore:
             create index if not exists idx_auth_sessions_expires_at on auth_sessions(expires_at);
             create table if not exists auth_events (
                 id text primary key, event_type text not null, result text not null,
+                method text not null default '',
                 route text not null default '', user_id text not null default '', role text not null default '',
                 session_id text not null default '', detail_json text not null default '{}', created_at real not null
             );
@@ -740,6 +741,9 @@ class AuditStore:
             create index if not exists idx_auth_events_route on auth_events(route);
             """
         )
+        auth_event_columns = {row[1] for row in self.conn.execute("pragma table_info(auth_events)").fetchall()}
+        if "method" not in auth_event_columns:
+            self.conn.execute("alter table auth_events add column method text not null default ''")
         self.conn.commit()
 
     def _next_policy_version(self, path: str) -> int:

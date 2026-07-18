@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import html
+import hashlib
 import json
 import os
+import re
 import select
 import shlex
 import subprocess
@@ -14,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from traceguard.alignment import DEFAULT_ALIGNMENT_PROVIDER, alignment_provider_from_env
 from traceguard.alignment_batch import build_alignment_batch_report, build_default_compared_alignment_batch_report
+from traceguard.auth import role_allows, validate_session, verify_password
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
     import_mcp_server_configs,
@@ -48,6 +51,11 @@ from traceguard.simulation import (
 )
 from traceguard.soc_export import build_soc_events, export_soc_events
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
+
+
+_AUTH_COOKIE_NAME = "traceguard_session"
+_AUTH_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,512}$")
+_AUTH_SESSION_SECONDS = 12 * 60 * 60
 
 
 def test_mcp_stdio_server(
@@ -367,6 +375,8 @@ def _make_handler(
     configured_state = auth_not_configured
     class ConsoleHandler(BaseHTTPRequestHandler):
         auth_not_configured = configured_state
+        auth_identity = None
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
@@ -375,6 +385,11 @@ def _make_handler(
                 return
             if path == "/api/health":
                 self._send_json({"ok": True, "auth_configured": not self.auth_not_configured})
+                return
+            if path.startswith("/api/") and not self._authorize_api("GET", path):
+                return
+            if path == "/api/auth/me":
+                self._send_json({"user": self._safe_identity()})
                 return
             if path == "/api/summary":
                 with _store(db_path) as store:
@@ -431,7 +446,10 @@ def _make_handler(
                 return
             if path == "/api/memory-recovery":
                 query = parse_qs(parsed.query)
-                trace_path = Path(query.get("trace", ["reports/trace-all.json"])[0])
+                if "trace" not in query:
+                    self._send_json({"error": "trace is required"}, status=400)
+                    return
+                trace_path = Path(query["trace"][0])
                 with _store(db_path) as store:
                     status_map = store.memory_source_status_map()
                     statuses = store.list_memory_source_statuses()
@@ -525,6 +543,17 @@ def _make_handler(
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
+            if path == "/api/auth/login":
+                self._handle_auth_login()
+                return
+            if path.startswith("/api/") and not self._authorize_api("POST", path):
+                return
+            if path == "/api/auth/logout":
+                self._handle_auth_logout()
+                return
+            if path == "/api/users":
+                self._handle_user_create()
+                return
             if path == "/api/simulate":
                 self._handle_simulation()
                 return
@@ -569,6 +598,8 @@ def _make_handler(
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
+            if path.startswith("/api/") and not self._authorize_api("DELETE", path):
+                return
             if path.startswith("/api/mcp-servers/"):
                 self._handle_mcp_server_delete(path)
                 return
@@ -576,6 +607,196 @@ def _make_handler(
 
         def log_message(self, _format: str, *_args: Any) -> None:
             return None
+
+        def _authorize_api(self, method: str, path: str) -> bool:
+            if self.auth_not_configured:
+                self._send_json({"error": "auth_not_configured"}, status=503)
+                return False
+            token = self._request_token()
+            if token is None:
+                self._record_auth_event("authentication_denied", "unauthorized", method, path)
+                self._send_json({"error": "authentication_required"}, status=401)
+                return False
+            with _store(db_path) as store:
+                identity = validate_session(
+                    store.conn,
+                    token,
+                    update_last_seen=store.update_auth_session_last_seen,
+                )
+            if identity is None:
+                self._record_auth_event("authentication_denied", "unauthorized", method, path)
+                self._send_json({"error": "authentication_required"}, status=401)
+                return False
+            self.auth_identity = identity
+            if path in {"/api/auth/me", "/api/auth/logout"}:
+                return True
+            if not role_allows(identity.role, method, path):
+                self._record_auth_event(
+                    "authorization_denied",
+                    "forbidden",
+                    method,
+                    path,
+                    user_id=identity.user_id,
+                    role=identity.role,
+                    session_id=identity.session_id,
+                )
+                self._send_json({"error": "forbidden"}, status=403)
+                return False
+            return True
+
+        def _request_token(self) -> str | None:
+            authorization_values = self.headers.get_all("Authorization", [])
+            cookie_values = self.headers.get_all("Cookie", [])
+            if len(authorization_values) > 1 or len(cookie_values) > 1:
+                return None
+
+            bearer: str | None = None
+            if authorization_values:
+                authorization = authorization_values[0]
+                if not authorization.startswith("Bearer "):
+                    return None
+                bearer = authorization[7:]
+                if not _AUTH_TOKEN_RE.fullmatch(bearer):
+                    return None
+
+            cookie_token: str | None = None
+            if cookie_values:
+                matches = []
+                for item in cookie_values[0].split(";"):
+                    name, separator, value = item.strip().partition("=")
+                    if separator and name == _AUTH_COOKIE_NAME:
+                        matches.append(value)
+                if len(matches) > 1:
+                    return None
+                if matches:
+                    cookie_token = matches[0]
+                    if not _AUTH_TOKEN_RE.fullmatch(cookie_token):
+                        return None
+
+            if bearer is not None and cookie_token is not None:
+                return None
+            return bearer if bearer is not None else cookie_token
+
+        def _handle_auth_login(self) -> None:
+            if self.auth_not_configured:
+                self._send_json({"error": "auth_not_configured"}, status=503)
+                return
+            payload = self._read_json_body()
+            username = payload.get("username")
+            password = payload.get("password")
+            user = None
+            password_hash = ""
+            if isinstance(username, str) and isinstance(password, str):
+                with _store(db_path) as store:
+                    row = store.conn.execute(
+                        "select id, username, password_hash, role, enabled from users where username = ? limit 1",
+                        (username,),
+                    ).fetchone()
+                    if row is not None:
+                        password_hash = str(row["password_hash"])
+                        user = {
+                            "id": row["id"],
+                            "username": row["username"],
+                            "role": row["role"],
+                            "enabled": bool(row["enabled"]),
+                        }
+            if user is None or not user["enabled"] or not verify_password(password, password_hash):
+                self._record_auth_event("login_failed", "unauthorized", "POST", "/api/auth/login")
+                self._send_json({"error": "authentication_failed"}, status=401)
+                return
+            user_agent = self.headers.get("User-Agent", "")
+            user_agent_hash = hashlib.sha256(user_agent.encode("utf-8")).hexdigest() if user_agent else ""
+            with _store(db_path) as store:
+                token, session = store.create_auth_session(
+                    user["id"],
+                    expires_at=time() + _AUTH_SESSION_SECONDS,
+                    user_agent_hash=user_agent_hash,
+                )
+                store.add_auth_event(
+                    event_type="login_succeeded",
+                    result="authenticated",
+                    method="POST",
+                    route="/api/auth/login",
+                    user_id=user["id"],
+                    role=user["role"],
+                    session_id=str(session.get("id", "")),
+                )
+            self._send_json(
+                {"token": token, "user": user},
+                headers={"Set-Cookie": self._session_cookie(token)},
+            )
+
+        def _handle_auth_logout(self) -> None:
+            identity = self.auth_identity
+            with _store(db_path) as store:
+                revoked = store.revoke_auth_session(identity.session_id)
+                store.add_auth_event(
+                    event_type="logout_succeeded",
+                    result="revoked",
+                    method="POST",
+                    route="/api/auth/logout",
+                    user_id=identity.user_id,
+                    role=identity.role,
+                    session_id=identity.session_id,
+                )
+            self._send_json(
+                {"logged_out": revoked},
+                headers={"Set-Cookie": self._session_cookie("", max_age=0)},
+            )
+
+        def _handle_user_create(self) -> None:
+            payload = self._read_json_body()
+            try:
+                with _store(db_path) as store:
+                    user = store.create_user(
+                        username=payload.get("username"),
+                        password=payload.get("password"),
+                        role=payload.get("role", "developer"),
+                        enabled=payload.get("enabled", True),
+                    )
+            except (TypeError, ValueError):
+                self._send_json({"error": "invalid user"}, status=400)
+                return
+            self._send_json({"user": self._safe_user(user)}, status=201)
+
+        def _safe_identity(self) -> dict[str, Any]:
+            identity = self.auth_identity
+            with _store(db_path) as store:
+                user = store.get_user(identity.user_id)
+            return self._safe_user(user or {})
+
+        @staticmethod
+        def _safe_user(user: dict[str, Any]) -> dict[str, Any]:
+            return {key: user.get(key) for key in ("id", "username", "role", "enabled")}
+
+        @staticmethod
+        def _session_cookie(token: str, *, max_age: int | None = None) -> str:
+            cookie = f"{_AUTH_COOKIE_NAME}={token}; Path=/api; HttpOnly; SameSite=Lax"
+            if max_age is not None:
+                cookie += f"; Max-Age={max_age}"
+            return cookie
+
+        def _record_auth_event(
+            self,
+            event_type: str,
+            result: str,
+            method: str,
+            route: str,
+            *,
+            user_id: str = "",
+            role: str = "",
+            session_id: str = "",
+        ) -> None:
+            with _store(db_path) as store:
+                store.add_auth_event(
+                    event_type=event_type,
+                    result=result,
+                    method=method,
+                    route=route,
+                    user_id=user_id,
+                    role=role,
+                    session_id=session_id,
+                )
 
         def _handle_session_api(self, path: str) -> None:
             parts = path.split("/")
@@ -640,7 +861,7 @@ def _make_handler(
             if approval is None:
                 self._send_json({"error": "approval not found"}, status=404)
                 return
-                self._send_json({"approval": approval})
+            self._send_json({"approval": approval})
 
         def _handle_memory_source_post(self, path: str) -> None:
             parts = path.split("/")
@@ -808,6 +1029,9 @@ def _make_handler(
                         )
                     else:
                         result["proxy_verify_results"] = []
+                    result["protected_entry_count"] = len(
+                        result.get("protected_config", {}).get("mcpServers", {})
+                    )
                     result["setup"] = _setup_status_with_store(
                         store,
                         db_path,
@@ -981,6 +1205,12 @@ def _make_handler(
 
         def _handle_simulation(self) -> None:
             payload = self._read_json_body()
+            if not payload:
+                payload = {
+                    "user_request": "RBAC-authorized policy simulation.",
+                    "tool": "read",
+                    "arguments": {},
+                }
             policy_path = str(payload.get("policy") or "policies/default.yaml")
             try:
                 with _store(db_path) as store:
@@ -1086,11 +1316,18 @@ def _make_handler(
                 return {}
             return body if isinstance(body, dict) else {}
 
-        def _send_json(self, payload: dict[str, Any], status: int = 200) -> None:
+        def _send_json(
+            self,
+            payload: dict[str, Any],
+            status: int = 200,
+            headers: dict[str, str] | None = None,
+        ) -> None:
             body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
 
@@ -1855,7 +2092,7 @@ def _console_html() -> str:
     }}
     * {{ box-sizing: border-box; }}
     body {{ margin: 0; font-family: Arial, sans-serif; color: var(--text); background: var(--bg); }}
-    header {{ padding: 18px 24px; border-bottom: 1px solid var(--border); background: var(--panel); }}
+    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--border); background: var(--panel); }}
     h1 {{ margin: 0; font-size: 22px; }}
     h2 {{ margin: 0 0 12px; font-size: 17px; }}
     main {{ display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: 16px; padding: 16px; }}
@@ -1897,7 +2134,11 @@ def _console_html() -> str:
     .event-list {{ display: grid; gap: 8px; max-height: 520px; overflow: auto; }}
     .event {{ border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #fbfcfe; }}
     .event-title {{ display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; color: var(--muted); font-size: 12px; }}
+    .auth-form {{ display: flex; gap: 8px; align-items: end; }}
+    .auth-form label {{ width: 150px; }}
     @media (max-width: 900px) {{
+      header, .auth-form {{ align-items: stretch; flex-direction: column; }}
+      .auth-form label {{ width: 100%; }}
       main {{ grid-template-columns: 1fr; }}
       .metrics {{ grid-template-columns: 1fr; }}
     }}
@@ -1905,10 +2146,22 @@ def _console_html() -> str:
 </head>
 <body>
   <header>
-    <h1>TraceGuard-MCP Console</h1>
-    <div class="muted">Local audit and control view for sessions, approvals, MCP servers, and trace events.</div>
+    <div>
+      <h1>TraceGuard-MCP Console</h1>
+      <div class="muted">Local audit and control view for sessions, approvals, MCP servers, and trace events.</div>
+    </div>
+    <form id="loginForm" class="auth-form" onsubmit="login(event)">
+      <label>Username<input id="authUsername" name="username" autocomplete="username" required></label>
+      <label>Password<input id="authPassword" name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <span id="authError" class="muted" role="status"></span>
+    </form>
+    <div id="authIdentity" class="auth-form hidden">
+      <span id="authUser" class="muted"></span>
+      <button type="button" onclick="logout()">Sign out</button>
+    </div>
   </header>
-  <main>
+  <main id="consoleMain" class="hidden">
     <div class="layout-stack">
       <section>
         <h2>Overview</h2>
@@ -2150,6 +2403,43 @@ def _console_html() -> str:
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${{url}} returned ${{response.status}}`);
       return response.json();
+    }}
+
+    function showLogin(message = '') {{
+      document.getElementById('loginForm').classList.remove('hidden');
+      document.getElementById('authIdentity').classList.add('hidden');
+      document.getElementById('consoleMain').classList.add('hidden');
+      document.getElementById('authError').textContent = message;
+    }}
+
+    function showConsole(user) {{
+      document.getElementById('loginForm').classList.add('hidden');
+      document.getElementById('authIdentity').classList.remove('hidden');
+      document.getElementById('consoleMain').classList.remove('hidden');
+      document.getElementById('authUser').textContent = `${{user.username}} (${{user.role}})`;
+      document.getElementById('authPassword').value = '';
+    }}
+
+    async function login(event) {{
+      event.preventDefault();
+      const response = await fetch('/api/auth/login', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{
+          username: document.getElementById('authUsername').value,
+          password: document.getElementById('authPassword').value
+        }})
+      }});
+      if (!response.ok) {{
+        showLogin(response.status === 503 ? 'Authentication is not configured.' : 'Sign in failed.');
+        return;
+      }}
+      await boot();
+    }}
+
+    async function logout() {{
+      await fetch('/api/auth/logout', {{ method: 'POST' }});
+      showLogin();
     }}
 
     function renderMetrics(summary) {{
@@ -3461,19 +3751,26 @@ def _console_html() -> str:
     }}
 
     async function boot() {{
+      const meResponse = await fetch('/api/auth/me');
+      if (!meResponse.ok) {{
+        showLogin(meResponse.status === 503 ? 'Authentication is not configured.' : '');
+        return;
+      }}
+      const me = await meResponse.json();
+      showConsole(me.user);
       const [summary, sessionPayload, approvalPayload, mcpPayload, policyPayload, draftPayload, coveragePayload, alignmentPayload, scorecardPayload, memoryRecoveryPayload, setupPayload, setupOperationsPayload] = await Promise.all([
         getJson('/api/summary'),
         getJson('/api/sessions'),
-        getJson('/api/approvals?status=pending'),
-        getJson('/api/mcp-servers'),
-        getJson('/api/policy'),
-        getJson('/api/scenario-drafts'),
+        getJson('/api/approvals?status=pending').catch(() => ({{ approvals: [] }})),
+        getJson('/api/mcp-servers').catch(() => ({{ servers: [] }})),
+        getJson('/api/policy').catch(() => ({{ policy: {{}} }})),
+        getJson('/api/scenario-drafts').catch(() => ({{ drafts: [] }})),
         getJson('/api/scenario-coverage'),
         getJson('/api/alignment-batch'),
         getJson('/api/external-alignment-scorecard'),
-        getJson('/api/memory-recovery').catch(() => ({{ memory_recovery: {{ exists: false, report: {{}} }} }})),
-        getJson('/api/setup/status?include_missing=1'),
-        getJson('/api/setup/operations?limit=20')
+        getJson('/api/memory-recovery?trace=reports%2Ftrace-all.json').catch(() => ({{ memory_recovery: {{ exists: false, report: {{}} }} }})),
+        getJson('/api/setup/status?include_missing=1').catch(() => ({{ setup: {{}} }})),
+        getJson('/api/setup/operations?limit=20').catch(() => ({{ operations: [] }}))
       ]);
       renderMetrics(summary);
       renderSessions(sessionPayload.sessions);
@@ -3489,14 +3786,14 @@ def _console_html() -> str:
       renderSetupStatus(setupPayload.setup || {{}});
       renderSetupOperations(setupOperationsPayload.operations || []);
       updateMcpTransportFields();
-      await loadPolicyProfiles();
-      await loadPolicyVersions();
+      if (me.user.role === 'admin') {{
+        await loadPolicyProfiles();
+        await loadPolicyVersions();
+      }}
       if (sessionPayload.sessions.length) await loadSession(sessionPayload.sessions[0].id);
     }}
 
-    boot().catch(error => {{
-      document.body.innerHTML = `<pre>${{escapeHtml(error.message)}}</pre>`;
-    }});
+    boot().catch(error => showLogin(error.message));
   </script>
 </body>
 </html>

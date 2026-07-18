@@ -167,10 +167,11 @@ class ConsoleServerTests(unittest.TestCase):
                         self.assertNotIn("password", serialized.lower())
 
                 db = sqlite3.connect(Path(tmpdir) / "audit.db")
+                db.row_factory = sqlite3.Row
                 try:
                     columns = {row[1] for row in db.execute("PRAGMA table_info(auth_events)").fetchall()}
                     self.assertTrue({"event_type", "result", "user_id", "role", "route"}.issubset(columns))
-                    rows = db.execute("SELECT * FROM auth_events").fetchall()
+                    rows = [dict(row) for row in db.execute("SELECT * FROM auth_events").fetchall()]
                     self.assertTrue(rows)
                     serialized_rows = json.dumps(rows)
                     for secret in (*tokens.values(), "admin-password", "dev-password", "reviewer-password", "/home/private"):
