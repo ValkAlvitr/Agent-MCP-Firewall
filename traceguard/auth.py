@@ -170,6 +170,7 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("POST", "/api/users", False),
         ("POST", "/api/policy", False),
         ("POST", "/api/setup/install", False),
+        ("POST", "/api/setup/", True),
         ("POST", "/api/mcp-servers/import", False),
         ("POST", "/api/mcp-servers/", True),
         ("POST", "/api/config/", True),
