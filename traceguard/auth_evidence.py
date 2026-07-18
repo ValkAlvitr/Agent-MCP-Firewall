@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ EXPECTED_ROUTE_CASES = (
     ("admin_mcp", "admin", "POST", "/api/mcp-servers", 200, "allow"),
     ("admin_setup", "admin", "POST", "/api/setup/install", 200, "allow"),
 )
-_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[-=: ]+|token[-=: ]+|password\s*[-=: ]+|secret\s+)[^\s,;]+)", re.I)
+_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer|session(?:[_-]?id)?|token|password|secret|api[_-]?key|credential|private[_-]?key)\s*[-=: ]+[^\s,;]+)", re.I)
 
 
 def sanitize_auth_event(event: Any) -> Any:
@@ -163,3 +164,24 @@ def write_auth_evidence_html(report: dict[str, Any], path: str | Path) -> None:
 
 def write_auth_evidence_json(report: dict[str, Any], path: str | Path) -> None:
     _atomic_write(Path(path), json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def write_auth_evidence_pair(report: dict[str, Any], json_path: str | Path, html_path: str | Path) -> None:
+    """Publish JSON and HTML together, leaving existing artifacts intact on failure."""
+    json_target, html_target = Path(json_path), Path(html_path)
+    json_target.parent.mkdir(parents=True, exist_ok=True)
+    html_target.parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix="auth-evidence-", dir=str(json_target.parent)))
+    try:
+        staged_json, staged_html = temp_dir / "report.json", temp_dir / "report.html"
+        staged_json.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_auth_evidence_html(report, staged_html)
+        for staged in (staged_json, staged_html):
+            with staged.open("rb") as handle:
+                os.fsync(handle.fileno())
+        os.replace(staged_json, json_target)
+        os.replace(staged_html, html_target)
+    finally:
+        for leftover in temp_dir.iterdir():
+            leftover.unlink()
+        temp_dir.rmdir()

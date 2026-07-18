@@ -6,7 +6,7 @@ cd "$ROOT"
 python - <<'PY'
 import tempfile
 from pathlib import Path
-from traceguard.auth_evidence import EXPECTED_ROUTE_CASES, build_auth_evidence, write_auth_evidence_html, write_auth_evidence_json
+from traceguard.auth_evidence import EXPECTED_ROUTE_CASES, build_auth_evidence, write_auth_evidence_pair
 from traceguard.auth import role_allows, validate_session
 from traceguard.store import AuditStore
 
@@ -55,7 +55,6 @@ events = [
     {"event": "session_revoked", "username": "alice", "session_id": "session-only"},
 ]
 report = build_auth_evidence(users=users, route_decisions=decisions, auth_events=auth_events, migration={"status": "passed" if migration_idempotent else "failed", "result": "schema_reopen_verified" if migration_idempotent else "schema_reopen_failed"}, migration_idempotent=migration_idempotent)
-write_auth_evidence_json(report, "reports/authenticated-soc-rbac-eval.json")
-write_auth_evidence_html(report, "reports/authenticated-soc-rbac-eval.html")
+write_auth_evidence_pair(report, "reports/authenticated-soc-rbac-eval.json", "reports/authenticated-soc-rbac-eval.html")
 assert report["summary"]["all_passed"]
 PY
