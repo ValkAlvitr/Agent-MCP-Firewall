@@ -1,7 +1,7 @@
 {
   "schema_version": "traceguard_submission_archive_audit.v1",
   "archive_path": "traceguard-mcp-submission.tar.gz",
-  "entry_count": 285,
+  "entry_count": 286,
   "required_group_count": 11,
   "required_file_count": 63,
   "required_membership_count": 64,
