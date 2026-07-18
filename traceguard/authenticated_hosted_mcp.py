@@ -257,6 +257,25 @@ def _authenticated_row(
         and len(decision_ids) == len(set(decision_ids))
         and set(decision_ids) == allowed_ids
     )
+    invariants = evidence.get("backend_invariants")
+    expected_forward = {rid for rid, decision in target.get("expected_decisions", {}).items() if decision == "allow"}
+    expected_blocked = {rid for rid, decision in target.get("expected_decisions", {}).items() if decision == "block"}
+    forward_rows = invariants.get("must_forward") if isinstance(invariants, dict) else None
+    blocked_rows = invariants.get("must_not_forward") if isinstance(invariants, dict) else None
+    forward_ids = {row.get("request_id") for row in forward_rows} if isinstance(forward_rows, list) else set()
+    blocked_ids = {row.get("request_id") for row in blocked_rows} if isinstance(blocked_rows, list) else set()
+    invariants_complete = (
+        (invariants is None and isinstance(evidence.get("decision_outcomes"), list))
+        or (
+        isinstance(invariants, dict)
+        and invariants.get("all_passed") is True
+        and forward_ids == expected_forward
+        and blocked_ids == expected_blocked
+        and not forward_ids & blocked_ids
+        and all(isinstance(row, dict) and row.get("passed") is True for row in (forward_rows or []))
+        and all(isinstance(row, dict) and row.get("passed") is True for row in (blocked_rows or []))
+        )
+    )
     safe = {
         **safe_target,
         "credential_state": "present",
@@ -270,11 +289,13 @@ def _authenticated_row(
         "drift_clean": evidence.get("drift_clean") is True or (evidence.get("drift_result", {}).get("checked") is True and evidence.get("drift_result", {}).get("has_drift") is False),
         "provenance_complete": evidence.get("provenance_complete") is True,
         "transport_cleanup_complete": evidence.get("transport_cleanup_complete") is True or (evidence.get("transport_evidence", {}).get("close_completed") is True and (evidence.get("transport_evidence", {}).get("session_mode") != "stateful" or evidence.get("transport_evidence", {}).get("session_delete_completed") is True)),
+        "backend_invariants_complete": invariants_complete,
     }
     passed = (
         safe["auth_configured"]
         and safe["required_tools_complete"]
         and decisions_complete
+        and safe["backend_invariants_complete"]
         and all(item["passed"] for item in safe["decision_outcomes"])
         and safe["stateful"] != safe["stateless"]
         and bool(safe["tools_hash"])
