@@ -147,43 +147,26 @@ def validate_session(
 
 
 _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
-    "developer": (
-        ("GET", "/api/summary", False),
-        ("POST", "/api/simulate", False),
-        ("GET", "/api/sessions", False),
-        ("GET", "/api/traces", True),
-        ("GET", "/api/reports", True),
-        ("GET", "/api/coverage", True),
-        ("GET", "/api/alignment", True),
-        ("GET", "/api/evaluation", True),
-    ),
-    "security_reviewer": (
-        ("GET", "/api/approvals", False),
-        ("POST", "/api/approvals/", True),
-        ("GET", "/api/memory-recovery", False),
-        ("POST", "/api/memory-recovery/quarantine", True),
-        ("POST", "/api/memory-recovery/reviewed", True),
-        ("GET", "/api/soc-export", True),
-        ("GET", "/api/soc/export", True),
-    ),
+    "developer": tuple(("GET", p, p.endswith("/")) for p in (
+        "/api/sessions", "/api/sessions/", "/api/scenario-coverage",
+        "/api/alignment-batch", "/api/external-alignment-scorecard",
+        "/api/memory-recovery", "/api/summary")) + (("POST", "/api/simulate", False),),
+    "security_reviewer": tuple(("GET", p, False) for p in (
+        "/api/sessions", "/api/summary", "/api/reports", "/api/scenario-coverage",
+        "/api/alignment-batch", "/api/external-alignment-scorecard",
+        "/api/memory-recovery", "/api/approvals", "/api/soc-export")) + (
+        ("POST", "/api/approvals/", True), ("POST", "/api/memory-sources/", True)),
     "admin": (
-        ("POST", "/api/users", False),
-        ("POST", "/api/policy", False),
+        ("POST", "/api/users", False), ("POST", "/api/policy", False),
+        ("POST", "/api/policy-profiles", False), ("POST", "/api/policy-versions", False),
+        ("POST", "/api/scenario-drafts/", True), ("POST", "/api/mcp-servers", False),
+        ("POST", "/api/mcp-servers/import", False), ("POST", "/api/mcp-servers/protect-config", False),
+        ("POST", "/api/mcp-client-configs/install", False), ("POST", "/api/mcp-client-configs/verify", False),
+        ("POST", "/api/mcp-client-configs/restore", False), ("GET", "/api/setup/status", False),
         ("POST", "/api/setup/install", False),
-        ("POST", "/api/setup/", True),
-        ("POST", "/api/mcp-servers/import", False),
-        ("POST", "/api/mcp-servers/", True),
-        ("POST", "/api/config/", True),
-        ("POST", "/api/users/", True),
-        ("POST", "/api/policy/", True),
-        ("GET", "/api/approvals", False),
-        ("GET", "/api/memory-recovery", False),
-        ("POST", "/api/memory-recovery/", True),
-        ("POST", "/api/scenarios/promote", False),
-        ("POST", "/api/scenarios/", True),
-        ("POST", "/api/scenario/promote", False),
-        ("POST", "/api/scenario/", True),
-        ("POST", "/api/approvals/", True),
+        ("GET", "/api/setup/operations", False), ("GET", "/api/setup/report", False),
+        ("GET", "/api/approvals", False), ("POST", "/api/approvals/", True),
+        ("GET", "/api/memory-recovery", False), ("POST", "/api/memory-recovery/", True),
     ),
 }
 
