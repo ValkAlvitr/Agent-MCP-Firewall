@@ -130,6 +130,8 @@ def validate_session(
         if row is None:
             return None
         session_id, user_id, expires_at, revoked_at, username, role, enabled = row
+        if not isinstance(enabled, (bool, int)) or enabled not in (0, 1):
+            return None
         if not enabled or expires_at is None or not math.isfinite(float(expires_at)) or float(expires_at) <= current:
             return None
         # A revocation marker invalidates the session immediately, regardless
@@ -138,7 +140,11 @@ def validate_session(
             return None
         if revoked_at is not None:
             return None
-        session = SessionValidationResult(str(session_id), str(user_id), str(username), str(role))
+        if any(not isinstance(value, str) or not value for value in (session_id, user_id, username, role)):
+            return None
+        if role not in _VALID_ROLES:
+            return None
+        session = SessionValidationResult(session_id, user_id, username, role)
         if update_last_seen is None:
             update_session_last_seen(db, session.session_id, current)
         else:
@@ -177,6 +183,7 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("GET", "/api/memory-recovery", False), ("POST", "/api/memory-recovery/", True),
     ),
 }
+_VALID_ROLES = frozenset(_ROLE_RULES)
 
 
 def role_allows(role: str, method: str, path: str) -> bool:
