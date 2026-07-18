@@ -81,7 +81,7 @@ class AuthPrimitiveTests(unittest.TestCase):
         allowed = {
             "developer": [("GET", "/api/summary"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],
             "security_reviewer": [("GET", "/api/approvals"), ("POST", "/api/approvals/a1"), ("GET", "/api/memory-recovery")],
-            "admin": [("POST", "/api/users"), ("POST", "/api/policy"), ("POST", "/api/setup/install"), ("GET", "/api/approvals"), ("GET", "/api/memory-recovery")],
+            "admin": [("POST", "/api/users"), ("POST", "/api/policy"), ("POST", "/api/setup/install"), ("POST", "/api/mcp-servers/import"), ("GET", "/api/approvals"), ("GET", "/api/memory-recovery")],
         }
         forbidden = {
             "developer": [("POST", "/api/policy"), ("POST", "/api/mcp-servers"), ("POST", "/api/setup/install")],
