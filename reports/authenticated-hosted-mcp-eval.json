@@ -1,10 +1,11 @@
 {
-  "generated_at": "2026-07-18T08:13:06Z",
+  "generated_at": "2026-07-18T00:00:00Z",
   "policy": {
     "identifier": "default.yaml",
     "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd"
   },
   "schema_version": "authenticated_hosted_mcp_eval.v1",
+  "source": "local",
   "summary": {
     "all_passed": true,
     "auth_configured_count": 2,

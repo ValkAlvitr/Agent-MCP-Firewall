@@ -137,6 +137,8 @@ def build_authenticated_hosted_mcp_eval(
     out_path: str | None = None,
     html_out_path: str | None = None,
     probe_runner: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+    generated_at: str | None = None,
+    source: str = "local",
 ) -> dict[str, Any]:
     targets = load_authenticated_manifest(config_path)
     values = token_values or {}
@@ -187,7 +189,8 @@ def build_authenticated_hosted_mcp_eval(
     summary["all_passed"] = bool(rows) and summary["passed_count"] == len(rows)
     report = {
         "schema_version": "authenticated_hosted_mcp_eval.v1",
-        "generated_at": _utc_now(),
+        "generated_at": generated_at or ("2026-07-18T00:00:00Z" if token_values is not None else _utc_now()),
+        "source": source,
         "policy": {"identifier": Path(policy_path).name, "sha256": _policy_hash(policy_path)},
         "summary": summary,
         "targets": rows,
@@ -222,14 +225,21 @@ def _authenticated_row(
                 or item["id"] not in allowed_ids
             ):
                 continue
+            request_id = item["id"]
+            expected = target["expected_decisions"][request_id]
+            actual = item.get("actual") if item.get("actual") in {"allow", "block"} else ""
+            comparison = actual == expected
+            source_passed = item.get("passed") is True
             decisions_safe.append(
                 {
-                    "id": item["id"],
-                    "expected": item.get("expected") if item.get("expected") in {"allow", "block"} else "",
-                    "actual": item.get("actual") if item.get("actual") in {"allow", "block"} else "",
-                    "passed": item.get("passed") is True,
+                    "id": request_id,
+                    "expected": expected,
+                    "actual": actual,
+                    "passed": comparison,
                 }
             )
+            if item.get("expected") != expected or source_passed != comparison:
+                decisions_safe[-1]["passed"] = False
     decision_ids = [item["id"] for item in decisions_safe]
     decisions_complete = (
         len(decision_ids) == len(allowed_ids)

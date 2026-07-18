@@ -478,6 +478,65 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                 self.assertEqual(report["summary"]["passed_count"], 0)
                 self.assertEqual(report["summary"]["failed_count"], 2)
 
+    def test_decision_expected_value_is_bound_to_manifest(self) -> None:
+        def relabeled_probe(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            outcomes = [
+                {"id": request_id, "expected": "allow", "actual": "allow", "passed": True}
+                for request_id in target["expected_decisions"]  # type: ignore[operator]
+            ]
+            return {
+                "auth_configured": True,
+                "required_tools_complete": True,
+                "stateful": True,
+                "stateless": False,
+                "tools_hash": "a" * 64,
+                "tool_schema_hashes": ["b" * 64],
+                "drift_clean": True,
+                "provenance_complete": True,
+                "transport_cleanup_complete": True,
+                "decision_outcomes": outcomes,
+            }
+
+        report = build_authenticated_hosted_mcp_eval(
+            config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+            token_values={"TRACEGUARD_TEST_BEARER": "test-token"},
+            probe_runner=relabeled_probe,
+        )
+        self.assertEqual(report["summary"]["passed_count"], 0)
+        self.assertEqual(report["summary"]["failed_count"], 2)
+
+    def test_local_report_pair_is_byte_deterministic(self) -> None:
+        def probe(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            return {
+                "auth_configured": True,
+                "required_tools_complete": True,
+                "stateful": True,
+                "stateless": False,
+                "tools_hash": "a" * 64,
+                "tool_schema_hashes": ["b" * 64],
+                "drift_clean": True,
+                "provenance_complete": True,
+                "transport_cleanup_complete": True,
+                "decision_outcomes": [
+                    {"id": request_id, "expected": decision, "actual": decision, "passed": True}
+                    for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+                ],
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            first_json, first_html = Path(directory) / "one.json", Path(directory) / "one.html"
+            second_json, second_html = Path(directory) / "two.json", Path(directory) / "two.html"
+            arguments = {
+                "config_path": str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+                "token_values": {"TRACEGUARD_TEST_BEARER": "test-token"},
+                "probe_runner": probe,
+                "generated_at": "2026-07-18T00:00:00Z",
+            }
+            build_authenticated_hosted_mcp_eval(out_path=str(first_json), html_out_path=str(first_html), **arguments)
+            build_authenticated_hosted_mcp_eval(out_path=str(second_json), html_out_path=str(second_html), **arguments)
+            self.assertEqual(first_json.read_bytes(), second_json.read_bytes())
+            self.assertEqual(first_html.read_bytes(), second_html.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()
