@@ -48,6 +48,23 @@ class AuthEvidenceTests(unittest.TestCase):
         self.assertNotIn("session-raw", serialized)
         self.assertNotIn("/home/private", serialized)
 
+    def test_unknown_roles_fail_and_lifecycle_accepts_event_type(self) -> None:
+        evidence = build_auth_evidence(
+            users=[{"username": "alice", "role": "analyst", "enabled": True}],
+            route_decisions=[{"role": "analyst", "method": "GET", "path": "/api/summary", "status": 200}],
+            auth_events=[
+                {"event_type": "login_succeeded"},
+                {"event_type": "logout_succeeded"},
+                {"event_type": "session_expired"},
+                {"event_type": "session_revoked"},
+            ],
+            migration_idempotent=True,
+        )
+        self.assertEqual(evidence["configured_roles"], [])
+        self.assertEqual(evidence["invalid_roles"], ["analyst"])
+        self.assertFalse(evidence["summary"]["all_passed"])
+        self.assertTrue(all(evidence["auth_lifecycle"].values()))
+
 
 if __name__ == "__main__":
     unittest.main()
