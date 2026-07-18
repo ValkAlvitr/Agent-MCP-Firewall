@@ -808,12 +808,18 @@ def _auth_event_row(row: sqlite3.Row) -> dict[str, Any]:
     return data
 
 
-_AUTH_SECRET_KEYS = {"password", "password_hash", "token", "access_token", "authorization", "secret", "private_path", "session_id"}
+_AUTH_SECRET_PARTS = ("sessionid", "sessiontoken", "token", "password", "passphrase", "authorization", "secret", "privatepath", "credential", "accesskey")
 
 
 def _sanitize_auth_detail(value: Any) -> Any:
     if isinstance(value, dict):
-        return {str(key): _sanitize_auth_detail(item) for key, item in value.items() if str(key).lower() not in _AUTH_SECRET_KEYS and not any(part in str(key).lower() for part in ("password", "access_token", "authorization", "private_path"))}
+        clean = {}
+        for key, item in value.items():
+            normalized = "".join(character for character in str(key).lower() if character.isalnum())
+            if any(part in normalized for part in _AUTH_SECRET_PARTS):
+                continue
+            clean[str(key)] = _sanitize_auth_detail(item)
+        return clean
     if isinstance(value, list):
         return [_sanitize_auth_detail(item) for item in value]
     if isinstance(value, tuple):
