@@ -162,7 +162,7 @@ def build_authenticated_hosted_mcp_eval(
                 if probe_runner is not None
                 else _authenticated_probe_unconfigured(target, policy_path)
             )
-            rows.append(_authenticated_row(safe_target, evidence))
+            rows.append(_authenticated_row(safe_target, target, evidence))
         except Exception as error:
             rows.append(
                 {
@@ -199,7 +199,9 @@ def build_authenticated_hosted_mcp_eval(
     return report
 
 
-def _authenticated_row(safe_target: dict[str, Any], evidence: Any) -> dict[str, Any]:
+def _authenticated_row(
+    safe_target: dict[str, Any], target: dict[str, Any], evidence: Any
+) -> dict[str, Any]:
     if not isinstance(evidence, dict):
         return {
             **safe_target,
@@ -211,9 +213,14 @@ def _authenticated_row(safe_target: dict[str, Any], evidence: Any) -> dict[str, 
         }
     decisions = evidence.get("decision_outcomes")
     decisions_safe = []
+    allowed_ids = set(target.get("expected_decisions", {}))
     if isinstance(decisions, list):
         for item in decisions:
-            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("id"), str)
+                or item["id"] not in allowed_ids
+            ):
                 continue
             decisions_safe.append(
                 {
