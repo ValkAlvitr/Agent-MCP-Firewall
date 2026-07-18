@@ -808,7 +808,7 @@ def _auth_event_row(row: sqlite3.Row) -> dict[str, Any]:
     return data
 
 
-_AUTH_SECRET_PARTS = ("sessionid", "sessiontoken", "token", "password", "passphrase", "authorization", "secret", "privatepath", "credential", "accesskey")
+_AUTH_SECRET_PARTS = ("sessionid", "sessiontoken", "token", "password", "passphrase", "authorization", "secret", "privatepath", "credential", "accesskey", "apikey", "privatekey", "cookie", "bearer")
 
 
 def _sanitize_auth_detail(value: Any) -> Any:

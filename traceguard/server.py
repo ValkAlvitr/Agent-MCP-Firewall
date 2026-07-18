@@ -374,7 +374,7 @@ def _make_handler(
                 self._send_html(_console_html())
                 return
             if path == "/api/health":
-                self._send_json({"ok": True})
+                self._send_json({"ok": True, "auth_configured": not self.auth_not_configured})
                 return
             if path == "/api/summary":
                 with _store(db_path) as store:
@@ -477,7 +477,9 @@ def _make_handler(
                 query = parse_qs(parsed.query)
                 include_missing = query.get("include_missing", ["1"])[0].lower() in {"1", "true", "yes"}
                 home = query.get("home", [""])[0] or None
-                self._send_json({"setup": _setup_status(db_path, home=home, include_missing=include_missing)})
+                setup = _setup_status(db_path, home=home, include_missing=include_missing)
+                setup["auth_configured"] = not self.auth_not_configured
+                self._send_json({"setup": setup})
                 return
             if path == "/api/setup/operations":
                 query = parse_qs(parsed.query)
@@ -493,13 +495,13 @@ def _make_handler(
                 with _store(db_path) as store:
                     self._send_json(
                         {
-                            "report": _setup_report(
+                            "report": {**_setup_report(
                                 store,
                                 db_path,
                                 home=home,
                                 include_missing=include_missing,
                                 limit=limit,
-                            )
+                            ), "auth_configured": not self.auth_not_configured}
                         }
                     )
                 return
