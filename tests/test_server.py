@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from demo.mock_streamable_http_mcp_server import MockStreamableMCPHandler
 from traceguard.scenarios import load_scenarios
 from traceguard.server import _make_handler, render_console_html_for_test, test_mcp_stdio_server, test_mcp_streamable_http_server
+from traceguard.store import AuditStore
 
 
 class ConsoleServerTests(unittest.TestCase):
@@ -115,17 +116,36 @@ class ConsoleServerTests(unittest.TestCase):
                         f"{base_url}/api/auth/login", method="POST", payload={"username": username, "password": f"{username}-password"}
                     )["token"]
 
+                store = AuditStore(Path(tmpdir) / "audit.db")
+                try:
+                    session_id = store.create_session(kind="unit", name="rbac")
+                    approval_id = store.create_pending_approval(
+                        session_id=session_id,
+                        trace_id="trace-rbac",
+                        tool="fs.read",
+                        request={"path": "docs/readme.md"},
+                        guard_response={"decision": "ask_user"},
+                    )
+                finally:
+                    store.close()
+
                 matrix = {
-                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403), ("GET", "/api/approvals", 403), ("GET", "/api/memory-recovery", 403)),
-                    "security_reviewer": (("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403), ("POST", "/api/setup/install", 403), ("POST", "/api/mcp-servers", 403)),
-                    "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400), ("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/simulate", 403)),
+                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/simulate", 201), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403), ("GET", "/api/approvals", 403), ("GET", "/api/memory-recovery", 403)),
+                    "security_reviewer": (("GET", "/api/approvals", 200), ("POST", f"/api/approvals/{approval_id}/approve", 200), ("GET", f"/api/sessions/{session_id}/soc-events", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403), ("POST", "/api/setup/install", 403), ("POST", "/api/mcp-servers", 403)),
+                    "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400), ("POST", "/api/mcp-servers", 201), ("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/simulate", 403)),
                 }
+                denied_requests = []
                 for role, routes in matrix.items():
                     for method, path, expected in routes:
+                        route_payload = {}
+                        if path == "/api/mcp-servers":
+                            route_payload = {"name": "rbac-mcp", "command_line": "python demo/mock_mcp_server.py"}
                         response = _json_request_allow_error(
-                            f"{base_url}{path}", method=method, payload={}, headers={"Authorization": f"Bearer {tokens[role]}"}
+                            f"{base_url}{path}", method=method, payload=route_payload, headers={"Authorization": f"Bearer {tokens[role]}"}
                         )
                         self.assertEqual(response["status"], expected, (role, method, path, response))
+                        if expected == 403:
+                            denied_requests.append((role, method, path))
                         serialized = json.dumps(response)
                         self.assertNotIn(tokens[role], serialized)
                         self.assertNotIn("password", serialized.lower())
@@ -141,6 +161,9 @@ class ConsoleServerTests(unittest.TestCase):
                         self.assertNotIn(secret, serialized_rows)
                     denial_rows = [row for row in rows if "deny" in json.dumps(row).lower() or "forbidden" in json.dumps(row).lower()]
                     self.assertTrue(denial_rows)
+                    for role, method, route in denied_requests:
+                        matches = [row for row in rows if route in json.dumps(row) and role in json.dumps(row)]
+                        self.assertTrue(matches, (role, method, route))
                 finally:
                     db.close()
             finally:
