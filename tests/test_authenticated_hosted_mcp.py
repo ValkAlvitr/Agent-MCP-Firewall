@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import argparse
 import json
 import os
 import tempfile
@@ -17,6 +18,7 @@ from traceguard.authenticated_hosted_mcp import (
 )
 from demo.mock_authenticated_http_mcp_server import AuthenticatedMockMCPServer
 from traceguard import mcp_ecosystem
+import traceguard.cli as cli
 from traceguard.mcp_http import StreamableHTTPBackend
 
 
@@ -314,6 +316,26 @@ class AuthenticatedManifestTests(unittest.TestCase):
 
 
 class AuthenticatedLocalIntegrationTests(unittest.TestCase):
+    def test_cli_fixture_probe_exception_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "traceguard.mcp_ecosystem._probe_target",
+            side_effect=RuntimeError("mock probe failure"),
+        ):
+            args = argparse.Namespace(
+                config=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+                policy=str(ROOT / "policies" / "default.yaml"),
+                env_file="",
+                local_fixture=True,
+                out=str(Path(directory) / "failed.json"),
+                html_out=str(Path(directory) / "failed.html"),
+                generated_at="2026-07-18T00:00:00Z",
+            )
+            with self.assertRaises(SystemExit) as raised:
+                cli._authenticated_hosted_mcp_eval(args)
+            self.assertEqual(raised.exception.code, 2)
+            report = json.loads(Path(args.out).read_text(encoding="utf-8"))
+            self.assertEqual(report["summary"]["failed_count"], 2)
+
     def test_mock_servers_enforce_bearer_across_stateful_and_stateless_requests(self) -> None:
         token = "local-test-bearer"
         with AuthenticatedMockMCPServer(token=token, stateful=True, recover_once=True) as stateful, AuthenticatedMockMCPServer(

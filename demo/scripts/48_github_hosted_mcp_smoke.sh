@@ -23,16 +23,21 @@ token = None
 configuration_error = False
 missing_token = False
 if env_path.exists():
+    safe_file = False
     try:
         mode = stat.S_IMODE(env_path.lstat().st_mode)
         if not stat.S_ISREG(env_path.lstat().st_mode) or mode != 0o600:
             raise ValueError("unsafe credential file")
+        safe_file = True
         token = load_authenticated_credentials(env_path, ["GITHUB_MCP_BEARER_TOKEN"]).token_provider()
     except Exception:
-        try:
-            missing_token = "GITHUB_MCP_BEARER_TOKEN" not in load_env_file(env_path)
-        except Exception:
+        if not safe_file:
             configuration_error = True
+        else:
+            try:
+                missing_token = "GITHUB_MCP_BEARER_TOKEN" not in load_env_file(env_path)
+            except Exception:
+                configuration_error = True
 report = {
     "schema_version": "github_hosted_mcp_smoke.v1",
     "status": "skipped" if (not env_path.exists() or missing_token) else "failed",

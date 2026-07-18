@@ -871,18 +871,15 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
         }
 
         def probe_runner(target: dict[str, object], _policy_path: str) -> dict[str, object]:
-            try:
-                mcp_ecosystem._probe_target(
-                    target,
-                    policy_path=_policy_path,
-                    backend_factory=lambda current: StreamableHTTPBackend(
-                        endpoints[str(current["name"])], timeout=2.0,
-                        bearer_token_provider=lambda: "local-test-bearer",
-                    ),
-                    include_transport_evidence=True,
-                )
-            except Exception:
-                pass
+            mcp_ecosystem._probe_target(
+                target,
+                policy_path=_policy_path,
+                backend_factory=lambda current: StreamableHTTPBackend(
+                    endpoints[str(current["name"])], timeout=2.0,
+                    bearer_token_provider=lambda: "local-test-bearer",
+                ),
+                include_transport_evidence=True,
+            )
             return {
                 "auth_configured": True,
                 "required_tools_complete": True,

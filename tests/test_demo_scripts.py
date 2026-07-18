@@ -166,7 +166,7 @@ class DemoScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertEqual(json.loads(other.read_text())["status"], "skipped")
             invalid_env = Path(directory) / "invalid.env"
-            invalid_env.write_text("GITHUB_MCP_BEARER_TOKEN=present\n", encoding="utf-8")
+            invalid_env.write_text("OTHER=value\n", encoding="utf-8")
             invalid_env.chmod(0o640)
             symlink = Path(directory) / "link.env"
             symlink.symlink_to(invalid_env)
