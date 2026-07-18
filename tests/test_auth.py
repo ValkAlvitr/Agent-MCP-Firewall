@@ -56,6 +56,27 @@ class AuthPrimitiveTests(unittest.TestCase):
             finally:
                 db.close()
 
+    def test_concurrent_sessions_are_independently_valid_and_revocable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = sqlite3.connect(Path(tmpdir) / "auth.db")
+            try:
+                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
+                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.executemany(
+                    "INSERT INTO auth_sessions VALUES (?, 'u1', ?, 110.0, NULL, 100.0)",
+                    [("s1", hash_session_token("token-1")), ("s2", hash_session_token("token-2"))],
+                )
+                db.commit()
+                self.assertEqual(validate_session(db, "token-1", now=105.0).session_id, "s1")
+                self.assertEqual(validate_session(db, "token-2", now=105.0).session_id, "s2")
+                db.execute("UPDATE auth_sessions SET revoked_at = 105.0 WHERE id = 's1'")
+                db.commit()
+                self.assertIsNone(validate_session(db, "token-1", now=106.0))
+                self.assertIsNotNone(validate_session(db, "token-2", now=106.0))
+            finally:
+                db.close()
+
     def test_role_permissions_cover_representative_routes(self) -> None:
         allowed = {
             "developer": [("GET", "/api/summary"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],

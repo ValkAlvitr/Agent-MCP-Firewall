@@ -59,7 +59,7 @@ class ConsoleServerTests(unittest.TestCase):
 
                 token = login["token"]
                 me = _json_request_with_headers(f"{base_url}/api/auth/me", headers={"Authorization": f"Bearer {token}"})
-                self.assertEqual(set(me["user"]), {"id", "username", "role"})
+                self.assertEqual(set(me["user"]), {"id", "username", "role", "enabled"})
                 conflict = _json_request_allow_error(
                     f"{base_url}/api/summary",
                     headers={"Authorization": f"Bearer {token}", "Cookie": "traceguard_session=other"},
@@ -85,9 +85,77 @@ class ConsoleServerTests(unittest.TestCase):
             try:
                 for path in ("/api/summary", "/api/sessions", "/api/policy"):
                     response = _json_request_allow_error(f"{base_url}{path}")
-                    self.assertEqual(response["status"], 503 if path == "/api/summary" else 401)
-                    if path != "/api/summary":
-                        self.assertEqual(response["body"]["error"], "authentication_required")
+                    self.assertEqual(response["status"], 401)
+                    self.assertEqual(response["body"]["error"], "authentication_required")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_rbac_matrix_returns_forbidden_and_redacted_denial_events(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            server, thread, base_url = self._start_auth_server(tmpdir)
+            try:
+                admin_token = _json_request(
+                    f"{base_url}/api/auth/login", method="POST", payload={"username": "admin", "password": "admin-password"}
+                )["token"]
+                for username, role in (("dev", "developer"), ("reviewer", "security_reviewer")):
+                    created = _json_request_with_headers(
+                        f"{base_url}/api/users",
+                        method="POST",
+                        payload={"username": username, "password": f"{username}-password", "role": role},
+                        headers={"Authorization": f"Bearer {admin_token}"},
+                    )
+                    self.assertEqual(created["user"]["role"], role)
+
+                tokens = {"admin": admin_token}
+                for username, role in (("dev", "developer"), ("reviewer", "security_reviewer")):
+                    tokens[role] = _json_request(
+                        f"{base_url}/api/auth/login", method="POST", payload={"username": username, "password": f"{username}-password"}
+                    )["token"]
+
+                matrix = {
+                    "developer": (("GET", "/api/summary", 200), ("POST", "/api/policy", 403), ("POST", "/api/mcp-servers", 403)),
+                    "security_reviewer": (("GET", "/api/approvals", 200), ("GET", "/api/memory-recovery", 400), ("POST", "/api/policy", 403), ("POST", "/api/users", 403)),
+                    "admin": (("GET", "/api/summary", 200), ("POST", "/api/users", 400), ("POST", "/api/policy", 400)),
+                }
+                for role, routes in matrix.items():
+                    for method, path, expected in routes:
+                        response = _json_request_allow_error(
+                            f"{base_url}{path}", method=method, payload={}, headers={"Authorization": f"Bearer {tokens[role]}"}
+                        )
+                        self.assertEqual(response["status"], expected, (role, method, path, response))
+                        serialized = json.dumps(response)
+                        self.assertNotIn(tokens[role], serialized)
+                        self.assertNotIn("password", serialized.lower())
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_auth_rejects_bad_credentials_and_supports_cookie_only_sessions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            server, thread, base_url = self._start_auth_server(tmpdir)
+            try:
+                for payload in ({"username": "nobody", "password": "x"}, {"username": "admin", "password": ""}):
+                    failed = _json_request_allow_error(f"{base_url}/api/auth/login", method="POST", payload=payload)
+                    self.assertEqual(failed["status"], 401)
+                    self.assertEqual(failed["body"]["error"], "authentication_failed")
+                login = _json_request(
+                    f"{base_url}/api/auth/login", method="POST", payload={"username": "admin", "password": "admin-password"}
+                )
+                token = login["token"]
+                cookie = login.get("cookie") or f"traceguard_session={token}"
+                me = _json_request_with_headers(f"{base_url}/api/auth/me", headers={"Cookie": cookie})
+                self.assertEqual(me["user"]["username"], "admin")
+                for value in ("Bearer", "Bearer ", "Bearer " + "x" * 5000):
+                    bad = _json_request_allow_error(f"{base_url}/api/auth/me", headers={"Authorization": value})
+                    self.assertEqual(bad["status"], 401)
+                malformed_cookie = _json_request_allow_error(f"{base_url}/api/auth/me", headers={"Cookie": "traceguard_session=%ZZ"})
+                self.assertEqual(malformed_cookie["status"], 401)
+                logged_out = _json_request_with_headers(f"{base_url}/api/auth/logout", method="POST", headers={"Cookie": cookie})
+                self.assertTrue(logged_out["logged_out"])
+                self.assertEqual(_json_request_allow_error(f"{base_url}/api/auth/me", headers={"Cookie": cookie})["status"], 401)
             finally:
                 server.shutdown()
                 server.server_close()

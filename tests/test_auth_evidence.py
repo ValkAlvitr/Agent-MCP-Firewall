@@ -24,16 +24,29 @@ class AuthEvidenceTests(unittest.TestCase):
         self.assertEqual(event["username"], "alice")
 
     def test_evidence_contract_is_deterministic_and_secret_free(self) -> None:
-        evidence = build_auth_evidence(
+        inputs = dict(
             users=[{"username": "alice", "role": "developer", "enabled": True}],
             route_decisions=[{"role": "developer", "method": "GET", "path": "/api/summary", "status": 200}],
-            auth_events=[{"event": "login_failure", "username": "alice", "password": "secret", "token": "raw-token"}],
+            auth_events=[
+                {
+                    "event": "login_failure",
+                    "username": "alice",
+                    "password": "secret",
+                    "token": "raw-token",
+                    "session_id": "session-raw",
+                    "private_path": "/home/private/auth.db",
+                }
+            ],
         )
+        evidence = build_auth_evidence(**inputs)
+        repeat = build_auth_evidence(**inputs)
         self.assertEqual(evidence["schema_version"], "authenticated_soc_rbac_eval.v1")
+        self.assertEqual(json.dumps(evidence, sort_keys=True), json.dumps(repeat, sort_keys=True))
         serialized = json.dumps(evidence, sort_keys=True)
         self.assertNotIn("secret", serialized)
         self.assertNotIn("raw-token", serialized)
-        self.assertNotIn("session_id", serialized)
+        self.assertNotIn("session-raw", serialized)
+        self.assertNotIn("/home/private", serialized)
 
 
 if __name__ == "__main__":
