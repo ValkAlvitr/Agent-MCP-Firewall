@@ -265,8 +265,6 @@ def _authenticated_row(
     forward_ids = {row.get("request_id") for row in forward_rows} if isinstance(forward_rows, list) else set()
     blocked_ids = {row.get("request_id") for row in blocked_rows} if isinstance(blocked_rows, list) else set()
     invariants_complete = (
-        (invariants is None and isinstance(evidence.get("decision_outcomes"), list))
-        or (
         isinstance(invariants, dict)
         and invariants.get("all_passed") is True
         and forward_ids == expected_forward
@@ -274,7 +272,6 @@ def _authenticated_row(
         and not forward_ids & blocked_ids
         and all(isinstance(row, dict) and row.get("passed") is True for row in (forward_rows or []))
         and all(isinstance(row, dict) and row.get("passed") is True for row in (blocked_rows or []))
-        )
     )
     safe = {
         **safe_target,

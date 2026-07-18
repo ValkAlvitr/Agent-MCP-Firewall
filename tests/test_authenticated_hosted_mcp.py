@@ -394,6 +394,11 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                     "stateless": target["name"] == "authenticated-search",
                     "tools_hash": "a" * 64,
                     "tool_schema_hashes": ["b" * 64],
+                    "backend_invariants": {
+                        "all_passed": True,
+                        "must_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "allow"],  # type: ignore[union-attr]
+                        "must_not_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "block"],  # type: ignore[union-attr]
+                    },
                     "drift_clean": True,
                     "provenance_complete": True,
                     "transport_cleanup_complete": True,
@@ -445,6 +450,11 @@ class AuthenticatedLocalIntegrationTests(unittest.TestCase):
                     "stateless": target["name"] == "authenticated-search",
                     "tools_hash": "a" * 64,
                     "tool_schema_hashes": ["b" * 64],
+                    "backend_invariants": {
+                        "all_passed": True,
+                        "must_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "allow"],  # type: ignore[union-attr]
+                        "must_not_forward": [{"request_id": rid, "passed": True} for rid, decision in target["expected_decisions"].items() if decision == "block"],  # type: ignore[union-attr]
+                    },
                 }
 
             report = build_authenticated_hosted_mcp_eval(
