@@ -114,6 +114,7 @@ exclude_args=(
   --exclude='credential.json'
   --exclude='credentials.json'
   --exclude='.credentials'
+  --exclude='demo/scripts/48_github_hosted_mcp_smoke.sh'
 )
 
 while IFS= read -r -d '' env_path
