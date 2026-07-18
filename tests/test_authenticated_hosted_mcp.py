@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from traceguard.authenticated_hosted_mcp import (
     load_authenticated_credentials,
@@ -93,10 +94,13 @@ class AuthenticatedManifestTests(unittest.TestCase):
         self.assertEqual({target["transport"] for target in targets}, {"streamable_http"})
 
     def test_valid_manifest_is_normalized(self) -> None:
-        targets = validate_authenticated_manifest(valid_authenticated_manifest())
+        payload = valid_authenticated_manifest()
+        targets = validate_authenticated_manifest(payload)
 
         self.assertEqual(len(targets), 1)
         self.assertEqual(targets[0]["allowed_hostname"], "authenticated.example.com")
+        self.assertEqual(targets[0]["required_env"], ["TRACEGUARD_TEST_BEARER"])
+        payload["targets"][0]["required_env"].append("MUTATED_AFTER_VALIDATION")
         self.assertEqual(targets[0]["required_env"], ["TRACEGUARD_TEST_BEARER"])
 
     def test_schema_and_exact_target_fields_are_required(self) -> None:
@@ -228,6 +232,19 @@ class AuthenticatedManifestTests(unittest.TestCase):
             link.symlink_to(target)
             with self.assertRaises(ValueError):
                 load_authenticated_credentials(link, ["TOKEN"])
+
+    def test_credentials_open_one_nofollow_cloexec_descriptor(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_env_file(directory, "TOKEN=value\n")
+            real_open = os.open
+            with patch("traceguard.authenticated_hosted_mcp.os.open", wraps=real_open) as opened:
+                load_authenticated_credentials(path, ["TOKEN"])
+
+        self.assertEqual(opened.call_count, 1)
+        opened_path, flags = opened.call_args.args[:2]
+        self.assertEqual(Path(opened_path), path)
+        self.assertTrue(flags & os.O_NOFOLLOW)
+        self.assertTrue(flags & os.O_CLOEXEC)
 
     def test_credentials_select_only_required_env_and_return_safe_provider(self) -> None:
         secret = "credential-value-not-for-reports"

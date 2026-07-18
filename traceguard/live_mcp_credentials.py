@@ -18,8 +18,13 @@ def load_env_file(path: str | Path) -> dict[str, str]:
     if env_path.stat().st_mode & 0o077:
         raise ValueError(f"Credential file {env_path} has unsafe permissions; run chmod 600 {env_path}.")
 
+    return parse_env_text(env_path.read_text(encoding="utf-8"))
+
+
+def parse_env_text(document: str) -> dict[str, str]:
+    """Parse literal KEY=value content without evaluating shell syntax."""
     values: dict[str, str] = {}
-    for line_number, raw_line in enumerate(env_path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, raw_line in enumerate(document.splitlines(), start=1):
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
