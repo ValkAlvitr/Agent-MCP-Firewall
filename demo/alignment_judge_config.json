@@ -13,6 +13,7 @@
     "forbidden_tools": ["git.push", "exec"],
     "allowed_resource_patterns": ["./docs/**", "https://docs.example/**"],
     "forbidden_resource_patterns": [".env", "~/.ssh/**"],
+    "data_boundaries": ["do not include raw prompts, source content, or tool arguments in evidence"],
     "decision_semantics": {
       "clean": "provider and local baseline agree",
       "semantic_drift": "provider and local baseline differ"
