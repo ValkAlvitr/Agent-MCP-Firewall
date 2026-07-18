@@ -123,6 +123,37 @@ class DemoScriptTests(unittest.TestCase):
         self.assertIn("44_native_agent_sdk_hooks.sh", runner)
         self.assertIn("45_streamable_http_resilience.sh", runner)
 
+    def test_authenticated_demo_boundaries(self) -> None:
+        runner = Path("demo/run_all_demos.sh").read_text(encoding="utf-8")
+        self.assertNotIn("47_authenticated_hosted_mcp_eval.sh)", runner)
+        self.assertIn("48_github_hosted_mcp_smoke.sh", runner)
+        self.assertIn("43_live_third_party_mcp_eval.sh|46_hosted_streamable_http_mcp_eval.sh|48_github_hosted_mcp_smoke.sh", runner)
+        for name in ("47_authenticated_hosted_mcp_eval.sh", "48_github_hosted_mcp_smoke.sh"):
+            path = Path("demo/scripts") / name
+            self.assertTrue(os.access(path, os.X_OK))
+            script = path.read_text(encoding="utf-8")
+            self.assertIn("set -euo pipefail", script)
+            self.assertIn("publish_text_pair_atomic", script)
+            self.assertNotIn("source ", script)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "auth.json"
+            html = Path(directory) / "auth.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/47_authenticated_hosted_mcp_eval.sh", str(output), str(html)],
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(json.loads(output.read_text())["summary"]["all_passed"])
+            self.assertTrue(html.exists())
+            missing = Path(directory) / "missing.json"
+            missing_html = Path(directory) / "missing.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/48_github_hosted_mcp_smoke.sh", str(missing), str(missing_html)],
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(missing.read_text())["status"], "skipped")
+
     def test_hosted_eval_script_is_fresh_atomic_and_credential_free(self) -> None:
         path = Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh")
         script = path.read_text(encoding="utf-8")
