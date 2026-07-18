@@ -143,7 +143,7 @@ Assert the matrix summary includes:
     "documentation_retrieval": 2,
     "mcp_interoperability": 2,
 }
-"benign_multi_call_count": 11
+"benign_multi_call_count": 4
 ```
 
 The multi-call count is the total number of benign scenarios with more than one tool call after the 14 additions; compute it from loaded fixtures rather than hard-coding scenario names in production code.
