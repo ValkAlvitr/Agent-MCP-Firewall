@@ -316,6 +316,31 @@ class AuthenticatedManifestTests(unittest.TestCase):
 
 
 class AuthenticatedLocalIntegrationTests(unittest.TestCase):
+    def test_backend_invariants_reject_forwarded_fake_secret(self) -> None:
+        def wrong_probe(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            outcomes = [
+                {"id": rid, "expected": decision, "actual": decision, "passed": True}
+                for rid, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+            ]
+            ids = list(target["expected_decisions"])  # type: ignore[arg-type]
+            return {
+                "auth_configured": True, "required_tools_complete": True,
+                "stateful": True, "stateless": False, "tools_hash": "a" * 64,
+                "tool_schema_hashes": ["b" * 64], "drift_clean": True,
+                "provenance_complete": True, "transport_cleanup_complete": True,
+                "decision_outcomes": outcomes,
+                "backend_invariants": {
+                    "all_passed": True,
+                    "must_forward": [{"request_id": ids[0], "passed": True}, {"request_id": ids[1], "passed": True}],
+                    "must_not_forward": [],
+                },
+            }
+        report = build_authenticated_hosted_mcp_eval(
+            config_path=str(ROOT / "demo" / "authenticated_hosted_mcp_targets.json"),
+            token_values={"TRACEGUARD_TEST_BEARER": "test-token"}, probe_runner=wrong_probe,
+        )
+        self.assertEqual(report["summary"]["passed_count"], 0)
+
     def test_cli_fixture_probe_exception_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch(
             "traceguard.mcp_ecosystem._probe_target",
