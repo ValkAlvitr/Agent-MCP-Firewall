@@ -153,6 +153,18 @@ class DemoScriptTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(missing.read_text())["status"], "skipped")
+            invalid_env = Path(directory) / "invalid.env"
+            invalid_env.write_text("GITHUB_MCP_BEARER_TOKEN=present\n", encoding="utf-8")
+            invalid_env.chmod(0o640)
+            invalid = Path(directory) / "invalid.json"
+            invalid_html = Path(directory) / "invalid.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/48_github_hosted_mcp_smoke.sh", str(invalid), str(invalid_html)],
+                env={**os.environ, "TRACEGUARD_HOSTED_MCP_ENV_FILE": str(invalid_env)},
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(json.loads(invalid.read_text())["status"], "failed")
 
     def test_hosted_eval_script_is_fresh_atomic_and_credential_free(self) -> None:
         path = Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh")

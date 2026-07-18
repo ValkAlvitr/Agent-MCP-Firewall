@@ -16,23 +16,24 @@ from traceguard.live_mcp_credentials import load_env_file
 
 env_path, json_path, html_path = map(Path, sys.argv[1:])
 token = None
+configuration_error = False
 if env_path.is_file():
     try:
         token = load_env_file(env_path).get("GITHUB_MCP_BEARER_TOKEN")
     except Exception:
-        token = None
+        configuration_error = True
 report = {
     "schema_version": "github_hosted_mcp_smoke.v1",
-    "status": "skipped" if not token else "failed",
-    "credential_state": "present" if token else "missing",
+    "status": "skipped" if not env_path.exists() else "failed",
+    "credential_state": "present" if token else ("invalid" if configuration_error else "missing"),
     "auth_profile": "bearer",
-    "reason": "credential_missing" if not token else "live_smoke_not_configured",
+    "reason": "credential_missing" if not env_path.exists() else ("auth_configuration_failed" if configuration_error else "live_smoke_not_configured"),
 }
 document = json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
 html = "<!doctype html><html><body><pre>" + json.dumps(report, sort_keys=True) + "</pre></body></html>"
 publish_text_pair_atomic((json_path, document), (html_path, html))
 print(json.dumps({"status": report["status"]}, separators=(",", ":")))
-sys.exit(0 if not token else 2)
+sys.exit(0 if report["status"] == "skipped" else 2)
 PY
 status="$?"
 set -e
