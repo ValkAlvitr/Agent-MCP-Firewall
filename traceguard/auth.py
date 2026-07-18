@@ -130,6 +130,10 @@ def validate_session(
         if row is None:
             return None
         session_id, user_id, expires_at, revoked_at, username, role, enabled = row
+        if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+            return None
+        if revoked_at is not None and (isinstance(revoked_at, bool) or not isinstance(revoked_at, (int, float))):
+            return None
         if not isinstance(enabled, (bool, int)) or enabled not in (0, 1):
             return None
         if not enabled or expires_at is None or not math.isfinite(float(expires_at)) or float(expires_at) <= current:
@@ -195,6 +199,6 @@ def role_allows(role: str, method: str, path: str) -> bool:
     for allowed_method, route, prefix in _ROLE_RULES.get(role, ()):
         if normalized_method != allowed_method:
             continue
-        if path == route or (prefix and path.startswith(route) and len(path) > len(route)):
+        if path == route or (prefix and path.startswith(route) and len(path) > len(route) and not path[len(route):].startswith("/")):
             return True
     return False
