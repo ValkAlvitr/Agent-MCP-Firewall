@@ -13,7 +13,7 @@ _SENSITIVE = {
     "cookie", "session_id", "private_path", "secret", "bearer",
 }
 _REDACTED = "[REDACTED]"
-_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[=: ]+|token[=: ])[^\s,;]+)", re.I)
+_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[-=: ]+|token[-=: ]+)[^\s,;]+)", re.I)
 
 
 def sanitize_auth_event(event: Any) -> Any:
