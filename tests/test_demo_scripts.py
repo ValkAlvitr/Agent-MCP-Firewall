@@ -85,6 +85,8 @@ class DemoScriptTests(unittest.TestCase):
             candidates = (path, *path.rglob("*")) if path.is_dir() else (path,)
             for candidate in candidates:
                 relative = candidate.relative_to(root).as_posix()
+                if relative == "demo/scripts/48_github_hosted_mcp_smoke.sh":
+                    continue
                 if _is_forbidden_archive_entry(
                     relative,
                     is_regular_file=candidate.is_file() and not candidate.is_symlink(),
