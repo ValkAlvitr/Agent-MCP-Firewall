@@ -342,8 +342,27 @@ def _make_handler(
     db_path: Path,
     scenario_draft_dir: Path = Path("scenarios/drafts"),
     scenario_fixture_dir: Path = Path("scenarios/fixtures"),
+    *,
+    auth_bootstrap_username: str | None = None,
+    auth_bootstrap_password: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    if (auth_bootstrap_username is None) != (auth_bootstrap_password is None):
+        raise ValueError("auth bootstrap username and password must be provided together")
+    if auth_bootstrap_username is not None:
+        if not isinstance(auth_bootstrap_username, str) or not auth_bootstrap_username.strip():
+            raise ValueError("auth bootstrap username must not be blank")
+        if not isinstance(auth_bootstrap_password, str) or len(auth_bootstrap_password) < 12:
+            raise ValueError("auth bootstrap password is too short")
+    bootstrap_store = AuditStore(db_path)
+    try:
+        bootstrap_store.bootstrap_admin(auth_bootstrap_username, auth_bootstrap_password)
+        auth_not_configured = bootstrap_store.count_users() == 0
+    finally:
+        bootstrap_store.close()
+
+    configured_state = auth_not_configured
     class ConsoleHandler(BaseHTTPRequestHandler):
+        auth_not_configured = configured_state
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"

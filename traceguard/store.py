@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from traceguard.metrics import summarize_run
 from traceguard.models import TraceEvent
+from traceguard.auth import hash_password, hash_session_token, new_session_token
 
 
 DEFAULT_DB_PATH = Path("data/traceguard.db")
@@ -24,6 +25,64 @@ class AuditStore:
 
     def close(self) -> None:
         self.conn.close()
+
+    # Authentication persistence is deliberately kept here so all writes use
+    # the same connection/transaction as the rest of the audit database.
+    def count_users(self) -> int:
+        return int(self.conn.execute("select count(*) from users").fetchone()[0])
+
+    def get_user(self, user_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where id = ?", (user_id,)).fetchone()
+        return _auth_user_row(row) if row else None
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where username = ?", (username,)).fetchone()
+        return _auth_user_row(row) if row else None
+
+    def create_user(self, *, username: str, password: str, role: str = "developer", enabled: bool = True) -> dict[str, Any]:
+        if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or len(password) < 12:
+            raise ValueError("invalid user credentials")
+        if role not in {"developer", "security_reviewer", "admin"}:
+            raise ValueError("invalid role")
+        now = time(); user_id = str(uuid4())
+        try:
+            self.conn.execute("insert into users (id, username, password_hash, role, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", (user_id, username.strip(), hash_password(password), role, int(enabled), now, now))
+            self.conn.commit()
+        except sqlite3.IntegrityError as exc:
+            self.conn.rollback(); raise ValueError("username already exists") from exc
+        return self.get_user(user_id) or {}
+
+    def bootstrap_admin(self, username: str | None, password: str | None) -> dict[str, Any] | None:
+        if self.count_users() or username is None or password is None:
+            return self.get_user_by_username(username) if username and self.count_users() else None
+        return self.create_user(username=username, password=password, role="admin")
+
+    def disable_user(self, user_id: str) -> bool:
+        cur = self.conn.execute("update users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
+
+    def create_auth_session(self, user_id: str, *, expires_at: float, user_agent_hash: str = "") -> tuple[str, dict[str, Any]]:
+        token = new_session_token(); session_id = str(uuid4()); now = time()
+        self.conn.execute("insert into auth_sessions (id, user_id, token_hash, created_at, expires_at, revoked_at, last_seen_at, user_agent_hash) values (?, ?, ?, ?, ?, null, ?, ?)", (session_id, user_id, hash_session_token(token), now, expires_at, now, user_agent_hash[:128]))
+        self.conn.commit(); return token, self.get_auth_session(session_id) or {}
+
+    def get_auth_session(self, session_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select * from auth_sessions where id = ?", (session_id,)).fetchone(); return _row_dict(row) if row else None
+
+    def revoke_auth_session(self, session_id: str) -> bool:
+        cur = self.conn.execute("update auth_sessions set revoked_at = coalesce(revoked_at, ?) where id = ?", (time(), session_id)); self.conn.commit(); return cur.rowcount > 0
+
+    def update_auth_session_last_seen(self, session_id: str, now: float | None = None) -> None:
+        self.conn.execute("update auth_sessions set last_seen_at = ? where id = ?", (time() if now is None else now, session_id)); self.conn.commit()
+
+    def add_auth_event(self, *, event_type: str, result: str, route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
+        event_id = str(uuid4()); safe = {k: v for k, v in (detail or {}).items() if str(k).lower() not in {"password", "token", "authorization", "secret"}}
+        self.conn.execute("insert into auth_events (id, event_type, result, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, route, user_id, role, session_id, _json(safe), time())); self.conn.commit(); return event_id
+
+    def list_auth_events(self, *, limit: int = 100, route: str | None = None) -> list[dict[str, Any]]:
+        sql = "select * from auth_events"; args: list[Any] = []
+        if route is not None: sql += " where route = ?"; args.append(route)
+        sql += " order by created_at desc limit ?"; args.append(limit)
+        return [_auth_event_row(row) for row in self.conn.execute(sql, args).fetchall()]
 
     def create_session(
         self,
@@ -647,6 +706,28 @@ class AuditStore:
             );
 
             create index if not exists idx_memory_source_status_status on memory_source_status(status);
+
+            create table if not exists users (
+                id text primary key, username text not null unique, password_hash text not null,
+                role text not null, enabled integer not null default 1,
+                created_at real not null, updated_at real not null
+            );
+            create index if not exists idx_users_enabled on users(enabled);
+            create table if not exists auth_sessions (
+                id text primary key, user_id text not null, token_hash text not null unique,
+                created_at real not null, expires_at real not null, revoked_at real,
+                last_seen_at real not null, user_agent_hash text not null default '',
+                foreign key(user_id) references users(id)
+            );
+            create index if not exists idx_auth_sessions_user_id on auth_sessions(user_id);
+            create index if not exists idx_auth_sessions_expires_at on auth_sessions(expires_at);
+            create table if not exists auth_events (
+                id text primary key, event_type text not null, result text not null,
+                route text not null default '', user_id text not null default '', role text not null default '',
+                session_id text not null default '', detail_json text not null default '{}', created_at real not null
+            );
+            create index if not exists idx_auth_events_created_at on auth_events(created_at);
+            create index if not exists idx_auth_events_route on auth_events(route);
             """
         )
         self.conn.commit()
@@ -700,6 +781,18 @@ def _memory_source_status_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def _setup_operation_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["detail"] = _loads(data.pop("detail_json"))
+    return data
+
+
+def _auth_user_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["enabled"] = bool(data["enabled"])
+    return data
+
+
+def _auth_event_row(row: sqlite3.Row) -> dict[str, Any]:
     data = _row_dict(row)
     data["detail"] = _loads(data.pop("detail_json"))
     return data
