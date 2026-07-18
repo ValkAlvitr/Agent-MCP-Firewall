@@ -79,6 +79,12 @@ class AuthEvidenceTests(unittest.TestCase):
         self.assertFalse(evidence["summary"]["all_passed"])
         self.assertFalse(evidence["route_decisions"]["cases"][0]["passed"])
 
+    def test_free_text_credential_assignments_are_redacted(self) -> None:
+        event = sanitize_auth_event({"detail": "password=top-secret token:raw-token secret hidden bearer abc session_id=session-raw"})
+        serialized = json.dumps(event)
+        for value in ("top-secret", "raw-token", "hidden", "abc", "session-raw"):
+            self.assertNotIn(value, serialized)
+
 
 if __name__ == "__main__":
     unittest.main()

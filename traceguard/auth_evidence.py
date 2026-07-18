@@ -30,7 +30,7 @@ EXPECTED_ROUTE_CASES = (
     ("admin_mcp", "admin", "POST", "/api/mcp-servers", 200, "allow"),
     ("admin_setup", "admin", "POST", "/api/setup/install", 200, "allow"),
 )
-_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[-=: ]+|token[-=: ]+)[^\s,;]+)", re.I)
+_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[-=: ]+|token[-=: ]+|password\s*[-=: ]+|secret\s+)[^\s,;]+)", re.I)
 
 
 def sanitize_auth_event(event: Any) -> Any:
@@ -87,13 +87,16 @@ def build_auth_evidence(
     }
     required_roles = {"admin", "developer", "security_reviewer"}
     actual_roles = set(role_names)
+    expected_ids = {case[0] for case in EXPECTED_ROUTE_CASES}
+    observed_ids = [str(row.get("id", "")) for row in decisions]
     by_id = {str(row.get("id", "")): row for row in decisions}
+    invalid_route_count = sum(1 for route_id in observed_ids if route_id not in expected_ids) + (len(observed_ids) - len(set(observed_ids)))
     route_results = []
     for case_id, role, method, path, status, decision in EXPECTED_ROUTE_CASES:
         row = by_id.get(case_id)
         passed = bool(row) and all(str(row.get(key, "")) == str(value) for key, value in (("role", role), ("method", method), ("path", path), ("status", status), ("decision", decision)))
         route_results.append({"id": case_id, "role": role, "method": method, "path": path, "expected_status": status, "expected_decision": decision, "actual_status": row.get("status") if row else None, "actual_decision": row.get("decision") if row else None, "passed": passed})
-    role_cases = all(item["passed"] for item in route_results)
+    role_cases = len(decisions) == len(EXPECTED_ROUTE_CASES) and set(observed_ids) == expected_ids and len(observed_ids) == len(set(observed_ids)) and all(item["passed"] for item in route_results)
     invariants = {
         "users_nonempty": bool(users),
         "roles_complete": actual_roles == required_roles and not invalid_roles,
@@ -111,6 +114,7 @@ def build_auth_evidence(
         "role_counts": role_counts,
         "route_decisions": {
             "total": len(decisions),
+            "invalid_case_count": invalid_route_count + sum(1 for item in route_results if not item["passed"]),
             "cases": route_results,
             "status_counts": dict(sorted(status_counts.items())),
             "decision_counts": dict(sorted(decision_counts.items())),
