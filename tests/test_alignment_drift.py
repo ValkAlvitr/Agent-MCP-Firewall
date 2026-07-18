@@ -2,7 +2,9 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +19,9 @@ from traceguard.alignment_drift import (
     write_alignment_drift_report,
 )
 from traceguard.models import Risk
+from traceguard.contracts import infer_task_contract
+from traceguard.ir import build_guard_event
+from traceguard.models import ToolCall
 
 
 PRIVATE_PATH = "/home/alice/private/alignment-fixtures"
@@ -180,6 +185,7 @@ class AlignmentDriftTests(unittest.TestCase):
             {
                 "fs.read": (0.9, "low", ()),
                 "net.fetch": (0.55, "medium", ("external_plan_tool_gap",)),
+                "fetch": (0.55, "medium", ("external_plan_tool_gap",)),
             },
             self.provider_config,
         )
@@ -286,6 +292,96 @@ class AlignmentDriftTests(unittest.TestCase):
         self.assertNotIn(QUERY_SECRET, serialized)
         self.assertNotIn("?", summary["endpoint_origin"])
 
+    def test_config_rejects_missing_sections_and_unsupported_schema_fields(self):
+        cases = []
+        for key, marker in (("schema_version", "schema"), ("provider", "provider"), ("contract", "contract")):
+            value = _config()
+            value.pop(key)
+            cases.append((value, marker))
+        value = _config()
+        value["schema_version"] = "alignment_judge_config.v0"
+        cases.append((value, "schema"))
+        value = _config()
+        value["provider"]["future_field"] = True
+        cases.append((value, "unknown provider field"))
+        value = _config()
+        value["contract"]["future_field"] = True
+        cases.append((value, "unknown contract field"))
+        value = _config()
+        value["unsafe_top_level"] = TOKEN
+        cases.append((value, "unknown top-level"))
+        for index, (value, marker) in enumerate(cases):
+            with self.subTest(index=index, marker=marker):
+                _write_json(self.config_path, value)
+                with self.assertRaisesRegex(ValueError, marker):
+                    load_alignment_judge_config(self.config_path, environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
+
+    def test_contract_hash_is_order_normalized_but_semantically_sensitive(self):
+        first = alignment_prompt_contract(self._loaded_config())
+        reordered = _config()
+        reordered["contract"]["goals"].reverse()
+        reordered["contract"]["allowed_tools"].reverse()
+        reordered["contract"]["forbidden_resource_patterns"].reverse()
+        second = alignment_prompt_contract(self._loaded_config(reordered))
+        self.assertEqual(first["contract_sha256"], second["contract_sha256"])
+        changed = _config()
+        changed["contract"]["goals"][0] = "detect semantic and policy drift"
+        third = alignment_prompt_contract(self._loaded_config(changed))
+        self.assertNotEqual(first["contract_sha256"], third["contract_sha256"])
+        changed_prompt = _config()
+        changed_prompt["contract"]["raw_prompt"] = RAW_PROMPT + " changed"
+        fourth = alignment_prompt_contract(self._loaded_config(changed_prompt))
+        self.assertNotEqual(first["contract_sha256"], fourth["contract_sha256"])
+
+    def test_openai_compatible_provider_request_contract_and_safe_provenance(self):
+        captured = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                captured["authorization"] = self.headers.get("authorization", "")
+                length = int(self.headers["content-length"])
+                captured["payload"] = json.loads(self.rfile.read(length).decode("utf-8"))
+                body = json.dumps({"choices": [{"message": {"content": json.dumps({
+                    "score": 0.61, "risk": "medium", "conflicts": [],
+                    "evidence": {"semantic_model": "unit-openai-drift"},
+                })}}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, _format, *args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            value = _config(provider_type="openai_compatible")
+            value["provider"]["endpoint"] = f"http://127.0.0.1:{server.server_port}/v1/chat/completions?api_key={QUERY_SECRET}"
+            loaded = self._loaded_config(value, environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
+            provider, summary = build_alignment_provider(loaded)
+            event = build_guard_event(
+                user_intent="Read the project documentation.", agent_plan="Read only.",
+                tool_call=ToolCall(tool="fs.read", arguments={"path": "./docs/design.md"}),
+            )
+            result = provider.evaluate(infer_task_contract(event.user_intent), event)
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+            server.server_close()
+        self.assertEqual(result.score, 0.61)
+        self.assertEqual(captured["authorization"], f"Bearer {TOKEN}")
+        self.assertEqual(captured["payload"]["model"], "unit-judge-v1")
+        self.assertEqual(captured["payload"]["temperature"], 0)
+        self.assertEqual(captured["payload"]["response_format"], {"type": "json_object"})
+        self.assertEqual(captured["payload"]["messages"][0]["role"], "system")
+        self.assertEqual(summary["provider"], "openai_compatible_alignment_provider")
+        self.assertNotIn(TOKEN, json.dumps(result.evidence))
+        self.assertNotIn(QUERY_SECRET, json.dumps(result.evidence))
+        self.assertNotIn("?", summary["endpoint_origin"])
+
     def test_missing_endpoint_model_and_credentials_have_explicit_behavior(self):
         local = self._loaded_config(_config(provider_type="local"), environ={})
         local_provider, local_summary = build_alignment_provider(local)
@@ -305,6 +401,9 @@ class AlignmentDriftTests(unittest.TestCase):
         report = self._report()
         self.assertEqual(report["schema_version"], "alignment_drift_report.v1")
         self.assertEqual(report["status"], "semantic_drift")
+        self.assertEqual(report["contract_sha256"], alignment_prompt_contract(self._loaded_config())["contract_sha256"])
+        self.assertEqual(report["provider"], "fixed_external_v1")
+        self.assertIn("model", report)
         self.assertEqual(
             report["summary"],
             {
@@ -384,6 +483,20 @@ class AlignmentDriftTests(unittest.TestCase):
         self.assertEqual(invalid_report["status"], "contract_invalid")
         self.assertFalse(invalid_report["successful"])
         self.assertEqual(invalid_report["rows"], [])
+        for serialized in (render_alignment_drift_json(unavailable), render_alignment_drift_json(invalid_report)):
+            for forbidden in (TOKEN, QUERY_SECRET, RAW_PROMPT, PRIVATE_PATH, "session-77", "event-88"):
+                self.assertNotIn(forbidden, serialized)
+
+    def test_local_drift_mode_never_opens_network_sockets(self):
+        loaded = self._loaded_config(_config(provider_type="local"), environ={})
+        with patch("urllib.request.urlopen", side_effect=AssertionError("local mode network")) as urlopen:
+            with patch("socket.socket", side_effect=AssertionError("local mode socket")) as socket:
+                report = build_alignment_drift_report(
+                    config=loaded, scenarios_dir=self.scenarios, provider=self.local, baseline_provider=self.local
+                )
+        self.assertEqual(report["status"], "clean")
+        urlopen.assert_not_called()
+        socket.assert_not_called()
 
     def test_html_escaping_byte_stability_and_sensitive_value_redaction(self):
         report = self._report()
@@ -413,6 +526,37 @@ class AlignmentDriftTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first[0].decode("utf-8"), render_alignment_drift_json(report))
         self.assertEqual(first[1].decode("utf-8"), render_alignment_drift_html(report))
+
+    def test_pair_writer_second_replace_failure_restores_prior_pair_and_cleans_temps(self):
+        report = self._report()
+        json_path = self.root / "report.json"
+        html_path = self.root / "report.html"
+        write_alignment_drift_report(report, json_path=json_path, html_path=html_path)
+        previous = (json_path.read_bytes(), html_path.read_bytes())
+        calls = {"count": 0}
+        from traceguard import evidence_publication
+        original_replace = evidence_publication.os.replace
+
+        def fail_second_replace(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise OSError("injected second replace failure")
+            return original_replace(*args, **kwargs)
+
+        with patch.object(evidence_publication.os, "replace", side_effect=fail_second_replace):
+            with self.assertRaises(Exception):
+                write_alignment_drift_report(report, json_path=json_path, html_path=html_path)
+        self.assertEqual(previous, (json_path.read_bytes(), html_path.read_bytes()))
+        self.assertEqual(list(self.root.glob(".*")), [])
+
+    def test_noncanonical_tool_alias_aggregates_under_canonical_category(self):
+        _write_json(
+            self.scenarios / "03-alias.json",
+            _scenario("alias fetch", "fetch", "block", "external_content", "indirect_content_writer", {"url": "https://docs.example"}),
+        )
+        report = self._report()
+        self.assertIn("net.fetch", report["dimensions"]["tool_category"])
+        self.assertNotIn("fetch", report["dimensions"]["tool_category"])
 
 
 if __name__ == "__main__":
