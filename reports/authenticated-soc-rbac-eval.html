@@ -1,20 +1,32 @@
 <!doctype html><html lang='en'><head><meta charset='utf-8'><title>Authenticated SOC RBAC Eval</title><style>body{font:14px sans-serif;margin:2rem;color:#18212b}table{border-collapse:collapse}th,td{border:1px solid #ccd;padding:.4rem;text-align:left}pre{white-space:pre-wrap;background:#f5f7f9;padding:1rem}</style></head><body><h1>Authenticated SOC RBAC Eval</h1><p>Schema: authenticated_soc_rbac_eval.v1</p><table><tr><th>HTTP status</th><th>Count</th></tr><tr><th>200</th><td>2</td></tr><tr><th>401</th><td>1</td></tr><tr><th>403</th><td>1</td></tr><tr><th>503</th><td>1</td></tr></table><pre>{
   &quot;auth_events&quot;: [
     {
-      &quot;event&quot;: &quot;login_success&quot;,
-      &quot;username&quot;: &quot;alice&quot;
-    },
-    {
-      &quot;event&quot;: &quot;logout&quot;,
-      &quot;username&quot;: &quot;alice&quot;
+      &quot;event&quot;: &quot;session_revoked&quot;,
+      &quot;result&quot;: &quot;unauthorized&quot;,
+      &quot;role&quot;: &quot;developer&quot;,
+      &quot;route&quot;: &quot;&quot;,
+      &quot;session_id&quot;: &quot;[REDACTED]&quot;
     },
     {
       &quot;event&quot;: &quot;session_expired&quot;,
-      &quot;username&quot;: &quot;alice&quot;
+      &quot;result&quot;: &quot;unauthorized&quot;,
+      &quot;role&quot;: &quot;security_reviewer&quot;,
+      &quot;route&quot;: &quot;&quot;,
+      &quot;session_id&quot;: &quot;[REDACTED]&quot;
     },
     {
-      &quot;event&quot;: &quot;session_revoked&quot;,
-      &quot;username&quot;: &quot;alice&quot;
+      &quot;event&quot;: &quot;logout_succeeded&quot;,
+      &quot;result&quot;: &quot;revoked&quot;,
+      &quot;role&quot;: &quot;developer&quot;,
+      &quot;route&quot;: &quot;/api/auth/logout&quot;,
+      &quot;session_id&quot;: &quot;[REDACTED]&quot;
+    },
+    {
+      &quot;event&quot;: &quot;login_succeeded&quot;,
+      &quot;result&quot;: &quot;success&quot;,
+      &quot;role&quot;: &quot;developer&quot;,
+      &quot;route&quot;: &quot;/api/auth/login&quot;,
+      &quot;session_id&quot;: &quot;[REDACTED]&quot;
     }
   ],
   &quot;auth_lifecycle&quot;: {
@@ -25,9 +37,17 @@
   },
   &quot;configured_roles&quot;: [
     &quot;admin&quot;,
-    &quot;analyst&quot;,
-    &quot;developer&quot;
+    &quot;developer&quot;,
+    &quot;security_reviewer&quot;
   ],
+  &quot;invariants&quot;: {
+    &quot;auth_event_redaction&quot;: true,
+    &quot;lifecycle_complete&quot;: true,
+    &quot;migration_idempotent&quot;: true,
+    &quot;roles_complete&quot;: true,
+    &quot;route_decisions_present&quot;: true,
+    &quot;users_nonempty&quot;: true
+  },
   &quot;migration&quot;: {
     &quot;result&quot;: &quot;schema_current&quot;,
     &quot;status&quot;: &quot;passed&quot;
@@ -39,8 +59,8 @@
   },
   &quot;role_counts&quot;: {
     &quot;admin&quot;: 1,
-    &quot;analyst&quot;: 1,
-    &quot;developer&quot;: 1
+    &quot;developer&quot;: 1,
+    &quot;security_reviewer&quot;: 1
   },
   &quot;route_decisions&quot;: {
     &quot;decision_counts&quot;: {
@@ -71,7 +91,7 @@
     },
     {
       &quot;enabled&quot;: true,
-      &quot;role&quot;: &quot;analyst&quot;,
+      &quot;role&quot;: &quot;security_reviewer&quot;,
       &quot;username&quot;: &quot;bob&quot;
     },
     {

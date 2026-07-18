@@ -514,7 +514,10 @@ Key points:
 
 - MCP transport covers stdio JSON-RPC and a Streamable HTTP backend adapter; Console inventory can save and probe Streamable HTTP endpoints.
 - Current detection is transparent rule-based, not model-assisted.
-- Current Web Console is local-only and not a full SOC console with auth/RBAC.
+- Current Web Console is local-only, with authenticated multi-user RBAC for
+  admin, developer, and security_reviewer roles. Protected requests return
+  401/403 as appropriate and backend outages return 503; evidence is offline
+  and redacted.
 - SDK-native local tool enforcement exists for LangChain/LangGraph `ToolNode` and AutoGen `FunctionTool` through `AgentFrameworkGuard`. CrewAI SDK-native integration and distributed cross-process trace correlation remain future work; CrewAI remains payload-only through the separate payload adapter.
 
 ## 8. Suggested Closing

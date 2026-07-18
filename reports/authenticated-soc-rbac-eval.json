@@ -1,20 +1,32 @@
 {
   "auth_events": [
     {
-      "event": "login_success",
-      "username": "alice"
-    },
-    {
-      "event": "logout",
-      "username": "alice"
+      "event": "session_revoked",
+      "result": "unauthorized",
+      "role": "developer",
+      "route": "",
+      "session_id": "[REDACTED]"
     },
     {
       "event": "session_expired",
-      "username": "alice"
+      "result": "unauthorized",
+      "role": "security_reviewer",
+      "route": "",
+      "session_id": "[REDACTED]"
     },
     {
-      "event": "session_revoked",
-      "username": "alice"
+      "event": "logout_succeeded",
+      "result": "revoked",
+      "role": "developer",
+      "route": "/api/auth/logout",
+      "session_id": "[REDACTED]"
+    },
+    {
+      "event": "login_succeeded",
+      "result": "success",
+      "role": "developer",
+      "route": "/api/auth/login",
+      "session_id": "[REDACTED]"
     }
   ],
   "auth_lifecycle": {
@@ -25,9 +37,17 @@
   },
   "configured_roles": [
     "admin",
-    "analyst",
-    "developer"
+    "developer",
+    "security_reviewer"
   ],
+  "invariants": {
+    "auth_event_redaction": true,
+    "lifecycle_complete": true,
+    "migration_idempotent": true,
+    "roles_complete": true,
+    "route_decisions_present": true,
+    "users_nonempty": true
+  },
   "migration": {
     "result": "schema_current",
     "status": "passed"
@@ -39,8 +59,8 @@
   },
   "role_counts": {
     "admin": 1,
-    "analyst": 1,
-    "developer": 1
+    "developer": 1,
+    "security_reviewer": 1
   },
   "route_decisions": {
     "decision_counts": {
@@ -71,7 +91,7 @@
     },
     {
       "enabled": true,
-      "role": "analyst",
+      "role": "security_reviewer",
       "username": "bob"
     },
     {

@@ -306,7 +306,7 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 | False positives | 45 benign fixtures produce zero false positives; customer-style quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2), with four multi-call workflows |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
-| Local console scope | Local UI exists for audit, approvals, and MCP configs; auth/RBAC is future work |
+| Local console scope | Local UI exists for audit, approvals, and MCP configs with authenticated admin/developer/security_reviewer RBAC; 401/403/503 behavior and redacted offline evidence are covered by script 49 |
 | Rule-based detector | Transparent and reproducible; HTTP JSON and OpenAI-compatible alignment adapters are implemented, while operating a production model judge remains optional |
 archive group and script 47 report pair. Script 48 is optional network-only;
 missing credentials skip, unsafe or present-token errors hard-fail, and

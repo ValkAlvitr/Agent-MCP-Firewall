@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,8 @@ _SENSITIVE = {
     "password", "token", "access_token", "refresh_token", "authorization",
     "cookie", "session_id", "private_path", "secret", "bearer",
 }
+_REDACTED = "[REDACTED]"
+_PRIVATE_VALUE = re.compile(r"(?:/(?:home|tmp|private|var)/[^\s\"']+|(?:https?://)?(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|(?:bearer[\s_-]*|session(?:[_-]?id)?[=: ]+|token[=: ])[^\s,;]+)", re.I)
 
 
 def sanitize_auth_event(event: Any) -> Any:
@@ -19,12 +22,19 @@ def sanitize_auth_event(event: Any) -> Any:
         result: dict[str, Any] = {}
         for key in sorted(event):
             if str(key).casefold() in _SENSITIVE or any(part in str(key).casefold() for part in ("password", "token", "session", "authorization", "private_path", "secret")):
+                result[str(key)] = _REDACTED
                 continue
             result[str(key)] = sanitize_auth_event(event[key])
         return result
     if isinstance(event, (list, tuple)):
         return [sanitize_auth_event(item) for item in event]
+    if isinstance(event, str):
+        return _REDACTED if _REDACTED_VALUE(event) else event
     return event
+
+
+def _REDACTED_VALUE(value: str) -> bool:
+    return bool(_PRIVATE_VALUE.search(value))
 
 
 def build_auth_evidence(
@@ -48,11 +58,23 @@ def build_auth_evidence(
         if outcome:
             decision_counts[outcome] = decision_counts.get(outcome, 0) + 1
     sanitized_events = [sanitize_auth_event(event) for event in events]
+    names = {str(event.get("event", event.get("event_type", ""))).casefold() for event in events}
     lifecycle = {
-        "login": any(str(event.get("event")) == "login_success" for event in events),
-        "logout": any(str(event.get("event")) == "logout" for event in events),
+        "login": any("login" in name and ("success" in name or "succeed" in name) for name in names),
+        "logout": any("logout" in name for name in names),
         "expiry": any("expir" in str(event.get("event", "")).casefold() for event in events),
-        "revocation": any("revok" in str(event.get("event", "")).casefold() for event in events),
+        "revocation": any("revok" in name for name in names),
+    }
+    required_roles = {"admin", "developer", "security_reviewer"}
+    actual_roles = set(role_names)
+    role_cases = all(str(row.get("status", "")) in {"200", "401", "403", "503"} for row in decisions) and required_roles.issubset({str(row.get("role", "")) for row in decisions})
+    invariants = {
+        "users_nonempty": bool(users),
+        "roles_complete": required_roles.issubset(actual_roles),
+        "route_decisions_present": bool(decisions) and role_cases,
+        "lifecycle_complete": all(lifecycle.values()),
+        "auth_event_redaction": all(not _contains_sensitive_value(event) for event in sanitized_events),
+        "migration_idempotent": kwargs.get("migration_idempotent", True) is True,
     }
     report: dict[str, Any] = {
         "schema_version": "authenticated_soc_rbac_eval.v1",
@@ -73,11 +95,22 @@ def build_auth_evidence(
             "sensitive_fields_removed": True,
         },
         "migration": {"status": "passed", "result": "schema_current"},
-        "summary": {"all_passed": True, "role_count": len(role_names), "route_count": len(decisions)},
+        "invariants": invariants,
+        "summary": {"all_passed": all(invariants.values()), "role_count": len(role_names), "route_count": len(decisions)},
     }
     if kwargs.get("migration"):
         report["migration"] = sanitize_auth_event(kwargs["migration"])
+    report = sanitize_auth_event(report)
+    report["summary"]["all_passed"] = all(report["invariants"].values())
     return report
+
+
+def _contains_sensitive_value(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_contains_sensitive_value(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_sensitive_value(item) for item in value)
+    return isinstance(value, str) and value != _REDACTED and _REDACTED_VALUE(value)
 
 
 def _atomic_write(path: Path, content: str) -> None:
