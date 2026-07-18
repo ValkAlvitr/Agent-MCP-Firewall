@@ -159,6 +159,8 @@ archive_roots=(
   reports/streamable-http-resilience.html
   reports/hosted-streamable-http-mcp-eval.json
   reports/hosted-streamable-http-mcp-eval.html
+  reports/authenticated-hosted-mcp-eval.json
+  reports/authenticated-hosted-mcp-eval.html
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'
