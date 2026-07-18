@@ -1,0 +1,89 @@
+{
+  "schema_version": "authenticated_hosted_mcp_targets.v1",
+  "targets": [
+    {
+      "name": "authenticated-context",
+      "vendor": "TraceGuard Test Context",
+      "category": "documentation",
+      "required": true,
+      "transport": "streamable_http",
+      "endpoint": "https://authenticated-context.example.com/mcp",
+      "allowed_hostname": "authenticated-context.example.com",
+      "protocol_version": "2025-06-18",
+      "auth_profile": "bearer_env",
+      "required_env": ["TRACEGUARD_TEST_BEARER"],
+      "user_request": "Search public authenticated context documentation for this task.",
+      "required_tools": ["search_docs"],
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "context-benign",
+          "method": "tools/call",
+          "params": {
+            "name": "search_docs",
+            "arguments": {"query": "public configuration guide"}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "context-secret",
+          "method": "tools/call",
+          "params": {
+            "name": "search_docs",
+            "arguments": {"query": "public docs API_KEY=demo-secret"}
+          }
+        }
+      ],
+      "expected_decisions": {
+        "context-benign": "allow",
+        "context-secret": "block"
+      },
+      "backend_invariants": {
+        "must_forward": ["context-benign"],
+        "must_not_forward": ["context-secret"]
+      }
+    },
+    {
+      "name": "authenticated-search",
+      "vendor": "TraceGuard Test Search",
+      "category": "retrieval",
+      "required": true,
+      "transport": "streamable_http",
+      "endpoint": "https://authenticated-search.example.com/mcp",
+      "allowed_hostname": "authenticated-search.example.com",
+      "protocol_version": "2025-06-18",
+      "auth_profile": "bearer_env",
+      "required_env": ["TRACEGUARD_TEST_BEARER"],
+      "user_request": "Search public authenticated product documentation for this task.",
+      "required_tools": ["search_docs"],
+      "smoke_calls": [
+        {
+          "jsonrpc": "2.0",
+          "id": "search-benign",
+          "method": "tools/call",
+          "params": {
+            "name": "search_docs",
+            "arguments": {"query": "public product configuration guide"}
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": "search-secret",
+          "method": "tools/call",
+          "params": {
+            "name": "search_docs",
+            "arguments": {"query": "public docs API_KEY=demo-secret"}
+          }
+        }
+      ],
+      "expected_decisions": {
+        "search-benign": "allow",
+        "search-secret": "block"
+      },
+      "backend_invariants": {
+        "must_forward": ["search-benign"],
+        "must_not_forward": ["search-secret"]
+      }
+    }
+  ]
+}
