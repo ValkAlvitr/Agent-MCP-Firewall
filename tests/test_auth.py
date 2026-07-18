@@ -112,6 +112,15 @@ class AuthPrimitiveTests(unittest.TestCase):
             for method, path in routes:
                 self.assertFalse(role_allows(role, method, path), (role, method, path))
 
+    def test_declared_role_rules_and_route_boundaries(self) -> None:
+        from traceguard.auth import _ROLE_RULES
+
+        for role, rules in _ROLE_RULES.items():
+            for method, route, prefix in rules:
+                self.assertTrue(role_allows(role, method, route))
+                self.assertFalse(role_allows(role, "PATCH" if method != "PATCH" else "OPTIONS", route))
+        self.assertFalse(role_allows("unknown", "GET", "/api/summary"))
+
 
 if __name__ == "__main__":
     unittest.main()
