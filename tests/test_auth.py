@@ -1,0 +1,78 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from traceguard.auth import (
+    hash_password,
+    hash_session_token,
+    new_session_token,
+    role_allows,
+    validate_session,
+    verify_password,
+)
+
+
+class AuthPrimitiveTests(unittest.TestCase):
+    def test_password_hash_is_versioned_and_verifies(self) -> None:
+        encoded = hash_password("correct horse battery staple", iterations=2_000)
+        self.assertRegex(encoded, r"^pbkdf2_sha256\$2000\$[^$]+\$[^$]+$")
+        self.assertTrue(verify_password("correct horse battery staple", encoded))
+        self.assertFalse(verify_password("wrong password", encoded))
+
+    def test_malformed_password_hash_fails_closed(self) -> None:
+        for malformed in ("", "plain-text", "pbkdf2_sha256$bad", "pbkdf2_sha256$999999999999999999$aa$bb"):
+            self.assertFalse(verify_password("secret", malformed))
+
+    def test_session_token_hash_is_one_way_and_tokens_are_unpredictable(self) -> None:
+        first = new_session_token()
+        second = new_session_token()
+        self.assertNotEqual(first, second)
+        digest = hash_session_token(first)
+        self.assertNotEqual(digest, first)
+        self.assertEqual(len(digest), 64)
+        self.assertNotIn(first, digest)
+
+    def test_session_expiry_revocation_and_disabled_user_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = sqlite3.connect(Path(tmpdir) / "auth.db")
+            try:
+                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
+                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.execute("INSERT INTO auth_sessions VALUES ('s1', 'u1', ?, 110.0, NULL, 100.0)", (hash_session_token("token"),))
+                db.commit()
+                valid = validate_session(db, "token", now=105.0)
+                self.assertEqual(valid.user_id, "u1")
+                self.assertEqual(valid.role, "developer")
+                self.assertIsNone(validate_session(db, "token", now=111.0))
+                db.execute("UPDATE auth_sessions SET revoked_at = 106.0")
+                db.commit()
+                self.assertIsNone(validate_session(db, "token", now=105.0))
+                db.execute("UPDATE auth_sessions SET revoked_at = NULL")
+                db.execute("UPDATE users SET enabled = 0")
+                db.commit()
+                self.assertIsNone(validate_session(db, "token", now=105.0))
+            finally:
+                db.close()
+
+    def test_role_permissions_cover_representative_routes(self) -> None:
+        allowed = {
+            "developer": [("GET", "/api/summary"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],
+            "security_reviewer": [("GET", "/api/approvals"), ("POST", "/api/approvals/a1"), ("GET", "/api/memory-recovery")],
+            "admin": [("POST", "/api/users"), ("POST", "/api/policy"), ("POST", "/api/setup/install")],
+        }
+        forbidden = {
+            "developer": [("POST", "/api/policy"), ("POST", "/api/mcp-servers"), ("POST", "/api/setup/install")],
+            "security_reviewer": [("POST", "/api/policy"), ("POST", "/api/mcp-servers"), ("POST", "/api/users")],
+        }
+        for role, routes in allowed.items():
+            for method, path in routes:
+                self.assertTrue(role_allows(role, method, path), (role, method, path))
+        for role, routes in forbidden.items():
+            for method, path in routes:
+                self.assertFalse(role_allows(role, method, path), (role, method, path))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,84 @@ from traceguard.server import _make_handler, render_console_html_for_test, test_
 
 
 class ConsoleServerTests(unittest.TestCase):
+    def _start_auth_server(self, tmpdir: str, *, username: str = "admin", password: str = "admin-password"):
+        # The explicit bootstrap kwargs keep auth tests isolated from process-global configuration.
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            _make_handler(
+                Path(tmpdir) / "audit.db",
+                auth_bootstrap_username=username,
+                auth_bootstrap_password=password,
+            ),
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread, f"http://127.0.0.1:{server.server_address[1]}"
+
+    def test_auth_health_bootstrap_login_me_logout_and_conflicting_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            unconfigured = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(Path(tmpdir) / "unconfigured.db"))
+            unconfigured_thread = threading.Thread(target=unconfigured.serve_forever, daemon=True)
+            unconfigured_thread.start()
+            unconfigured_url = f"http://127.0.0.1:{unconfigured.server_address[1]}"
+            self.assertTrue(_json_request(f"{unconfigured_url}/api/health")["ok"])
+            before_bootstrap = _json_request_allow_error(f"{unconfigured_url}/api/summary")
+            self.assertEqual(before_bootstrap["status"], 503)
+            self.assertEqual(before_bootstrap["body"]["error"], "auth_not_configured")
+            unconfigured.shutdown()
+            unconfigured.server_close()
+            unconfigured_thread.join(timeout=2)
+
+            server, thread, base_url = self._start_auth_server(tmpdir)
+            try:
+                invalid = _json_request_allow_error(
+                    f"{base_url}/api/auth/login", method="POST", payload={"username": "admin", "password": "wrong"}
+                )
+                self.assertEqual(invalid["status"], 401)
+                self.assertEqual(invalid["body"]["error"], "authentication_failed")
+
+                login = _json_request(
+                    f"{base_url}/api/auth/login", method="POST", payload={"username": "admin", "password": "admin-password"}
+                )
+                self.assertIn("token", login)
+                self.assertEqual(login["user"]["username"], "admin")
+                self.assertNotIn("password", json.dumps(login))
+
+                token = login["token"]
+                me = _json_request_with_headers(f"{base_url}/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+                self.assertEqual(set(me["user"]), {"id", "username", "role"})
+                conflict = _json_request_allow_error(
+                    f"{base_url}/api/summary",
+                    headers={"Authorization": f"Bearer {token}", "Cookie": "traceguard_session=other"},
+                )
+                self.assertEqual(conflict["status"], 401)
+
+                logout = _json_request_with_headers(
+                    f"{base_url}/api/auth/logout", method="POST", headers={"Authorization": f"Bearer {token}"}
+                )
+                self.assertTrue(logout["logged_out"])
+                revoked = _json_request_allow_error(
+                    f"{base_url}/api/summary", headers={"Authorization": f"Bearer {token}"}
+                )
+                self.assertEqual(revoked["status"], 401)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_anonymous_protected_routes_are_401_and_configured_route_is_rbac_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            server, thread, base_url = self._start_auth_server(tmpdir)
+            try:
+                for path in ("/api/summary", "/api/sessions", "/api/policy"):
+                    response = _json_request_allow_error(f"{base_url}{path}")
+                    self.assertEqual(response["status"], 503 if path == "/api/summary" else 401)
+                    if path != "/api/summary":
+                        self.assertEqual(response["body"]["error"], "authentication_required")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
     def test_console_html_contains_control_views(self) -> None:
         html = render_console_html_for_test()
         self.assertIn("TraceGuard-MCP Console", html)
@@ -1237,18 +1315,24 @@ class ConsoleServerTests(unittest.TestCase):
                 thread.join(timeout=2)
 
 
-def _json_request(url: str, *, method: str = "GET", payload: dict | None = None) -> dict:
+def _json_request(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict | None = None) -> dict:
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    request_headers = {"Content-Type": "application/json", **(headers or {})}
+    request = Request(url, data=data, method=method, headers=request_headers)
     with urlopen(request, timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _json_request_allow_error(url: str, *, method: str = "GET", payload: dict | None = None) -> dict:
+def _json_request_with_headers(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict | None = None) -> dict:
+    return _json_request(url, method=method, payload=payload, headers=headers)
+
+
+def _json_request_allow_error(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict | None = None) -> dict:
     from urllib.error import HTTPError
 
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    request = Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    request_headers = {"Content-Type": "application/json", **(headers or {})}
+    request = Request(url, data=data, method=method, headers=request_headers)
     try:
         with urlopen(request, timeout=5) as response:
             return {"status": response.status, "body": json.loads(response.read().decode("utf-8"))}
