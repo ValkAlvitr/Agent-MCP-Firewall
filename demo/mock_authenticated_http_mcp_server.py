@@ -16,11 +16,13 @@ class AuthenticatedMockMCPServer:
         stateful: bool,
         server_name: str = "TraceGuard Mock MCP",
         recover_once: bool = False,
+        sse_get: bool = False,
     ) -> None:
         self._token = token
         self.stateful = stateful
         self.server_name = server_name
         self.recover_once = recover_once
+        self.sse_get = sse_get
         self._expired = False
         self._initialize_count = 0
         self._get_count = 0
@@ -161,7 +163,7 @@ class AuthenticatedMockMCPServer:
                 if not self._authorized("GET"):
                     return
                 owner._get_count += 1
-                if owner._get_count == 1:
+                if owner.sse_get and owner._get_count == 1:
                     payload = b"id: mock-event\ndata: resume\n\n"
                     self._record("GET", 200)
                     self._send(200, payload, content_type="text/event-stream")

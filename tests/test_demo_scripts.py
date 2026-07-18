@@ -145,6 +145,15 @@ class DemoScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(json.loads(output.read_text())["summary"]["all_passed"])
             self.assertTrue(html.exists())
+            for attempt in range(3):
+                repeated_json = Path(directory) / f"repeat-{attempt}.json"
+                repeated_html = Path(directory) / f"repeat-{attempt}.html"
+                repeated = subprocess.run(
+                    ["bash", "demo/scripts/47_authenticated_hosted_mcp_eval.sh", str(repeated_json), str(repeated_html)],
+                    check=False, capture_output=True, text=True,
+                )
+                self.assertEqual(repeated.returncode, 0, repeated.stderr)
+                self.assertTrue(json.loads(repeated_json.read_text())["summary"]["all_passed"])
             missing = Path(directory) / "missing.json"
             missing_html = Path(directory) / "missing.html"
             result = subprocess.run(
