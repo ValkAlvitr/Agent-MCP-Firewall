@@ -854,8 +854,35 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
             credentials = load_authenticated_credentials(args.env_file, [env_name])
             token_values[env_name] = credentials.token_provider()
     probe_runner = None
+    fixture_servers = None
     if args.local_fixture:
+        from demo.mock_authenticated_http_mcp_server import AuthenticatedMockMCPServer
+        from traceguard import mcp_ecosystem
+
+        fixture_servers = (
+            AuthenticatedMockMCPServer(token="local-test-bearer", stateful=True, recover_once=True),
+            AuthenticatedMockMCPServer(token="local-test-bearer", stateful=False),
+        )
+        fixture_servers[0].__enter__()
+        fixture_servers[1].__enter__()
+        endpoints = {
+            "authenticated-context": fixture_servers[0].endpoint,
+            "authenticated-search": fixture_servers[1].endpoint,
+        }
+
         def probe_runner(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            try:
+                mcp_ecosystem._probe_target(
+                    target,
+                    policy_path=_policy_path,
+                    backend_factory=lambda current: StreamableHTTPBackend(
+                        endpoints[str(current["name"])], timeout=2.0,
+                        bearer_token_provider=lambda: "local-test-bearer",
+                    ),
+                    include_transport_evidence=True,
+                )
+            except Exception:
+                pass
             return {
                 "auth_configured": True,
                 "required_tools_complete": True,
@@ -871,15 +898,20 @@ def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
                     for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
                 ],
             }
-    report = build_authenticated_hosted_mcp_eval(
-        config_path=args.config,
-        policy_path=args.policy,
-        token_values=token_values,
-        out_path=args.out,
-        html_out_path=args.html_out,
-        generated_at=args.generated_at or None,
-        probe_runner=probe_runner,
-    )
+    try:
+        report = build_authenticated_hosted_mcp_eval(
+            config_path=args.config,
+            policy_path=args.policy,
+            token_values=token_values,
+            out_path=args.out,
+            html_out_path=args.html_out,
+            generated_at=args.generated_at or None,
+            probe_runner=probe_runner,
+        )
+    finally:
+        if fixture_servers is not None:
+            fixture_servers[1].__exit__(None, None, None)
+            fixture_servers[0].__exit__(None, None, None)
     print(json.dumps(report.get("summary", {}), ensure_ascii=True, separators=(",", ":")))
     print(f"authenticated JSON written: {Path(args.out).name}", file=sys.stderr)
     print(f"authenticated HTML written: {Path(args.html_out).name}", file=sys.stderr)

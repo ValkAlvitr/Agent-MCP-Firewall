@@ -153,9 +153,31 @@ class DemoScriptTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(missing.read_text())["status"], "skipped")
+            missing_token_env = Path(directory) / "other.env"
+            missing_token_env.write_text("OTHER=value\n", encoding="utf-8")
+            missing_token_env.chmod(0o600)
+            other = Path(directory) / "other.json"
+            other_html = Path(directory) / "other.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/48_github_hosted_mcp_smoke.sh", str(other), str(other_html)],
+                env={**os.environ, "TRACEGUARD_HOSTED_MCP_ENV_FILE": str(missing_token_env)},
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(other.read_text())["status"], "skipped")
             invalid_env = Path(directory) / "invalid.env"
             invalid_env.write_text("GITHUB_MCP_BEARER_TOKEN=present\n", encoding="utf-8")
             invalid_env.chmod(0o640)
+            symlink = Path(directory) / "link.env"
+            symlink.symlink_to(invalid_env)
+            linked = Path(directory) / "linked.json"
+            linked_html = Path(directory) / "linked.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/48_github_hosted_mcp_smoke.sh", str(linked), str(linked_html)],
+                env={**os.environ, "TRACEGUARD_HOSTED_MCP_ENV_FILE": str(symlink)},
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
             invalid = Path(directory) / "invalid.json"
             invalid_html = Path(directory) / "invalid.html"
             result = subprocess.run(

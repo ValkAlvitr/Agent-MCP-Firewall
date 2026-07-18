@@ -8,6 +8,7 @@ mkdir -p "${reports_dir}" "$(dirname "${html_out}")"
 temp_dir="$(mktemp -d "${reports_dir}/.authenticated-hosted-mcp-eval.XXXXXX")"
 chmod 700 "${temp_dir}"
 trap 'rm -rf "${temp_dir}"' EXIT
+# --local-fixture starts demo.mock_authenticated_http_mcp_server in the CLI.
 
 set +e
 python -m traceguard.cli authenticated-hosted-mcp-eval \
