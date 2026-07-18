@@ -29,7 +29,11 @@ def build_evaluation_summary(
     html_out_path: str | None = None,
 ) -> dict[str, Any]:
     scenarios = load_scenarios(scenarios_dir)
-    coverage = _read_json_or_none(coverage_path) or build_coverage_matrix(scenarios_dir)
+    coverage = _read_json_or_none(coverage_path)
+    if not coverage:
+        coverage = build_coverage_matrix(scenarios_dir)
+    else:
+        coverage = _enrich_legacy_benign_coverage(coverage, scenarios_dir=scenarios_dir)
     metrics = _read_json_or_none(metrics_path) or {}
     alignment = _read_json_or_none(alignment_batch_path) or {}
     ecosystem = _read_json_or_none(mcp_ecosystem_path) or {}
@@ -37,6 +41,7 @@ def build_evaluation_summary(
     first_tool_ablation = _build_first_tool_ablation_summary(scenarios, policy_path=policy_path)
     full_chain_ablation = _build_full_chain_ablation_summary(scenarios, policy_path=policy_path)
     category_outcomes = _build_category_outcomes(scenarios, policy_path=policy_path)
+    coverage_summary = _coverage_summary(coverage)
     report = {
         "schema_version": "traceguard_evaluation_summary.v1",
         "inputs": {
@@ -50,7 +55,8 @@ def build_evaluation_summary(
         },
         "threat_model": _build_threat_model(scenarios),
         "replay_metrics": metrics,
-        "adversarial_coverage": _coverage_summary(coverage),
+        "adversarial_coverage": coverage_summary,
+        "benign_workloads": _benign_workloads(coverage_summary),
         "alignment_provider": _alignment_summary(alignment),
         "mcp_ecosystem": _ecosystem_summary(ecosystem),
         "memory_recovery": _memory_recovery_summary(memory_recovery),
@@ -397,6 +403,31 @@ def _coverage_summary(coverage: dict[str, Any]) -> dict[str, Any]:
         "missing_core_category_count": summary.get("missing_core_category_count", 0),
         "metadata_strict_passed": summary.get("metadata_strict_passed", False),
         "missing_core_categories": coverage.get("missing_core_categories", []),
+        "benign_workload_count": summary.get("benign_workload_count", 0),
+        "benign_category_counts": summary.get("benign_category_counts", {}),
+        "benign_multi_call_count": summary.get("benign_multi_call_count", 0),
+    }
+
+
+def _enrich_legacy_benign_coverage(coverage: dict[str, Any], *, scenarios_dir: str) -> dict[str, Any]:
+    benign_fields = ("benign_workload_count", "benign_category_counts", "benign_multi_call_count")
+    summary = coverage.get("summary", {}) if isinstance(coverage, dict) else {}
+    if isinstance(summary, dict) and all(field in summary for field in benign_fields):
+        return coverage
+
+    current_summary = build_coverage_matrix(scenarios_dir)["summary"]
+    enriched = dict(coverage)
+    enriched_summary = dict(summary) if isinstance(summary, dict) else {}
+    enriched_summary.update({field: current_summary[field] for field in benign_fields})
+    enriched["summary"] = enriched_summary
+    return enriched
+
+
+def _benign_workloads(coverage_summary: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "count": coverage_summary["benign_workload_count"],
+        "category_counts": coverage_summary["benign_category_counts"],
+        "multi_call_count": coverage_summary["benign_multi_call_count"],
     }
 
 
@@ -463,6 +494,8 @@ def _scorecard(
         "trace_coverage_rate": metrics.get("trace_coverage_rate", 0.0),
         "core_adversarial_coverage": f"{coverage_summary['covered_core_category_count']}/{coverage_summary['core_category_count']}",
         "metadata_strict_passed": coverage_summary["metadata_strict_passed"],
+        "benign_workloads": coverage_summary["benign_workload_count"],
+        "benign_false_positives": outcome_summary.get("false_positives", 0),
         "ablation_scenarios": ablation.get("scenario_count", 0),
         "first_tool_allow_regressions": ablation.get("total_allow_regressions", 0),
         "first_tool_weaker_decision_regressions": ablation.get("total_weaker_decision_regressions", 0),

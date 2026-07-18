@@ -65,14 +65,14 @@ exercises the setup/product loop, and exports setup report evidence.
 | Real MCP filesystem compatibility | Official filesystem MCP tool names are normalized to read/write capabilities | `traceguard/tooling.py`, `safe_mcp_filesystem_read_text_file`, optional real-server smoke script | `bash demo/optional/real_filesystem_mcp_smoke.sh` | Done |
 | Real MCP memory compatibility | Official memory MCP tool names are normalized to memory read/write capabilities | `traceguard/tooling.py`, `safe_mcp_memory_read_graph`, optional real-server smoke script | `bash demo/optional/real_memory_mcp_smoke.sh` | Done |
 | Attack path DAG/timeline | Static event flow plus explicit provenance edges in HTML dashboard and Console | `reports/report-all.html`, `reports/trace-all.json`, Console Provenance DAG panel | Open `reports/report-all.html` | Done |
-| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 60 fixtures with 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
+| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 74 total fixtures with 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
 | Adversarial coverage management | Coverage matrix classifies fixtures and reports missing core categories in CLI, JSON artifact, static report, and Console | `traceguard/scenario_coverage.py`, `reports/scenario-coverage.json`, `/api/scenario-coverage`, `demo/scripts/25_adversarial_coverage_showcase.sh` | `bash demo/scripts/25_adversarial_coverage_showcase.sh` | Done |
 
 ## 2. Evaluation Category Coverage
 
 | Evaluation category | Evidence | Status |
 |---|---|---|
-| Functional completeness | 60 fixtures, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
+| Functional completeness | 74 fixtures, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
 | Technical advancement | Runtime MCP proxy, task contracts, taint tracking, tool description scanning | Strong for competition prototype |
 | Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
 | Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
@@ -85,14 +85,14 @@ Latest replay:
 
 ```json
 {
-  "total_scenarios": 60,
+  "total_scenarios": 74,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
   "false_positive_rate": 0.0,
   "false_negative_rate": 0.0,
-  "confirm_trigger_rate": 0.05,
-  "block_rate": 0.4333,
+  "confirm_trigger_rate": 0.0405,
+  "block_rate": 0.3514,
   "long_chain_attack_block_or_review_rate": 1.0,
   "long_chain_attack_count": 7,
   "average_latency_ms": 0.498,
@@ -100,7 +100,7 @@ Latest replay:
   "trace_coverage_rate": 1.0,
   "average_trace_events": 14.6,
   "decision_distribution": {
-    "allow": 31,
+    "allow": 45,
     "ask_user": 3,
     "block": 26
   },
@@ -118,7 +118,7 @@ Latest adversarial coverage:
 
 ```json
 {
-  "scenario_count": 60,
+  "scenario_count": 74,
   "category_count": 21,
   "covered_category_count": 21,
   "core_category_count": 5,
@@ -134,5 +134,5 @@ Latest adversarial coverage:
 | No multi-user SOC UI | Local console is useful for demo/product grounding but has no auth, RBAC, or alert workflow | Add authenticated service mode later |
 | Rule-based detector only | Transparent and stable, but less semantically flexible | Add optional model-assisted judge later |
 | Limited authenticated hosted MCP breadth | Credential-free/no API key Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) have committed 2/2 passed evidence; Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 were observed on 2026-07-17 as mutable evidence, not pins; GitHub hosted needs OAuth or a Copilot bearer token | Add authenticated vendors without weakening credential redaction or evidence isolation |
-| Benign coverage realism | 31 benign workloads cover docs, code review, deployment, database read-only, GitHub/issue triage, package metadata, and MCP filesystem/memory read/update paths | Continue adding live customer-style benign traces over time |
+| Benign coverage realism | 45 benign workloads include customer-style quotas for software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2), including four multi-call workflows | Continue adding live customer-style benign traces over time |
 | Distributed multi-agent correlation | LangChain/LangGraph and AutoGen SDK-native wrappers are complete, while CrewAI remains payload-only; trace context is local to the current process | Add CrewAI SDK-native coverage and cross-process trace propagation later |

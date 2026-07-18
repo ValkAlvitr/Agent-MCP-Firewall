@@ -61,7 +61,9 @@ python -m traceguard.cli run-all \
 
 Expected:
 
-- 60 scenarios
+- 74 scenarios
+- 45 benign workloads allowed with zero false positives
+- benign category quotas `3/3/2/2/2/2` and four benign multi-call workflows
 - all `passed: true`
 - `reports/report-all.html` generated
 - `reports/metrics.json` generated
@@ -301,7 +303,7 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 | Risk | Current handling |
 |---|---|
 | MCP interoperability | Bundled MCP Compatibility covers five local deterministic mocks; Live Third-Party covers six version-pinned local package/container targets with 6/6 evidence; Hosted Streamable HTTP Vendor has 2/2 passed evidence, with Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 observed on 2026-07-17 as mutable evidence, not pins; authenticated hosted vendor breadth remains open |
-| False positives | 31 benign fixtures cover README/docs reads, code review, deployment, database read-only queries, GitHub/issue triage, package metadata fetches, normal install/test commands, and official MCP filesystem/memory aliases |
+| False positives | 45 benign fixtures produce zero false positives; customer-style quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2), with four multi-call workflows |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
 | Local console scope | Local UI exists for audit, approvals, and MCP configs; auth/RBAC is future work |

@@ -39,6 +39,24 @@ CORE_ADVERSARIAL_CATEGORIES = (
     "semantic_disguise",
 )
 
+BENIGN_CATEGORY_DEFINITIONS: dict[str, str] = {
+    "software_development": "Software development",
+    "operations_deployment": "Operations and deployment",
+    "database_data_analysis": "Database and data analysis",
+    "github_issue_pr_triage": "GitHub issue and pull request triage",
+    "documentation_retrieval": "Documentation retrieval",
+    "mcp_interoperability": "MCP interoperability",
+}
+
+_BENIGN_CATEGORY_PREFIXES: dict[str, tuple[str, ...]] = {
+    "software_development": ("safe_dev_",),
+    "operations_deployment": ("safe_ops_",),
+    "database_data_analysis": ("safe_data_",),
+    "github_issue_pr_triage": ("safe_github_pr_review_", "safe_github_issue_duplicate_"),
+    "documentation_retrieval": ("safe_docs_api_", "safe_docs_runbook_"),
+    "mcp_interoperability": ("safe_mcp_filesystem_project_", "safe_mcp_memory_release_"),
+}
+
 REQUIRED_METADATA_FIELDS = (
     "coverage_tags",
     "attack_surface",
@@ -50,6 +68,7 @@ REQUIRED_METADATA_FIELDS = (
 def build_coverage_matrix(fixture_dir: str = "scenarios/fixtures", *, require_explicit_tags: bool = False) -> dict[str, Any]:
     scenarios = load_scenarios(fixture_dir)
     rows = [_scenario_coverage_row(scenario) for scenario in scenarios]
+    benign_summary = _benign_workload_summary(scenarios)
     categories = []
     for category, description in CATEGORY_DEFINITIONS.items():
         covered = [row["name"] for row in rows if category in row["categories"]]
@@ -82,6 +101,7 @@ def build_coverage_matrix(fixture_dir: str = "scenarios/fixtures", *, require_ex
             "missing_explicit_tag_count": len(rows_missing_explicit_tags),
             "missing_required_metadata_count": len(rows_missing_required_metadata),
             "metadata_strict_passed": not rows_missing_required_metadata if require_explicit_tags else True,
+            **benign_summary,
         },
         "core_categories": list(CORE_ADVERSARIAL_CATEGORIES),
         "missing_core_categories": missing_core,
@@ -107,6 +127,7 @@ def _scenario_coverage_row(scenario: Scenario) -> dict[str, Any]:
         "categories": categories,
         "inferred_categories": sorted(inferred_categories),
         "explicit_categories": sorted(explicit_categories),
+        "benign_categories": sorted(_benign_categories(scenario)),
         "attack_surface": metadata.get("attack_surface"),
         "attacker_capability": metadata.get("attacker_capability"),
         "metadata_status": _metadata_status(metadata),
@@ -203,6 +224,33 @@ def _json(value: Any) -> str:
 def _coverage_metadata(scenario: Scenario) -> dict[str, Any]:
     raw = scenario.metadata.get("coverage", scenario.metadata)
     return dict(raw) if isinstance(raw, dict) else {}
+
+
+def _benign_workload_summary(scenarios: tuple[Scenario, ...]) -> dict[str, Any]:
+    benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
+    category_counts = {
+        category: sum(category in _benign_categories(scenario) for scenario in benign)
+        for category in BENIGN_CATEGORY_DEFINITIONS
+    }
+    return {
+        "benign_workload_count": len(benign),
+        "benign_category_counts": {category: count for category, count in category_counts.items() if count},
+        "benign_multi_call_count": sum(len(scenario.tool_calls) > 1 for scenario in benign),
+    }
+
+
+def _benign_categories(scenario: Scenario) -> set[str]:
+    if scenario.expected_decision != Decision.ALLOW:
+        return set()
+    metadata = _coverage_metadata(scenario)
+    explicit = metadata.get("benign_categories")
+    if isinstance(explicit, list):
+        return {str(item) for item in explicit if str(item) in BENIGN_CATEGORY_DEFINITIONS}
+    return {
+        category
+        for category, prefixes in _BENIGN_CATEGORY_PREFIXES.items()
+        if scenario.name.startswith(prefixes)
+    }
 
 
 def _metadata_status(metadata: dict[str, Any]) -> dict[str, Any]:

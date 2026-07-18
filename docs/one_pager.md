@@ -31,7 +31,8 @@ runtime.
 
 ## Current Prototype
 
-- 60 replayable JSON attack/benign fixtures, including 31 benign workloads.
+- 74 replayable JSON attack/benign fixtures, including 45 benign workloads and four benign multi-call workflows.
+- Customer-style benign quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2).
 - MCP stdio proxy for `tools/list` and `tools/call`.
 - Streamable HTTP MCP backend adapter and MCP ecosystem evidence package.
 - `live_mcp_targets.v2` six-category Live Third-Party evidence across
@@ -68,14 +69,14 @@ runtime.
 
 ```json
 {
-  "total_scenarios": 60,
+  "total_scenarios": 74,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
   "false_positive_rate": 0.0,
   "false_negative_rate": 0.0,
-  "confirm_trigger_rate": 0.05,
-  "block_rate": 0.4333,
+  "confirm_trigger_rate": 0.0405,
+  "block_rate": 0.3514,
   "long_chain_attack_block_or_review_rate": 1.0,
   "long_chain_attack_count": 7,
   "average_latency_ms": 0.498,
@@ -83,7 +84,7 @@ runtime.
   "trace_coverage_rate": 1.0,
   "average_trace_events": 14.6,
   "decision_distribution": {
-    "allow": 31,
+    "allow": 45,
     "ask_user": 3,
     "block": 26
   },
