@@ -64,6 +64,13 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
         raise ValueError("endpoint is required")
     if typ in {"openai_compatible", "openai_compatible_alignment_provider"} and not str(provider.get("model", "")).strip():
         raise ValueError("model is required")
+    if provider.get("failure_mode", "fallback") not in {"fallback", "fail_closed"}:
+        raise ValueError("failure_mode must be fallback or fail_closed")
+    try:
+        if float(provider.get("timeout_seconds", 3.0)) <= 0:
+            raise ValueError("timeout_seconds must be positive")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("timeout_seconds must be positive") from exc
     for key in ("goals", "allowed_tools", "forbidden_tools", "allowed_resource_patterns", "forbidden_resource_patterns"):
         vals = contract.get(key)
         if not isinstance(vals, list) or any(not isinstance(v, str) or not v.strip() for v in vals):
@@ -79,6 +86,8 @@ def load_alignment_judge_config(path: str | Path, *, environ: Mapping[str, str] 
         raise ValueError("required must be boolean")
     env = dict(os.environ) if environ is None else dict(environ)
     token_env = provider.get("token_env") or provider.get("api_key_env")
+    if provider.get("required", True) and typ != "local" and not token_env:
+        raise ValueError("token_env or api_key_env is required")
     if provider.get("required", True) and typ != "local" and token_env and not env.get(token_env):
         raise ValueError(f"{token_env} is required")
     return {"schema_version": payload["schema_version"], "provider": dict(provider), "contract": dict(contract), "_environ": env}
