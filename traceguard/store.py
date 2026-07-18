@@ -21,6 +21,7 @@ class AuditStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys=ON")
         self._init_schema()
 
     def close(self) -> None:
@@ -64,6 +65,9 @@ class AuditStore:
         cur = self.conn.execute("update users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
 
     def create_auth_session(self, user_id: str, *, expires_at: float, user_agent_hash: str = "") -> tuple[str, dict[str, Any]]:
+        user = self.get_user(user_id)
+        if user is None or not user["enabled"]:
+            raise ValueError("user does not exist or is disabled")
         token = new_session_token(); session_id = str(uuid4()); now = time()
         self.conn.execute("insert into auth_sessions (id, user_id, token_hash, created_at, expires_at, revoked_at, last_seen_at, user_agent_hash) values (?, ?, ?, ?, ?, null, ?, ?)", (session_id, user_id, hash_session_token(token), now, expires_at, now, user_agent_hash[:128]))
         self.conn.commit(); return token, self.get_auth_session(session_id) or {}
@@ -78,8 +82,9 @@ class AuditStore:
         self.conn.execute("update auth_sessions set last_seen_at = ? where id = ?", (time() if now is None else now, session_id)); self.conn.commit()
 
     def add_auth_event(self, *, event_type: str, result: str, route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
-        event_id = str(uuid4()); safe = {k: v for k, v in (detail or {}).items() if str(k).lower() not in {"password", "token", "authorization", "secret"}}
-        self.conn.execute("insert into auth_events (id, event_type, result, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, route, user_id, role, session_id, _json(safe), time())); self.conn.commit(); return event_id
+        event_id = str(uuid4()); safe = _sanitize_auth_detail(detail or {})
+        session_ref = hash_session_token(session_id) if session_id else ""
+        self.conn.execute("insert into auth_events (id, event_type, result, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, route, user_id, role, "", _json({**safe, "session_id_hash": session_ref} if session_ref else safe), time())); self.conn.commit(); return event_id
 
     insert_auth_event = add_auth_event
 
@@ -801,6 +806,19 @@ def _auth_event_row(row: sqlite3.Row) -> dict[str, Any]:
     data = _row_dict(row)
     data["detail"] = _loads(data.pop("detail_json"))
     return data
+
+
+_AUTH_SECRET_KEYS = {"password", "password_hash", "token", "access_token", "authorization", "secret", "private_path", "session_id"}
+
+
+def _sanitize_auth_detail(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _sanitize_auth_detail(item) for key, item in value.items() if str(key).lower() not in _AUTH_SECRET_KEYS and not any(part in str(key).lower() for part in ("password", "access_token", "authorization", "private_path"))}
+    if isinstance(value, list):
+        return [_sanitize_auth_detail(item) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_auth_detail(item) for item in value]
+    return value
 
 
 def _tool_provenance_drift(previous_result: dict[str, Any], current_result: dict[str, Any]) -> dict[str, Any]:

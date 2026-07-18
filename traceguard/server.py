@@ -326,7 +326,11 @@ def _stop_process(process: subprocess.Popen) -> None:
 
 
 def run_console(db_path: str | Path = DEFAULT_DB_PATH, host: str = "127.0.0.1", port: int = 8765) -> None:
-    handler = _make_handler(Path(db_path))
+    handler = _make_handler(
+        Path(db_path),
+        auth_bootstrap_username=os.environ.get("TRACEGUARD_AUTH_BOOTSTRAP_USERNAME"),
+        auth_bootstrap_password=os.environ.get("TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD"),
+    )
     server = ThreadingHTTPServer((host, port), handler)
     print(f"TraceGuard console running at http://{host}:{port}")
     print(f"Audit database: {db_path}")
