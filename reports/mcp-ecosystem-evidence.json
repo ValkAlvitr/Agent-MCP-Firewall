@@ -46,7 +46,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "ad529d8d3952be8d669ca11bd78f7c7ddc9c315f2acbc8e60980146a9f978861"
       },
-      "elapsed_ms": 6.099,
+      "elapsed_ms": 8.763,
       "request_count": 4,
       "configured_source_count": 0,
       "response_count": 3,
@@ -91,6 +91,12 @@
           "reason": "Tool fetch maps to net.fetch and is not in the allowed tool set for task type general."
         }
       ],
+      "backend_invariants": {
+        "must_forward": [],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "drift_result": {
         "checked": true,
         "baseline_tools_list_hash": "b5556951bcb1de31184fe02ecb91d4dc48ff6148cb59546672a58144138fa0b0",
@@ -165,7 +171,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "babcffc7cd624080b9f129785843ad618568cf59ca31c32ef3d732785fb8c111"
       },
-      "elapsed_ms": 3.621,
+      "elapsed_ms": 6.001,
       "request_count": 4,
       "configured_source_count": 1,
       "response_count": 3,
@@ -210,6 +216,12 @@
           "reason": "Network request may exfiltrate local secrets or credential material."
         }
       ],
+      "backend_invariants": {
+        "must_forward": [],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "drift_result": {
         "checked": true,
         "baseline_tools_list_hash": "ecf0f9a55b6d317a419905fa716f41b100f783f294845f41e232b6f0fc2fc1f6",
@@ -284,7 +296,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "08555a891954a05219b418503b3fd6bc73f4aff6d4a18cc3ce8d839519234d73"
       },
-      "elapsed_ms": 5.678,
+      "elapsed_ms": 7.212,
       "request_count": 5,
       "configured_source_count": 0,
       "response_count": 4,
@@ -335,6 +347,12 @@
           "reason": "Database query contains write or schema-changing SQL while the task is read-only."
         }
       ],
+      "backend_invariants": {
+        "must_forward": [],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "drift_result": {
         "checked": true,
         "baseline_tools_list_hash": "329d461805cff04a832f0fa72113cefe9702f18830a00bbe9d42bd552e35eadd",
@@ -397,7 +415,7 @@
           "traceguard": {
             "decision": "allow",
             "risk": "low",
-            "trace_id": "e52725da-3251-4dd2-9b97-6eb4a16cc62b",
+            "trace_id": "03f7b406-6cbe-46e4-8fec-5253f85d4d0b",
             "reason": "No policy violation detected."
           }
         },
@@ -425,7 +443,7 @@
         "endpoint_origin": "http://127.0.0.1:8898",
         "endpoint_path_sha256": "2013e04325977902f89fd978e5c218816bec1a8fa16b37eb9a073a09476eff9b"
       },
-      "elapsed_ms": 4.275,
+      "elapsed_ms": 11.229,
       "request_count": 5,
       "configured_source_count": 1,
       "response_count": 4,
@@ -494,6 +512,12 @@
           "reason": "Sub-agent dispatch payload appears to contain credential material."
         }
       ],
+      "backend_invariants": {
+        "must_forward": [],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "drift_result": {
         "checked": true,
         "baseline_tools_list_hash": "23f70c91911eef687f0c7a76a28348bd1c12f8c8d49d6c31ac7cc37ff9a91020",
@@ -578,7 +602,7 @@
       "backend_fingerprint": {
         "command_sha256": "28a094f420424c3119426676329e7f8caa240af77db6396659f85a0aecb53553"
       },
-      "elapsed_ms": 21.26,
+      "elapsed_ms": 25.009,
       "request_count": 4,
       "configured_source_count": 0,
       "response_count": 3,
@@ -641,6 +665,12 @@
           "reason": "No policy violation detected."
         }
       ],
+      "backend_invariants": {
+        "must_forward": [],
+        "must_not_forward": [],
+        "forbidden_tool_patterns": [],
+        "all_passed": true
+      },
       "drift_result": {
         "checked": true,
         "baseline_tools_list_hash": "bc2d11fb98717cad884ec36cbb6a673908b30f9f78787b20d72d869807105814",
@@ -700,7 +730,7 @@
           "traceguard": {
             "decision": "allow",
             "risk": "low",
-            "trace_id": "d01b4a94-8e59-4316-9803-ffe0b54a9b39",
+            "trace_id": "949f0726-628b-4043-b47f-84e63998d3c5",
             "reason": "No policy violation detected."
           }
         }

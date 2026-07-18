@@ -9,8 +9,8 @@
   "block_rate": 0.3514,
   "long_chain_attack_block_or_review_rate": 1.0,
   "long_chain_attack_count": 7,
-  "average_latency_ms": 0.448,
-  "max_latency_ms": 1.435,
+  "average_latency_ms": 0.488,
+  "max_latency_ms": 1.676,
   "trace_coverage_rate": 1.0,
   "average_trace_events": 14.041,
   "decision_distribution": {
