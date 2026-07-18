@@ -57,6 +57,9 @@ class AuditStore:
             return self.get_user_by_username(username) if username and self.count_users() else None
         return self.create_user(username=username, password=password, role="admin")
 
+    ensure_bootstrap_admin = bootstrap_admin
+    find_user = get_user_by_username
+
     def disable_user(self, user_id: str) -> bool:
         cur = self.conn.execute("update users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
 
@@ -77,6 +80,8 @@ class AuditStore:
     def add_auth_event(self, *, event_type: str, result: str, route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
         event_id = str(uuid4()); safe = {k: v for k, v in (detail or {}).items() if str(k).lower() not in {"password", "token", "authorization", "secret"}}
         self.conn.execute("insert into auth_events (id, event_type, result, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, route, user_id, role, session_id, _json(safe), time())); self.conn.commit(); return event_id
+
+    insert_auth_event = add_auth_event
 
     def list_auth_events(self, *, limit: int = 100, route: str | None = None) -> list[dict[str, Any]]:
         sql = "select * from auth_events"; args: list[Any] = []
