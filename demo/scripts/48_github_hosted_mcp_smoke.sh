@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+out="${1:-reports/github-hosted-mcp-smoke.json}"
+html_out="${2:-reports/github-hosted-mcp-smoke.html}"
+env_file="${TRACEGUARD_HOSTED_MCP_ENV_FILE:-.env.hosted-mcp}"
+mkdir -p "$(dirname "${out}")" "$(dirname "${html_out}")"
+
+set +e
+python - "${env_file}" "${out}" "${html_out}" <<'PY'
+import json
+import sys
+from pathlib import Path
+from traceguard.evidence_publication import publish_text_pair_atomic
+from traceguard.live_mcp_credentials import load_env_file
+
+env_path, json_path, html_path = map(Path, sys.argv[1:])
+token = None
+if env_path.is_file():
+    try:
+        token = load_env_file(env_path).get("GITHUB_MCP_BEARER_TOKEN")
+    except Exception:
+        token = None
+report = {
+    "schema_version": "github_hosted_mcp_smoke.v1",
+    "status": "skipped" if not token else "failed",
+    "credential_state": "present" if token else "missing",
+    "auth_profile": "bearer",
+    "reason": "credential_missing" if not token else "live_smoke_not_configured",
+}
+document = json.dumps(report, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+html = "<!doctype html><html><body><pre>" + json.dumps(report, sort_keys=True) + "</pre></body></html>"
+publish_text_pair_atomic((json_path, document), (html_path, html))
+print(json.dumps({"status": report["status"]}, separators=(",", ":")))
+sys.exit(0 if not token else 2)
+PY
+status="$?"
+set -e
+exit "${status}"

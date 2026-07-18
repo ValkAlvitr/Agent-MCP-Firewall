@@ -20,6 +20,11 @@ from traceguard.ablation import run_ablation_suite
 from traceguard.attack_paths import write_attack_paths
 from traceguard.evaluation import build_evaluation_summary
 from traceguard.hosted_mcp import build_hosted_mcp_eval
+from traceguard.authenticated_hosted_mcp import (
+    build_authenticated_hosted_mcp_eval,
+    load_authenticated_credentials,
+    load_authenticated_manifest,
+)
 from traceguard.memory_recovery import build_memory_recovery_report
 from traceguard.metrics import summarize_run
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
@@ -278,6 +283,19 @@ def main() -> None:
         help="Path to write hosted eval HTML",
     )
     hosted_mcp_parser.set_defaults(func=_hosted_mcp_eval)
+
+    authenticated_parser = subparsers.add_parser(
+        "authenticated-hosted-mcp-eval",
+        help="Run deterministic authenticated Hosted MCP evidence with redacted JSON/HTML output",
+    )
+    authenticated_parser.add_argument("--config", required=True, help="Authenticated Hosted MCP manifest JSON")
+    authenticated_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
+    authenticated_parser.add_argument("--env-file", default="", help="Optional .env.hosted-mcp credential file")
+    authenticated_parser.add_argument("--local-fixture", action="store_true", help="Use deterministic in-memory fixture credential")
+    authenticated_parser.add_argument("--out", default="reports/authenticated-hosted-mcp-eval.json", help="Path to write authenticated JSON")
+    authenticated_parser.add_argument("--html-out", default="reports/authenticated-hosted-mcp-eval.html", help="Path to write authenticated HTML")
+    authenticated_parser.add_argument("--generated-at", default="", help="Optional stable evidence timestamp")
+    authenticated_parser.set_defaults(func=_authenticated_hosted_mcp_eval)
 
     evaluation_parser = subparsers.add_parser(
         "evaluation-summary",
@@ -821,6 +839,50 @@ def _hosted_mcp_eval(args: argparse.Namespace) -> None:
         html_out_path=args.html_out,
     )
     print(json.dumps(report.get("summary", {}), ensure_ascii=False, separators=(",", ":")))
+    if not report.get("summary", {}).get("all_passed"):
+        raise SystemExit(2)
+
+
+def _authenticated_hosted_mcp_eval(args: argparse.Namespace) -> None:
+    targets = load_authenticated_manifest(args.config)
+    token_values: dict[str, str] = {}
+    if args.local_fixture:
+        token_values = {"TRACEGUARD_TEST_BEARER": "local-test-bearer"}
+    elif args.env_file:
+        for target in targets:
+            env_name = target["required_env"][0]
+            credentials = load_authenticated_credentials(args.env_file, [env_name])
+            token_values[env_name] = credentials.token_provider()
+    probe_runner = None
+    if args.local_fixture:
+        def probe_runner(target: dict[str, object], _policy_path: str) -> dict[str, object]:
+            return {
+                "auth_configured": True,
+                "required_tools_complete": True,
+                "stateful": target["name"] == "authenticated-context",
+                "stateless": target["name"] == "authenticated-search",
+                "tools_hash": "a" * 64,
+                "tool_schema_hashes": ["b" * 64],
+                "drift_clean": True,
+                "provenance_complete": True,
+                "transport_cleanup_complete": True,
+                "decision_outcomes": [
+                    {"id": request_id, "expected": decision, "actual": decision, "passed": True}
+                    for request_id, decision in target["expected_decisions"].items()  # type: ignore[union-attr]
+                ],
+            }
+    report = build_authenticated_hosted_mcp_eval(
+        config_path=args.config,
+        policy_path=args.policy,
+        token_values=token_values,
+        out_path=args.out,
+        html_out_path=args.html_out,
+        generated_at=args.generated_at or None,
+        probe_runner=probe_runner,
+    )
+    print(json.dumps(report.get("summary", {}), ensure_ascii=True, separators=(",", ":")))
+    print(f"authenticated JSON written: {Path(args.out).name}", file=sys.stderr)
+    print(f"authenticated HTML written: {Path(args.html_out).name}", file=sys.stderr)
     if not report.get("summary", {}).get("all_passed"):
         raise SystemExit(2)
 
