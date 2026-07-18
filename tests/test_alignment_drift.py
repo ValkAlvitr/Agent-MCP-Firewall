@@ -72,6 +72,7 @@ def _config(*, provider_type="http_json", required=True):
                 "clean": "provider and local baseline agree",
                 "semantic_drift": "provider and local baseline differ",
             },
+            "data_boundaries": ["no secrets or private paths"],
             "raw_prompt": RAW_PROMPT,
         },
     }
@@ -223,6 +224,7 @@ class AlignmentDriftTests(unittest.TestCase):
                 "clean": "provider and local baseline agree",
                 "semantic_drift": "provider and local baseline differ",
             },
+            "data_boundaries": ["no secrets or private paths"],
             "raw_prompt": RAW_PROMPT,
         }
         self.assertEqual(contract["schema_version"], "alignment_prompt_contract.v1")
@@ -273,7 +275,7 @@ class AlignmentDriftTests(unittest.TestCase):
     def test_provider_uses_only_explicit_environment_and_safe_provenance(self):
         with patch.dict(os.environ, {"UNIT_ALIGNMENT_TOKEN": "ambient-secret"}, clear=True):
             loaded = self._loaded_config(environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
-            provider, summary = build_alignment_provider(loaded)
+            provider, summary = build_alignment_provider(loaded, environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
         self.assertEqual(provider.token, TOKEN)
         self.assertEqual(
             summary,
@@ -362,7 +364,7 @@ class AlignmentDriftTests(unittest.TestCase):
             value = _config(provider_type="openai_compatible")
             value["provider"]["endpoint"] = f"http://127.0.0.1:{server.server_port}/v1/chat/completions?api_key={QUERY_SECRET}"
             loaded = self._loaded_config(value, environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
-            provider, summary = build_alignment_provider(loaded)
+            provider, summary = build_alignment_provider(loaded, environ={"UNIT_ALIGNMENT_TOKEN": TOKEN})
             event = build_guard_event(
                 user_intent="Read the project documentation.", agent_plan="Read only.",
                 tool_call=ToolCall(tool="fs.read", arguments={"path": "./docs/design.md"}),
