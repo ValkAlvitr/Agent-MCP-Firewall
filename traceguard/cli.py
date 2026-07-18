@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import shlex
 import sys
@@ -16,6 +17,12 @@ from traceguard.alignment import (
     validate_alignment_provider_contract,
 )
 from traceguard.alignment_batch import build_alignment_batch_report, build_default_compared_alignment_batch_report
+from traceguard.alignment_drift import (
+    build_alignment_drift_report,
+    build_alignment_provider,
+    load_alignment_judge_config,
+    write_alignment_drift_report,
+)
 from traceguard.ablation import run_ablation_suite
 from traceguard.attack_paths import write_attack_paths
 from traceguard.evaluation import build_evaluation_summary
@@ -183,6 +190,16 @@ def main() -> None:
         help="Also run the local semantic-frame provider and include disagreement/delta metrics",
     )
     alignment_batch_parser.set_defaults(func=_alignment_batch_check)
+
+    alignment_drift_parser = subparsers.add_parser(
+        "alignment-drift-report",
+        help="Compare a configured alignment judge with the local baseline",
+    )
+    alignment_drift_parser.add_argument("--config", required=True, help="Versioned alignment judge config JSON")
+    alignment_drift_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    alignment_drift_parser.add_argument("--out", default="reports/alignment-drift-report.json", help="Output JSON report")
+    alignment_drift_parser.add_argument("--html-out", default="reports/alignment-drift-report.html", help="Output HTML report")
+    alignment_drift_parser.set_defaults(func=_alignment_drift_report)
 
     stdio_parser = subparsers.add_parser("mcp-stdio", help="Run TraceGuard as a line-delimited MCP stdio proxy through the GuardEvent IR")
     stdio_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
@@ -693,6 +710,31 @@ def _alignment_batch_check(args: argparse.Namespace) -> None:
         _write_json_file(Path(args.out), report)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not report["metrics"]["all_conformance_passed"]:
+        raise SystemExit(2)
+
+
+def _alignment_drift_report(args: argparse.Namespace) -> None:
+    """Generate the versioned local-vs-judge report with safe failure output."""
+    provider = DEFAULT_ALIGNMENT_PROVIDER
+    try:
+        config = load_alignment_judge_config(args.config, environ=dict(os.environ))
+        provider, provenance = build_alignment_provider(config, environ=dict(os.environ))
+        report = build_alignment_drift_report(
+            config=config,
+            scenarios_dir=args.scenarios_dir,
+            provider=provider,
+        )
+        if provenance and not report.get("provenance"):
+            report["provenance"] = provenance
+    except Exception:
+        report = build_alignment_drift_report(
+            config={"schema_version": "invalid", "provider": {"type": "local"}, "contract": {}},
+            scenarios_dir=args.scenarios_dir,
+            provider=provider,
+        )
+    write_alignment_drift_report(report, json_path=args.out, html_path=args.html_out)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if report.get("status") not in {"clean", "semantic_drift"}:
         raise SystemExit(2)
 
 
