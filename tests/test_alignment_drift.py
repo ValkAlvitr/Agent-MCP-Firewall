@@ -239,6 +239,7 @@ class AlignmentDriftTests(unittest.TestCase):
                 "forbidden_tool_count": 1,
                 "allowed_resource_pattern_count": 2,
                 "forbidden_resource_pattern_count": 2,
+                "data_boundary_count": 1,
                 "decision_labels": ["clean", "semantic_drift"],
             },
         )
