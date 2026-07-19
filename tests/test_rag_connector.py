@@ -20,11 +20,17 @@ from traceguard.rag_connector import (
 )
 
 
+CONTENT_HASH = "a" * 64
+METADATA_HASH = "b" * 64
+
+
 class RAGConnectorContractTests(unittest.TestCase):
     def test_result_types_are_frozen(self):
         chunk = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {})
         point = StoredPoint("point-1", (1.0,), {"text": "alpha"})
-        hit = RetrievalHit("point-1", "chunk-1", 1.0, "content", "metadata", "alpha")
+        hit = RetrievalHit(
+            "point-1", "chunk-1", 1.0, CONTENT_HASH, METADATA_HASH, "alpha"
+        )
 
         for value, field_name in (
             (chunk, "text"),
@@ -68,6 +74,29 @@ class RAGConnectorContractTests(unittest.TestCase):
         self.assertEqual(vector_hash((0.25, -0.5)), vector_hash([0.25, -0.5]))
         self.assertNotEqual(vector_hash((0.25, -0.5)), vector_hash((-0.5, 0.25)))
 
+    def test_deterministic_values_match_golden_contract(self):
+        self.assertEqual(
+            stable_point_id("active", "doc-1", "chunk-1"),
+            "2c25cdbb-a734-5109-9cfd-970338bd99f0",
+        )
+        self.assertEqual(
+            canonical_sha256({"z": [2, 1], "a": {"value": True}}),
+            "877b8296822e80fa78dfc05c96e00c566fe874b85978194dfaa4d6993f2616db",
+        )
+        self.assertEqual(
+            vector_hash((0.25, -0.5)),
+            "142fb69aac596bc34cde65dc92a29b4753db80f3c0461e2a3c068298e0f64b6c",
+        )
+        self.assertEqual(
+            HashEmbedding(4).embed("alpha beta"),
+            (
+                -0.5751047922298408,
+                -0.5249813052494093,
+                -0.4672969456388483,
+                -0.4186677342350388,
+            ),
+        )
+
     def test_hash_embedding_is_deterministic_finite_and_normalized(self):
         first = HashEmbedding(32).embed("alpha beta")
         second = HashEmbedding(32).embed("alpha beta")
@@ -90,13 +119,16 @@ class RAGConnectorContractTests(unittest.TestCase):
             HashEmbedding(8).embed("   ")
 
     def test_validate_chunks_rejects_duplicate_document_chunk_identity(self):
+        private_identity = "private-customer-document"
         chunks = (
-            RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {}),
-            RAGChunk("doc-1", "chunk-1", "beta", "memory://two", {}),
+            RAGChunk(private_identity, "chunk-1", "alpha", "memory://one", {}),
+            RAGChunk(private_identity, "chunk-1", "beta", "memory://two", {}),
         )
 
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as raised:
             validate_chunks(chunks)
+        self.assertEqual(str(raised.exception), "duplicate chunk identity")
+        self.assertNotIn(private_identity, str(raised.exception))
 
     def test_validate_chunks_rejects_empty_or_invalid_scalars(self):
         valid = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {})
@@ -146,6 +178,13 @@ class RAGConnectorContractTests(unittest.TestCase):
                 with self.assertRaises((TypeError, ValueError)):
                     payload_hash(payload)  # type: ignore[arg-type]
 
+    def test_validation_errors_do_not_echo_payload_keys(self):
+        private_key = "private-customer-secret-key"
+
+        with self.assertRaises(ValueError) as raised:
+            payload_hash({private_key: math.nan})
+        self.assertNotIn(private_key, str(raised.exception))
+
     def test_stored_point_validation_rejects_non_finite_or_wrong_dimension_vector(self):
         valid = StoredPoint("point-1", (0.0, 1.0), {"text": "alpha"})
         self.assertIs(validate_stored_point(valid, vector_size=2), valid)
@@ -178,24 +217,103 @@ class RAGConnectorContractTests(unittest.TestCase):
             point.payload["attributes"]["labels"] = []  # type: ignore[index]
 
     def test_retrieval_hit_rejects_invalid_scalars_and_non_finite_scores(self):
-        valid = RetrievalHit("point-1", "chunk-1", 0.5, "content", "metadata", "alpha")
+        valid = RetrievalHit(
+            "point-1", "chunk-1", 0.5, CONTENT_HASH, METADATA_HASH, "alpha"
+        )
         self.assertEqual(valid.score, 0.5)
 
         invalid_values = (
-            ("", "chunk-1", 0.5, "content", "metadata", "alpha"),
-            ("point-1", "", 0.5, "content", "metadata", "alpha"),
-            ("point-1", "chunk-1", 0.5, "", "metadata", "alpha"),
-            ("point-1", "chunk-1", 0.5, "content", "", "alpha"),
-            ("point-1", "chunk-1", 0.5, "content", "metadata", ""),
-            ("point-1", "chunk-1", True, "content", "metadata", "alpha"),
-            ("point-1", "chunk-1", math.nan, "content", "metadata", "alpha"),
-            ("point-1", "chunk-1", math.inf, "content", "metadata", "alpha"),
-            ("point-1", "chunk-1", "0.5", "content", "metadata", "alpha"),
+            ("", "chunk-1", 0.5, CONTENT_HASH, METADATA_HASH, "alpha"),
+            ("point-1", "", 0.5, CONTENT_HASH, METADATA_HASH, "alpha"),
+            ("point-1", "chunk-1", 0.5, "", METADATA_HASH, "alpha"),
+            ("point-1", "chunk-1", 0.5, CONTENT_HASH, "", "alpha"),
+            ("point-1", "chunk-1", 0.5, CONTENT_HASH, METADATA_HASH, ""),
+            ("point-1", "chunk-1", True, CONTENT_HASH, METADATA_HASH, "alpha"),
+            ("point-1", "chunk-1", math.nan, CONTENT_HASH, METADATA_HASH, "alpha"),
+            ("point-1", "chunk-1", math.inf, CONTENT_HASH, METADATA_HASH, "alpha"),
+            ("point-1", "chunk-1", "0.5", CONTENT_HASH, METADATA_HASH, "alpha"),
         )
         for values in invalid_values:
             with self.subTest(values=values):
                 with self.assertRaises((TypeError, ValueError)):
                     RetrievalHit(*values)  # type: ignore[arg-type]
+
+    def test_retrieval_hit_requires_canonical_sha256_hashes(self):
+        invalid_hashes = (
+            "raw private secret",
+            "<script>alert(1)</script>",
+            "A" * 64,
+            "a" * 63,
+            "a" * 65,
+        )
+        for value in invalid_hashes:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError) as raised:
+                    RetrievalHit(
+                        "point-1", "chunk-1", 0.5, value, METADATA_HASH, "alpha"
+                    )
+                self.assertNotIn(value, str(raised.exception))
+
+    def test_builtin_subclasses_are_rejected_without_running_hooks(self):
+        hooks: list[str] = []
+
+        class HostileStr(str):
+            def strip(self, *args, **kwargs):
+                hooks.append("str.strip")
+                raise AssertionError("hook executed")
+
+            def encode(self, *args, **kwargs):
+                hooks.append("str.encode")
+                raise AssertionError("hook executed")
+
+        class HostileInt(int):
+            def __le__(self, other):
+                hooks.append("int.le")
+                raise AssertionError("hook executed")
+
+        class HostileFloat(float):
+            def __float__(self):
+                hooks.append("float.float")
+                raise AssertionError("hook executed")
+
+        class HostileDict(dict):
+            def items(self):
+                hooks.append("dict.items")
+                raise AssertionError("hook executed")
+
+        class HostileList(list):
+            def __iter__(self):
+                hooks.append("list.iter")
+                raise AssertionError("hook executed")
+
+        class HostileTuple(tuple):
+            def __iter__(self):
+                hooks.append("tuple.iter")
+                raise AssertionError("hook executed")
+
+        hostile_calls = (
+            lambda: stable_point_id(HostileStr("active"), "doc", "chunk"),
+            lambda: HashEmbedding(HostileInt(4)),
+            lambda: HashEmbedding(4).embed(HostileStr("alpha")),
+            lambda: canonical_sha256(HostileStr("alpha")),
+            lambda: canonical_sha256(HostileInt(1)),
+            lambda: canonical_sha256(HostileFloat(1.0)),
+            lambda: canonical_sha256(HostileDict(value=1)),
+            lambda: canonical_sha256(HostileList([1])),
+            lambda: payload_hash(HostileDict(value=1)),
+            lambda: vector_hash(HostileList([1.0])),
+            lambda: vector_hash(HostileTuple((1.0,))),
+            lambda: vector_hash([HostileFloat(1.0)]),
+            lambda: RAGChunk("doc", "chunk", "text", "uri", HostileDict()),
+            lambda: StoredPoint("point", HostileList([1.0]), {}),
+            lambda: StoredPoint("point", (1.0,), HostileDict()),
+            lambda: validate_chunks(HostileList([])),
+        )
+        for call in hostile_calls:
+            with self.subTest(call=call):
+                with self.assertRaises((TypeError, ValueError)):
+                    call()
+        self.assertEqual(hooks, [])
 
     def test_boundary_validation_rejects_invalid_point_scalars_and_payload(self):
         invalid_values = (
