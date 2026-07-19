@@ -215,6 +215,83 @@ class QdrantRecoveryConfigTests(unittest.TestCase):
 
 
 class QdrantLocalConnectorTests(unittest.TestCase):
+    def assert_safe_embedding_error(
+        self, error: QdrantRecoveryError, sentinel: str
+    ) -> None:
+        self.assertEqual(error.code, "invalid_point")
+        self.assertEqual(str(error), "Qdrant operation input or point is invalid")
+        exposed = repr((error, error.args, vars(error)))
+        self.assertNotIn(sentinel, exposed)
+        self.assertEqual(vars(error), {"code": "invalid_point"})
+        self.assertIsNone(error.__cause__)
+        self.assertIsNone(error.__context__)
+
+    def test_embedding_property_failure_is_contained_during_construction(self):
+        sentinel = "raw-customer-identifier"
+
+        class PropertyFailure:
+            @property
+            def embed(self):
+                raise RuntimeError(sentinel)
+
+        with TemporaryDirectory() as directory:
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                QdrantLocalConnector(
+                    directory,
+                    vector_size=8,
+                    distance="cosine",
+                    embedding=PropertyFailure(),
+                )
+        self.assert_safe_embedding_error(raised.exception, sentinel)
+
+    def test_embedding_runtime_failure_is_contained_during_ingest(self):
+        sentinel = "token-private-ingest-value"
+
+        class RuntimeFailure:
+            @property
+            def embed(self):
+                def fail(text: str):
+                    raise RuntimeError(sentinel)
+
+                return fail
+
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory,
+                vector_size=8,
+                distance="cosine",
+                embedding=RuntimeFailure(),
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.ingest("active", (chunk(),))
+            connector.close()
+        self.assert_safe_embedding_error(raised.exception, sentinel)
+
+    def test_embedding_value_failure_is_contained_during_retrieve(self):
+        sentinel = "file:///private/customer/retrieve"
+
+        class ValueFailure:
+            @property
+            def embed(self):
+                def fail(text: str):
+                    raise ValueError(sentinel)
+
+                return fail
+
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory,
+                vector_size=8,
+                distance="cosine",
+                embedding=ValueFailure(),
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.retrieve("active", "query", limit=1)
+            connector.close()
+        self.assert_safe_embedding_error(raised.exception, sentinel)
+
     def test_ensure_collection_creates_collection_and_rejects_schema_mismatch(self):
         with TemporaryDirectory() as directory:
             connector = QdrantLocalConnector(

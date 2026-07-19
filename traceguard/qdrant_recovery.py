@@ -192,10 +192,16 @@ class QdrantLocalConnector:
 
         if embedding is None:
             embedder: object = HashEmbedding(size)
-        elif not callable(getattr(embedding, "embed", None)):
-            raise QdrantRecoveryError("invalid_point")
         else:
             embedder = embedding
+        embed_function: object | None = None
+        embedding_failed = False
+        try:
+            embed_function = getattr(embedder, "embed")
+        except Exception:
+            embedding_failed = True
+        if embedding_failed or not callable(embed_function):
+            raise QdrantRecoveryError("invalid_point") from None
 
         client: QdrantClient | None = None
         try:
@@ -207,7 +213,7 @@ class QdrantLocalConnector:
         self._client = client
         self._vector_size = size
         self._distance = distance
-        self._embedding = embedder
+        self._embed_function = embed_function
         self._closed = False
 
     def close(self) -> None:
@@ -447,13 +453,17 @@ class QdrantLocalConnector:
         return value
 
     def _embed(self, text: str) -> tuple[float, ...]:
+        point: StoredPoint | None = None
+        embedding_failed = False
         try:
-            vector = self._embedding.embed(text)  # type: ignore[attr-defined]
+            vector = self._embed_function(text)  # type: ignore[operator]
             point = StoredPoint(
                 "00000000-0000-0000-0000-000000000000", vector, {}
             )
             validate_stored_point(point, vector_size=self._vector_size)
-        except (AttributeError, TypeError, ValueError, OverflowError):
+        except Exception:
+            embedding_failed = True
+        if embedding_failed or point is None:
             raise QdrantRecoveryError("invalid_point") from None
         return point.vector
 
