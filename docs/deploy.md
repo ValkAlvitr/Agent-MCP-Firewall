@@ -14,6 +14,8 @@ No Qdrant Cloud, server URL, API key, credential env file, public network, or
 online embedding is configured. The deterministic SHA-256 local embedding is
 offline. Reports contain hashes and fixed taxonomy only, with no raw chunk,
 source/path, token, session/event ID, exception, environment value, or API key.
+The ordinary Qdrant offline gate requires `qdrant-client` but no external
+service, no public network, and no API key.
 
 Concurrency is limited to one connector/executor with same-process locking.
 Qdrant local path ownership excludes a second client; there is no distributed
@@ -25,7 +27,8 @@ state persistence and distributed recovery remain future work.
 ## 1. Requirements
 
 - Python 3.10 or later
-- No third-party Python dependency is required for the current prototype
+- Install the required dependencies declared by `pyproject.toml`, including the
+  agent SDK integrations, `httpx`, and `qdrant-client`
 - Linux/macOS shell recommended for pipe-based MCP stdio demos
 
 ## 2. Install
@@ -36,7 +39,7 @@ From the repository root:
 python -m unittest discover -s tests -v
 ```
 
-Optional editable install:
+Install the project and its required dependencies before running tests or demos:
 
 ```bash
 python -m pip install -e .

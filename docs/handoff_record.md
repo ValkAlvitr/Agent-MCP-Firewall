@@ -2,7 +2,7 @@
 
 日期：2026-06-30
 
-> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-14.md` 为准。
+> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-18.md` 为准；`HANDOFF_2026-07-14.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
 
 ## 项目定位
 
@@ -250,6 +250,6 @@
   `stash@{0}: qdrant-final-run-checks-generated-report-churn`；旧
   `stash@{1,2}` 未应用、删除或修改；feature handoff/dist/Qdrant reports
   未进入 stash。
-- script52 独立 offline gate 通过。handoff 更新后将重新 package/audit/
-  SHA256SUMS/check，并运行 focused docs/demo 57、clean-copy 与 script52；
-  archive counts/zero issues 应保持不变，`dist/SHA256SUMS` 为唯一权威。
+- script52 独立 offline gate 已通过。handoff 更新后已完成 final
+  package/audit/checksum、focused docs/demo 57 tests、clean-copy 与 script52；
+  archive counts/zero issues 保持不变，`dist/SHA256SUMS` 为唯一权威。

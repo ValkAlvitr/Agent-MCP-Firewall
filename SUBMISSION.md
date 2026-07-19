@@ -227,7 +227,7 @@ bash demo/optional/real_memory_mcp_smoke.sh
 |---|---|
 | 功能完整性 | 74 个可回放场景，其中 45 个良性工作负载零误报，并覆盖 `3/3/2/2/2/2` 六类客户风格配额和 4 个多调用工作流；另有单元测试、MCP proxy、策略、dashboard、SOC 导出 |
 | 技术先进性 | 运行时拦截、MCP-in-the-middle / Agent Hook 双入口、Streamable HTTP MCP 适配、任务契约、计划/工具语义对齐、DSL 策略、taint 跟踪、MCP 工具描述扫描、Provenance DAG、官方 MCP alias 映射 |
-| 工程质量 | 无第三方 Python 依赖、SQLite 审计库、本地 Web Console、MCP Server 配置导入、脚本化 demo、可复现报告、提交打包脚本 |
+| 工程质量 | `pyproject.toml` 声明有界 Python 依赖、SQLite 审计库、本地 Web Console、MCP Server 配置导入、脚本化 demo、可复现报告、提交打包脚本 |
 | 攻防验证 | `scenarios/fixtures/`, CVE-style 场景包, `reports/metrics.json`, `reports/report-all.html`, `reports/attack-paths-all.json`, `reports/scenario-coverage.json`, `reports/evaluation-summary.json`, `reports/memory-recovery.json` |
 | 业务适配性 | stdio MCP proxy、Streamable HTTP MCP adapter、mock server、MCP 客户端配置导入/安装/恢复、fetch/browser/database/GitHub/filesystem 生态 smoke 证据、官方 filesystem/memory MCP 可选实测 |
 
