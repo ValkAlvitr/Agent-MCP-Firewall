@@ -1,0 +1,13 @@
+{
+  "schema_version": "qdrant_rag_recovery_config.v1",
+  "storage_mode": "local_persistent",
+  "active_collection": "traceguard_active",
+  "quarantine_collection": "traceguard_quarantine",
+  "vector_size": 32,
+  "distance": "cosine",
+  "quarantine_policy": "copy_verify_delete",
+  "review_actions": [
+    "approve_restore",
+    "confirm_delete"
+  ]
+}

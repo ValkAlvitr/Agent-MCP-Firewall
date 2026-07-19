@@ -20,6 +20,36 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_qdrant_rag_recovery_script_is_executable_and_byte_stable(self) -> None:
+        script = Path("demo/scripts/52_qdrant_rag_recovery_eval.sh")
+        self.assertTrue(script.exists())
+        self.assertTrue(script.stat().st_mode & 0o111)
+        with tempfile.TemporaryDirectory() as tmp:
+            first_json = Path(tmp) / "first.json"
+            first_html = Path(tmp) / "first.html"
+            first = subprocess.run(
+                [str(script), str(first_json), str(first_html)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            second_json = Path(tmp) / "second.json"
+            second_html = Path(tmp) / "second.html"
+            second = subprocess.run(
+                [str(script), str(second_json), str(second_html)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertEqual(first.stdout, "qdrant rag recovery eval: passed\n")
+            self.assertEqual(first.stdout, second.stdout)
+            self.assertEqual(first.stderr + second.stderr, "")
+            self.assertEqual(first_json.read_bytes(), second_json.read_bytes())
+            self.assertEqual(first_html.read_bytes(), second_html.read_bytes())
+            self.assertTrue(json.loads(first_json.read_text())["summary"]["all_passed"])
+
     @staticmethod
     def _package_required_files() -> list[str]:
         script = Path("package_submission.sh").read_text(encoding="utf-8")

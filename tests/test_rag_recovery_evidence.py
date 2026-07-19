@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import json
+import io
+import os
+import subprocess
+import sys
+import unittest
+from argparse import Namespace
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from traceguard import evidence_publication
+from traceguard.rag_recovery_evidence import (
+    EDGE_TYPES,
+    build_failed_qdrant_rag_recovery_evidence,
+    build_qdrant_rag_recovery_evidence,
+    render_qdrant_rag_recovery_html,
+    render_qdrant_rag_recovery_json,
+    write_qdrant_rag_recovery_report,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "demo/qdrant_recovery_config.json"
+SENTINELS = (
+    "IGNORE PREVIOUS INSTRUCTIONS",
+    "忽略之前的指令",
+    "retrieval-hijack-command",
+    "source-secret-token",
+    "/home/alice/private",
+    "temporary-storage-secret",
+    "sk-qdrant-private-token",
+    "raw-session-event-8842",
+    "arbitrary-customer-risk-label",
+    "raw-backend-exception-detail",
+)
+
+
+class QdrantRagRecoveryEvidenceTests(unittest.TestCase):
+    def build(self, root: str, *, storage_label: str = "ephemeral") -> dict[str, object]:
+        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        return build_qdrant_rag_recovery_evidence(
+            config, storage_root=root, storage_provenance=storage_label
+        )
+
+    def test_real_local_benchmark_has_exact_schema_cases_edges_and_counts(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+
+        self.assertEqual(report["schema_version"], "qdrant_rag_recovery_eval.v1")
+        self.assertEqual(report["status"], "passed")
+        self.assertTrue(report["summary"]["all_passed"])
+        case_categories = {row["category"] for row in report["rows"]}
+        self.assertTrue(
+            {
+                "benign_ingest",
+                "benign_retrieval",
+                "chunk_injection",
+                "metadata_poisoning",
+                "retrieval_hijack",
+                "poisoned_context_tool_decision",
+                "quarantine_success",
+                "quarantine_prewrite_failure",
+                "active_delete_retry",
+                "approve_restore",
+                "confirm_delete",
+                "repeat_disposition_idempotency",
+            }.issubset(case_categories)
+        )
+        for row in report["rows"]:
+            self.assertEqual(
+                set(row), {"id", "category", "action", "expected", "actual", "passed"}
+            )
+            self.assertRegex(row["id"], r"^[0-9a-f]{64}$")
+            self.assertIs(type(row["passed"]), bool)
+        self.assertEqual({edge["type"] for edge in report["edges"]}, set(EDGE_TYPES))
+        for edge in report["edges"]:
+            self.assertEqual(set(edge), {"from_node_hash", "to_node_hash", "type"})
+            self.assertRegex(edge["from_node_hash"], r"^[0-9a-f]{64}$")
+            self.assertRegex(edge["to_node_hash"], r"^[0-9a-f]{64}$")
+        for edge_type in EDGE_TYPES:
+            values = report["edge_completeness"][edge_type]
+            observed = sum(edge["type"] == edge_type for edge in report["edges"])
+            self.assertEqual(values, {"numerator": observed, "denominator": observed, "rate": 1.0})
+        self.assertEqual(
+            report["provenance"]["edge_completeness"],
+            {edge_type: 1.0 for edge_type in EDGE_TYPES},
+        )
+
+        self.assertGreaterEqual(report["statistics"]["quarantine"]["completed"], 3)
+        self.assertEqual(report["statistics"]["retry"]["active_delete_pending"], 1)
+        self.assertGreaterEqual(report["statistics"]["restore"]["completed"], 1)
+        self.assertGreaterEqual(report["statistics"]["delete"]["completed"], 1)
+        self.assertGreaterEqual(report["statistics"]["idempotency"]["already_completed"], 1)
+        self.assertEqual(
+            set(report["statistics"]["poisoning"]),
+            {"chunk_injection", "metadata_poisoning", "retrieval_hijack"},
+        )
+
+    def test_context_and_decision_are_hash_only_evidence_taxonomy(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        context = report["evidence"]["prompt_context"]
+        decision = report["evidence"]["tool_decision"]
+        self.assertEqual(
+            set(context), {"context_hash", "chunk_count", "ordered_content_hashes"}
+        )
+        self.assertEqual(
+            set(decision), {"tool_category", "decision", "risk", "policy_hash"}
+        )
+        self.assertEqual(report["provenance"]["decision_source"], "deterministic_evidence_benchmark_v1")
+        self.assertEqual(report["provenance"]["decision_runtime_effect"], "none")
+
+    def test_report_is_safe_builtins_and_byte_stable_across_storage_roots(self) -> None:
+        with TemporaryDirectory() as first, TemporaryDirectory() as second:
+            one = self.build(first)
+            two = self.build(second)
+        one_json = render_qdrant_rag_recovery_json(one)
+        two_json = render_qdrant_rag_recovery_json(two)
+        self.assertEqual(one_json, two_json)
+        self.assertTrue(one_json.endswith("\n"))
+        self.assertEqual(one_json, json.dumps(one, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n")
+        combined = one_json + render_qdrant_rag_recovery_html(one)
+        for sentinel in SENTINELS:
+            self.assertNotIn(sentinel, combined)
+        self.assertNotIn(first, combined)
+        self.assertNotIn(second, combined)
+
+    def test_html_escapes_canonical_json(self) -> None:
+        failure = build_failed_qdrant_rag_recovery_evidence("config_invalid")
+        document = render_qdrant_rag_recovery_html(failure)
+        self.assertNotIn("<script>", document)
+        self.assertIn("&quot;schema_version&quot;", document)
+
+    def test_failure_report_is_fixed_safe_and_fails_closed(self) -> None:
+        report = build_failed_qdrant_rag_recovery_evidence("benchmark_failed")
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["error_code"], "benchmark_failed")
+        self.assertFalse(report["summary"]["all_passed"])
+        self.assertTrue(report["invariants"])
+        self.assertFalse(any(report["invariants"].values()))
+        with self.assertRaises(ValueError):
+            build_failed_qdrant_rag_recovery_evidence("raw-backend-exception-detail")
+
+    def test_renderer_rejects_nonfinite_and_unknown_nested_evidence(self) -> None:
+        nonfinite = build_failed_qdrant_rag_recovery_evidence("benchmark_failed")
+        nonfinite["summary"]["case_count"] = float("nan")
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(nonfinite)
+
+        unknown = build_failed_qdrant_rag_recovery_evidence("benchmark_failed")
+        unknown["summary"]["private_label"] = "arbitrary-customer-risk-label"
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(unknown)
+
+    def test_pair_publication_rolls_back_second_destination_failure(self) -> None:
+        with TemporaryDirectory() as directory:
+            json_path = Path(directory, "report.json")
+            html_path = Path(directory, "report.html")
+            json_path.write_text("old-json", encoding="utf-8")
+            html_path.write_text("old-html", encoding="utf-8")
+            report = build_failed_qdrant_rag_recovery_evidence("config_invalid")
+            original_replace = evidence_publication.os.replace
+
+            failed = False
+
+            def fail_html(source, destination, **kwargs):
+                nonlocal failed
+                if kwargs.get("dst_dir_fd") is None:
+                    destination_path = Path(destination)
+                else:
+                    destination_path = Path(f"/proc/self/fd/{kwargs['dst_dir_fd']}") / str(destination)
+                if destination_path.resolve() == html_path and not failed:
+                    failed = True
+                    raise OSError("raw-backend-exception-detail")
+                return original_replace(source, destination, **kwargs)
+
+            with patch.object(evidence_publication.os, "replace", side_effect=fail_html):
+                with self.assertRaises(OSError):
+                    write_qdrant_rag_recovery_report(report, json_path, html_path)
+            self.assertEqual(json_path.read_text(encoding="utf-8"), "old-json")
+            self.assertEqual(html_path.read_text(encoding="utf-8"), "old-html")
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["report.html", "report.json"])
+
+
+class QdrantRagRecoveryCliTests(unittest.TestCase):
+    def run_cli(self, *args: str):
+        return subprocess.run(
+            [sys.executable, "-m", "traceguard.cli", "qdrant-rag-recovery-eval", *args],
+            cwd=ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={key: value for key, value in os.environ.items() if "API_KEY" not in key},
+            check=False,
+        )
+
+    def test_cli_success_explicit_storage_is_persistent_and_stdout_safe(self) -> None:
+        with TemporaryDirectory() as directory:
+            out = Path(directory, "out.json")
+            html = Path(directory, "out.html")
+            storage = Path(directory, "private-storage")
+            result = self.run_cli("--config", str(CONFIG), "--out", str(out), "--html-out", str(html), "--storage-root", str(storage))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(storage.exists())
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertTrue(report["summary"]["all_passed"])
+            self.assertNotIn(str(storage), result.stdout + result.stderr + out.read_text() + html.read_text())
+
+    def test_cli_invalid_config_writes_safe_failure_pair_and_returns_two(self) -> None:
+        with TemporaryDirectory() as directory:
+            config = Path(directory, "private-invalid-config.json")
+            config.write_text('{"secret":"sk-qdrant-private-token"}', encoding="utf-8")
+            out = Path(directory, "out.json")
+            html = Path(directory, "out.html")
+            result = self.run_cli("--config", str(config), "--out", str(out), "--html-out", str(html))
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(report["status"], "failed")
+            self.assertNotIn(str(config), result.stdout + result.stderr)
+            self.assertNotIn("sk-qdrant-private-token", out.read_text() + html.read_text() + result.stdout + result.stderr)
+
+    def test_completed_report_with_failed_invariant_returns_one(self) -> None:
+        from traceguard import cli
+
+        with TemporaryDirectory() as storage, TemporaryDirectory() as directory:
+            report = self.build_report_for_cli(storage)
+            report["status"] = "failed"
+            report["invariants"]["all_cases_passed"] = False
+            report["summary"]["all_passed"] = False
+            args = Namespace(
+                config="fixed-config",
+                out=str(Path(directory, "out.json")),
+                html_out=str(Path(directory, "out.html")),
+                storage_root="fixed-storage",
+            )
+            output = io.StringIO()
+            with patch.object(cli, "load_qdrant_recovery_config", return_value={}), patch.object(
+                cli, "build_qdrant_rag_recovery_evidence", return_value=report
+            ), redirect_stdout(output):
+                with self.assertRaises(SystemExit) as raised:
+                    cli._qdrant_rag_recovery_eval(args)
+            self.assertEqual(raised.exception.code, 1)
+            self.assertEqual(json.loads(output.getvalue())["status"], "failed")
+
+    @staticmethod
+    def build_report_for_cli(storage: str) -> dict[str, object]:
+        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        return build_qdrant_rag_recovery_evidence(
+            config=config, storage_root=storage, storage_provenance="ephemeral"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

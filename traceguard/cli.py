@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shlex
 import sys
+import tempfile
 from time import perf_counter
 
 from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
@@ -61,6 +62,14 @@ from traceguard.scenarios import get_scenario, load_scenarios
 from traceguard.scenario_coverage import build_coverage_matrix
 from traceguard.contracts import infer_task_contract
 from traceguard.reporting import write_html_report
+from traceguard.qdrant_recovery import load_qdrant_recovery_config
+from traceguard.rag_recovery_evidence import (
+    QdrantRagRecoveryEvidenceError,
+    build_failed_qdrant_rag_recovery_evidence,
+    build_qdrant_rag_recovery_evidence,
+    render_qdrant_rag_recovery_json,
+    write_qdrant_rag_recovery_report,
+)
 from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
@@ -352,6 +361,32 @@ def main() -> None:
     memory_recovery_parser.add_argument("--trace", default="reports/trace-all.json", help="Trace DAG JSON")
     memory_recovery_parser.add_argument("--out", default="reports/memory-recovery.json", help="Path to write recovery JSON")
     memory_recovery_parser.set_defaults(func=_memory_recovery_report)
+
+    qdrant_recovery_parser = subparsers.add_parser(
+        "qdrant-rag-recovery-eval",
+        help="Run deterministic local Qdrant RAG recovery evidence",
+    )
+    qdrant_recovery_parser.add_argument(
+        "--config",
+        default="demo/qdrant_recovery_config.json",
+        help="Strict local Qdrant recovery config JSON",
+    )
+    qdrant_recovery_parser.add_argument(
+        "--out",
+        default="reports/qdrant-rag-recovery-eval.json",
+        help="Path to write canonical JSON evidence",
+    )
+    qdrant_recovery_parser.add_argument(
+        "--html-out",
+        default="reports/qdrant-rag-recovery-eval.html",
+        help="Path to write HTML evidence",
+    )
+    qdrant_recovery_parser.add_argument(
+        "--storage-root",
+        default="",
+        help="Optional persistent local Qdrant storage directory",
+    )
+    qdrant_recovery_parser.set_defaults(func=_qdrant_rag_recovery_eval)
 
     config_stdio_parser = subparsers.add_parser(
         "mcp-stdio-config",
@@ -1033,6 +1068,73 @@ def _memory_recovery_report(args: argparse.Namespace) -> None:
     report = build_memory_recovery_report(trace, out_path=args.out)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"memory recovery report written: {args.out}", file=sys.stderr)
+
+
+def _qdrant_rag_recovery_failure(args: argparse.Namespace, code: str) -> None:
+    report = build_failed_qdrant_rag_recovery_evidence(code)
+    try:
+        write_qdrant_rag_recovery_report(report, args.out, args.html_out)
+    except Exception:
+        raise SystemExit(2) from None
+    print(render_qdrant_rag_recovery_json(report), end="")
+    raise SystemExit(2)
+
+
+def _qdrant_rag_recovery_eval(args: argparse.Namespace) -> None:
+    try:
+        config = load_qdrant_recovery_config(args.config)
+    except Exception:
+        _qdrant_rag_recovery_failure(args, "config_invalid")
+        return
+
+    if args.storage_root:
+        try:
+            report = build_qdrant_rag_recovery_evidence(
+                config,
+                storage_root=args.storage_root,
+                storage_provenance="explicit",
+            )
+        except QdrantRagRecoveryEvidenceError as error:
+            _qdrant_rag_recovery_failure(args, error.code)
+            return
+        except Exception:
+            _qdrant_rag_recovery_failure(args, "benchmark_failed")
+            return
+    else:
+        try:
+            with tempfile.TemporaryDirectory(prefix="traceguard-qdrant-eval-") as directory:
+                os.chmod(directory, 0o700)
+                report = build_qdrant_rag_recovery_evidence(
+                    config,
+                    storage_root=directory,
+                    storage_provenance="ephemeral",
+                )
+        except QdrantRagRecoveryEvidenceError as error:
+            _qdrant_rag_recovery_failure(args, error.code)
+            return
+        except Exception:
+            _qdrant_rag_recovery_failure(args, "benchmark_failed")
+            return
+
+    try:
+        write_qdrant_rag_recovery_report(report, args.out, args.html_out)
+    except Exception:
+        raise SystemExit(2) from None
+    print(
+        json.dumps(
+            {
+                "schema_version": report["schema_version"],
+                "status": report["status"],
+                "summary": report["summary"],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    )
+    if not report["summary"]["all_passed"]:
+        raise SystemExit(1)
 
 
 def _submission_archive_audit(args: argparse.Namespace) -> None:
