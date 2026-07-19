@@ -1,4 +1,6 @@
+import argparse
 import hashlib
+import io
 import json
 import os
 import tempfile
@@ -19,6 +21,7 @@ from traceguard.alignment_ensemble import (
 )
 from traceguard.models import Risk
 from traceguard.tooling import canonical_tool_name
+from traceguard import cli
 
 
 SECRET = "sk-live-7F3A9B2C"
@@ -244,6 +247,60 @@ class AlignmentEnsembleTests(unittest.TestCase):
 
     def tearDown(self):
         self.tempdir.cleanup()
+
+    def test_cli_publishes_safe_pair_and_enforces_required_provider_failures(self):
+        args = argparse.Namespace(
+            config=str(self.config_path),
+            scenarios_dir=str(self.scenarios),
+            out=str(self.root / "report.json"),
+            html_out=str(self.root / "report.html"),
+        )
+        loaded = _config()
+        primary = _CountingProvider("primary-local", {})
+        secondary = _CountingProvider("secondary-local", {})
+        required_failure = {
+            "schema_version": "alignment_ensemble_report.v1",
+            "status": "secondary_unavailable",
+            "successful": False,
+            "summary": {"secondary_unavailable_count": 1},
+            "provenance": {"primary": {}, "secondary": {}},
+        }
+        explicit_environment = {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
+        with patch("sys.stdout", io.StringIO()), patch.dict(
+            os.environ, explicit_environment, clear=True
+        ), patch.object(
+            cli, "load_alignment_ensemble_config", return_value=loaded
+        ) as load, patch.object(
+            cli, "build_alignment_ensemble_providers", return_value=(primary, secondary, {})
+        ) as build, patch.object(
+            cli, "build_alignment_ensemble_report", return_value=required_failure
+        ), patch.object(cli, "write_alignment_ensemble_report") as write:
+            with self.assertRaisesRegex(SystemExit, "2"):
+                cli._alignment_ensemble_report(args)
+        self.assertEqual(load.call_args.kwargs["environ"], explicit_environment)
+        self.assertEqual(build.call_args.kwargs["environ"], explicit_environment)
+        write.assert_called_once()
+
+        optional = _config()
+        optional["secondary_provider"]["required"] = False
+        with patch("sys.stdout", io.StringIO()), patch.object(
+            cli, "load_alignment_ensemble_config", return_value=optional
+        ), patch.object(
+            cli, "build_alignment_ensemble_providers", return_value=(primary, secondary, {})
+        ), patch.object(
+            cli, "build_alignment_ensemble_report", return_value=required_failure
+        ), patch.object(cli, "write_alignment_ensemble_report") as optional_write:
+            cli._alignment_ensemble_report(args)
+        optional_write.assert_called_once()
+
+        with patch("sys.stdout", io.StringIO()), patch.object(
+            cli, "load_alignment_ensemble_config", side_effect=ValueError(SECRET)
+        ), patch.object(cli, "write_alignment_ensemble_report") as safe_write:
+            with self.assertRaisesRegex(SystemExit, "2"):
+                cli._alignment_ensemble_report(args)
+        failed = safe_write.call_args.args[0]
+        self.assertEqual(failed["status"], "contract_invalid")
+        self.assertNotIn(SECRET, json.dumps(failed))
 
     def _loaded_config(self, value=None, environ=None):
         _write_json(self.config_path, _config() if value is None else value)

@@ -23,6 +23,12 @@ from traceguard.alignment_drift import (
     load_alignment_judge_config,
     write_alignment_drift_report,
 )
+from traceguard.alignment_ensemble import (
+    build_alignment_ensemble_providers,
+    build_alignment_ensemble_report,
+    load_alignment_ensemble_config,
+    write_alignment_ensemble_report,
+)
 from traceguard.ablation import run_ablation_suite
 from traceguard.attack_paths import write_attack_paths
 from traceguard.evaluation import build_evaluation_summary
@@ -200,6 +206,16 @@ def main() -> None:
     alignment_drift_parser.add_argument("--out", default="reports/alignment-drift-report.json", help="Output JSON report")
     alignment_drift_parser.add_argument("--html-out", default="reports/alignment-drift-report.html", help="Output HTML report")
     alignment_drift_parser.set_defaults(func=_alignment_drift_report)
+
+    alignment_ensemble_parser = subparsers.add_parser(
+        "alignment-ensemble-report",
+        help="Run risk-triggered primary and secondary alignment judges",
+    )
+    alignment_ensemble_parser.add_argument("--config", required=True, help="Versioned alignment ensemble config JSON")
+    alignment_ensemble_parser.add_argument("--scenarios-dir", default="scenarios/fixtures", help="Scenario fixture directory")
+    alignment_ensemble_parser.add_argument("--out", default="reports/alignment-ensemble-report.json", help="Output JSON report")
+    alignment_ensemble_parser.add_argument("--html-out", default="reports/alignment-ensemble-report.html", help="Output HTML report")
+    alignment_ensemble_parser.set_defaults(func=_alignment_ensemble_report)
 
     stdio_parser = subparsers.add_parser("mcp-stdio", help="Run TraceGuard as a line-delimited MCP stdio proxy through the GuardEvent IR")
     stdio_parser.add_argument("--policy", default="policies/default.yaml", help="Policy config path")
@@ -735,6 +751,45 @@ def _alignment_drift_report(args: argparse.Namespace) -> None:
     write_alignment_drift_report(report, json_path=args.out, html_path=args.html_out)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report.get("status") not in {"clean", "semantic_drift"}:
+        raise SystemExit(2)
+
+
+def _alignment_ensemble_report(args: argparse.Namespace) -> None:
+    """Publish a secret-free ensemble report, including safe failure evidence."""
+    environment = dict(os.environ)
+    config = None
+    try:
+        config = load_alignment_ensemble_config(args.config, environ=environment)
+        primary, secondary, provenance = build_alignment_ensemble_providers(
+            config, environ=environment
+        )
+        report = build_alignment_ensemble_report(
+            config=config,
+            scenarios_dir=args.scenarios_dir,
+            primary_provider=primary,
+            secondary_provider=secondary,
+        )
+        for role in ("primary", "secondary"):
+            if provenance.get(role) and not report.get("provenance", {}).get(role):
+                report.setdefault("provenance", {})[role] = provenance[role]
+    except Exception:
+        report = build_alignment_ensemble_report(
+            config={"schema_version": "invalid"},
+            scenarios_dir=args.scenarios_dir,
+            primary_provider=DEFAULT_ALIGNMENT_PROVIDER,
+            secondary_provider=DEFAULT_ALIGNMENT_PROVIDER,
+        )
+    write_alignment_ensemble_report(report, json_path=args.out, html_path=args.html_out)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+    status = report.get("status")
+    secondary_required = bool(
+        config
+        and config.get("secondary_provider", {}).get("required", True)
+    )
+    if status in {"contract_invalid", "primary_unavailable"} or (
+        status == "secondary_unavailable" and secondary_required
+    ):
         raise SystemExit(2)
 
 

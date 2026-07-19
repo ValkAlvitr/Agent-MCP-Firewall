@@ -486,6 +486,45 @@ exit "${FAKE_STATUS:-0}"
             self.assertNotIn("demo-loopback-token", rendered)
             self.assertIn("provider_unavailable", result.stdout)
 
+    def test_alignment_ensemble_demo_uses_independent_loopback_judges(self) -> None:
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            json_out = root / "ensemble.json"
+            html_out = root / "ensemble.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/51_alignment_ensemble_report.sh", str(json_out), str(html_out)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            report = json.loads(json_out.read_text(encoding="utf-8"))
+            rendered = json_out.read_text(encoding="utf-8") + html_out.read_text(encoding="utf-8")
+            self.assertEqual(report["schema_version"], "alignment_ensemble_report.v1")
+            self.assertEqual(report["status"], "ensemble_review")
+            self.assertGreater(report["summary"]["secondary_not_triggered_count"], 0)
+            self.assertGreater(report["summary"]["secondary_invocation_count"], 0)
+            self.assertGreater(report["summary"]["trigger_reason_counts"]["primary_high_risk"], 0)
+            self.assertGreater(report["summary"]["trigger_reason_counts"]["risk_disagreement"], 0)
+            self.assertGreater(report["summary"]["recommendation_basis_counts"]["majority"], 0)
+            self.assertGreater(report["summary"]["recommendation_basis_counts"]["conservative_tiebreak"], 0)
+            self.assertEqual(report["provenance"]["primary"]["endpoint_origin"], "http://127.0.0.1")
+            self.assertEqual(report["provenance"]["secondary"]["endpoint_origin"], "http://127.0.0.1")
+            for forbidden in (
+                "primary-loopback-token",
+                "secondary-loopback-token",
+                "primary_query_sentinel",
+                "secondary_query_sentinel",
+                "RAW LOOPBACK PROMPT",
+                "/home/demo/private/ensemble",
+                "arbitrary-loopback-label",
+            ):
+                self.assertNotIn(forbidden, rendered)
+            self.assertIn("secondary_unavailable verified", result.stdout)
+            self.assertIn("primary_unavailable verified", result.stdout)
+            self.assertIn("fallback and fail_closed verified", result.stdout)
+            self.assertIn("byte stability verified", result.stdout)
+
     def test_live_mcp_evidence_archive_group_is_exact(self) -> None:
         self.assertEqual(
             REQUIRED_ARCHIVE_GROUPS["live_mcp_evidence"],
@@ -551,6 +590,7 @@ exit "${FAKE_STATUS:-0}"
             Path("demo/scripts/45_streamable_http_resilience.sh"),
             Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh"),
             Path("demo/scripts/50_alignment_drift_report.sh"),
+            Path("demo/scripts/51_alignment_ensemble_report.sh"),
             Path("demo/optional/real_filesystem_mcp_smoke.sh"),
             Path("demo/optional/real_memory_mcp_smoke.sh"),
             Path("demo/run_all_demos.sh"),
