@@ -186,6 +186,17 @@ class _CountingProvider:
         )
 
 
+class _RawProvider:
+    def __init__(self, value):
+        self.name = f"raw-provider-{SECRET}"
+        self.value = value
+        self.call_count = 0
+
+    def evaluate(self, _contract, _event):
+        self.call_count += 1
+        return self.value
+
+
 class AlignmentEnsembleTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
@@ -977,6 +988,114 @@ class AlignmentEnsembleTests(unittest.TestCase):
             report["provenance"]["secondary"]["provider"],
             _opaque("provider", f"unknown-secondary-{SECRET}"),
         )
+
+    def test_provenance_fields_are_individually_sanitized_and_json_is_strict(self):
+        baseline, primary, secondary = self._providers()
+        primary.provenance = {
+            "provider": f"unknown-primary-{SECRET}",
+            "endpoint_origin": f"https://[{SECRET}",
+            "endpoint_path_sha256": f"BAD-{SECRET}",
+            "timeout_seconds": float("nan"),
+            "failure_mode": [SECRET],
+            "required": "true",
+            "auth_configured": 1,
+            "model": f"primary-model-{SECRET}",
+            "arbitrary_evidence": SECRET,
+        }
+        secondary.provenance = {
+            "provider": "openai_compatible_alignment_provider",
+            "endpoint_origin": f"https://judge.example/v1?token={SECRET}",
+            "endpoint_path_sha256": "a" * 64,
+            "timeout_seconds": 2.5,
+            "failure_mode": "fallback",
+            "required": True,
+            "auth_configured": False,
+            "model": f"secondary-model-{SECRET}",
+        }
+        report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+
+        self.assertEqual(
+            report["provenance"]["primary"],
+            {
+                "provider": _opaque("provider", f"unknown-primary-{SECRET}"),
+                "model": _opaque("model", f"primary-model-{SECRET}"),
+            },
+        )
+        self.assertEqual(
+            report["provenance"]["secondary"],
+            {
+                "endpoint_path_sha256": "a" * 64,
+                "timeout_seconds": 2.5,
+                "failure_mode": "fallback",
+                "required": True,
+                "auth_configured": False,
+                "endpoint_origin": "https://judge.example",
+                "provider": "openai_compatible_alignment_provider",
+                "model": _opaque("model", f"secondary-model-{SECRET}"),
+            },
+        )
+        serialized = render_alignment_ensemble_json(report)
+        self.assertNotIn(SECRET, serialized)
+        self.assertNotIn("NaN", serialized)
+        json.loads(
+            serialized,
+            parse_constant=lambda value: self.fail(f"non-standard JSON constant: {value}"),
+        )
+
+    def test_malformed_primary_results_are_provider_unavailable_without_secondary_calls(self):
+        for malformed in (None, {}, [], "not-an-alignment-result"):
+            baseline, _, secondary = self._providers()
+            primary = _RawProvider(malformed)
+            report = build_alignment_ensemble_report(
+                config=self._loaded_config(),
+                scenarios_dir=self.scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+            with self.subTest(result_type=type(malformed).__name__):
+                self.assertEqual(report["status"], "primary_unavailable")
+                self.assertEqual(report["error_code"], "primary_provider_unavailable")
+                self.assertEqual(report["summary"]["primary_unavailable_count"], 4)
+                self.assertEqual(secondary.call_count, 0)
+                self.assertTrue(all(
+                    row["secondary_status"] == "not_invoked_primary_unavailable"
+                    for row in report["rows"]
+                ))
+
+    def test_malformed_secondary_result_preserves_baseline_and_primary_results(self):
+        for malformed in (None, {}, [], "not-an-alignment-result"):
+            baseline, primary, _ = self._providers()
+            secondary = _RawProvider(malformed)
+            report = build_alignment_ensemble_report(
+                config=self._loaded_config(),
+                scenarios_dir=self.scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+            unavailable = [row for row in report["rows"] if row["secondary_status"] == "unavailable"]
+            with self.subTest(result_type=type(malformed).__name__):
+                self.assertEqual(report["status"], "secondary_unavailable")
+                self.assertEqual(report["error_code"], "secondary_provider_unavailable")
+                self.assertEqual(secondary.call_count, 3)
+                self.assertEqual(len(unavailable), 3)
+                self.assertEqual(
+                    [(row["baseline_risk"], row["primary_risk"]) for row in unavailable],
+                    [("high", "high"), ("medium", "high"), ("low", "medium")],
+                )
+                self.assertTrue(all(
+                    row["recommended_risk"] is not None
+                    and row["recommendation_basis"] in {"agreement", "insufficient_judges"}
+                    and row["secondary_error_code"] == "secondary_provider_unavailable"
+                    for row in unavailable
+                ))
 
     def test_unknown_taxonomy_values_are_stable_opaque_identifiers(self):
         tool_marker = f"unknown-tool-{SECRET}"

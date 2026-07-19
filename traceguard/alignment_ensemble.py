@@ -402,21 +402,48 @@ def _safe_provenance(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
     safe: dict[str, Any] = {}
-    for key in (
-        "endpoint_path_sha256", "timeout_seconds", "failure_mode", "required",
-        "auth_configured",
+
+    path_hash = value.get("endpoint_path_sha256")
+    if (
+        isinstance(path_hash, str)
+        and len(path_hash) == 64
+        and all(character in "0123456789abcdef" for character in path_hash)
     ):
+        safe["endpoint_path_sha256"] = path_hash
+
+    timeout = value.get("timeout_seconds")
+    if (
+        isinstance(timeout, (int, float))
+        and not isinstance(timeout, bool)
+        and math.isfinite(timeout)
+        and timeout > 0
+    ):
+        safe["timeout_seconds"] = timeout
+
+    failure_mode = value.get("failure_mode")
+    if failure_mode in ("fallback", "fail_closed"):
+        safe["failure_mode"] = failure_mode
+
+    for key in ("required", "auth_configured"):
         item = value.get(key)
-        if isinstance(item, (str, int, float, bool)):
+        if isinstance(item, bool):
             safe[key] = item
+
     origin = value.get("endpoint_origin")
     if isinstance(origin, str):
-        safe["endpoint_origin"] = _safe_origin(urlsplit(origin))
-    if "provider" in value:
+        try:
+            parsed_origin = urlsplit(origin)
+        except ValueError:
+            parsed_origin = None
+        if parsed_origin is not None and parsed_origin.scheme in {"http", "https"}:
+            normalized_origin = _safe_origin(parsed_origin)
+            if normalized_origin:
+                safe["endpoint_origin"] = normalized_origin
+    if isinstance(value.get("provider"), str):
         safe["provider"] = _taxonomy_identifier(
             value["provider"], "provider", _PROVIDER_TAXONOMY
         )
-    if "model" in value:
+    if isinstance(value.get("model"), str):
         safe["model"] = _opaque_identifier(value["model"], "model")
     return safe
 
@@ -426,12 +453,16 @@ def _judge(
     contract: TaskContract,
     event: Any,
 ) -> AlignmentResult | None:
-    conformance = validate_alignment_provider_contract(provider, contract, event)
-    if not conformance.passed or conformance.result is None:
+    try:
+        conformance = validate_alignment_provider_contract(provider, contract, event)
+        result = conformance.result
+    except Exception:
         return None
-    if _provider_failure(conformance.result):
+    if conformance.passed is not True or not isinstance(result, AlignmentResult):
         return None
-    return conformance.result
+    if _provider_failure(result):
+        return None
+    return result
 
 
 def _base_row(scenario: Any, tool_call: Any, index: int) -> dict[str, Any]:
@@ -751,7 +782,13 @@ def _empty_report(
 
 
 def render_alignment_ensemble_json(report: Mapping[str, Any]) -> str:
-    return json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    return json.dumps(
+        report,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ) + "\n"
 
 
 def render_alignment_ensemble_html(report: Mapping[str, Any]) -> str:
