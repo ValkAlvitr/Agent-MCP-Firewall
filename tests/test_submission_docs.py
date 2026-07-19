@@ -84,11 +84,30 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertNotIn("handoff 更新后将重新", cumulative)
         for completed in (
             "final package/audit/checksum",
-            "57 tests",
+            "59 tests",
             "clean-copy",
             "script52",
         ):
             self.assertIn(completed, cumulative)
+
+        authoritative = re.sub(
+            r"\s+", " ", (ROOT / "HANDOFF_2026-07-18.md").read_text(encoding="utf-8")
+        )
+        for claim in (
+            "pre-handoff source commit `33af7b9`",
+            "Ran 1013 tests in 228.303s",
+            "qdrant-post-review-run-checks-generated-report-churn",
+            "retrieval point hash equals the RecoveryResult point hash",
+            "independent hijack query",
+            "intended and hijack controls were both really ingested",
+            "not a self-query",
+            "recomputable",
+            "count then query",
+            "performance and memory amplification",
+            "no scale or SLA claim",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, authoritative)
 
     def test_current_handoff_inventory_excludes_legacy_handoff(self):
         current = current_reviewer_doc_paths()
@@ -375,11 +394,12 @@ class SubmissionDocumentationTests(unittest.TestCase):
             "16 groups",
             "91 unique",
             "92 group memberships",
-            "Ran 1007",
-            "tests in 241.807s",
+            "pre-handoff source commit `33af7b9`",
+            "Ran 1013",
+            "tests in 228.303s",
             "HTTP Error 503: Service Unavailable",
             "scripts 43, 46, or 48",
-            "qdrant-final-run-checks-generated-report-churn",
+            "qdrant-post-review-run-checks-generated-report-churn",
             ".env.live-mcp",
             ".env.hosted-mcp",
             "dist/SHA256SUMS",

@@ -232,11 +232,11 @@
   package/audit/checksum，再记录 clean-copy、full suite 与 checksum 结果；
   archive SHA 只以 `dist/SHA256SUMS` 为准，不写入 archive 自身。
 
-### Final-state `run_checks.sh` authoritative result
+### Post-review final-state `run_checks.sh` authoritative result
 
-- 在 handoff/dist 记录提交前的 pre-handoff commit `c4d1ff7` 上完整重跑
-  `bash run_checks.sh`：Unit phase 为
-  `Ran 1007 tests in 241.807s`、`OK`。此前 stale checksum 失败仅是
+- 在本次 handoff/dist 记录提交前的 pre-handoff source commit `33af7b9` 上
+  完整重跑 `bash run_checks.sh`：Unit phase 为
+  `Ran 1013 tests in 228.303s`、`OK`。此前 stale checksum 失败仅是
   intermediate，不能作为最终状态结论。
 - runner 随后执行 offline demos，进入并完成 script 18 的 sections 1/2，
   在 `demo/scripts/18_judge_showcase.sh` section 3
@@ -247,9 +247,24 @@
   `.env.live-mcp` 或 `.env.hosted-mcp`。
 - runner 产生的 19 个 unrelated tracked replay/report paths 已用显式
   pathspec 保存至新 stash
-  `stash@{0}: qdrant-final-run-checks-generated-report-churn`；旧
-  `stash@{1,2}` 未应用、删除或修改；feature handoff/dist/Qdrant reports
+  `stash@{0}: qdrant-post-review-run-checks-generated-report-churn`；旧
+  stash 均未应用、删除或修改；feature handoff/dist/Qdrant reports
   未进入 stash。
 - script52 独立 offline gate 已通过。handoff 更新后已完成 final
-  package/audit/checksum、focused docs/demo 57 tests、clean-copy 与 script52；
+  package/audit/checksum、focused docs/demo 59 tests、clean-copy 与 script52；
   archive counts/zero issues 保持不变，`dist/SHA256SUMS` 为唯一权威。
+
+### Post-review recovery commitments 与规模边界
+
+- committed report 仍为 `qdrant_rag_recovery_eval.v1`、`status=passed`、
+  13/13 cases、4/4 edges、5 node commitments，最终 active=5/quarantine=2；
+  ingest/retrieval/quarantine/retry/restore/delete/idempotency 与三类 poisoning
+  statistics 均保持不变。
+- recovery edge 明确绑定 retrieval point hash 等于 `RecoveryResult` point
+  hash。hijack 使用 independent query；intended 与 hijack controls 均为真实
+  ingested control commitments，并非 self-query。retrieval/recovery/control
+  commitments 使用 canonical data，可独立 recompute。
+- `QdrantLocalConnector.retrieve` 当前为 count then query，再对 query 应用小
+  limit。该行为适合 fixed local benchmark 且不影响 correctness；large
+  collection 可能产生 performance/memory amplification。production 需要
+  bounded backend query 与明确 tie policy，本提交不作 scale/SLA claim。
