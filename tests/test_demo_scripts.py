@@ -466,6 +466,26 @@ exit "${FAKE_STATUS:-0}"
             ),
         )
 
+    def test_alignment_drift_demo_uses_loopback_external_judge(self) -> None:
+        with tempfile.TemporaryDirectory() as tempdir:
+            root = Path(tempdir)
+            json_out = root / "drift.json"
+            html_out = root / "drift.html"
+            result = subprocess.run(
+                ["bash", "demo/scripts/50_alignment_drift_report.sh", str(json_out), str(html_out)],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            report = json.loads(json_out.read_text(encoding="utf-8"))
+            rendered = json_out.read_text(encoding="utf-8") + html_out.read_text(encoding="utf-8")
+            self.assertEqual(report["provider"], "http_json_alignment_provider")
+            self.assertEqual(report["status"], "semantic_drift")
+            self.assertGreater(report["summary"]["semantic_drift_count"], 0)
+            self.assertNotIn("demo-loopback-token", rendered)
+            self.assertIn("provider_unavailable", result.stdout)
+
     def test_live_mcp_evidence_archive_group_is_exact(self) -> None:
         self.assertEqual(
             REQUIRED_ARCHIVE_GROUPS["live_mcp_evidence"],
@@ -530,6 +550,7 @@ exit "${FAKE_STATUS:-0}"
             Path("demo/scripts/44_native_agent_sdk_hooks.sh"),
             Path("demo/scripts/45_streamable_http_resilience.sh"),
             Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh"),
+            Path("demo/scripts/50_alignment_drift_report.sh"),
             Path("demo/optional/real_filesystem_mcp_smoke.sh"),
             Path("demo/optional/real_memory_mcp_smoke.sh"),
             Path("demo/run_all_demos.sh"),

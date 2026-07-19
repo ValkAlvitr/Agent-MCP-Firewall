@@ -337,6 +337,51 @@ class AlignmentDriftTests(unittest.TestCase):
         fourth = alignment_prompt_contract(self._loaded_config(changed_prompt))
         self.assertNotEqual(first["contract_sha256"], fourth["contract_sha256"])
 
+    def test_prompt_contract_is_supplied_to_provider_evaluation(self):
+        seen = []
+
+        class CapturingProvider:
+            name = "capturing_provider"
+
+            def evaluate(self, contract, event):
+                seen.append((contract, event.runtime_context.get("alignment_prompt_contract")))
+                return AlignmentResult(
+                    score=0.5,
+                    risk=Risk.LOW,
+                    conflicts=(),
+                    evidence={"semantic_model": self.name},
+                )
+
+        config = self._loaded_config(_config(provider_type="local", required=False))
+        build_alignment_drift_report(config=config, scenarios_dir=self.scenarios, provider=CapturingProvider())
+        self.assertTrue(seen)
+        supplied = seen[0][1]
+        self.assertEqual(supplied["goals"], sorted(config["contract"]["goals"]))
+        self.assertEqual(supplied["raw_prompt"], RAW_PROMPT)
+        self.assertEqual(tuple(seen[0][0].allowed_tools), tuple(sorted(config["contract"]["allowed_tools"])))
+
+    def test_untrusted_identifiers_and_conflict_kinds_are_not_disclosed(self):
+        marker = "token-secret-session-77"
+        fixture = _scenario(marker, f"fs.read/{marker}", "allow", marker, marker, {"path": PRIVATE_PATH})
+        _write_json(self.scenarios / "03-sensitive.json", fixture)
+
+        class SensitiveProvider:
+            name = "sensitive_provider"
+
+            def evaluate(self, _contract, _event):
+                return AlignmentResult(
+                    score=0.5,
+                    risk=Risk.LOW,
+                    conflicts=(AlignmentConflict(kind=marker, risk=Risk.LOW, reason=marker, evidence={}),),
+                    evidence={"semantic_model": self.name},
+                )
+
+        config = self._loaded_config(_config(provider_type="local", required=False))
+        report = build_alignment_drift_report(config=config, scenarios_dir=self.scenarios, provider=SensitiveProvider())
+        rendered = render_alignment_drift_json(report) + render_alignment_drift_html(report)
+        self.assertNotIn(marker, rendered)
+        self.assertNotIn(PRIVATE_PATH, rendered)
+
     def test_openai_compatible_provider_request_contract_and_safe_provenance(self):
         captured = {}
 

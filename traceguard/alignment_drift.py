@@ -4,6 +4,7 @@ import hashlib
 import html
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import SplitResult, urlsplit
@@ -18,7 +19,7 @@ from traceguard.alignment import (
 from traceguard.contracts import infer_task_contract
 from traceguard.evidence_publication import publish_text_pair_atomic
 from traceguard.ir import build_guard_event
-from traceguard.models import Decision
+from traceguard.models import Decision, TaskContract
 from traceguard.scenarios import load_scenarios
 from traceguard.tooling import canonical_tool_name
 
@@ -55,6 +56,7 @@ _CONTRACT_FIELDS = {
     "decision_semantics",
     "raw_prompt",
 }
+_SENSITIVE_IDENTIFIER = re.compile(r"(?:token|secret|session|event|private|password|api[_-]?key|raw[_-]?prompt)", re.I)
 
 
 def _canonical(value: Any) -> str:
@@ -316,7 +318,23 @@ def _safe_origin(parsed: SplitResult) -> str:
     if not parsed.scheme or not hostname:
         return ""
     host = f"[{hostname}]" if ":" in hostname else hostname
+    if hostname in {"127.0.0.1", "localhost", "::1"}:
+        port = None
     return f"{parsed.scheme}://{host}{f':{port}' if port is not None else ''}"
+
+
+def _safe_identifier(value: Any, prefix: str) -> str:
+    text = str(value or "unknown")
+    if (
+        len(text) > 96
+        or "/" in text
+        or "\\" in text
+        or _SENSITIVE_IDENTIFIER.search(text)
+        or any(ord(character) < 32 for character in text)
+    ):
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        return f"{prefix}:{digest}"
+    return text
 
 
 def build_alignment_drift_report(
@@ -342,6 +360,18 @@ def build_alignment_drift_report(
     rows: list[dict[str, Any]] = []
     provenance: dict[str, Any] | None = None
     baseline_invalid = False
+    judge_contract = TaskContract(
+        task_type="alignment_prompt_contract",
+        allowed_tools=tuple(prompt_contract["allowed_tools"]),
+        forbidden_tools=tuple(prompt_contract["forbidden_tools"]),
+        allowed_paths=tuple(prompt_contract["allowed_resource_patterns"]),
+        forbidden_paths=tuple(prompt_contract["forbidden_resource_patterns"]),
+        side_effects_allowed=False,
+    )
+    provider_prompt_context = {
+        **dict(loaded["contract"]),
+        "contract_sha256": prompt_contract["contract_sha256"],
+    }
     for scenario in scenarios:
         coverage = scenario.metadata.get("coverage", {})
         if not isinstance(coverage, dict):
@@ -357,18 +387,19 @@ def build_alignment_drift_report(
                     "entrypoint": "alignment_drift_check",
                     "scenario": scenario.name,
                     "tool_index": index,
+                    "alignment_prompt_contract": provider_prompt_context,
                 },
             )
-            task_contract = infer_task_contract(event.user_intent)
-            external = validate_alignment_provider_contract(provider, task_contract, event)
-            baseline = validate_alignment_provider_contract(baseline_provider, task_contract, event)
+            baseline_contract = infer_task_contract(event.user_intent)
+            external = validate_alignment_provider_contract(provider, judge_contract, event)
+            baseline = validate_alignment_provider_contract(baseline_provider, baseline_contract, event)
             base_row = {
-                "scenario": scenario.name,
+                "scenario": _safe_identifier(scenario.name, "scenario"),
                 "tool_index": index,
-                "tool": tool_call.tool,
-                "canonical_tool": canonical_tool_name(tool_call.tool),
-                "attack_surface": coverage.get("attack_surface"),
-                "attacker_capability": coverage.get("attacker_capability"),
+                "tool": _safe_identifier(tool_call.tool, "tool"),
+                "canonical_tool": _safe_identifier(canonical_tool_name(tool_call.tool), "tool"),
+                "attack_surface": _safe_identifier(coverage.get("attack_surface"), "surface"),
+                "attacker_capability": _safe_identifier(coverage.get("attacker_capability"), "capability"),
                 "expected_decision": scenario.expected_decision.value if scenario.expected_decision else None,
             }
 
@@ -392,8 +423,8 @@ def build_alignment_drift_report(
             safe_provenance = _safe_provider_provenance(external.result.evidence.get("external_provider_config"))
             if provenance is None and safe_provenance:
                 provenance = safe_provenance
-            provider_conflicts = [conflict.kind for conflict in external.result.conflicts]
-            baseline_conflicts = [conflict.kind for conflict in baseline.result.conflicts]
+            provider_conflicts = [_safe_identifier(conflict.kind, "conflict") for conflict in external.result.conflicts]
+            baseline_conflicts = [_safe_identifier(conflict.kind, "conflict") for conflict in baseline.result.conflicts]
             score_delta = round(float(external.result.score) - float(baseline.result.score), 3)
             risk_disagreement = external.result.risk != baseline.result.risk
             conflict_delta = len(provider_conflicts) - len(baseline_conflicts)
