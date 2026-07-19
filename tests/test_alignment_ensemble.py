@@ -845,21 +845,35 @@ class AlignmentEnsembleTests(unittest.TestCase):
         html_path = self.root / "report.html"
         write_alignment_ensemble_report(report, json_path=json_path, html_path=html_path)
         previous = (json_path.read_bytes(), html_path.read_bytes())
+        updated_report = {**report, "status": "updated-test-status"}
+        updated_json = render_alignment_ensemble_json(updated_report).encode("utf-8")
+        self.assertNotEqual(previous[0], updated_json)
         from traceguard import evidence_publication
 
         original_replace = evidence_publication.os.replace
-        calls = {"count": 0}
+        failed = False
+        json_was_published = False
 
-        def fail_second_replace(*args, **kwargs):
-            calls["count"] += 1
-            if calls["count"] == 2:
-                raise OSError(f"injected failure {SECRET} {PRIVATE_PATH}")
-            return original_replace(*args, **kwargs)
+        def fail_html_destination_replace(source, destination, **kwargs):
+            nonlocal failed, json_was_published
+            if kwargs.get("dst_dir_fd") is None:
+                destination_path = Path(destination)
+            else:
+                destination_path = Path(f"/proc/self/fd/{kwargs['dst_dir_fd']}") / str(destination)
+            if destination_path.resolve() == html_path and not failed:
+                failed = True
+                json_was_published = json_path.read_bytes() == updated_json
+                raise OSError("injected html destination failure")
+            return original_replace(source, destination, **kwargs)
 
-        with patch.object(evidence_publication.os, "replace", side_effect=fail_second_replace):
-            with self.assertRaises(Exception):
-                write_alignment_ensemble_report(report, json_path=json_path, html_path=html_path)
+        with patch.object(evidence_publication.os, "replace", side_effect=fail_html_destination_replace):
+            with self.assertRaisesRegex(OSError, "injected html destination failure"):
+                write_alignment_ensemble_report(updated_report, json_path=json_path, html_path=html_path)
+        self.assertTrue(failed)
+        self.assertTrue(json_was_published)
         self.assertEqual(previous, (json_path.read_bytes(), html_path.read_bytes()))
+        for suffix in ("tmp", "backup", "source"):
+            self.assertEqual(list(self.root.glob(f".*.{suffix}")), [])
         self.assertEqual(list(self.root.glob(".*")), [])
 
 
