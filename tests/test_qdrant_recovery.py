@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import math
 import unittest
+import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, Lock, Thread
 
 from qdrant_client import QdrantClient, models
 
@@ -215,16 +217,31 @@ class QdrantRecoveryConfigTests(unittest.TestCase):
 
 
 class QdrantLocalConnectorTests(unittest.TestCase):
+    def assert_safe_operation_error(
+        self,
+        error: QdrantRecoveryError,
+        *,
+        code: str,
+        message: str,
+        sentinel: str,
+    ) -> None:
+        self.assertEqual(error.code, code)
+        self.assertEqual(str(error), message)
+        exposed = repr((error, error.args, vars(error)))
+        self.assertNotIn(sentinel, exposed)
+        self.assertEqual(vars(error), {"code": code})
+        self.assertIsNone(error.__cause__)
+        self.assertIsNone(error.__context__)
+
     def assert_safe_embedding_error(
         self, error: QdrantRecoveryError, sentinel: str
     ) -> None:
-        self.assertEqual(error.code, "invalid_point")
-        self.assertEqual(str(error), "Qdrant operation input or point is invalid")
-        exposed = repr((error, error.args, vars(error)))
-        self.assertNotIn(sentinel, exposed)
-        self.assertEqual(vars(error), {"code": "invalid_point"})
-        self.assertIsNone(error.__cause__)
-        self.assertIsNone(error.__context__)
+        self.assert_safe_operation_error(
+            error,
+            code="invalid_point",
+            message="Qdrant operation input or point is invalid",
+            sentinel=sentinel,
+        )
 
     def test_embedding_property_failure_is_contained_during_construction(self):
         sentinel = "raw-customer-identifier"
@@ -394,6 +411,191 @@ class QdrantLocalConnectorTests(unittest.TestCase):
             )
             connector.close()
 
+    def test_concurrent_duplicate_ingest_has_one_winner(self):
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            original_retrieve = connector._client.retrieve
+            first_waiting = Event()
+            second_seen = Event()
+            call_lock = Lock()
+            precheck_calls = 0
+
+            def coordinated_retrieve(*args, **kwargs):
+                nonlocal precheck_calls
+                result = original_retrieve(*args, **kwargs)
+                with call_lock:
+                    precheck_calls += 1
+                    call_number = precheck_calls
+                if call_number == 1:
+                    first_waiting.set()
+                    second_seen.wait(0.5)
+                elif call_number == 2:
+                    second_seen.set()
+                return result
+
+            connector._client.retrieve = coordinated_retrieve
+            start = Event()
+            successes: list[tuple[str, ...]] = []
+            failures: list[Exception] = []
+
+            def ingest_same_identity() -> None:
+                start.wait()
+                try:
+                    successes.append(
+                        connector.ingest(
+                            "active", (chunk("private-document", "same", "text"),)
+                        )
+                    )
+                except Exception as error:
+                    failures.append(error)
+
+            threads = [Thread(target=ingest_same_identity) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            start.set()
+            for thread in threads:
+                thread.join(3)
+
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(len(successes), 1)
+            self.assertEqual(len(failures), 1)
+            self.assertIsInstance(failures[0], QdrantRecoveryError)
+            duplicate = failures[0]
+            assert isinstance(duplicate, QdrantRecoveryError)
+            self.assert_safe_operation_error(
+                duplicate,
+                code="duplicate_identity",
+                message="Qdrant point identity already exists",
+                sentinel="private-document",
+            )
+            self.assertEqual(connector.count("active"), 1)
+            connector.close()
+
+    def test_partial_batch_upsert_is_compensated(self):
+        sentinel = "private-partial-upsert-token"
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            original_upsert = connector._client.upsert
+
+            def partial_upsert(*args, **kwargs):
+                points = kwargs["points"]
+                original_upsert(
+                    collection_name=kwargs["collection_name"],
+                    points=[points[0]],
+                    wait=True,
+                )
+                raise RuntimeError(sentinel)
+
+            connector._client.upsert = partial_upsert
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.ingest(
+                    "active",
+                    (
+                        chunk("doc-one", "chunk-one", "one"),
+                        chunk("doc-two", "chunk-two", "two"),
+                    ),
+                )
+            self.assert_safe_operation_error(
+                raised.exception,
+                code="operation_failed",
+                message="Qdrant operation failed",
+                sentinel=sentinel,
+            )
+            self.assertEqual(connector.count("active"), 0)
+            connector.close()
+
+    def test_partial_batch_delete_failure_is_ambiguous(self):
+        sentinel = "file:///private/compensation-delete"
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            original_upsert = connector._client.upsert
+
+            def partial_upsert(*args, **kwargs):
+                points = kwargs["points"]
+                original_upsert(
+                    collection_name=kwargs["collection_name"],
+                    points=[points[0]],
+                    wait=True,
+                )
+                raise RuntimeError("raw-upsert-failure")
+
+            connector._client.upsert = partial_upsert
+            connector._client.delete = lambda *args, **kwargs: (_ for _ in ()).throw(
+                RuntimeError(sentinel)
+            )
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.ingest(
+                    "active",
+                    (
+                        chunk("doc-one", "chunk-one", "one"),
+                        chunk("doc-two", "chunk-two", "two"),
+                    ),
+                )
+            self.assert_safe_operation_error(
+                raised.exception,
+                code="partial_write_ambiguous",
+                message="Qdrant batch write outcome is ambiguous",
+                sentinel=sentinel,
+            )
+            self.assertEqual(connector.count("active"), 1)
+            connector.close()
+
+    def test_partial_batch_absence_verification_failure_is_ambiguous(self):
+        sentinel = "private-verification-result"
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            original_upsert = connector._client.upsert
+            original_retrieve = connector._client.retrieve
+            retrieve_calls = 0
+
+            def partial_upsert(*args, **kwargs):
+                points = kwargs["points"]
+                original_upsert(
+                    collection_name=kwargs["collection_name"],
+                    points=[points[0]],
+                    wait=True,
+                )
+                raise RuntimeError("raw-upsert-failure")
+
+            def false_presence(*args, **kwargs):
+                nonlocal retrieve_calls
+                retrieve_calls += 1
+                if retrieve_calls == 1:
+                    return original_retrieve(*args, **kwargs)
+                return [sentinel]
+
+            connector._client.upsert = partial_upsert
+            connector._client.retrieve = false_presence
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.ingest(
+                    "active",
+                    (
+                        chunk("doc-one", "chunk-one", "one"),
+                        chunk("doc-two", "chunk-two", "two"),
+                    ),
+                )
+            self.assert_safe_operation_error(
+                raised.exception,
+                code="partial_write_ambiguous",
+                message="Qdrant batch write outcome is ambiguous",
+                sentinel=sentinel,
+            )
+            connector._client.retrieve = original_retrieve
+            self.assertEqual(connector.count("active"), 0)
+            connector.close()
+
     def test_retrieve_is_ordered_limited_and_returns_safe_shape(self):
         class FixedEmbedding:
             def embed(self, text: str) -> tuple[float, ...]:
@@ -528,6 +730,58 @@ class QdrantLocalConnectorTests(unittest.TestCase):
             with self.assertRaises(QdrantRecoveryError) as raised:
                 connector.count("active")
             self.assertEqual(raised.exception.code, "closed")
+
+    def test_close_failure_is_retryable_and_fails_operations_closed(self):
+        sentinel = "token-private-close-failure"
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            point_id = connector.ingest("active", (chunk(),))[0]
+            original_close = connector._client.close
+            close_calls = 0
+
+            def flaky_close():
+                nonlocal close_calls
+                close_calls += 1
+                if close_calls == 1:
+                    raise RuntimeError(sentinel)
+                return original_close()
+
+            connector._client.close = flaky_close
+            try:
+                with self.assertRaises(QdrantRecoveryError) as raised:
+                    connector.close()
+                self.assert_safe_operation_error(
+                    raised.exception,
+                    code="operation_failed",
+                    message="Qdrant operation failed",
+                    sentinel=sentinel,
+                )
+                with self.assertRaises(QdrantRecoveryError) as rejected:
+                    connector.count("active")
+                self.assertEqual(rejected.exception.code, "close_failed")
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", ResourceWarning)
+                    with self.assertRaises(QdrantRecoveryError) as locked:
+                        QdrantLocalConnector(
+                            directory, vector_size=8, distance="cosine"
+                        )
+                self.assertEqual(locked.exception.code, "backend_unavailable")
+
+                connector.close()
+                connector.close()
+                reopened = QdrantLocalConnector(
+                    directory, vector_size=8, distance="cosine"
+                )
+                try:
+                    self.assertIsNotNone(reopened.get_point("active", point_id))
+                finally:
+                    reopened.close()
+            finally:
+                original_close()
 
     def test_close_and_reopen_preserves_storage(self):
         with TemporaryDirectory() as directory:

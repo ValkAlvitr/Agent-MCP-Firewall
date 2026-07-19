@@ -1,3 +1,9 @@
+"""Local Qdrant recovery connector with per-instance thread serialization.
+
+The lock protects operations using one connector instance. It is not a cross-process
+transaction or a substitute for backend-level concurrency control.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -5,7 +11,9 @@ import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
+from functools import wraps
 from pathlib import Path
+from threading import RLock
 from typing import Any, TypeVar
 from uuid import UUID
 
@@ -63,6 +71,8 @@ _ERROR_MESSAGES = {
     "invalid_point": "Qdrant operation input or point is invalid",
     "backend_unavailable": "Qdrant backend is unavailable",
     "operation_failed": "Qdrant operation failed",
+    "partial_write_ambiguous": "Qdrant batch write outcome is ambiguous",
+    "close_failed": "Qdrant connector close failed",
 }
 
 
@@ -163,6 +173,15 @@ def _config_vector_size(value: object) -> int:
 _T = TypeVar("_T")
 
 
+def _serialized(operation: Callable[..., _T]) -> Callable[..., _T]:
+    @wraps(operation)
+    def locked(self: "QdrantLocalConnector", *args: Any, **kwargs: Any) -> _T:
+        with self._lock:
+            return operation(self, *args, **kwargs)
+
+    return locked
+
+
 class QdrantLocalConnector:
     def __init__(
         self,
@@ -214,17 +233,24 @@ class QdrantLocalConnector:
         self._vector_size = size
         self._distance = distance
         self._embed_function = embed_function
-        self._closed = False
+        self._lock = RLock()
+        self._state = "open"
 
+    @_serialized
     def close(self) -> None:
-        if self._closed:
+        if self._state == "closed":
             return
-        self._closed = True
+        close_failed = False
         try:
             self._client.close()
         except Exception:
-            pass
+            close_failed = True
+        if close_failed:
+            self._state = "close_failed"
+            raise QdrantRecoveryError("operation_failed") from None
+        self._state = "closed"
 
+    @_serialized
     def ensure_collection(
         self, collection: str, *, vector_size: int, distance: str
     ) -> None:
@@ -270,6 +296,7 @@ class QdrantLocalConnector:
         if not matches:
             raise QdrantRecoveryError("collection_schema_mismatch")
 
+    @_serialized
     def ingest(self, collection: str, chunks: Sequence[RAGChunk]) -> tuple[str, ...]:
         self._require_open()
         name = self._collection(collection)
@@ -316,12 +343,18 @@ class QdrantLocalConnector:
         )
         if existing:
             raise QdrantRecoveryError("duplicate_identity")
-        self._backend_call(
-            "operation_failed",
-            lambda: self._client.upsert(collection_name=name, points=points, wait=True),
-        )
+        upsert_failed = False
+        try:
+            self._client.upsert(collection_name=name, points=points, wait=True)
+        except Exception:
+            upsert_failed = True
+        if upsert_failed:
+            if self._compensate_batch(name, point_ids):
+                raise QdrantRecoveryError("operation_failed") from None
+            raise QdrantRecoveryError("partial_write_ambiguous") from None
         return tuple(point_ids)
 
+    @_serialized
     def retrieve(
         self, collection: str, query: str, *, limit: int
     ) -> tuple[RetrievalHit, ...]:
@@ -354,6 +387,7 @@ class QdrantLocalConnector:
         hits.sort(key=lambda hit: (-hit.score, hit.point_id))
         return tuple(hits[:limit])
 
+    @_serialized
     def get_point(self, collection: str, point_id: str) -> StoredPoint | None:
         self._require_open()
         name = self._collection(collection)
@@ -374,6 +408,7 @@ class QdrantLocalConnector:
             raise QdrantRecoveryError("invalid_point")
         return self._stored_point(records[0])
 
+    @_serialized
     def upsert_point(self, collection: str, point: StoredPoint) -> None:
         self._require_open()
         name = self._collection(collection)
@@ -394,6 +429,7 @@ class QdrantLocalConnector:
             ),
         )
 
+    @_serialized
     def delete_point(self, collection: str, point_id: str) -> None:
         self._require_open()
         name = self._collection(collection)
@@ -408,6 +444,7 @@ class QdrantLocalConnector:
             ),
         )
 
+    @_serialized
     def count(self, collection: str) -> int:
         self._require_open()
         name = self._collection(collection)
@@ -415,8 +452,10 @@ class QdrantLocalConnector:
         return self._count_existing(name)
 
     def _require_open(self) -> None:
-        if self._closed:
+        if self._state == "closed":
             raise QdrantRecoveryError("closed")
+        if self._state == "close_failed":
+            raise QdrantRecoveryError("close_failed")
 
     def _collection(self, value: object) -> str:
         try:
@@ -466,6 +505,32 @@ class QdrantLocalConnector:
         if embedding_failed or point is None:
             raise QdrantRecoveryError("invalid_point") from None
         return point.vector
+
+    def _compensate_batch(self, name: str, point_ids: list[str]) -> bool:
+        delete_failed = False
+        try:
+            self._client.delete(
+                collection_name=name,
+                points_selector=models.PointIdsList(points=point_ids),
+                wait=True,
+            )
+        except Exception:
+            delete_failed = True
+        if delete_failed:
+            return False
+
+        verification_failed = False
+        remaining: object = None
+        try:
+            remaining = self._client.retrieve(
+                collection_name=name,
+                ids=point_ids,
+                with_payload=False,
+                with_vectors=False,
+            )
+        except Exception:
+            verification_failed = True
+        return not verification_failed and type(remaining) is list and not remaining
 
     def _stored_point(self, record: object) -> StoredPoint:
         try:
