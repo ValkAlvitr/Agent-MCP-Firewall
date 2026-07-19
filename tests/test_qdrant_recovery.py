@@ -23,7 +23,9 @@ from traceguard.qdrant_recovery import (
 from traceguard.rag_connector import (
     RAGChunk,
     StoredPoint,
+    payload_hash,
     stable_point_id,
+    vector_hash,
 )
 
 
@@ -854,6 +856,168 @@ class DelegatingFaultConnector:
             f"delete:{collection}", self.base.delete_point, collection, point_id
         )
 
+    def delete_point_if_matches(
+        self,
+        collection: str,
+        point_id: str,
+        *,
+        vector_hash_value: str,
+        payload_hash_value: str,
+    ) -> str:
+        return self._call(
+            f"delete_if_matches:{collection}",
+            lambda bound_collection, bound_point_id, bound_vector, bound_payload: (
+                self.base.delete_point_if_matches(
+                    bound_collection,
+                    bound_point_id,
+                    vector_hash_value=bound_vector,
+                    payload_hash_value=bound_payload,
+                )
+            ),
+            collection,
+            point_id,
+            vector_hash_value,
+            payload_hash_value,
+        )
+
+
+class ConditionalDeleteTests(unittest.TestCase):
+    def test_delete_point_if_matches_has_fixed_ownership_outcomes(self):
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            point_id = stable_point_id("active", "conditional", "delete")
+            point = StoredPoint(
+                point_id,
+                (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                recovery_payload(chunk_id="conditional", text="private text"),
+            )
+            connector.upsert_point("active", point)
+
+            mismatch = connector.delete_point_if_matches(
+                "active",
+                point_id,
+                vector_hash_value="b" * 64,
+                payload_hash_value=payload_hash(point.payload),
+            )
+            self.assertEqual(mismatch, "mismatch")
+            self.assertIsNotNone(connector.get_point("active", point_id))
+            deleted = connector.delete_point_if_matches(
+                "active",
+                point_id,
+                vector_hash_value=vector_hash(point.vector),
+                payload_hash_value=payload_hash(point.payload),
+            )
+            self.assertEqual(deleted, "deleted")
+            self.assertEqual(
+                connector.delete_point_if_matches(
+                    "active",
+                    point_id,
+                    vector_hash_value=vector_hash(point.vector),
+                    payload_hash_value=payload_hash(point.payload),
+                ),
+                "missing",
+            )
+            connector.close()
+
+    def test_conditional_delete_validates_hashes_and_disambiguates_exception(self):
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            point_id = stable_point_id("active", "conditional", "exception")
+            point = StoredPoint(
+                point_id,
+                (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                recovery_payload(chunk_id="exception", text="private text"),
+            )
+            connector.upsert_point("active", point)
+            with self.assertRaises(QdrantRecoveryError) as raised:
+                connector.delete_point_if_matches(
+                    "active",
+                    point_id,
+                    vector_hash_value="A" * 64,
+                    payload_hash_value=payload_hash(point.payload),
+                )
+            self.assertEqual(raised.exception.code, "invalid_point")
+            self.assertIsNone(raised.exception.__cause__)
+            self.assertIsNone(raised.exception.__context__)
+
+            raw_delete = connector._client.delete
+
+            def delete_then_raise(*args, **kwargs):
+                raw_delete(*args, **kwargs)
+                raise RuntimeError("private post-delete exception")
+
+            connector._client.delete = delete_then_raise
+            self.assertEqual(
+                connector.delete_point_if_matches(
+                    "active",
+                    point_id,
+                    vector_hash_value=vector_hash(point.vector),
+                    payload_hash_value=payload_hash(point.payload),
+                ),
+                "deleted",
+            )
+            connector.close()
+
+    def test_conditional_delete_serializes_replacement_on_same_connector(self):
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(
+                directory, vector_size=8, distance="cosine"
+            )
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            point_id = stable_point_id("active", "conditional", "race")
+            original = StoredPoint(
+                point_id,
+                (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                recovery_payload(chunk_id="original", text="original private"),
+            )
+            replacement = StoredPoint(
+                point_id,
+                (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                recovery_payload(chunk_id="replacement", text="replacement private"),
+            )
+            connector.upsert_point("active", original)
+            entered = Event()
+            release = Event()
+            raw_delete = connector._client.delete
+
+            def blocking_delete(*args, **kwargs):
+                entered.set()
+                release.wait(5)
+                return raw_delete(*args, **kwargs)
+
+            connector._client.delete = blocking_delete
+            outcomes: list[str] = []
+            delete_thread = Thread(
+                target=lambda: outcomes.append(
+                    connector.delete_point_if_matches(
+                        "active",
+                        point_id,
+                        vector_hash_value=vector_hash(original.vector),
+                        payload_hash_value=payload_hash(original.payload),
+                    )
+                )
+            )
+            replace_thread = Thread(
+                target=lambda: connector.upsert_point("active", replacement)
+            )
+            delete_thread.start()
+            self.assertTrue(entered.wait(2))
+            replace_thread.start()
+            self.assertTrue(replace_thread.is_alive())
+            release.set()
+            delete_thread.join(5)
+            replace_thread.join(5)
+
+            self.assertEqual(outcomes, ["deleted"])
+            self.assertEqual(connector.get_point("active", point_id), replacement)
+            connector.close()
+
 
 class RecoveryExecutorTests(unittest.TestCase):
     active = "customer_active_723"
@@ -929,9 +1093,7 @@ class RecoveryExecutorTests(unittest.TestCase):
                 f"get:{self.active}",
                 f"upsert:{self.quarantine}",
                 f"get:{self.quarantine}",
-                f"get:{self.active}",
-                f"delete:{self.active}",
-                f"get:{self.active}",
+                f"delete_if_matches:{self.active}",
             ],
         )
         self.assertEqual(
@@ -940,9 +1102,7 @@ class RecoveryExecutorTests(unittest.TestCase):
                 ("active_lookup", "succeeded"),
                 ("quarantine_upsert", "succeeded"),
                 ("quarantine_verify", "succeeded"),
-                ("active_revalidate", "succeeded"),
                 ("active_delete", "succeeded"),
-                ("active_absence_verify", "succeeded"),
             ),
         )
         self.assertIsNone(self.base.get_point(self.active, self.point_id))
@@ -1000,9 +1160,62 @@ class RecoveryExecutorTests(unittest.TestCase):
         )
         self.assert_active_original()
         self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
-        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertNotIn(f"delete_if_matches:{self.active}", self.connector.calls)
         self.assertNotIn(sentinel, repr(result))
         self.assert_safe_result(result)
+
+    def test_quarantine_write_then_raise_exact_copy_continues(self):
+        def write_then_raise(collection, point):
+            self.base.upsert_point(collection, point)
+            raise RuntimeError("private post-commit exception")
+
+        self.connector.inject(f"upsert:{self.quarantine}", write_then_raise)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "quarantined")
+        self.assertEqual(result.outcome, "completed")
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_quarantine_write_readback_ambiguous_retries_same_migration(self):
+        self.connector.inject(
+            f"upsert:{self.quarantine}", RuntimeError("private write exception")
+        )
+        self.connector.inject(
+            f"get:{self.quarantine}", RuntimeError("private readback exception")
+        )
+
+        first = self.run_quarantine()
+
+        self.assertEqual(first.state, "copy_pending")
+        self.assertEqual(first.error_code, "quarantine_write_ambiguous")
+        retry = self.run_quarantine()
+        self.assertEqual(retry.state, "quarantined")
+        self.assertEqual(retry.outcome, "completed")
+        self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], 2)
+
+    def test_quarantine_write_mismatched_replacement_is_preserved(self):
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+
+        def replace_then_raise(collection, point):
+            self.base.upsert_point(collection, replacement)
+            raise RuntimeError("private replacement exception")
+
+        self.connector.inject(f"upsert:{self.quarantine}", replace_then_raise)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_ownership_conflict")
+        self.assertEqual(
+            self.base.get_point(self.quarantine, self.point_id), replacement
+        )
+        self.assert_active_original()
 
     def test_readback_none_cleans_copy_and_preserves_active(self):
         self.connector.inject(f"get:{self.quarantine}", None)
@@ -1013,7 +1226,7 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(result.error_code, "quarantine_verify_failed")
         self.assert_active_original()
         self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
-        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertNotIn(f"delete_if_matches:{self.active}", self.connector.calls)
 
     def test_readback_vector_or_payload_mismatch_cleans_copy(self):
         variants = (
@@ -1045,10 +1258,35 @@ class RecoveryExecutorTests(unittest.TestCase):
                 self.assert_active_original()
                 self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
 
+    def test_bad_copy_cleanup_does_not_delete_replacement(self):
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+
+        def replace_during_verify(collection, point_id):
+            self.base.upsert_point(collection, replacement)
+            return replacement
+
+        self.connector.inject(
+            f"get:{self.quarantine}", replace_during_verify
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_cleanup_ambiguous")
+        self.assertEqual(
+            self.base.get_point(self.quarantine, self.point_id), replacement
+        )
+        self.assert_active_original()
+
     def test_bad_copy_cleanup_failure_is_ambiguous_and_preserves_active(self):
         self.connector.inject(f"get:{self.quarantine}", None)
         self.connector.inject(
-            f"delete:{self.quarantine}", RuntimeError("private cleanup exception")
+            f"delete_if_matches:{self.quarantine}",
+            RuntimeError("private cleanup exception"),
         )
 
         result = self.run_quarantine()
@@ -1056,10 +1294,14 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(result.state, "failed_closed")
         self.assertEqual(result.error_code, "quarantine_cleanup_ambiguous")
         self.assert_active_original()
-        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertNotIn(f"delete_if_matches:{self.active}", self.connector.calls)
 
     def test_bad_copy_cleanup_absence_failure_is_ambiguous(self):
         self.connector.inject(f"get:{self.quarantine}", None)
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}",
+            RuntimeError("private cleanup delete exception"),
+        )
         self.connector.inject(
             f"get:{self.quarantine}",
             RuntimeError("private cleanup lookup exception"),
@@ -1070,16 +1312,23 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(result.state, "failed_closed")
         self.assertEqual(result.error_code, "quarantine_cleanup_ambiguous")
         self.assert_active_original()
-        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertNotIn(f"delete_if_matches:{self.active}", self.connector.calls)
 
     def test_bad_copy_cleanup_delete_then_raise_is_confirmed_by_absence(self):
         self.connector.inject(f"get:{self.quarantine}", None)
 
-        def delete_then_raise(collection, point_id):
-            self.base.delete_point(collection, point_id)
+        def delete_then_raise(collection, point_id, vector_value, payload_value):
+            self.base.delete_point_if_matches(
+                collection,
+                point_id,
+                vector_hash_value=vector_value,
+                payload_hash_value=payload_value,
+            )
             raise RuntimeError("private cleanup post-delete exception")
 
-        self.connector.inject(f"delete:{self.quarantine}", delete_then_raise)
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}", delete_then_raise
+        )
 
         result = self.run_quarantine()
 
@@ -1090,7 +1339,7 @@ class RecoveryExecutorTests(unittest.TestCase):
 
     def test_delete_failure_keeps_verified_copy_and_retry_does_not_recopy(self):
         self.connector.inject(
-            f"delete:{self.active}", RuntimeError("private delete failure")
+            f"delete_if_matches:{self.active}", RuntimeError("private delete failure")
         )
         first = self.run_quarantine()
 
@@ -1109,7 +1358,8 @@ class RecoveryExecutorTests(unittest.TestCase):
 
     def test_pending_retry_does_not_delete_replacement_active_point(self):
         self.connector.inject(
-            f"delete:{self.active}", RuntimeError("initial pending delete")
+            f"delete_if_matches:{self.active}",
+            RuntimeError("initial pending delete"),
         )
         first = self.run_quarantine()
         self.assertEqual(first.state, "copy_verified_delete_pending")
@@ -1123,14 +1373,15 @@ class RecoveryExecutorTests(unittest.TestCase):
             replacement_payload,
         )
         self.base.upsert_point(self.active, replacement)
-        deletes_before = self.connector.counts[f"delete:{self.active}"]
+        deletes_before = self.connector.counts[f"delete_if_matches:{self.active}"]
 
         retry = self.run_quarantine()
 
         self.assertEqual(retry.state, "failed_closed")
         self.assertEqual(retry.error_code, "active_binding_mismatch")
         self.assertEqual(
-            self.connector.counts[f"delete:{self.active}"], deletes_before
+            self.connector.counts[f"delete_if_matches:{self.active}"],
+            deletes_before + 1,
         )
         self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
         self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
@@ -1141,25 +1392,32 @@ class RecoveryExecutorTests(unittest.TestCase):
         repeated = self.run_quarantine()
         self.assertEqual(repeated.error_code, "active_binding_mismatch")
         self.assertEqual(
-            self.connector.counts[f"delete:{self.active}"], deletes_before
+            self.connector.counts[f"delete_if_matches:{self.active}"],
+            deletes_before + 2,
         )
 
     def test_pending_revalidation_lookup_failure_is_safe_and_retryable(self):
         self.connector.inject(
-            f"delete:{self.active}", RuntimeError("initial pending delete")
+            f"delete_if_matches:{self.active}",
+            RuntimeError("initial pending delete"),
         )
         self.run_quarantine()
-        deletes_before = self.connector.counts[f"delete:{self.active}"]
+        deletes_before = self.connector.counts[f"delete_if_matches:{self.active}"]
         self.connector.inject(
             f"get:{self.active}", RuntimeError("private revalidation exception")
+        )
+        self.connector.inject(
+            f"delete_if_matches:{self.active}",
+            RuntimeError("private conditional delete exception"),
         )
 
         result = self.run_quarantine()
 
-        self.assertEqual(result.state, "failed_closed")
-        self.assertEqual(result.error_code, "active_revalidation_ambiguous")
+        self.assertEqual(result.state, "copy_verified_delete_pending")
+        self.assertEqual(result.error_code, "active_absence_ambiguous")
         self.assertEqual(
-            self.connector.counts[f"delete:{self.active}"], deletes_before
+            self.connector.counts[f"delete_if_matches:{self.active}"],
+            deletes_before + 1,
         )
         self.assertEqual(
             self.executor._records[self.migration_id].state,
@@ -1167,21 +1425,23 @@ class RecoveryExecutorTests(unittest.TestCase):
         )
         self.assertNotIn("private revalidation exception", repr(result))
 
-    def test_pending_revalidation_missing_does_not_claim_delete_completion(self):
+    def test_pending_conditional_delete_missing_converges_without_delete(self):
         self.connector.inject(
-            f"delete:{self.active}", RuntimeError("initial pending delete")
+            f"delete_if_matches:{self.active}",
+            RuntimeError("initial pending delete"),
         )
         self.run_quarantine()
         self.base.delete_point(self.active, self.point_id)
-        deletes_before = self.connector.counts[f"delete:{self.active}"]
+        deletes_before = self.connector.counts[f"delete_if_matches:{self.active}"]
 
         result = self.run_quarantine()
 
-        self.assertEqual(result.state, "failed_closed")
-        self.assertEqual(result.outcome, "failed_closed")
-        self.assertEqual(result.error_code, "active_revalidation_missing")
+        self.assertEqual(result.state, "quarantined")
+        self.assertEqual(result.outcome, "completed")
+        self.assertIsNone(result.error_code)
         self.assertEqual(
-            self.connector.counts[f"delete:{self.active}"], deletes_before
+            self.connector.counts[f"delete_if_matches:{self.active}"],
+            deletes_before + 1,
         )
         self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
 
@@ -1206,16 +1466,23 @@ class RecoveryExecutorTests(unittest.TestCase):
 
         self.assertEqual(result.state, "failed_closed")
         self.assertEqual(result.error_code, "active_binding_mismatch")
-        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertEqual(
+            self.connector.calls.count(f"delete_if_matches:{self.active}"), 1
+        )
         self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
         self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
 
     def test_delete_that_succeeds_then_raises_completes_after_absence_check(self):
-        def delete_then_raise(collection, point_id):
-            self.base.delete_point(collection, point_id)
+        def delete_then_raise(collection, point_id, vector_value, payload_value):
+            self.base.delete_point_if_matches(
+                collection,
+                point_id,
+                vector_hash_value=vector_value,
+                payload_hash_value=payload_value,
+            )
             raise RuntimeError("raw post-delete exception")
 
-        self.connector.inject(f"delete:{self.active}", delete_then_raise)
+        self.connector.inject(f"delete_if_matches:{self.active}", delete_then_raise)
 
         result = self.run_quarantine()
 
@@ -1224,9 +1491,7 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertIsNone(result.error_code)
 
     def test_delete_returning_while_active_remains_is_pending(self):
-        self.connector.inject(
-            f"delete:{self.active}", lambda collection, point_id: None
-        )
+        self.connector.inject(f"delete_if_matches:{self.active}", "not_deleted")
 
         result = self.run_quarantine()
 
@@ -1235,22 +1500,37 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assert_active_original()
 
     def test_post_delete_lookup_failure_is_ambiguous_and_keeps_copy(self):
+        def delete_then_raise(collection, point_id, vector_value, payload_value):
+            self.base.delete_point_if_matches(
+                collection,
+                point_id,
+                vector_hash_value=vector_value,
+                payload_hash_value=payload_value,
+            )
+            raise RuntimeError("private delete exception")
+
+        self.connector.inject(
+            f"delete_if_matches:{self.active}", delete_then_raise
+        )
         self.connector.inject(
             f"get:{self.active}",
-            self.original,
             self.original,
             RuntimeError("private absence lookup failure"),
         )
 
         result = self.run_quarantine()
 
-        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.state, "copy_verified_delete_pending")
         self.assertEqual(result.error_code, "active_absence_ambiguous")
         self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
         self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        retry = self.run_quarantine()
+        self.assertEqual(retry.state, "quarantined")
 
     def test_invalid_retry_bindings_do_not_mutate_existing_record_or_other_point(self):
-        self.connector.inject(f"delete:{self.active}", RuntimeError("pending"))
+        self.connector.inject(
+            f"delete_if_matches:{self.active}", RuntimeError("pending")
+        )
         first = self.run_quarantine()
         self.assertEqual(first.state, "copy_verified_delete_pending")
         before = self.executor._records[self.migration_id]
@@ -1273,7 +1553,9 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(self.base.get_point(self.active, other_id), other)
 
     def test_record_tamper_fails_closed_without_connector_mutation(self):
-        self.connector.inject(f"delete:{self.active}", RuntimeError("pending"))
+        self.connector.inject(
+            f"delete_if_matches:{self.active}", RuntimeError("pending")
+        )
         self.run_quarantine()
         record = self.executor._records[self.migration_id]
         baseline_calls = list(self.connector.calls)
@@ -1305,6 +1587,24 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(repeated.state, "quarantined")
         self.assertEqual(repeated.outcome, "already_completed")
         self.assertEqual(len(self.connector.calls), call_count)
+
+    def test_result_to_dict_is_json_safe_fresh_and_redacted(self):
+        result = self.run_quarantine()
+
+        first = result.to_dict()
+        encoded = json.dumps(first, sort_keys=True, allow_nan=False)
+        first["audit"][0]["stage"] = "mutated"
+        second = result.to_dict()
+
+        self.assertEqual(second["audit"][0]["stage"], "active_lookup")
+        for raw in (
+            self.active,
+            self.quarantine,
+            self.point_id,
+            self.migration_id,
+            "private token text",
+        ):
+            self.assertNotIn(raw, encoded)
 
     def test_same_migration_concurrency_is_serialized_without_double_mutation(self):
         entered = Event()
@@ -1339,7 +1639,9 @@ class RecoveryExecutorTests(unittest.TestCase):
             ["already_completed", "completed"],
         )
         self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], 1)
-        self.assertEqual(self.connector.counts[f"delete:{self.active}"], 1)
+        self.assertEqual(
+            self.connector.counts[f"delete_if_matches:{self.active}"], 1
+        )
 
     def test_reserved_payload_and_invalid_exact_inputs_fail_without_mutation(self):
         class StringSubclass(str):

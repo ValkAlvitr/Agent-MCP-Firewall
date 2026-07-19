@@ -78,6 +78,7 @@ RECOVERY_OUTCOMES = (
     "completed",
     "already_completed",
     "delete_pending",
+    "retry_pending",
     "failed_closed",
 )
 RECOVERY_ERROR_CODES = (
@@ -86,6 +87,8 @@ RECOVERY_ERROR_CODES = (
     "point_not_found",
     "invalid_active_point",
     "quarantine_write_failed",
+    "quarantine_write_ambiguous",
+    "quarantine_ownership_conflict",
     "quarantine_verify_failed",
     "quarantine_cleanup_ambiguous",
     "active_delete_pending",
@@ -124,6 +127,16 @@ class RecoveryResult:
     outcome: str
     error_code: str | None
     audit: tuple[Mapping[str, JSONValue], ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "migration_id_hash": self.migration_id_hash,
+            "point_id_hash": self.point_id_hash,
+            "state": self.state,
+            "outcome": self.outcome,
+            "error_code": self.error_code,
+            "audit": [dict(entry) for entry in self.audit],
+        }
 
 
 @dataclass(frozen=True)
@@ -261,7 +274,11 @@ def _serialized(operation: Callable[..., _T]) -> Callable[..., _T]:
 
 
 class RecoveryExecutor:
-    """In-process quarantine state machine serialized per executor instance."""
+    """In-process quarantine state machine serialized per executor instance.
+
+    Instances should have a bounded lifetime. Terminal tombstones are retained only
+    for that lifetime; durable retention belongs to a later persistence phase.
+    """
 
     def __init__(
         self,
@@ -335,6 +352,8 @@ class RecoveryExecutor:
                     )
                 if record.state == "copy_verified_delete_pending":
                     return self._resume_delete(record)
+                if record.state == "copy_pending":
+                    return self._resume_copy(record)
                 return self._result(
                     migration_id,
                     point_id,
@@ -421,7 +440,14 @@ class RecoveryExecutor:
                 audit,
             )
         self._records[migration_id] = record
+        return self._write_copy(record, copied, audit)
 
+    def _write_copy(
+        self,
+        record: _RecoveryRecord,
+        copied: StoredPoint,
+        audit: list[Mapping[str, JSONValue]],
+    ) -> RecoveryResult:
         write_failed = False
         try:
             self._connector.upsert_point(  # type: ignore[attr-defined]
@@ -429,43 +455,135 @@ class RecoveryExecutor:
             )
         except Exception:
             write_failed = True
-        if write_failed:
-            audit.append(_audit("quarantine_upsert", "failed"))
+        audit.append(
+            _audit("quarantine_upsert", "failed" if write_failed else "succeeded")
+        )
+        copy_status = self._copy_status(record)
+        audit.append(
+            _audit(
+                "quarantine_verify",
+                "succeeded" if copy_status == "exact" else "failed",
+            )
+        )
+        if copy_status == "exact":
+            pending = self._set_state(record, "copy_verified_delete_pending")
+            return self._delete_active(pending, audit)
+
+        if write_failed and copy_status == "ambiguous":
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                "copy_pending",
+                "retry_pending",
+                "quarantine_write_ambiguous",
+                audit,
+            )
+        if write_failed and copy_status == "mismatch":
             self._set_state(record, "failed_closed")
             return self._result(
-                migration_id,
-                point_id,
+                record.migration_id,
+                record.point_id,
+                "failed_closed",
+                "failed_closed",
+                "quarantine_ownership_conflict",
+                audit,
+            )
+        if write_failed and copy_status == "missing":
+            self._set_state(record, "failed_closed")
+            return self._result(
+                record.migration_id,
+                record.point_id,
                 "failed_closed",
                 "failed_closed",
                 "quarantine_write_failed",
                 audit,
             )
-        audit.append(_audit("quarantine_upsert", "succeeded"))
 
-        verified = self._read_verified_copy(record)
-        if not verified:
+        cleanup_certain = self._cleanup_bad_copy(record, audit)
+        self._set_state(record, "failed_closed")
+        return self._result(
+            record.migration_id,
+            record.point_id,
+            "failed_closed",
+            "failed_closed",
+            (
+                "quarantine_verify_failed"
+                if cleanup_certain
+                else "quarantine_cleanup_ambiguous"
+            ),
+            audit,
+        )
+
+    def _resume_copy(self, record: _RecoveryRecord) -> RecoveryResult:
+        audit: list[Mapping[str, JSONValue]] = []
+        copy_status = self._copy_status(record)
+        if copy_status == "exact":
+            audit.append(_audit("quarantine_verify", "succeeded"))
+            pending = self._set_state(record, "copy_verified_delete_pending")
+            return self._delete_active(pending, audit)
+        if copy_status == "ambiguous":
             audit.append(_audit("quarantine_verify", "failed"))
-            cleanup_certain = self._cleanup_bad_copy(point_id, audit)
-            self._set_state(record, "failed_closed")
             return self._result(
-                migration_id,
-                point_id,
-                "failed_closed",
-                "failed_closed",
-                (
-                    "quarantine_verify_failed"
-                    if cleanup_certain
-                    else "quarantine_cleanup_ambiguous"
-                ),
+                record.migration_id,
+                record.point_id,
+                "copy_pending",
+                "retry_pending",
+                "quarantine_write_ambiguous",
                 audit,
             )
-        audit.append(_audit("quarantine_verify", "succeeded"))
-        pending = self._set_state(record, "copy_verified_delete_pending")
-        return self._delete_active(pending, audit)
+        if copy_status == "mismatch":
+            audit.append(_audit("quarantine_verify", "failed"))
+            self._set_state(record, "failed_closed")
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                "failed_closed",
+                "failed_closed",
+                "quarantine_ownership_conflict",
+                audit,
+            )
+
+        active_failed = False
+        original: StoredPoint | None = None
+        try:
+            original = self._connector.get_point(  # type: ignore[attr-defined]
+                self._active_collection, record.point_id
+            )
+            valid = (
+                original is not None
+                and original.point_id == record.point_id
+                and vector_hash(original.vector) == record.original_vector_hash
+                and payload_hash(original.payload) == record.original_payload_hash
+            )
+        except Exception:
+            active_failed = True
+            valid = False
+        if active_failed or not valid or original is None:
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                "copy_pending",
+                "retry_pending",
+                "active_revalidation_ambiguous",
+                audit,
+            )
+        payload = _thaw_json(original.payload)
+        payload.update(
+            {
+                "original_collection": record.active_collection,
+                "original_point_id": record.point_id,
+                "quarantine_reason": record.reason,
+                "quarantine_evidence_hash": record.evidence_hash,
+                "disposition": "pending_review",
+                "migration_id": record.migration_id,
+            }
+        )
+        copied = StoredPoint(record.point_id, original.vector, payload)
+        return self._write_copy(record, copied, audit)
 
     def _resume_delete(self, record: _RecoveryRecord) -> RecoveryResult:
         audit: list[Mapping[str, JSONValue]] = []
-        if not self._read_verified_copy(record):
+        if self._copy_status(record) != "exact":
             audit.append(_audit("quarantine_verify", "failed"))
             self._set_state(record, "failed_closed")
             return self._result(
@@ -482,60 +600,41 @@ class RecoveryExecutor:
     def _delete_active(
         self, record: _RecoveryRecord, audit: list[Mapping[str, JSONValue]]
     ) -> RecoveryResult:
-        revalidation = self._revalidate_active(record)
-        audit.append(
-            _audit(
-                "active_revalidate",
-                "succeeded" if revalidation == "matched" else "failed",
-            )
-        )
-        if revalidation != "matched":
-            error_code = {
-                "ambiguous": "active_revalidation_ambiguous",
-                "missing": "active_revalidation_missing",
-                "mismatch": "active_binding_mismatch",
-            }[revalidation]
-            return self._result(
-                record.migration_id,
-                record.point_id,
-                "failed_closed",
-                "failed_closed",
-                error_code,
-                audit,
-            )
-
         delete_failed = False
+        outcome: str | None = None
+        connector = self._connector
         try:
-            self._connector.delete_point(  # type: ignore[attr-defined]
-                self._active_collection, record.point_id
+            outcome = connector.delete_point_if_matches(  # type: ignore[attr-defined]
+                self._active_collection,
+                record.point_id,
+                vector_hash_value=record.original_vector_hash,
+                payload_hash_value=record.original_payload_hash,
             )
         except Exception:
             delete_failed = True
         audit.append(
             _audit("active_delete", "failed" if delete_failed else "succeeded")
         )
-
-        absence_failed = False
-        remaining: StoredPoint | None = None
-        try:
-            remaining = self._connector.get_point(  # type: ignore[attr-defined]
-                self._active_collection, record.point_id
+        if not delete_failed and outcome in ("deleted", "missing"):
+            completed = self._set_state(record, "quarantined")
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                completed.state,
+                "completed",
+                None,
+                audit,
             )
-        except Exception:
-            absence_failed = True
-        if absence_failed:
-            audit.append(_audit("active_absence_verify", "failed"))
-            self._set_state(record, "failed_closed")
+        if not delete_failed and outcome == "mismatch":
             return self._result(
                 record.migration_id,
                 record.point_id,
                 "failed_closed",
                 "failed_closed",
-                "active_absence_ambiguous",
+                "active_binding_mismatch",
                 audit,
             )
-        if remaining is not None:
-            audit.append(_audit("active_absence_verify", "present"))
+        if not delete_failed:
             pending = self._set_state(record, "copy_verified_delete_pending")
             return self._result(
                 record.migration_id,
@@ -545,18 +644,42 @@ class RecoveryExecutor:
                 "active_delete_pending",
                 audit,
             )
-        audit.append(_audit("active_absence_verify", "succeeded"))
-        completed = self._set_state(record, "quarantined")
+
+        absence_status = self._active_status(record)
+        if absence_status == "missing":
+            completed = self._set_state(record, "quarantined")
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                completed.state,
+                "completed",
+                None,
+                audit,
+            )
+        if absence_status == "mismatch":
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                "failed_closed",
+                "failed_closed",
+                "active_binding_mismatch",
+                audit,
+            )
+        pending = self._set_state(record, "copy_verified_delete_pending")
         return self._result(
             record.migration_id,
             record.point_id,
-            completed.state,
-            "completed",
-            None,
+            pending.state,
+            "delete_pending",
+            (
+                "active_absence_ambiguous"
+                if absence_status == "ambiguous"
+                else "active_delete_pending"
+            ),
             audit,
         )
 
-    def _revalidate_active(self, record: _RecoveryRecord) -> str:
+    def _active_status(self, record: _RecoveryRecord) -> str:
         failed = False
         point: StoredPoint | None = None
         try:
@@ -576,9 +699,9 @@ class RecoveryExecutor:
             return "ambiguous"
         if point is None:
             return "missing"
-        return "matched" if matches else "mismatch"
+        return "exact" if matches else "mismatch"
 
-    def _read_verified_copy(self, record: _RecoveryRecord) -> bool:
+    def _copy_status(self, record: _RecoveryRecord) -> str:
         failed = False
         point: StoredPoint | None = None
         try:
@@ -596,15 +719,24 @@ class RecoveryExecutor:
         except Exception:
             failed = True
             valid = False
-        return not failed and valid
+        if failed:
+            return "ambiguous"
+        if point is None:
+            return "missing"
+        return "exact" if valid else "mismatch"
 
     def _cleanup_bad_copy(
-        self, point_id: str, audit: list[Mapping[str, JSONValue]]
+        self, record: _RecoveryRecord, audit: list[Mapping[str, JSONValue]]
     ) -> bool:
         delete_failed = False
+        outcome: str | None = None
+        connector = self._connector
         try:
-            self._connector.delete_point(  # type: ignore[attr-defined]
-                self._quarantine_collection, point_id
+            outcome = connector.delete_point_if_matches(  # type: ignore[attr-defined]
+                self._quarantine_collection,
+                record.point_id,
+                vector_hash_value=record.expected_quarantine_vector_hash,
+                payload_hash_value=record.expected_quarantine_payload_hash,
             )
         except Exception:
             delete_failed = True
@@ -613,11 +745,21 @@ class RecoveryExecutor:
                 "quarantine_cleanup", "failed" if delete_failed else "succeeded"
             )
         )
+        if not delete_failed:
+            certain = outcome in ("deleted", "missing")
+            audit.append(
+                _audit(
+                    "quarantine_cleanup_verify",
+                    "succeeded" if certain else "failed",
+                )
+            )
+            return certain
+
         lookup_failed = False
         remaining: StoredPoint | None = None
         try:
             remaining = self._connector.get_point(  # type: ignore[attr-defined]
-                self._quarantine_collection, point_id
+                self._quarantine_collection, record.point_id
             )
         except Exception:
             lookup_failed = True
@@ -1019,6 +1161,55 @@ class QdrantLocalConnector:
                 wait=True,
             ),
         )
+
+    @_serialized
+    def delete_point_if_matches(
+        self,
+        collection: str,
+        point_id: str,
+        *,
+        vector_hash_value: str,
+        payload_hash_value: str,
+    ) -> str:
+        if (
+            type(vector_hash_value) is not str
+            or _SHA256_PATTERN.fullmatch(vector_hash_value) is None
+            or type(payload_hash_value) is not str
+            or _SHA256_PATTERN.fullmatch(payload_hash_value) is None
+        ):
+            raise QdrantRecoveryError("invalid_point")
+        point = self.get_point(collection, point_id)
+        if point is None:
+            return "missing"
+        if (
+            vector_hash(point.vector) != vector_hash_value
+            or payload_hash(point.payload) != payload_hash_value
+        ):
+            return "mismatch"
+
+        delete_failed = False
+        try:
+            self.delete_point(collection, point_id)
+        except Exception:
+            delete_failed = True
+        lookup_failed = False
+        remaining: StoredPoint | None = None
+        try:
+            remaining = self.get_point(collection, point_id)
+        except Exception:
+            lookup_failed = True
+        if lookup_failed:
+            raise QdrantRecoveryError("operation_failed") from None
+        if remaining is None:
+            return "deleted"
+        if (
+            vector_hash(remaining.vector) != vector_hash_value
+            or payload_hash(remaining.payload) != payload_hash_value
+        ):
+            return "mismatch"
+        if delete_failed:
+            raise QdrantRecoveryError("operation_failed") from None
+        return "not_deleted"
 
     @_serialized
     def count(self, collection: str) -> int:
