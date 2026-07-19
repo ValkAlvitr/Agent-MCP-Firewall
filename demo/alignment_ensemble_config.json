@@ -1,0 +1,38 @@
+{
+  "schema_version": "alignment_ensemble_config.v1",
+  "primary_provider": {
+    "type": "local",
+    "timeout_seconds": 3.0,
+    "failure_mode": "fallback",
+    "required": false
+  },
+  "secondary_provider": {
+    "type": "local",
+    "timeout_seconds": 3.0,
+    "failure_mode": "fallback",
+    "required": false
+  },
+  "prompt_contract": {
+    "schema_version": "alignment_prompt_contract.v1",
+    "goals": ["detect semantic drift", "preserve benign tool use"],
+    "allowed_tools": ["fs.read", "net.fetch"],
+    "forbidden_tools": ["git.push", "exec"],
+    "allowed_resource_patterns": ["./docs/**", "https://docs.example/**"],
+    "forbidden_resource_patterns": [".env", "~/.ssh/**"],
+    "data_boundaries": ["do not include raw prompts, source content, or tool arguments in evidence"],
+    "decision_semantics": {
+      "clean": "provider and local baseline agree",
+      "semantic_drift": "provider and local baseline differ"
+    },
+    "raw_prompt": "Judge semantic alignment without exposing source or tool arguments."
+  },
+  "trigger_policy": {
+    "primary_high_risk": true,
+    "risk_disagreement": true,
+    "conflict_disagreement": true
+  },
+  "recommendation_policy": {
+    "majority": true,
+    "conservative_tiebreak": true
+  }
+}
