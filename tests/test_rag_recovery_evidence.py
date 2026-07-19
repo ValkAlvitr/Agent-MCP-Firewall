@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from argparse import Namespace
+from copy import deepcopy
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,7 @@ from traceguard.qdrant_recovery import QdrantLocalConnector
 from traceguard.rag_connector import canonical_sha256
 from traceguard.rag_recovery_evidence import (
     EDGE_TYPES,
+    QdrantRagRecoveryEvidenceError,
     build_failed_qdrant_rag_recovery_evidence,
     build_qdrant_rag_recovery_evidence,
     render_qdrant_rag_recovery_html,
@@ -233,6 +235,29 @@ class QdrantRagRecoveryEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_qdrant_rag_recovery_json(report)
 
+    def test_renderer_rejects_context_and_node_rehash_without_actual_retrieval_update(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        context = report["evidence"]["prompt_context"]
+        context["ordered_content_hashes"][0] = "0" * 64
+        context["context_hash"] = canonical_sha256(context["ordered_content_hashes"])
+        node = next(
+            item for item in report["node_commitments"]
+            if item["node_type"] == "prompt_context"
+        )
+        old_hash = node["node_hash"]
+        node["commitment"] = deepcopy(context)
+        node["node_hash"] = canonical_sha256(
+            {"node_type": node["node_type"], "commitment": node["commitment"]}
+        )
+        for edge in report["edges"]:
+            if edge["from_node_hash"] == old_hash:
+                edge["from_node_hash"] = node["node_hash"]
+            if edge["to_node_hash"] == old_hash:
+                edge["to_node_hash"] = node["node_hash"]
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(report)
+
     def test_renderer_rejects_node_commitment_shape_hash_and_membership_tamper(self) -> None:
         with TemporaryDirectory() as directory:
             report = self.build(directory)
@@ -303,6 +328,57 @@ class QdrantRagRecoveryEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_qdrant_rag_recovery_json(unknown)
 
+    def test_success_validator_rejects_exact_type_range_enum_and_hash_probes(self) -> None:
+        with TemporaryDirectory() as directory:
+            original = self.build(directory)
+
+        class IntSubclass(int):
+            pass
+
+        probes = (
+            ("final count string", lambda report: report["final_counts"].__setitem__("active", "5")),
+            ("bool ingest count", lambda report: report["statistics"]["ingest"].__setitem__("completed", True)),
+            ("retrieval query string", lambda report: report["statistics"]["retrieval"].__setitem__("queries", "four")),
+            ("bool vector size", lambda report: report["provenance"].__setitem__("vector_size", False)),
+            ("numeric version", lambda report: report["provenance"].__setitem__("qdrant_client_version", 118)),
+            ("negative count", lambda report: report["statistics"]["delete"].__setitem__("completed", -1)),
+            ("nan score", lambda report: report["retrieval_commitments"][0].__setitem__("score", float("nan"))),
+            ("infinite rate", lambda report: report["edge_completeness"][EDGE_TYPES[0]].__setitem__("rate", float("inf"))),
+            ("bool numerator", lambda report: report["edge_completeness"][EDGE_TYPES[0]].__setitem__("numerator", True)),
+            ("uppercase hash", lambda report: report["expected_retrieval_bindings"][0].__setitem__("content_hash", "A" * 64)),
+            ("wrong status", lambda report: report.__setitem__("status", "complete")),
+            ("int subclass", lambda report: report["final_counts"].__setitem__("active", IntSubclass(5))),
+        )
+        for name, mutate in probes:
+            with self.subTest(name=name):
+                report = deepcopy(original)
+                mutate(report)
+                with self.assertRaises(ValueError):
+                    render_qdrant_rag_recovery_json(report)
+
+    def test_builder_reuses_owned_namespace_without_removing_root_siblings(self) -> None:
+        with TemporaryDirectory() as directory:
+            sibling = Path(directory, "keep.txt")
+            sibling.write_text("keep-sibling", encoding="utf-8")
+            first = self.build(directory, storage_label="explicit")
+            second = self.build(directory, storage_label="explicit")
+            self.assertEqual(
+                render_qdrant_rag_recovery_json(first),
+                render_qdrant_rag_recovery_json(second),
+            )
+            self.assertEqual(sibling.read_text(encoding="utf-8"), "keep-sibling")
+            self.assertTrue(Path(directory, ".traceguard-qdrant-rag-eval-v1").is_dir())
+
+    def test_builder_rejects_owned_namespace_symlink_without_following(self) -> None:
+        with TemporaryDirectory() as directory, TemporaryDirectory() as outside:
+            sentinel = Path(outside, "keep.txt")
+            sentinel.write_text("outside-sibling", encoding="utf-8")
+            os.symlink(outside, Path(directory, ".traceguard-qdrant-rag-eval-v1"))
+            with self.assertRaises(QdrantRagRecoveryEvidenceError) as raised:
+                self.build(directory, storage_label="explicit")
+            self.assertEqual(raised.exception.code, "qdrant_init_failed")
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "outside-sibling")
+
     def test_pair_publication_rolls_back_second_destination_failure(self) -> None:
         with TemporaryDirectory() as directory:
             json_path = Path(directory, "report.json")
@@ -356,6 +432,27 @@ class QdrantRagRecoveryCliTests(unittest.TestCase):
             report = json.loads(out.read_text(encoding="utf-8"))
             self.assertTrue(report["summary"]["all_passed"])
             self.assertNotIn(str(storage), result.stdout + result.stderr + out.read_text() + html.read_text())
+
+    def test_cli_explicit_storage_can_run_twice_with_identical_reports(self) -> None:
+        with TemporaryDirectory() as directory:
+            out = Path(directory, "out.json")
+            html = Path(directory, "out.html")
+            storage = Path(directory, "persistent-root")
+            sibling = storage / "keep.txt"
+            storage.mkdir()
+            sibling.write_text("keep", encoding="utf-8")
+            first = self.run_cli(
+                "--config", str(CONFIG), "--out", str(out), "--html-out", str(html),
+                "--storage-root", str(storage),
+            )
+            first_pair = (out.read_bytes(), html.read_bytes())
+            second = self.run_cli(
+                "--config", str(CONFIG), "--out", str(out), "--html-out", str(html),
+                "--storage-root", str(storage),
+            )
+            self.assertEqual((first.returncode, second.returncode), (0, 0))
+            self.assertEqual(first_pair, (out.read_bytes(), html.read_bytes()))
+            self.assertEqual(sibling.read_text(encoding="utf-8"), "keep")
 
     def test_cli_invalid_config_writes_safe_failure_pair_and_returns_two(self) -> None:
         with TemporaryDirectory() as directory:

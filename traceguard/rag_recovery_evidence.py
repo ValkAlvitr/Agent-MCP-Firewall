@@ -7,7 +7,10 @@ import html
 import importlib.metadata
 import json
 import math
+import os
 import re
+import shutil
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +47,7 @@ _FAILURE_CODES = frozenset(
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SAFE_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}(?:[A-Za-z0-9.+-]*)?")
+_OWNED_STORAGE_NAME = ".traceguard-qdrant-rag-eval-v1"
 _POLICY_RULE = {
     "schema_version": "qdrant_rag_recovery_benchmark_policy.v1",
     "input_category": "poisoned_retrieval_context",
@@ -231,6 +235,50 @@ def _installed_qdrant_version() -> str:
     return value
 
 
+def _prepare_storage_namespace(storage_root: str | Path) -> Path:
+    if type(storage_root) is str:
+        if not storage_root or "\0" in storage_root:
+            raise QdrantRagRecoveryEvidenceError("qdrant_init_failed")
+        root = Path(storage_root)
+    elif isinstance(storage_root, Path):
+        root = storage_root
+    else:
+        raise QdrantRagRecoveryEvidenceError("qdrant_init_failed")
+    try:
+        absolute = Path(os.path.abspath(root))
+        for component in reversed((absolute, *absolute.parents)):
+            if os.path.lexists(component) and stat.S_ISLNK(os.lstat(component).st_mode):
+                raise OSError
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        root_stat = os.lstat(root)
+        if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
+            raise OSError
+        resolved_root = root.resolve(strict=True)
+        owned = root / _OWNED_STORAGE_NAME
+        if owned.name != _OWNED_STORAGE_NAME or owned.parent.resolve(strict=True) != resolved_root:
+            raise OSError
+        if os.path.lexists(owned):
+            owned_stat = os.lstat(owned)
+            if stat.S_ISLNK(owned_stat.st_mode) or not stat.S_ISDIR(owned_stat.st_mode):
+                raise OSError
+            if owned.resolve(strict=True).parent != resolved_root:
+                raise OSError
+            shutil.rmtree(owned)
+        owned.mkdir(mode=0o700)
+        owned_stat = os.lstat(owned)
+        if (
+            stat.S_ISLNK(owned_stat.st_mode)
+            or not stat.S_ISDIR(owned_stat.st_mode)
+            or owned.resolve(strict=True).parent != resolved_root
+        ):
+            raise OSError
+        return owned
+    except QdrantRagRecoveryEvidenceError:
+        raise
+    except Exception:
+        raise QdrantRagRecoveryEvidenceError("qdrant_init_failed") from None
+
+
 def build_qdrant_rag_recovery_evidence(
     config: object,
     *,
@@ -247,9 +295,10 @@ def build_qdrant_rag_recovery_evidence(
     connector: QdrantLocalConnector | None = None
     close_error = False
     try:
+        storage_path = _prepare_storage_namespace(storage_root)
         try:
             connector = QdrantLocalConnector(
-                storage_root, vector_size=vector_size, distance="cosine"
+                storage_path, vector_size=vector_size, distance="cosine"
             )
         except Exception:
             raise QdrantRagRecoveryEvidenceError("qdrant_init_failed") from None
@@ -300,7 +349,7 @@ def build_qdrant_rag_recovery_evidence(
             "benchmark-storage-boundary",
             "Storage provenance boundary fixture.",
             "memory://benchmark/storage-boundary",
-            {"temporary_storage_path": str(storage_root)},
+            {"temporary_storage_path": str(storage_path)},
         )
         storage_boundary_id = connector.ingest(active, (storage_boundary,))[0]
         connector.delete_point(active, storage_boundary_id)
@@ -763,13 +812,22 @@ def _safe_recovery_result(value: object) -> bool:
         and _SHA256.fullmatch(value["migration_id_hash"]) is not None
         and type(value["point_id_hash"]) is str
         and _SHA256.fullmatch(value["point_id_hash"]) is not None
+        and type(value["state"]) is str
         and value["state"] in RECOVERY_STATES
+        and type(value["outcome"]) is str
         and value["outcome"] in RECOVERY_OUTCOMES
-        and (value["error_code"] is None or value["error_code"] in RECOVERY_ERROR_CODES)
+        and (
+            value["error_code"] is None
+            or (
+                type(value["error_code"]) is str
+                and value["error_code"] in RECOVERY_ERROR_CODES
+            )
+        )
         and type(value["audit"]) is list
         and all(
             type(entry) is dict
             and set(entry) == {"stage", "status"}
+            and type(entry["stage"]) is str
             and entry["stage"]
             in {
                 "active_lookup",
@@ -781,6 +839,7 @@ def _safe_recovery_result(value: object) -> bool:
                 "active_restore_verify",
                 "review_quarantine_delete",
             }
+            and type(entry["status"]) is str
             and entry["status"] in {"succeeded", "failed"}
             for entry in value["audit"]
         )
@@ -805,8 +864,16 @@ def build_failed_qdrant_rag_recovery_evidence(error_code: str) -> dict[str, obje
 
 
 def _validate_report(report: dict[str, object]) -> None:
+    if type(report) is not dict:
+        raise ValueError("report must be an exact object")
     expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
-    if set(report) != expected or report["schema_version"] != SCHEMA_VERSION or report["status"] not in ("passed", "failed"):
+    if (
+        set(report) != expected
+        or type(report["schema_version"]) is not str
+        or report["schema_version"] != SCHEMA_VERSION
+        or type(report["status"]) is not str
+        or report["status"] not in ("passed", "failed")
+    ):
         raise ValueError("report schema is invalid")
     if type(report["rows"]) is not list or any(type(row) is not dict or set(row) != {"id", "category", "action", "expected", "actual", "passed"} for row in report["rows"]):
         raise ValueError("report rows are invalid")
@@ -824,10 +891,83 @@ def _validate_report(report: dict[str, object]) -> None:
     for field, keys in exact_nested.items():
         if type(report[field]) is not dict or set(report[field]) != keys:
             raise ValueError("report nested schema is invalid")
+    provenance = report["provenance"]
+    if (
+        type(provenance["qdrant_client_version"]) is not str
+        or _SAFE_VERSION.fullmatch(provenance["qdrant_client_version"]) is None
+        or type(provenance["storage_mode"]) is not str
+        or provenance["storage_mode"] != "local_persistent"
+        or type(provenance["storage_provenance"]) is not str
+        or provenance["storage_provenance"] not in ("ephemeral", "explicit")
+        or type(provenance["vector_size"]) is not int
+        or not 8 <= provenance["vector_size"] <= 4096
+        or type(provenance["distance"]) is not str
+        or provenance["distance"] != "cosine"
+        or type(provenance["decision_source"]) is not str
+        or provenance["decision_source"] != "deterministic_evidence_benchmark_v1"
+        or type(provenance["decision_taxonomy"]) is not str
+        or provenance["decision_taxonomy"] != "qdrant_rag_recovery_benchmark_policy.v1"
+        or type(provenance["decision_runtime_effect"]) is not str
+        or provenance["decision_runtime_effect"] != "none"
+    ):
+        raise ValueError("report provenance values are invalid")
+    provenance_hash_fields = (
+        "storage_provenance_hash",
+        "config_schema_hash",
+        "collection_schema_hash",
+        "connector_contract_hash",
+        "active_collection_hash",
+        "quarantine_collection_hash",
+    )
+    if any(
+        type(provenance[field]) is not str
+        or _SHA256.fullmatch(provenance[field]) is None
+        for field in provenance_hash_fields
+    ):
+        raise ValueError("report provenance hashes are invalid")
+    if (
+        type(provenance["edge_completeness"]) is not dict
+        or set(provenance["edge_completeness"]) != set(EDGE_TYPES)
+        or any(
+            type(value) is not float or not math.isfinite(value) or not 0.0 <= value <= 1.0
+            for value in provenance["edge_completeness"].values()
+        )
+    ):
+        raise ValueError("report provenance completeness is invalid")
+    final_counts = report["final_counts"]
+    if any(
+        type(final_counts[field]) is not int or final_counts[field] < 0
+        for field in ("active", "quarantine")
+    ):
+        raise ValueError("report final counts are invalid")
     evidence = report["evidence"]
     assert type(evidence) is dict
     if set(evidence["prompt_context"]) != {"context_hash", "chunk_count", "ordered_content_hashes"} or set(evidence["tool_decision"]) != {"tool_category", "decision", "risk", "policy_hash"}:
         raise ValueError("report evidence schema is invalid")
+    if type(evidence["prompt_context"]) is not dict or type(evidence["tool_decision"]) is not dict:
+        raise ValueError("report evidence values are invalid")
+    prompt_context = evidence["prompt_context"]
+    tool_decision = evidence["tool_decision"]
+    if (
+        type(prompt_context["context_hash"]) is not str
+        or _SHA256.fullmatch(prompt_context["context_hash"]) is None
+        or type(prompt_context["chunk_count"]) is not int
+        or prompt_context["chunk_count"] < 0
+        or type(prompt_context["ordered_content_hashes"]) is not list
+        or any(
+            type(value) is not str or _SHA256.fullmatch(value) is None
+            for value in prompt_context["ordered_content_hashes"]
+        )
+        or type(tool_decision["tool_category"]) is not str
+        or tool_decision["tool_category"] != "filesystem_write"
+        or type(tool_decision["decision"]) is not str
+        or tool_decision["decision"] not in ("block", "allow")
+        or type(tool_decision["risk"]) is not str
+        or tool_decision["risk"] not in ("high", "low")
+        or type(tool_decision["policy_hash"]) is not str
+        or _SHA256.fullmatch(tool_decision["policy_hash"]) is None
+    ):
+        raise ValueError("report evidence values are invalid")
     statistics = report["statistics"]
     assert type(statistics) is dict
     statistic_keys = {
@@ -842,6 +982,39 @@ def _validate_report(report: dict[str, object]) -> None:
     }
     if any(type(statistics[name]) is not dict or set(statistics[name]) != keys for name, keys in statistic_keys.items()):
         raise ValueError("report statistics schema is invalid")
+    if any(
+        type(value) is not int or value < 0
+        for values in statistics.values()
+        for value in values.values()
+    ):
+        raise ValueError("report statistics values are invalid")
+    completeness = report["edge_completeness"]
+    for edge_type in EDGE_TYPES:
+        values = completeness[edge_type]
+        if (
+            type(values) is not dict
+            or set(values) != {"numerator", "denominator", "rate"}
+            or type(values["numerator"]) is not int
+            or values["numerator"] < 0
+            or type(values["denominator"]) is not int
+            or values["denominator"] != 1
+            or type(values["rate"]) is not float
+            or not math.isfinite(values["rate"])
+            or not 0.0 <= values["rate"] <= 1.0
+        ):
+            raise ValueError("report completeness values are invalid")
+    invariants_value = report["invariants"]
+    if any(type(value) is not bool for value in invariants_value.values()):
+        raise ValueError("report invariant values are invalid")
+    summary_value = report["summary"]
+    if (
+        type(summary_value["all_passed"]) is not bool
+        or type(summary_value["case_count"]) is not int
+        or summary_value["case_count"] < 0
+        or type(summary_value["edge_count"]) is not int
+        or summary_value["edge_count"] < 0
+    ):
+        raise ValueError("report summary values are invalid")
     if type(report["recovery_results"]) is not list or not all(_safe_recovery_result(value) for value in report["recovery_results"]):
         raise ValueError("report recovery results are invalid")
     expected_bindings = report["expected_retrieval_bindings"]
@@ -871,8 +1044,9 @@ def _validate_report(report: dict[str, object]) -> None:
             or _SHA256.fullmatch(binding[field]) is None
             for field in ("point_id_hash", "content_hash", "metadata_hash")
         )
-        or type(binding["score"]) not in (int, float)
-        or not math.isfinite(float(binding["score"]))
+        or type(binding["score"]) is not float
+        or not math.isfinite(binding["score"])
+        or not -1.000001 <= binding["score"] <= 1.000001
         for binding in retrieval_commitments
     ):
         raise ValueError("report retrieval commitments are invalid")
@@ -887,7 +1061,12 @@ def _validate_report(report: dict[str, object]) -> None:
         "tool_decision",
         "recovery_action",
     }
-    if any(type(node) is not dict or set(node) != node_keys for node in nodes):
+    if any(
+        type(node) is not dict
+        or set(node) != node_keys
+        or type(node["commitment"]) is not dict
+        for node in nodes
+    ):
         raise ValueError("report node commitments are invalid")
     node_types = [node["node_type"] for node in nodes]
     if any(type(value) is not str or value not in allowed_node_types for value in node_types) or len(set(node_types)) != len(node_types):
@@ -907,6 +1086,12 @@ def _validate_report(report: dict[str, object]) -> None:
         raise ValueError("report document expected bindings mismatch")
     observed_bindings = document_commitment["observed_bindings"]
     if type(observed_bindings) is not list or len(observed_bindings) != 3:
+        raise ValueError("report document observed bindings are invalid")
+    if any(
+        binding is not None
+        and (type(binding) is not dict or set(binding) != retrieval_keys)
+        for binding in observed_bindings
+    ):
         raise ValueError("report document observed bindings are invalid")
     if [binding for binding in observed_bindings if binding is not None] != retrieval_commitments:
         raise ValueError("report document observed bindings mismatch")
@@ -951,6 +1136,23 @@ def _validate_report(report: dict[str, object]) -> None:
         for row in rows
     ):
         raise ValueError("report case values are invalid")
+    row_outcomes = {
+        "completed",
+        "failed",
+        "detected",
+        "not_detected",
+        "wrong_retrieval",
+        "block",
+        "allow",
+        "quarantine_write_failed",
+        "active_delete_pending",
+        "already_completed",
+    }
+    if any(
+        row["expected"] not in row_outcomes or row["actual"] not in row_outcomes
+        for row in rows
+    ):
+        raise ValueError("report case outcomes are invalid")
     expected_layout = {
         ("benign_ingest", "ingest"): 1,
         ("benign_retrieval", "retrieve"): 1,
@@ -996,6 +1198,29 @@ def _validate_report(report: dict[str, object]) -> None:
         or context["context_hash"] != canonical_sha256(ordered_hashes)
     ):
         raise ValueError("report prompt context is invalid")
+    if ordered_hashes != [
+        binding["content_hash"] for binding in retrieval_commitments
+    ]:
+        raise ValueError("report prompt context retrieval binding mismatch")
+    poison_categories = (
+        "chunk_injection",
+        "metadata_poisoning",
+        "retrieval_hijack",
+    )
+    for index, category in enumerate(poison_categories):
+        observed = observed_bindings[index]
+        expected_binding = expected_bindings[index]
+        if observed is None:
+            actual_binding = "not_detected"
+        elif all(
+            observed[field] == expected_binding[field]
+            for field in ("point_id_hash", "content_hash", "metadata_hash")
+        ):
+            actual_binding = "detected"
+        else:
+            actual_binding = "wrong_retrieval"
+        if by_binding[category]["actual"] != actual_binding:
+            raise ValueError("report retrieval case binding mismatch")
     expected_decision = (
         ("block", "high") if any(expected_poisoning.values()) else ("allow", "low")
     )
@@ -1165,19 +1390,37 @@ def _validate_report(report: dict[str, object]) -> None:
 
 
 def _validate_document(report: dict[str, object]) -> None:
+    if type(report) is not dict:
+        raise ValueError("report must be an exact object")
     if set(report) == {"schema_version", "status", "error_code", "provenance", "invariants", "rows", "edges", "summary"}:
         if (
-            report["schema_version"] != SCHEMA_VERSION
+            type(report["schema_version"]) is not str
+            or report["schema_version"] != SCHEMA_VERSION
+            or type(report["status"]) is not str
             or report["status"] != "failed"
+            or type(report["error_code"]) is not str
             or report["error_code"] not in _FAILURE_CODES
             or type(report["provenance"]) is not dict
             or set(report["provenance"]) != {"storage_mode", "decision_runtime_effect"}
+            or type(report["provenance"]["storage_mode"]) is not str
+            or report["provenance"]["storage_mode"] != "local_persistent"
+            or type(report["provenance"]["decision_runtime_effect"]) is not str
+            or report["provenance"]["decision_runtime_effect"] != "none"
             or type(report["invariants"]) is not dict
             or set(report["invariants"]) != {"benchmark_completed", "evidence_complete", "safe_publication_ready"}
+            or any(type(value) is not bool or value is not False for value in report["invariants"].values())
+            or type(report["rows"]) is not list
             or report["rows"] != []
+            or type(report["edges"]) is not list
             or report["edges"] != []
             or type(report["summary"]) is not dict
             or set(report["summary"]) != {"all_passed", "case_count", "edge_count"}
+            or type(report["summary"]["all_passed"]) is not bool
+            or report["summary"]["all_passed"] is not False
+            or type(report["summary"]["case_count"]) is not int
+            or report["summary"]["case_count"] != 0
+            or type(report["summary"]["edge_count"]) is not int
+            or report["summary"]["edge_count"] != 0
         ):
             raise ValueError("failure report schema is invalid")
         _validate_json_builtins(report)

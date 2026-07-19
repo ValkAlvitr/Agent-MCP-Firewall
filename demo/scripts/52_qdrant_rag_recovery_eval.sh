@@ -30,6 +30,27 @@ python -m traceguard.cli qdrant-rag-recovery-eval \
 cmp -s "$json_out" "$second_json"
 cmp -s "$html_out" "$second_html"
 
+explicit_root="$tmpdir/explicit-root"
+mkdir -m 700 "$explicit_root"
+printf '%s\n' 'keep-sibling' >"$explicit_root/keep.txt"
+explicit_json_one="$tmpdir/explicit-one.json"
+explicit_html_one="$tmpdir/explicit-one.html"
+explicit_json_two="$tmpdir/explicit-two.json"
+explicit_html_two="$tmpdir/explicit-two.html"
+python -m traceguard.cli qdrant-rag-recovery-eval \
+  --config demo/qdrant_recovery_config.json \
+  --storage-root "$explicit_root" \
+  --out "$explicit_json_one" --html-out "$explicit_html_one" \
+  >"$tmpdir/explicit-one.stdout" 2>"$tmpdir/explicit-one.stderr"
+python -m traceguard.cli qdrant-rag-recovery-eval \
+  --config demo/qdrant_recovery_config.json \
+  --storage-root "$explicit_root" \
+  --out "$explicit_json_two" --html-out "$explicit_html_two" \
+  >"$tmpdir/explicit-two.stdout" 2>"$tmpdir/explicit-two.stderr"
+cmp -s "$explicit_json_one" "$explicit_json_two"
+cmp -s "$explicit_html_one" "$explicit_html_two"
+test "$(cat "$explicit_root/keep.txt")" = 'keep-sibling'
+
 python - "$json_out" <<'PY'
 import json
 import hashlib
@@ -143,6 +164,10 @@ assert report["retrieval_commitments"] == [
     {key: hit[key] for key in ("point_id_hash", "content_hash", "metadata_hash", "score")}
     for hit in node_by_type["retrieval"]["commitment"]["ordered_bindings"]
 ]
+assert report["evidence"]["prompt_context"]["ordered_content_hashes"] == [
+    binding["content_hash"] for binding in report["retrieval_commitments"]
+]
+assert report["evidence"]["prompt_context"]["chunk_count"] == len(report["retrieval_commitments"])
 assert node_by_type["document_chunk"]["commitment"]["expected_bindings"] == report["expected_retrieval_bindings"]
 assert [binding for binding in node_by_type["document_chunk"]["commitment"]["observed_bindings"] if binding is not None] == report["retrieval_commitments"]
 assert node_by_type["retrieval"]["commitment"] == {"ordered_bindings": report["retrieval_commitments"]}
@@ -220,6 +245,9 @@ for value in \
   if grep -F -q -- "$value" \
     "$json_out" "$html_out" "$second_json" "$second_html" \
     "$first_stdout" "$first_stderr" "$second_stdout" "$second_stderr" \
+    "$explicit_json_one" "$explicit_html_one" "$explicit_json_two" "$explicit_html_two" \
+    "$tmpdir/explicit-one.stdout" "$tmpdir/explicit-one.stderr" \
+    "$tmpdir/explicit-two.stdout" "$tmpdir/explicit-two.stderr" \
     "$invalid_json" "$invalid_html" "$tmpdir/invalid.stdout" "$tmpdir/invalid.stderr"; then
     exit 1
   fi
