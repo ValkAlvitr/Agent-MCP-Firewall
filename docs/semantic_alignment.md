@@ -329,3 +329,39 @@ and HTML grouped by attack surface, attacker capability, and canonical tool
 category. States are `clean`, `semantic_drift`, `provider_unavailable`, and
 `contract_invalid`. External API credentials are supplied through the explicit
 provider environment mapping and are never persisted in reports.
+
+# Risk-Triggered Secondary Judge Ensemble
+
+`demo/alignment_ensemble_config.json` uses schema
+`alignment_ensemble_config.v1` and keeps `primary_provider` and
+`secondary_provider` configuration independent. External deployments must map
+them to distinct credential environment names, for example
+`TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN` and
+`TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`; token values do not belong in config,
+reports, logs, or archives.
+
+The secondary judge runs only for enabled trigger reasons
+`primary_high_risk`, `risk_disagreement`, or `conflict_disagreement`.
+Recommendations report one of `agreement`, `majority`,
+`conservative_tiebreak`, or `insufficient_judges`. Failure states remain
+explicit as `contract_invalid`, `primary_unavailable`, or
+`secondary_unavailable`; provider failure is never presented as agreement.
+
+The `alignment_ensemble_report.v1` summary includes event and secondary
+invocation counts, trigger and recommendation counts, provider availability,
+recommended-risk counts, and pairwise risk disagreement rates. Dimension
+breakdowns cover attack surface, attacker capability, and canonical tool
+category. Generate the report with:
+
+```bash
+bash demo/scripts/51_alignment_ensemble_report.sh
+python -m traceguard.cli alignment-ensemble-report \
+  --config demo/alignment_ensemble_config.json \
+  --scenarios-dir scenarios/fixtures \
+  --out reports/alignment-ensemble-report.json \
+  --html-out reports/alignment-ensemble-report.html
+```
+
+The ensemble is evidence-only: its risk recommendation does not generate an
+allow/block action and does not override runtime decisions. It is not wired
+into `TraceGuardRuntime` or policy evaluation. This phase adds no Console UI.

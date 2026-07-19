@@ -214,6 +214,14 @@ bash demo/optional/real_memory_mcp_smoke.sh
 
 ## 7. 已知限制
 
+Secondary alignment ensemble 使用 `alignment_ensemble_config.v1`，可通过
+`bash demo/scripts/51_alignment_ensemble_report.sh` 或
+`python -m traceguard.cli alignment-ensemble-report` 生成确定性 JSON/HTML
+评测证据。外部 primary/secondary judge 分别使用
+`TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN` 和
+`TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`，不共享凭据环境变量。该能力是
+evidence-only，does not override runtime decisions，并且 no Console UI。
+
 - `streamable_http_resilience.v1` 离线报告以 Bundled Fault Server Resilience 标识，16/16 rows 通过并记录 canonical hashes 与 provenance complete；它不冒充 Live Third-Party 证据。
 - 证据边界明确：Bundled MCP Compatibility 验证本地 target 兼容性，Bundled Fault Server Resilience 验证确定性 transport fault，Live Third-Party 验证联网固定版本包；authenticated multi-user SOC/RBAC 仅使用本地 SQLite bootstrap 和离线脚本 49。受保护路由以 401/403 区分未登录和越权，后端不可用返回 503，导出的 auth evidence 会移除密码、bearer token、原始 session ID 和私有路径。
 - 默认检测器是透明规则型；可插拔外部 alignment judge 已支持 HTTP JSON / OpenAI-compatible 接入，但离线核心检查默认使用本地 provider。
@@ -223,6 +231,5 @@ bash demo/optional/real_memory_mcp_smoke.sh
 这些限制不影响当前比赛核心评分路径；后续产品化阶段可继续扩展。
 # Alignment drift evidence
 
-The submission includes the versioned judge config, prompt contract hash, and
-deterministic local-vs-external alignment drift reports. No second-judge
-ensemble or Console UI is included in this phase.
+The submission also retains the versioned judge config, prompt contract hash,
+and deterministic local-vs-external alignment drift reports.

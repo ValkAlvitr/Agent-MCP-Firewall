@@ -63,6 +63,7 @@ Primary evidence artifacts:
 | Memory/RAG recovery | `reports/memory-recovery.json` |
 | External alignment scorecard | `reports/external-alignment-scorecard.json` |
 | Authenticated SOC/RBAC evidence | `reports/authenticated-soc-rbac-eval.json`, `reports/authenticated-soc-rbac-eval.html` |
+| Alignment ensemble evidence | `reports/alignment-ensemble-report.json`, `reports/alignment-ensemble-report.html` |
 
 Implementation highlights:
 
@@ -168,3 +169,15 @@ Alignment drift evidence is packaged in the independent
 `demo/alignment_judge_config.json`, offline script 50, and its deterministic
 JSON/HTML pair. The config uses the local semantic-frame provider by default;
 external credentials are read only at runtime and are never archived.
+
+Secondary judge evidence is packaged in the exact
+`alignment_ensemble_evidence` group: `traceguard/alignment_ensemble.py`,
+`demo/alignment_ensemble_config.json`,
+`demo/scripts/51_alignment_ensemble_report.sh`, and the deterministic
+`reports/alignment-ensemble-report.json`/HTML pair. The
+`alignment_ensemble_config.v1` external-provider boundary requires independent
+credential names such as `TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN` and
+`TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`; no credentials are archived. Run
+`bash demo/scripts/51_alignment_ensemble_report.sh` or
+`python -m traceguard.cli alignment-ensemble-report --config
+demo/alignment_ensemble_config.json`. This is evidence-only and does not override runtime decisions; it adds no Console UI.

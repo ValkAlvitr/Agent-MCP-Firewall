@@ -487,3 +487,20 @@ bash demo/scripts/50_alignment_drift_report.sh
 
 The report records the prompt contract hash and local-vs-judge drift without
 including raw prompts, tokens, endpoint queries, or runtime identifiers.
+
+# Alignment ensemble evidence
+
+The submission includes the `alignment_ensemble_config.v1` risk-triggered
+primary/secondary judge report. Run it with either:
+
+```bash
+bash demo/scripts/51_alignment_ensemble_report.sh
+python -m traceguard.cli alignment-ensemble-report \
+  --config demo/alignment_ensemble_config.json
+```
+
+External configs map the judges to independent credential names such as
+`TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN` and
+`TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`; credentials are read from the process
+environment and never written to evidence. This is evidence-only analysis: it
+does not override runtime decisions, and this phase adds no Console UI.

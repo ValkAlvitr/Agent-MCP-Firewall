@@ -451,3 +451,22 @@ Judge configuration is explicit and versioned. In production, pass only the
 named token environment variable required by the selected provider; do not put
 credentials in config JSON or submission archives. The local provider remains
 the deterministic offline default.
+
+# Alignment ensemble deployment boundary
+
+The versioned `alignment_ensemble_config.v1` config defines separate primary
+and secondary providers. For external judges, use independent names such as
+`TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN` and
+`TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`; never place either value in JSON or an
+archive. Run the offline evidence script or the direct CLI:
+
+```bash
+bash demo/scripts/51_alignment_ensemble_report.sh
+python -m traceguard.cli alignment-ensemble-report \
+  --config demo/alignment_ensemble_config.json \
+  --out reports/alignment-ensemble-report.json \
+  --html-out reports/alignment-ensemble-report.html
+```
+
+This command is evidence-only and does not override runtime decisions. It
+publishes reports for offline review and adds no Console UI.

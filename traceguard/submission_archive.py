@@ -110,6 +110,13 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/alignment-drift-report.json",
         "reports/alignment-drift-report.html",
     ),
+    "alignment_ensemble_evidence": (
+        "traceguard/alignment_ensemble.py",
+        "demo/alignment_ensemble_config.json",
+        "demo/scripts/51_alignment_ensemble_report.sh",
+        "reports/alignment-ensemble-report.json",
+        "reports/alignment-ensemble-report.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",

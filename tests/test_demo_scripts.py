@@ -527,6 +527,31 @@ exit "${FAKE_STATUS:-0}"
             self.assertIn("fallback and fail_closed verified", result.stdout)
             self.assertIn("byte stability verified", result.stdout)
 
+    def test_alignment_ensemble_archive_group_and_package_contract_are_exact(self) -> None:
+        group = (
+            "traceguard/alignment_ensemble.py",
+            "demo/alignment_ensemble_config.json",
+            "demo/scripts/51_alignment_ensemble_report.sh",
+            "reports/alignment-ensemble-report.json",
+            "reports/alignment-ensemble-report.html",
+        )
+        self.assertEqual(REQUIRED_ARCHIVE_GROUPS["alignment_ensemble_evidence"], group)
+        script = Path(group[2])
+        self.assertTrue(os.access(script, os.X_OK))
+
+        required_files = self._package_required_files()
+        archive_roots = self._archive_roots()
+        self.assertEqual(
+            [path for path, count in Counter(required_files).items() if count > 1],
+            [],
+        )
+        self.assertEqual(
+            [path for path, count in Counter(archive_roots).items() if count > 1],
+            [],
+        )
+        self.assertTrue(set(group).issubset(required_files))
+        self.assertTrue(set(group[-2:]).issubset(archive_roots))
+
     def test_live_mcp_evidence_archive_group_is_exact(self) -> None:
         self.assertEqual(
             REQUIRED_ARCHIVE_GROUPS["live_mcp_evidence"],

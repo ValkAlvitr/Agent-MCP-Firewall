@@ -538,6 +538,53 @@ class SubmissionDocumentationTests(unittest.TestCase):
         self.assertIn("async", readme)
         self.assertIn("zero denied delegate executions", test_flow)
 
+    def test_alignment_ensemble_reviewer_claims_are_explicit_and_evidence_only(self):
+        paths = (
+            "README.md",
+            "SUBMISSION.md",
+            "docs/semantic_alignment.md",
+            "docs/scoring_matrix.md",
+            "docs/deploy.md",
+            "docs/submission_archive_manifest.md",
+        )
+        contents = {
+            path: (ROOT / path).read_text(encoding="utf-8") for path in paths
+        }
+        for path, content in contents.items():
+            with self.subTest(path=path):
+                self.assertIn("alignment_ensemble_config.v1", content)
+                self.assertIn("evidence-only", content)
+                self.assertIn("does not override runtime decisions", content)
+                self.assertIn("no Console UI", content)
+                self.assertNotRegex(
+                    content,
+                    r"(?i)ensemble (?:controls|overrides|enforces) runtime",
+                )
+
+        combined = "\n".join(contents.values())
+        for claim in (
+            "TRACEGUARD_ENSEMBLE_PRIMARY_TOKEN",
+            "TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN",
+            "primary_high_risk",
+            "risk_disagreement",
+            "conflict_disagreement",
+            "agreement",
+            "majority",
+            "conservative_tiebreak",
+            "insufficient_judges",
+            "contract_invalid",
+            "primary_unavailable",
+            "secondary_unavailable",
+            "pairwise",
+            "attack surface",
+            "attacker capability",
+            "canonical tool category",
+            "python -m traceguard.cli alignment-ensemble-report",
+            "bash demo/scripts/51_alignment_ensemble_report.sh",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, combined)
+
 
 if __name__ == "__main__":
     unittest.main()
