@@ -196,3 +196,38 @@
 - scripts 43 and 46 均为 network-only，保持排除在未改变的 `run_checks.sh` offline flow
   外。GitHub hosted 因需要 OAuth 或 Copilot bearer token 而延期；
   authenticated hosted vendor breadth remains open。
+
+## 2026-07-20 Qdrant RAG Recovery 归档与验证
+
+- Qdrant RAG recovery 使用真实 `qdrant-client>=1.15,<2` local persistent
+  connector；本次提交实际验证版本 `1.18.0`，不是 lock，也不声称整个范围
+  均已测试。无 Qdrant Cloud、API key、公共网络或 online embedding，embedding
+  为 deterministic SHA-256 local embedding。
+- committed `qdrant_rag_recovery_eval.v1` 为 `status=passed`：13/13 cases、
+  4/4 edges、5 node commitments，最终 active=5/quarantine=2；四类边均
+  numerator=denominator=1。报告无 raw chunk/source/path/token/session/
+  exception；`decision_runtime_effect=none`，不改既有 runtime policy 或
+  `memory_recovery_report.v1`，不新增 Console UI。
+- contract hashes：config
+  `8fd7a30f2b3a1bba5d79421396eaebeacb5d5569f3e7fcd49edc99066d93410c`，
+  collection
+  `5287d368cb2410ec360687dbfb158745b4469aaea169f8479d47279a1afd25ea`，
+  connector
+  `aded67fca85ecda2fd4ba8c022e93cc695cc6307b1f23ee214cde2b1d0ff1af4`。
+- exact direct CLI 与 `bash demo/scripts/52_qdrant_rag_recovery_eval.sh` 均为
+  offline gate；script52 独立通过且未加入 `run_checks.sh`。状态机覆盖
+  copy/verify exact hash/conditional delete/absence、pending/retry/failed、
+  write/delete postcommit ambiguity、replacement ownership、
+  `approve_restore`/`confirm_delete` 与 idempotency。限制为单 connector/executor
+  same-process locking；无 distributed transaction/lock、Cloud、multi-backend
+  或 cross-process recovery；executor tombstone 为 bounded-lifetime in-memory。
+- archive preliminary audit：349 entries、16 groups、91 unique required files、
+  92 memberships，Qdrant group 7/7；missing/forbidden/unsafe/duplicate 均 0。
+  config/report pair intentional；owned namespace、Qdrant lock/SQLite/state、
+  `.env*`、credentials/link/special/private temp rejected。无 unrelated churn，
+  未创建或修改 stash。
+- preliminary full unittest 为 1007 tests，唯一两项失败是 archive/audit 的
+  stale checksum；`run_checks.sh` 同样在 Unit tests phase 因这两项退出 1，未
+  进入 demo/18，也未执行 network scripts 43/46/48。最终 handoff 后刷新
+  package/audit/checksum，再记录 clean-copy、full suite 与 checksum 结果；
+  archive SHA 只以 `dist/SHA256SUMS` 为准，不写入 archive 自身。
