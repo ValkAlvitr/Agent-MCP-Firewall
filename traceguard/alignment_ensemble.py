@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
 from pathlib import Path
@@ -211,11 +212,12 @@ def build_alignment_ensemble_providers(
     environ: Mapping[str, str] | None = None,
 ) -> tuple[AlignmentProvider, AlignmentProvider, dict[str, dict[str, Any]]]:
     explicit_environ = dict(environ or {})
+    normalized = normalize_alignment_ensemble_config(config, environ=explicit_environ)
     primary, primary_summary = _build_provider(
-        config["primary_provider"], environ=explicit_environ
+        normalized["primary_provider"], environ=explicit_environ
     )
     secondary, secondary_summary = _build_provider(
-        config["secondary_provider"], environ=explicit_environ
+        normalized["secondary_provider"], environ=explicit_environ
     )
     return primary, secondary, {
         "primary": primary_summary,
@@ -281,7 +283,12 @@ def _safe_origin(parsed: SplitResult) -> str:
     if not parsed.scheme or not hostname:
         return ""
     host = f"[{hostname}]" if ":" in hostname else hostname
-    if hostname in {"127.0.0.1", "localhost", "::1"}:
+    normalized_host = hostname.rstrip(".").lower()
+    try:
+        is_loopback = ipaddress.ip_address(normalized_host).is_loopback
+    except ValueError:
+        is_loopback = normalized_host == "localhost"
+    if is_loopback:
         port = None
     return f"{parsed.scheme}://{host}{f':{port}' if port is not None else ''}"
 

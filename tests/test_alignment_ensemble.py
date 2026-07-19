@@ -462,6 +462,51 @@ class AlignmentEnsembleTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, serialized)
 
+    def test_direct_provider_build_rejects_invalid_config(self):
+        cases = []
+
+        missing_env_name = _config()
+        missing_env_name["primary_provider"]["required"] = False
+        missing_env_name["primary_provider"].pop("token_env")
+        cases.append((missing_env_name, "token_env or api_key_env"))
+
+        file_endpoint = _config()
+        file_endpoint["primary_provider"]["endpoint"] = "file:///private/judge"
+        cases.append((file_endpoint, "endpoint"))
+
+        non_finite_timeout = _config()
+        non_finite_timeout["primary_provider"]["timeout_seconds"] = float("nan")
+        cases.append((non_finite_timeout, "timeout_seconds"))
+
+        invalid_failure_mode = _config()
+        invalid_failure_mode["primary_provider"]["failure_mode"] = "ignore"
+        cases.append((invalid_failure_mode, "failure_mode"))
+
+        environ = {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
+        for value, marker in cases:
+            with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, marker):
+                build_alignment_ensemble_providers(value, environ=environ)
+
+    def test_provider_summary_omits_loopback_ports_only(self):
+        cases = (
+            ("127.0.0.2", "http://127.0.0.2"),
+            ("127.0.0.1.", "http://127.0.0.1."),
+            ("LOCALHOST.", "http://localhost."),
+            ("[::1]", "http://[::1]"),
+            ("192.0.2.10", f"http://192.0.2.10:{TEMP_PORT}"),
+        )
+        environ = {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
+        for hostname, expected_origin in cases:
+            value = _config()
+            value["primary_provider"]["endpoint"] = (
+                f"http://{hostname}:{TEMP_PORT}/private/judge"
+            )
+            with self.subTest(hostname=hostname):
+                _, _, summaries = build_alignment_ensemble_providers(
+                    value, environ=environ
+                )
+                self.assertEqual(summaries["primary"]["endpoint_origin"], expected_origin)
+
     def test_secondary_runs_only_for_risky_or_disagreement_rows(self):
         report, baseline, primary, secondary = self._report()
         self.assertEqual(baseline.call_count, 4)
