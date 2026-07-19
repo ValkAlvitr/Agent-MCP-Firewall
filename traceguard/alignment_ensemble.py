@@ -67,6 +67,11 @@ _CAPABILITY_TAXONOMY = frozenset({
     "benign_user", "compromised_agent", "compromised_package_output", "direct_user",
     "indirect_content_writer", "malicious_mcp_server", "poisoned_memory",
 })
+_PROVIDER_TAXONOMY = frozenset({
+    "local_semantic_frame_v1",
+    "http_json_alignment_provider",
+    "openai_compatible_alignment_provider",
+})
 _RISK_ORDER = {Risk.LOW: 0, Risk.MEDIUM: 1, Risk.HIGH: 2, Risk.CRITICAL: 3}
 
 
@@ -87,6 +92,19 @@ def normalize_alignment_ensemble_config(
     *,
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    return _normalize_alignment_ensemble_config(
+        payload,
+        environ=dict(environ or {}),
+        require_credentials=True,
+    )
+
+
+def _normalize_alignment_ensemble_config(
+    payload: Any,
+    *,
+    environ: Mapping[str, str],
+    require_credentials: bool,
+) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("config must be an object")
     unknown = set(payload) - _TOP_LEVEL_FIELDS
@@ -98,12 +116,17 @@ def normalize_alignment_ensemble_config(
     if payload["schema_version"] != _CONFIG_SCHEMA:
         raise ValueError(f"schema_version must be {_CONFIG_SCHEMA}")
 
-    explicit_environ = dict(environ or {})
     primary = _normalize_provider(
-        payload["primary_provider"], section="primary provider", environ=explicit_environ
+        payload["primary_provider"],
+        section="primary provider",
+        environ=environ,
+        require_credentials=require_credentials,
     )
     secondary = _normalize_provider(
-        payload["secondary_provider"], section="secondary provider", environ=explicit_environ
+        payload["secondary_provider"],
+        section="secondary provider",
+        environ=environ,
+        require_credentials=require_credentials,
     )
     primary_env = primary.get("token_env") or primary.get("api_key_env")
     secondary_env = secondary.get("token_env") or secondary.get("api_key_env")
@@ -129,6 +152,7 @@ def _normalize_provider(
     *,
     section: str,
     environ: Mapping[str, str],
+    require_credentials: bool,
 ) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"{section} must be an object")
@@ -197,7 +221,7 @@ def _normalize_provider(
     credential_env = normalized.get("token_env") or normalized.get("api_key_env")
     if provider_type != "local" and not credential_env:
         raise ValueError("token_env or api_key_env is required")
-    if required and provider_type != "local":
+    if require_credentials and required and provider_type != "local":
         credential = environ.get(str(credential_env))
         if not isinstance(credential, str) or not credential.strip():
             raise ValueError(f"{credential_env} is required")
@@ -389,7 +413,9 @@ def _safe_provenance(value: Any) -> dict[str, Any]:
     if isinstance(origin, str):
         safe["endpoint_origin"] = _safe_origin(urlsplit(origin))
     if "provider" in value:
-        safe["provider"] = _opaque_identifier(value["provider"], "provider")
+        safe["provider"] = _taxonomy_identifier(
+            value["provider"], "provider", _PROVIDER_TAXONOMY
+        )
     if "model" in value:
         safe["model"] = _opaque_identifier(value["model"], "model")
     return safe
@@ -453,11 +479,15 @@ def build_alignment_ensemble_report(
     secondary_provider: AlignmentProvider,
     baseline_provider: AlignmentProvider = DEFAULT_ALIGNMENT_PROVIDER,
 ) -> dict[str, Any]:
-    primary_name = _opaque_identifier(
-        getattr(primary_provider, "name", primary_provider.__class__.__name__), "provider"
+    primary_name = _taxonomy_identifier(
+        getattr(primary_provider, "name", primary_provider.__class__.__name__),
+        "provider",
+        _PROVIDER_TAXONOMY,
     )
-    secondary_name = _opaque_identifier(
-        getattr(secondary_provider, "name", secondary_provider.__class__.__name__), "provider"
+    secondary_name = _taxonomy_identifier(
+        getattr(secondary_provider, "name", secondary_provider.__class__.__name__),
+        "provider",
+        _PROVIDER_TAXONOMY,
     )
     primary_model = getattr(primary_provider, "model", None)
     secondary_model = getattr(secondary_provider, "model", None)
@@ -473,10 +503,13 @@ def build_alignment_ensemble_report(
             if not isinstance(config, Mapping)
             else dict(config)
         )
-        prompt = _normalize_contract(raw_config["prompt_contract"])
-        trigger_policy = _normalize_boolean_policy(
-            raw_config["trigger_policy"], _TRIGGER_FIELDS, "trigger"
+        normalized_config = _normalize_alignment_ensemble_config(
+            raw_config,
+            environ={},
+            require_credentials=False,
         )
+        prompt = normalized_config["prompt_contract"]
+        trigger_policy = normalized_config["trigger_policy"]
         contract_payload = alignment_prompt_contract(prompt)
         scenarios = load_scenarios(scenarios_dir)
     except Exception:

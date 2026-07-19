@@ -149,10 +149,11 @@ def _result(risk, conflict_kinds=()):
 
 
 class _CountingProvider:
-    def __init__(self, name, results, *, model=None):
+    def __init__(self, name, results, *, model=None, provenance=None):
         self.name = name
         self.results = results
         self.call_count = 0
+        self.provenance = provenance
         if model is not None:
             self.model = model
 
@@ -162,6 +163,13 @@ class _CountingProvider:
         if isinstance(value, Exception):
             raise value
         score, risk, conflict_kinds = value
+        evidence = {
+            "semantic_model": self.name,
+            "raw_prompt": RAW_PROMPT,
+            "endpoint": f"http://127.0.0.1:{TEMP_PORT}/?token={QUERY_SECRET}",
+        }
+        if self.provenance is not None:
+            evidence["external_provider_config"] = self.provenance
         return AlignmentResult(
             score=score,
             risk=Risk(risk),
@@ -174,11 +182,7 @@ class _CountingProvider:
                 )
                 for kind in conflict_kinds
             ),
-            evidence={
-                "semantic_model": self.name,
-                "raw_prompt": RAW_PROMPT,
-                "endpoint": f"http://127.0.0.1:{TEMP_PORT}/?token={QUERY_SECRET}",
-            },
+            evidence=evidence,
         )
 
 
@@ -506,6 +510,70 @@ class AlignmentEnsembleTests(unittest.TestCase):
                     value, environ=environ
                 )
                 self.assertEqual(summaries["primary"]["endpoint_origin"], expected_origin)
+
+    def test_report_boundary_validates_every_config_section_before_provider_calls(self):
+        cases = []
+        for section in (
+            "schema_version",
+            "primary_provider",
+            "secondary_provider",
+            "prompt_contract",
+            "trigger_policy",
+            "recommendation_policy",
+        ):
+            value = _config()
+            value.pop(section)
+            cases.append((f"missing-{section}", value))
+
+        wrong_schema = _config()
+        wrong_schema["schema_version"] = "alignment_ensemble_config.v0"
+        cases.append(("wrong-schema", wrong_schema))
+        invalid_primary = _config()
+        invalid_primary["primary_provider"]["type"] = "unknown"
+        cases.append(("invalid-primary", invalid_primary))
+        invalid_secondary = _config()
+        invalid_secondary["secondary_provider"].pop("model")
+        cases.append(("invalid-secondary", invalid_secondary))
+        invalid_prompt = _config()
+        invalid_prompt["prompt_contract"]["goals"] = []
+        cases.append(("invalid-prompt", invalid_prompt))
+        invalid_trigger = _config()
+        invalid_trigger["trigger_policy"].pop("risk_disagreement")
+        cases.append(("invalid-trigger", invalid_trigger))
+        invalid_recommendation = _config()
+        invalid_recommendation["recommendation_policy"]["majority"] = False
+        cases.append(("invalid-recommendation", invalid_recommendation))
+
+        for name, value in cases:
+            baseline, primary, secondary = self._providers()
+            report = build_alignment_ensemble_report(
+                config=value,
+                scenarios_dir=self.scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+            with self.subTest(case=name):
+                self.assertEqual(report["status"], "contract_invalid")
+                self.assertEqual(report["error_code"], "alignment_contract_invalid")
+                self.assertEqual(report["rows"], [])
+                self.assertEqual(baseline.call_count, 0)
+                self.assertEqual(primary.call_count, 0)
+                self.assertEqual(secondary.call_count, 0)
+
+    def test_report_boundary_structurally_validates_injected_providers_without_secrets(self):
+        baseline, primary, secondary = self._providers()
+        with patch.dict(os.environ, {}, clear=True):
+            report = build_alignment_ensemble_report(
+                config=_config(),
+                scenarios_dir=self.scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+        self.assertNotEqual(report["status"], "contract_invalid")
+        self.assertEqual(baseline.call_count, 4)
+        self.assertEqual(primary.call_count, 4)
 
     def test_secondary_runs_only_for_risky_or_disagreement_rows(self):
         report, baseline, primary, secondary = self._report()
@@ -835,6 +903,80 @@ class AlignmentEnsembleTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined)
+
+    def test_known_provider_taxonomy_is_preserved_in_identity_and_provenance(self):
+        baseline, primary, secondary = self._providers()
+        primary.name = "http_json_alignment_provider"
+        secondary.name = "openai_compatible_alignment_provider"
+        primary.provenance = {
+            "provider": "http_json_alignment_provider",
+            "model": f"primary-provenance-model-{SECRET}",
+        }
+        secondary.provenance = {
+            "provider": "openai_compatible_alignment_provider",
+            "model": f"secondary-provenance-model-{SECRET}",
+        }
+        report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        self.assertEqual(report["primary_provider"], "http_json_alignment_provider")
+        self.assertEqual(report["secondary_provider"], "openai_compatible_alignment_provider")
+        self.assertEqual(
+            report["provenance"]["primary"]["provider"],
+            "http_json_alignment_provider",
+        )
+        self.assertEqual(
+            report["provenance"]["secondary"]["provider"],
+            "openai_compatible_alignment_provider",
+        )
+        self.assertEqual(
+            report["provenance"]["primary"]["model"],
+            _opaque("model", f"primary-provenance-model-{SECRET}"),
+        )
+        self.assertEqual(
+            report["provenance"]["secondary"]["model"],
+            _opaque("model", f"secondary-provenance-model-{SECRET}"),
+        )
+
+        baseline, primary, secondary = self._providers()
+        primary.name = "local_semantic_frame_v1"
+        primary.provenance = {"provider": "local_semantic_frame_v1"}
+        local_report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        self.assertEqual(local_report["primary_provider"], "local_semantic_frame_v1")
+        self.assertEqual(
+            local_report["provenance"]["primary"]["provider"],
+            "local_semantic_frame_v1",
+        )
+
+    def test_unknown_provider_provenance_is_opaque(self):
+        baseline, primary, secondary = self._providers()
+        primary.provenance = {"provider": f"unknown-primary-{SECRET}"}
+        secondary.provenance = {"provider": f"unknown-secondary-{SECRET}"}
+        report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        self.assertEqual(
+            report["provenance"]["primary"]["provider"],
+            _opaque("provider", f"unknown-primary-{SECRET}"),
+        )
+        self.assertEqual(
+            report["provenance"]["secondary"]["provider"],
+            _opaque("provider", f"unknown-secondary-{SECRET}"),
+        )
 
     def test_unknown_taxonomy_values_are_stable_opaque_identifiers(self):
         tool_marker = f"unknown-tool-{SECRET}"
