@@ -46,6 +46,18 @@ class RAGConnectorContractTests(unittest.TestCase):
         self.assertNotEqual(point_id, stable_point_id("active", "doc-2", "chunk-1"))
         self.assertNotEqual(point_id, stable_point_id("active", "doc-1", "chunk-2"))
 
+    def test_point_identity_rejects_embedded_nul_collision_inputs(self):
+        collision_inputs = (
+            ("a\0b", "c", "d"),
+            ("a", "b", "c\0d"),
+            ("a", "b\0c", "d"),
+        )
+
+        for identity in collision_inputs:
+            with self.subTest(identity=identity):
+                with self.assertRaises(ValueError):
+                    stable_point_id(*identity)
+
     def test_hashes_use_canonical_json(self):
         expected_payload_hash = sha256(b'{"a":{"value":true},"z":[2,1]}').hexdigest()
         self.assertEqual(
@@ -88,19 +100,38 @@ class RAGConnectorContractTests(unittest.TestCase):
 
     def test_validate_chunks_rejects_empty_or_invalid_scalars(self):
         valid = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {})
-        invalid_chunks = (
-            RAGChunk("", "chunk-1", "alpha", "memory://one", {}),
-            RAGChunk("doc-1", "", "alpha", "memory://one", {}),
-            RAGChunk("doc-1", "chunk-1", "", "memory://one", {}),
-            RAGChunk("doc-1", "chunk-1", "   ", "memory://one", {}),
-            RAGChunk("doc-1", "chunk-1", "alpha", "", {}),
+        invalid_fields = (
+            ("", "chunk-1", "alpha", "memory://one"),
+            ("doc-1", "", "alpha", "memory://one"),
+            ("doc-1", "chunk-1", "", "memory://one"),
+            ("doc-1", "chunk-1", "   ", "memory://one"),
+            ("doc-1", "chunk-1", "alpha", ""),
+            ("doc\0one", "chunk-1", "alpha", "memory://one"),
+            ("doc-1", "chunk\0one", "alpha", "memory://one"),
         )
 
         self.assertEqual(validate_chunks([valid]), (valid,))
-        for chunk in invalid_chunks:
-            with self.subTest(chunk=chunk):
+        for fields in invalid_fields:
+            with self.subTest(fields=fields):
                 with self.assertRaises((TypeError, ValueError)):
-                    validate_chunks([chunk])
+                    RAGChunk(*fields, {})
+
+    def test_chunk_metadata_is_a_recursive_immutable_snapshot(self):
+        metadata = {"labels": ["original"], "nested": {"rank": 1}}
+        chunk = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", metadata)
+
+        metadata["labels"].append("mutated")
+        metadata["nested"]["rank"] = 2
+        self.assertEqual(payload_hash(chunk.metadata), payload_hash({
+            "labels": ["original"],
+            "nested": {"rank": 1},
+        }))
+        with self.assertRaises(TypeError):
+            chunk.metadata["new"] = "value"  # type: ignore[index]
+        with self.assertRaises(TypeError):
+            chunk.metadata["nested"]["rank"] = 3  # type: ignore[index]
+        with self.assertRaises(AttributeError):
+            chunk.metadata["labels"].append("blocked")  # type: ignore[union-attr]
 
     def test_payload_validation_rejects_non_json_and_non_finite_values(self):
         invalid_payloads = (
@@ -127,17 +158,56 @@ class RAGConnectorContractTests(unittest.TestCase):
                         vector_size=2,
                     )
 
+    def test_stored_point_takes_immutable_vector_and_payload_snapshots(self):
+        vector = [0.0, 1.0]
+        payload = {"text": "alpha", "attributes": {"labels": ["safe"]}}
+        point = StoredPoint("point-1", vector, payload)  # type: ignore[arg-type]
+
+        vector[0] = math.nan
+        payload["attributes"]["labels"].append("mutated")
+        self.assertEqual(point.vector, (0.0, 1.0))
+        self.assertIsInstance(point.vector, tuple)
+        self.assertEqual(
+            payload_hash(point.payload),
+            payload_hash({"text": "alpha", "attributes": {"labels": ["safe"]}}),
+        )
+        self.assertIs(validate_stored_point(point, vector_size=2), point)
+        with self.assertRaises(TypeError):
+            point.payload["text"] = "changed"  # type: ignore[index]
+        with self.assertRaises(TypeError):
+            point.payload["attributes"]["labels"] = []  # type: ignore[index]
+
+    def test_retrieval_hit_rejects_invalid_scalars_and_non_finite_scores(self):
+        valid = RetrievalHit("point-1", "chunk-1", 0.5, "content", "metadata", "alpha")
+        self.assertEqual(valid.score, 0.5)
+
+        invalid_values = (
+            ("", "chunk-1", 0.5, "content", "metadata", "alpha"),
+            ("point-1", "", 0.5, "content", "metadata", "alpha"),
+            ("point-1", "chunk-1", 0.5, "", "metadata", "alpha"),
+            ("point-1", "chunk-1", 0.5, "content", "", "alpha"),
+            ("point-1", "chunk-1", 0.5, "content", "metadata", ""),
+            ("point-1", "chunk-1", True, "content", "metadata", "alpha"),
+            ("point-1", "chunk-1", math.nan, "content", "metadata", "alpha"),
+            ("point-1", "chunk-1", math.inf, "content", "metadata", "alpha"),
+            ("point-1", "chunk-1", "0.5", "content", "metadata", "alpha"),
+        )
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises((TypeError, ValueError)):
+                    RetrievalHit(*values)  # type: ignore[arg-type]
+
     def test_boundary_validation_rejects_invalid_point_scalars_and_payload(self):
-        invalid_points = (
-            StoredPoint("", (1.0,), {}),
-            StoredPoint("point-1", (True,), {}),
-            StoredPoint("point-1", (1.0,), {"nested": [math.nan]}),
+        invalid_values = (
+            ("", (1.0,), {}),
+            ("point-1", (True,), {}),
+            ("point-1", (1.0,), {"nested": [math.nan]}),
         )
 
-        for point in invalid_points:
-            with self.subTest(point=point):
+        for values in invalid_values:
+            with self.subTest(values=values):
                 with self.assertRaises((TypeError, ValueError)):
-                    validate_stored_point(point, vector_size=1)
+                    StoredPoint(*values)
 
         with self.assertRaises((TypeError, ValueError)):
             validate_stored_point(StoredPoint("point-1", (1.0,), {}), vector_size=0)
