@@ -770,8 +770,11 @@ def _alignment_ensemble_report(args: argparse.Namespace) -> None:
             secondary_provider=secondary,
         )
         for role in ("primary", "secondary"):
-            if provenance.get(role) and not report.get("provenance", {}).get(role):
-                report.setdefault("provenance", {})[role] = provenance[role]
+            runtime_provenance = report.get("provenance", {}).get(role, {})
+            report.setdefault("provenance", {})[role] = {
+                **provenance.get(role, {}),
+                **runtime_provenance,
+            }
     except Exception:
         report = build_alignment_ensemble_report(
             config={"schema_version": "invalid"},

@@ -510,6 +510,8 @@ exit "${FAKE_STATUS:-0}"
             self.assertGreater(report["summary"]["recommendation_basis_counts"]["conservative_tiebreak"], 0)
             self.assertEqual(report["provenance"]["primary"]["endpoint_origin"], "http://127.0.0.1")
             self.assertEqual(report["provenance"]["secondary"]["endpoint_origin"], "http://127.0.0.1")
+            self.assertTrue(report["provenance"]["primary"]["required"])
+            self.assertTrue(report["provenance"]["secondary"]["required"])
             for forbidden in (
                 "primary-loopback-token",
                 "secondary-loopback-token",

@@ -263,7 +263,14 @@ class AlignmentEnsembleTests(unittest.TestCase):
             "status": "secondary_unavailable",
             "successful": False,
             "summary": {"secondary_unavailable_count": 1},
-            "provenance": {"primary": {}, "secondary": {}},
+            "provenance": {
+                "primary": {"endpoint_origin": "http://127.0.0.1"},
+                "secondary": {"endpoint_origin": "http://127.0.0.1"},
+            },
+        }
+        construction_provenance = {
+            "primary": {"required": True, "failure_mode": "fail_closed"},
+            "secondary": {"required": True, "failure_mode": "fallback"},
         }
         explicit_environment = {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
         with patch("sys.stdout", io.StringIO()), patch.dict(
@@ -271,7 +278,7 @@ class AlignmentEnsembleTests(unittest.TestCase):
         ), patch.object(
             cli, "load_alignment_ensemble_config", return_value=loaded
         ) as load, patch.object(
-            cli, "build_alignment_ensemble_providers", return_value=(primary, secondary, {})
+            cli, "build_alignment_ensemble_providers", return_value=(primary, secondary, construction_provenance)
         ) as build, patch.object(
             cli, "build_alignment_ensemble_report", return_value=required_failure
         ), patch.object(cli, "write_alignment_ensemble_report") as write:
@@ -280,6 +287,9 @@ class AlignmentEnsembleTests(unittest.TestCase):
         self.assertEqual(load.call_args.kwargs["environ"], explicit_environment)
         self.assertEqual(build.call_args.kwargs["environ"], explicit_environment)
         write.assert_called_once()
+        published = write.call_args.args[0]
+        self.assertTrue(published["provenance"]["primary"]["required"])
+        self.assertTrue(published["provenance"]["secondary"]["required"])
 
         optional = _config()
         optional["secondary_provider"]["required"] = False
