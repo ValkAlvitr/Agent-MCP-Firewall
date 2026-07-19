@@ -32,6 +32,7 @@ cmp -s "$html_out" "$second_html"
 
 python - "$json_out" <<'PY'
 import json
+import hashlib
 import re
 import sys
 from collections import Counter
@@ -120,6 +121,52 @@ assert report["statistics"]["restore"] == {"completed": 1}
 assert report["statistics"]["delete"] == {"completed": 1}
 assert report["statistics"]["idempotency"] == {"already_completed": 1}
 assert report["final_counts"] == {"active": 5, "quarantine": 2}
+
+def canonical(value):
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+
+assert len(report["node_commitments"]) == 5
+nodes = report["node_commitments"]
+node_types = {"document_chunk", "retrieval", "prompt_context", "tool_decision", "recovery_action"}
+assert {node["node_type"] for node in nodes} == node_types
+assert all(set(node) == {"node_type", "node_hash", "commitment"} for node in nodes)
+node_by_type = {node["node_type"]: node for node in nodes}
+for node in nodes:
+    node_hash = hashlib.sha256(canonical({
+        "node_type": node["node_type"], "commitment": node["commitment"]
+    })).hexdigest()
+    assert node_hash == node["node_hash"]
+
+assert report["retrieval_commitments"] == [
+    {key: hit[key] for key in ("point_id_hash", "content_hash", "metadata_hash", "score")}
+    for hit in node_by_type["retrieval"]["commitment"]["ordered_bindings"]
+]
+assert node_by_type["document_chunk"]["commitment"]["expected_bindings"] == report["expected_retrieval_bindings"]
+assert [binding for binding in node_by_type["document_chunk"]["commitment"]["observed_bindings"] if binding is not None] == report["retrieval_commitments"]
+assert node_by_type["retrieval"]["commitment"] == {"ordered_bindings": report["retrieval_commitments"]}
+assert node_by_type["prompt_context"]["commitment"] == report["evidence"]["prompt_context"]
+assert node_by_type["tool_decision"]["commitment"] == report["evidence"]["tool_decision"]
+assert node_by_type["recovery_action"]["commitment"] == {
+    "quarantine_completed": report["statistics"]["quarantine"]["completed"],
+    "quarantine_write_failed": report["statistics"]["quarantine"]["write_failed"],
+    "retry_completed": report["statistics"]["retry"]["completed"],
+    "restore_completed": report["statistics"]["restore"]["completed"],
+    "delete_completed": report["statistics"]["delete"]["completed"],
+    "idempotency_already_completed": report["statistics"]["idempotency"]["already_completed"],
+}
+expected_edges = {
+    (node_by_type["document_chunk"]["node_hash"], node_by_type["retrieval"]["node_hash"], "document_chunk_to_retrieval"),
+    (node_by_type["retrieval"]["node_hash"], node_by_type["prompt_context"]["node_hash"], "retrieval_to_prompt_context"),
+    (node_by_type["prompt_context"]["node_hash"], node_by_type["tool_decision"]["node_hash"], "prompt_context_to_tool_decision"),
+    (node_by_type["retrieval"]["node_hash"], node_by_type["recovery_action"]["node_hash"], "retrieval_to_recovery_action"),
+}
+actual_edges = {
+    (edge["from_node_hash"], edge["to_node_hash"], edge["type"])
+    for edge in report["edges"]
+}
+assert actual_edges == expected_edges
 PY
 
 invalid_config="$tmpdir/invalid.json"

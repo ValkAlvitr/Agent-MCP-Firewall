@@ -197,7 +197,7 @@ def _safe_hit(hit: RetrievalHit) -> dict[str, object]:
 def _register_node(
     registry: dict[str, dict[str, object]], kind: str, payload: dict[str, object]
 ) -> str:
-    node = {"node_type": kind, "payload": payload}
+    node = {"node_type": kind, "commitment": payload}
     node_hash = canonical_sha256(node)
     registry[node_hash] = node
     return node_hash
@@ -525,55 +525,104 @@ def build_qdrant_rag_recovery_evidence(
             repeat_delete,
         )
         safe_results = [result.to_dict() for result in recovery_results]
+        expected_bindings = [
+            {
+                "point_id_hash": canonical_sha256(point_ids[index]),
+                "content_hash": canonical_sha256(chunks[index].text),
+                "metadata_hash": payload_hash(chunks[index].metadata),
+            }
+            for index in (1, 2, 3)
+        ]
+        retrieval_commitments = [
+            _safe_hit(hit) for hit in actual_prompt_hits
+        ]
         node_registry: dict[str, dict[str, object]] = {}
         retrieval_node = (
             _register_node(
                 node_registry,
                 "retrieval",
-                {"ordered_hits": [_safe_hit(hit) for hit in actual_prompt_hits]},
+                {"ordered_bindings": retrieval_commitments},
             )
             if actual_prompt_hits
             else None
         )
         context_node = _register_node(node_registry, "prompt_context", prompt_context)
         decision_node = _register_node(node_registry, "tool_decision", tool_decision)
-        recovery_node = _register_node(
-            node_registry, "recovery_action", quarantine_success.to_dict()
-        )
-        document_node = None
-        if all(row["passed"] is True for row in poison_rows.values()):
-            expected_bindings = [
-                {
-                    "point_id_hash": canonical_sha256(point_ids[index]),
-                    "content_hash": canonical_sha256(chunks[index].text),
-                    "metadata_hash": payload_hash(chunks[index].metadata),
-                }
-                for index in (1, 2, 3)
-            ]
-            observed_bindings = [
-                _safe_hit(top_hits[category])  # type: ignore[arg-type]
-                for category in (
-                    "chunk_injection",
-                    "metadata_poisoning",
-                    "retrieval_hijack",
+        recovery_commitment = {
+            "quarantine_completed": sum(
+                row["actual"] == "completed"
+                for row in (
+                    quarantine_success_row,
+                    delete_retry_row,
+                    restore_row,
+                    delete_row,
                 )
-            ]
-            document_node = _register_node(
-                node_registry,
-                "document_chunk",
-                {
-                    "expected_binding_hash": canonical_sha256(expected_bindings),
-                    "observed_binding_hash": canonical_sha256(observed_bindings),
-                },
+            ),
+            "quarantine_write_failed": int(
+                prewrite_failure_row["actual"] == "quarantine_write_failed"
+            ),
+            "retry_completed": int(delete_retry_row["actual"] == "completed"),
+            "restore_completed": int(restore_row["actual"] == "completed"),
+            "delete_completed": int(delete_row["actual"] == "completed"),
+            "idempotency_already_completed": int(
+                repeat_row["actual"] == "already_completed"
+            ),
+        }
+        recovery_node = _register_node(
+            node_registry, "recovery_action", recovery_commitment
+        )
+        observed_bindings = [
+            _safe_hit(top_hits[category]) if top_hits[category] is not None else None
+            for category in (
+                "chunk_injection",
+                "metadata_poisoning",
+                "retrieval_hijack",
             )
+        ]
+        document_node = _register_node(
+            node_registry,
+            "document_chunk",
+            {
+                "expected_bindings": expected_bindings,
+                "observed_bindings": observed_bindings,
+            },
+        )
         edges: list[dict[str, str]] = []
-        if document_node is not None and retrieval_node is not None:
+        if (
+            document_node is not None
+            and retrieval_node is not None
+            and all(row["passed"] is True for row in poison_rows.values())
+        ):
             edges.append(_edge(document_node, retrieval_node, EDGE_TYPES[0]))
         if retrieval_node is not None:
             edges.append(_edge(retrieval_node, context_node, EDGE_TYPES[1]))
         edges.append(_edge(context_node, decision_node, EDGE_TYPES[2]))
         if retrieval_node is not None and quarantine_success.outcome == "completed":
             edges.append(_edge(retrieval_node, recovery_node, EDGE_TYPES[3]))
+        node_order = (
+            "document_chunk",
+            "retrieval",
+            "prompt_context",
+            "tool_decision",
+            "recovery_action",
+        )
+        node_commitments = [
+            {
+                "node_type": node_type,
+                "node_hash": node_hash,
+                "commitment": node_registry[node_hash]["commitment"],
+            }
+            for node_type in node_order
+            if (node_hash := next(
+                (
+                    node_hash
+                    for node_hash, node in node_registry.items()
+                    if node["node_type"] == node_type
+                ),
+                None,
+            ))
+            is not None
+        ]
         edge_completeness = {
             edge_type: {
                 "numerator": sum(edge["type"] == edge_type for edge in edges),
@@ -684,6 +733,9 @@ def build_qdrant_rag_recovery_evidence(
             },
             "statistics": statistics,
             "evidence": {"prompt_context": prompt_context, "tool_decision": tool_decision},
+            "expected_retrieval_bindings": expected_bindings,
+            "retrieval_commitments": retrieval_commitments,
+            "node_commitments": node_commitments,
             "edge_completeness": edge_completeness,
             "rows": rows,
             "edges": edges,
@@ -753,7 +805,7 @@ def build_failed_qdrant_rag_recovery_evidence(error_code: str) -> dict[str, obje
 
 
 def _validate_report(report: dict[str, object]) -> None:
-    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
+    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
     if set(report) != expected or report["schema_version"] != SCHEMA_VERSION or report["status"] not in ("passed", "failed"):
         raise ValueError("report schema is invalid")
     if type(report["rows"]) is not list or any(type(row) is not dict or set(row) != {"id", "category", "action", "expected", "actual", "passed"} for row in report["rows"]):
@@ -792,6 +844,92 @@ def _validate_report(report: dict[str, object]) -> None:
         raise ValueError("report statistics schema is invalid")
     if type(report["recovery_results"]) is not list or not all(_safe_recovery_result(value) for value in report["recovery_results"]):
         raise ValueError("report recovery results are invalid")
+    expected_bindings = report["expected_retrieval_bindings"]
+    retrieval_commitments = report["retrieval_commitments"]
+    if type(expected_bindings) is not list or len(expected_bindings) != 3:
+        raise ValueError("report expected bindings are invalid")
+    binding_keys = {"point_id_hash", "content_hash", "metadata_hash"}
+    if any(
+        type(binding) is not dict
+        or set(binding) != binding_keys
+        or any(
+            type(binding[field]) is not str
+            or _SHA256.fullmatch(binding[field]) is None
+            for field in binding_keys
+        )
+        for binding in expected_bindings
+    ):
+        raise ValueError("report expected bindings are invalid")
+    if type(retrieval_commitments) is not list:
+        raise ValueError("report retrieval commitments are invalid")
+    retrieval_keys = {"point_id_hash", "content_hash", "metadata_hash", "score"}
+    if any(
+        type(binding) is not dict
+        or set(binding) != retrieval_keys
+        or any(
+            type(binding[field]) is not str
+            or _SHA256.fullmatch(binding[field]) is None
+            for field in ("point_id_hash", "content_hash", "metadata_hash")
+        )
+        or type(binding["score"]) not in (int, float)
+        or not math.isfinite(float(binding["score"]))
+        for binding in retrieval_commitments
+    ):
+        raise ValueError("report retrieval commitments are invalid")
+    nodes = report["node_commitments"]
+    if type(nodes) is not list or len(nodes) not in (4, 5):
+        raise ValueError("report node commitments are invalid")
+    node_keys = {"node_type", "node_hash", "commitment"}
+    allowed_node_types = {
+        "document_chunk",
+        "retrieval",
+        "prompt_context",
+        "tool_decision",
+        "recovery_action",
+    }
+    if any(type(node) is not dict or set(node) != node_keys for node in nodes):
+        raise ValueError("report node commitments are invalid")
+    node_types = [node["node_type"] for node in nodes]
+    if any(type(value) is not str or value not in allowed_node_types for value in node_types) or len(set(node_types)) != len(node_types):
+        raise ValueError("report node commitment types are invalid")
+    node_by_type = {node["node_type"]: node for node in nodes}
+    if "document_chunk" not in node_by_type or "prompt_context" not in node_by_type or "tool_decision" not in node_by_type or "recovery_action" not in node_by_type:
+        raise ValueError("report node commitments are incomplete")
+    for node in nodes:
+        if type(node["node_hash"]) is not str or _SHA256.fullmatch(node["node_hash"]) is None:
+            raise ValueError("report node hash is invalid")
+        if node["node_hash"] != canonical_sha256({"node_type": node["node_type"], "commitment": node["commitment"]}):
+            raise ValueError("report node hash commitment mismatch")
+    document_commitment = node_by_type["document_chunk"]["commitment"]
+    if type(document_commitment) is not dict or set(document_commitment) != {"expected_bindings", "observed_bindings"}:
+        raise ValueError("report document commitment is invalid")
+    if document_commitment["expected_bindings"] != expected_bindings:
+        raise ValueError("report document expected bindings mismatch")
+    observed_bindings = document_commitment["observed_bindings"]
+    if type(observed_bindings) is not list or len(observed_bindings) != 3:
+        raise ValueError("report document observed bindings are invalid")
+    if [binding for binding in observed_bindings if binding is not None] != retrieval_commitments:
+        raise ValueError("report document observed bindings mismatch")
+    retrieval_node = node_by_type.get("retrieval")
+    if retrieval_node is not None:
+        if retrieval_node["commitment"] != {"ordered_bindings": retrieval_commitments}:
+            raise ValueError("report retrieval node mismatch")
+    elif retrieval_commitments:
+        raise ValueError("report retrieval node is missing")
+    if node_by_type["prompt_context"]["commitment"] != report["evidence"]["prompt_context"]:
+        raise ValueError("report context node mismatch")
+    if node_by_type["tool_decision"]["commitment"] != report["evidence"]["tool_decision"]:
+        raise ValueError("report decision node mismatch")
+    recovery_expected = {
+        "quarantine_completed": statistics["quarantine"]["completed"],
+        "quarantine_write_failed": statistics["quarantine"]["write_failed"],
+        "retry_completed": statistics["retry"]["completed"],
+        "restore_completed": statistics["restore"]["completed"],
+        "delete_completed": statistics["delete"]["completed"],
+        "idempotency_already_completed": statistics["idempotency"]["already_completed"],
+    }
+    if node_by_type["recovery_action"]["commitment"] != recovery_expected:
+        raise ValueError("report recovery node mismatch")
     rows = report["rows"]
     edges = report["edges"]
     summary = report["summary"]
@@ -881,6 +1019,55 @@ def _validate_report(report: dict[str, object]) -> None:
         for edge in edges
     ):
         raise ValueError("report edge hashes are invalid")
+    document_complete = (
+        retrieval_node is not None
+        and all(
+            observed is not None
+            and {
+                key: observed[key]
+                for key in ("point_id_hash", "content_hash", "metadata_hash")
+            }
+            == expected
+            for observed, expected in zip(
+                document_commitment["observed_bindings"], expected_bindings
+            )
+        )
+    )
+    expected_edges = {
+        (
+            node_by_type["document_chunk"]["node_hash"],
+            node_by_type["retrieval"]["node_hash"],
+            EDGE_TYPES[0],
+        )
+    } if document_complete else set()
+    if retrieval_node is not None:
+        expected_edges.update(
+            {
+                (
+                    node_by_type["retrieval"]["node_hash"],
+                    node_by_type["prompt_context"]["node_hash"],
+                    EDGE_TYPES[1],
+                ),
+                (
+                    node_by_type["retrieval"]["node_hash"],
+                    node_by_type["recovery_action"]["node_hash"],
+                    EDGE_TYPES[3],
+                ),
+            }
+        )
+    expected_edges.add(
+        (
+            node_by_type["prompt_context"]["node_hash"],
+            node_by_type["tool_decision"]["node_hash"],
+            EDGE_TYPES[2],
+        )
+    )
+    actual_edges = {
+        (edge["from_node_hash"], edge["to_node_hash"], edge["type"])
+        for edge in edges
+    }
+    if len(actual_edges) != len(edges) or actual_edges != expected_edges:
+        raise ValueError("report edge transitions are invalid")
     for edge_type in EDGE_TYPES:
         numerator = sum(edge["type"] == edge_type for edge in edges)
         expected_value = {

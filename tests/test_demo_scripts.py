@@ -34,6 +34,9 @@ class DemoScriptTests(unittest.TestCase):
             'report["summary"]["edge_count"] == len(report["edges"]) == 4',
             'values["denominator"] == 1',
             'report["final_counts"] == {"active": 5, "quarantine": 2}',
+            'len(report["node_commitments"]) == 5',
+            'node_hash = hashlib.sha256',
+            'actual_edges == expected_edges',
             "traceguard-qdrant-eval-",
             "'/tmp/'",
         ):

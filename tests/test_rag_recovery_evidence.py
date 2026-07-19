@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from traceguard import evidence_publication
 from traceguard.qdrant_recovery import QdrantLocalConnector
+from traceguard.rag_connector import canonical_sha256
 from traceguard.rag_recovery_evidence import (
     EDGE_TYPES,
     build_failed_qdrant_rag_recovery_evidence,
@@ -215,6 +216,50 @@ class QdrantRagRecoveryEvidenceTests(unittest.TestCase):
         row["passed"] = False
         with self.assertRaises(ValueError):
             render_qdrant_rag_recovery_json(report)
+
+    def test_renderer_rejects_edge_endpoint_tamper(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        report["edges"][0]["from_node_hash"] = "0" * 64
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(report)
+
+    def test_renderer_rejects_context_rehash_without_retrieval_commitment_update(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        context = report["evidence"]["prompt_context"]
+        context["ordered_content_hashes"][0] = "0" * 64
+        context["context_hash"] = canonical_sha256(context["ordered_content_hashes"])
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(report)
+
+    def test_renderer_rejects_node_commitment_shape_hash_and_membership_tamper(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        self.assertIn("node_commitments", report)
+        self.assertEqual(
+            {node["node_type"] for node in report["node_commitments"]},
+            {"document_chunk", "retrieval", "prompt_context", "tool_decision", "recovery_action"},
+        )
+        cases = []
+        duplicate = [dict(node) for node in report["node_commitments"]]
+        duplicate[-1] = dict(duplicate[0])
+        cases.append(duplicate)
+        cases.append(report["node_commitments"][:-1])
+        extra = [dict(node) for node in report["node_commitments"]]
+        extra.append({"node_type": "unexpected", "node_hash": "0" * 64, "commitment": {}})
+        cases.append(extra)
+        wrong_hash = [dict(node) for node in report["node_commitments"]]
+        wrong_hash[0]["node_hash"] = "0" * 64
+        cases.append(wrong_hash)
+        wrong_type = [dict(node) for node in report["node_commitments"]]
+        wrong_type[0]["node_type"] = 9
+        cases.append(wrong_type)
+        for nodes in cases:
+            with self.subTest(nodes=nodes):
+                report["node_commitments"] = nodes
+                with self.assertRaises(ValueError):
+                    render_qdrant_rag_recovery_json(report)
 
     def test_report_is_safe_builtins_and_byte_stable_across_storage_roots(self) -> None:
         with TemporaryDirectory() as first, TemporaryDirectory() as second:
