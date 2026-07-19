@@ -1,5 +1,50 @@
 # TraceGuard-MCP Overall Design
 
+## Qdrant Local RAG Recovery Protocol
+
+`traceguard/rag_connector.py` defines the narrow RAG protocol and immutable
+chunk/retrieval records. Stable UUID5 point IDs bind document and chunk IDs;
+the collection contract fixes cosine distance and a 32-element deterministic
+SHA-256 local embedding. Payloads carry hashed provenance plus the raw chunk
+only inside the connector's Qdrant collection. That internal raw chunk boundary
+supports real ingest and retrieval but never crosses into the report.
+
+`traceguard/qdrant_recovery.py` implements the `local_persistent` connector and
+state machine. Quarantine follows copy -> verify exact hash -> conditional
+delete -> absence. A replacement is deleted only when expected vector and
+payload hashes still prove ownership. States cover write/delete postcommit
+ambiguity, `pending`, `active_delete_pending`, retry, review, completed, and
+failed outcomes. `approve_restore` and `confirm_delete` are explicit review
+actions; sealed migration bindings and bounded tombstones make retries
+idempotent without allowing an identifier to be rebound.
+
+The safe provenance chain is document chunk -> retrieval -> prompt context ->
+tool decision -> recovery action. Four edge types bind that chain:
+`document_chunk_to_retrieval`, `retrieval_to_prompt_context`,
+`prompt_context_to_tool_decision`, and `retrieval_to_recovery_action`. Five
+node commitments contain canonical data whose SHA-256 hashes are independently
+recomputable. The benchmark decision is evidence-only with
+`decision_runtime_effect=none`; it does not modify runtime policy, add a Console
+UI, or change `memory_recovery_report.v1`.
+
+JSON and HTML for `qdrant_rag_recovery_eval.v1` are generated atomically and
+deterministically from one canonical payload. Publication strictly excludes raw
+chunk text, raw source/path, token, session/event identifiers, local storage
+paths, and raw exception details.
+
+Committed evidence is passed at 13/13 cases, 4/4 complete edges, 5 node
+commitments, and active=5, quarantine=2 with Qdrant client 1.18.0. Contract
+hashes are config
+`8fd7a30f2b3a1bba5d79421396eaebeacb5d5569f3e7fcd49edc99066d93410c`,
+collection
+`5287d368cb2410ec360687dbfb158745b4469aaea169f8479d47279a1afd25ea`,
+and connector
+`aded67fca85ecda2fd4ba8c022e93cc695cc6307b1f23ee214cde2b1d0ff1af4`.
+Statistics record ingest completed=8; retrieval queries=4/hits=4; poisoning one
+each for chunk injection, metadata poisoning, and retrieval hijack; quarantine
+completed=4/write_failed=1; retry active_delete_pending=1/completed=1;
+restore completed=1; delete completed=1; idempotency already_completed=1.
+
 ## 1. Product Shape
 
 TraceGuard-MCP is an Agent Runtime Firewall for LLM agents and MCP toolchains.

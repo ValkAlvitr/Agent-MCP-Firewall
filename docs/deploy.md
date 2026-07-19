@@ -1,5 +1,27 @@
 # TraceGuard-MCP Deployment Guide
 
+## Qdrant Recovery Boundary
+
+Installations use the declared `qdrant-client>=1.15,<2` compatibility range;
+the submission evidence was verified only with Qdrant client 1.18.0. The
+evaluator uses real Qdrant `local_persistent` storage beneath the fixed
+`.traceguard-qdrant-rag-eval-v1` child of an explicit evaluation root. It may
+delete and recreate only that fixed owned child. The config is intentionally
+safe to archive, but owned Qdrant storage, locks, SQLite, collection state, and
+private temporary files must never be archived.
+
+No Qdrant Cloud, server URL, API key, credential env file, public network, or
+online embedding is configured. The deterministic SHA-256 local embedding is
+offline. Reports contain hashes and fixed taxonomy only, with no raw chunk,
+source/path, token, session/event ID, exception, environment value, or API key.
+
+Concurrency is limited to one connector/executor with same-process locking.
+Qdrant local path ownership excludes a second client; there is no distributed
+transaction, distributed lock, Qdrant Cloud coordination, multi-backend
+transaction, or cross-process recovery. Executor terminal records are
+bounded-lifetime in-memory tombstones and are not persisted. Production review
+state persistence and distributed recovery remain future work.
+
 ## 1. Requirements
 
 - Python 3.10 or later

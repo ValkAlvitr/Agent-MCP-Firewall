@@ -20,6 +20,56 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_qdrant_rag_recovery_archive_group_and_package_contract_are_exact(self) -> None:
+        group = (
+            "traceguard/rag_connector.py",
+            "traceguard/qdrant_recovery.py",
+            "traceguard/rag_recovery_evidence.py",
+            "demo/qdrant_recovery_config.json",
+            "demo/scripts/52_qdrant_rag_recovery_eval.sh",
+            "reports/qdrant-rag-recovery-eval.json",
+            "reports/qdrant-rag-recovery-eval.html",
+        )
+        self.assertEqual(REQUIRED_ARCHIVE_GROUPS["qdrant_rag_recovery_evidence"], group)
+
+        required_files = self._package_required_files()
+        archive_roots = self._archive_roots()
+        self.assertEqual(
+            [path for path, count in Counter(required_files).items() if count > 1], []
+        )
+        self.assertEqual(
+            [path for path, count in Counter(archive_roots).items() if count > 1], []
+        )
+        self.assertTrue(set(group).issubset(required_files))
+        self.assertEqual(
+            [path for path in archive_roots if path in group[-2:]], list(group[-2:])
+        )
+        self.assertTrue(os.access(group[4], os.X_OK))
+
+    def test_qdrant_local_storage_and_private_state_are_forbidden_from_archives(self) -> None:
+        forbidden = (
+            ".traceguard-qdrant-rag-eval-v1",
+            "demo/.traceguard-qdrant-rag-eval-v1/.lock",
+            "demo/.traceguard-qdrant-rag-eval-v1/storage.sqlite",
+            "demo/.traceguard-qdrant-rag-eval-v1/collection/state.json",
+            "demo/.env.qdrant",
+            "demo/credentials.json",
+            "demo/.private.0123456789abcdef.tmp",
+        )
+        for path in forbidden:
+            with self.subTest(path=path):
+                self.assertTrue(_is_forbidden_archive_entry(path))
+        for allowed in (
+            "demo/qdrant_recovery_config.json",
+            "reports/qdrant-rag-recovery-eval.json",
+            "reports/qdrant-rag-recovery-eval.html",
+            "requirements.lock",
+        ):
+            with self.subTest(path=allowed):
+                self.assertFalse(
+                    _is_forbidden_archive_entry(allowed, is_regular_file=True)
+                )
+
     def test_qdrant_rag_recovery_script_has_exact_validation_and_tmp_boundary(self) -> None:
         script = Path("demo/scripts/52_qdrant_rag_recovery_eval.sh").read_text(
             encoding="utf-8"

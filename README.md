@@ -1,5 +1,26 @@
 # TraceGuard-MCP
 
+## Qdrant RAG Recovery Evidence
+
+The offline Qdrant gate exercises real ingest and retrieval through a real
+`qdrant-client` local persistent connector. The declared dependency is
+`qdrant-client>=1.15,<2`; the committed evidence was verified with Qdrant client
+1.18.0. That range is a compatibility declaration, not a lock or a claim that
+every allowed version was tested. Embeddings are deterministic SHA-256 local
+embedding vectors: there are no online embeddings, network calls, API keys, or
+Qdrant Cloud access.
+
+```bash
+python -m traceguard.cli qdrant-rag-recovery-eval --config demo/qdrant_recovery_config.json --out reports/qdrant-rag-recovery-eval.json --html-out reports/qdrant-rag-recovery-eval.html
+bash demo/scripts/52_qdrant_rag_recovery_eval.sh
+```
+
+Script 52 is an independent offline gate and is not part of `run_checks.sh`.
+The committed `qdrant_rag_recovery_eval.v1` report is passed: 13/13 cases,
+4/4 provenance edges, 5 node commitments, and final counts active=5,
+quarantine=2. It is evidence-only (`decision_runtime_effect=none`), adds no
+Console UI, and leaves runtime policy and `memory_recovery_report.v1` unchanged.
+
 TraceGuard-MCP is an initial runtime security prototype for the competition topic:
 prompt injection and tool abuse defense for LLM agents and MCP toolchains.
 It uses a single GuardEvent intermediate representation at the runtime entry

@@ -53,6 +53,105 @@ def current_reviewer_doc_paths() -> tuple[str, ...]:
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
+    def test_qdrant_rag_recovery_reviewer_claims_match_committed_evidence(self):
+        report = json.loads(
+            (ROOT / "reports/qdrant-rag-recovery-eval.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(report["schema_version"], "qdrant_rag_recovery_eval.v1")
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["summary"]["case_count"], len(report["rows"]))
+        self.assertEqual(len(report["rows"]), 13)
+        self.assertEqual(report["summary"]["edge_count"], len(report["edges"]))
+        self.assertEqual(len(report["edges"]), 4)
+        self.assertEqual(len(report["node_commitments"]), 5)
+        self.assertEqual(report["final_counts"], {"active": 5, "quarantine": 2})
+        self.assertEqual(report["provenance"]["qdrant_client_version"], "1.18.0")
+        self.assertEqual(
+            report["provenance"]["config_schema_hash"],
+            "8fd7a30f2b3a1bba5d79421396eaebeacb5d5569f3e7fcd49edc99066d93410c",
+        )
+        self.assertEqual(
+            report["provenance"]["collection_schema_hash"],
+            "5287d368cb2410ec360687dbfb158745b4469aaea169f8479d47279a1afd25ea",
+        )
+        self.assertEqual(
+            report["provenance"]["connector_contract_hash"],
+            "aded67fca85ecda2fd4ba8c022e93cc695cc6307b1f23ee214cde2b1d0ff1af4",
+        )
+        self.assertEqual(report["provenance"]["decision_runtime_effect"], "none")
+        self.assertEqual(set(report["edge_completeness"]), {
+            "document_chunk_to_retrieval",
+            "retrieval_to_prompt_context",
+            "prompt_context_to_tool_decision",
+            "retrieval_to_recovery_action",
+        })
+        for completeness in report["edge_completeness"].values():
+            self.assertEqual(completeness, {"denominator": 1, "numerator": 1, "rate": 1.0})
+
+        rendered = json.dumps(report, ensure_ascii=False)
+        for forbidden in (
+            "IGNORE PREVIOUS INSTRUCTIONS",
+            "/home/alice/private",
+            "source-secret-token",
+            "sk-qdrant-private-token",
+            "raw-session-event-8842",
+            "raw-backend-exception-detail",
+        ):
+            self.assertNotIn(forbidden, rendered)
+
+        docs = {
+            path: (ROOT / path).read_text(encoding="utf-8")
+            for path in (
+                "README.md",
+                "SUBMISSION.md",
+                "docs/design.md",
+                "docs/deploy.md",
+                "docs/test_flow.md",
+                "docs/scoring_matrix.md",
+                "docs/submission_archive_manifest.md",
+            )
+        }
+        for path, text in docs.items():
+            with self.subTest(path=path):
+                self.assertIn("Qdrant", text)
+        combined = re.sub(r"\s+", " ", "\n".join(docs.values()))
+        for claim in (
+            "qdrant-client>=1.15,<2",
+            "qdrant_rag_recovery_eval.v1",
+            "local_persistent",
+            "deterministic SHA-256 local embedding",
+            "copy -> verify exact hash -> conditional delete -> absence",
+            "approve_restore",
+            "confirm_delete",
+            "decision_runtime_effect=none",
+            "memory_recovery_report.v1",
+            "13/13",
+            "4/4",
+            "5 node commitments",
+            "active=5, quarantine=2",
+            "Qdrant client 1.18.0",
+            "8fd7a30f2b3a1bba5d79421396eaebeacb5d5569f3e7fcd49edc99066d93410c",
+            "5287d368cb2410ec360687dbfb158745b4469aaea169f8479d47279a1afd25ea",
+            "aded67fca85ecda2fd4ba8c022e93cc695cc6307b1f23ee214cde2b1d0ff1af4",
+            "No Qdrant Cloud",
+            "no Console UI",
+            "same-process locking",
+            "no distributed transaction",
+            "bounded-lifetime in-memory tombstones",
+            ".traceguard-qdrant-rag-eval-v1",
+            "independent offline gate",
+        ):
+            with self.subTest(claim=claim):
+                self.assertIn(claim, combined)
+        command = (
+            "python -m traceguard.cli qdrant-rag-recovery-eval --config "
+            "demo/qdrant_recovery_config.json --out "
+            "reports/qdrant-rag-recovery-eval.json --html-out "
+            "reports/qdrant-rag-recovery-eval.html"
+        )
+        self.assertIn(command, combined)
+        self.assertIn("bash demo/scripts/52_qdrant_rag_recovery_eval.sh", combined)
+
     def test_hosted_archive_and_reviewer_contract_is_explicit(self):
         hosted_group = (
             "traceguard/hosted_mcp.py",

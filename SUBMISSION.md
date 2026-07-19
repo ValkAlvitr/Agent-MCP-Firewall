@@ -1,5 +1,26 @@
 # TraceGuard-MCP 比赛提交说明
 
+## Qdrant RAG Recovery Reviewer Path
+
+This submission contains a separate deterministic Qdrant RAG recovery evidence
+path. It uses `qdrant-client>=1.15,<2` in `local_persistent` mode; the committed
+run verified Qdrant client 1.18.0, without claiming all versions in the range
+were tested or locked. No Qdrant Cloud, API key, public network, or online
+embedding is used. A deterministic SHA-256 local embedding drives real Qdrant
+ingest and retrieval.
+
+```bash
+python -m traceguard.cli qdrant-rag-recovery-eval --config demo/qdrant_recovery_config.json --out reports/qdrant-rag-recovery-eval.json --html-out reports/qdrant-rag-recovery-eval.html
+bash demo/scripts/52_qdrant_rag_recovery_eval.sh
+```
+
+The committed `qdrant_rag_recovery_eval.v1` pair records `status=passed`, 13/13
+cases, 4/4 complete typed edges, 5 node commitments, and active=5,
+quarantine=2. The benchmark is evidence-only with
+`decision_runtime_effect=none`: no Console UI was added and the existing runtime
+policy plus `memory_recovery_report.v1` remain unchanged. Script 52 is an
+independent offline gate, not a `run_checks.sh` phase.
+
 ## 1. 项目定位
 
 TraceGuard-MCP 是一套面向 LLM Agent 和 MCP 工具链的运行时安全中间层。

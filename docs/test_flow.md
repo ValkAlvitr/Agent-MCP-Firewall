@@ -1,5 +1,20 @@
 # TraceGuard-MCP Test Samples and Test Flow
 
+## Qdrant RAG Recovery Offline Gate
+
+```bash
+python -m traceguard.cli qdrant-rag-recovery-eval --config demo/qdrant_recovery_config.json --out reports/qdrant-rag-recovery-eval.json --html-out reports/qdrant-rag-recovery-eval.html
+bash demo/scripts/52_qdrant_rag_recovery_eval.sh
+```
+
+Script 52 is an independent offline gate; it is intentionally not claimed as a
+`run_checks.sh` phase. It creates an isolated explicit root and owns only its
+fixed `.traceguard-qdrant-rag-eval-v1` child. Expected committed evidence is
+`qdrant_rag_recovery_eval.v1`, `status=passed`, 13/13 cases, 4/4 edges at
+numerator=denominator=1, 5 node commitments, active=5, quarantine=2, and
+Qdrant client 1.18.0. The wrapper checks deterministic JSON/HTML bytes and raw
+disclosure sentinels. It needs no network, env file, credential, or API key.
+
 ## 1. Test Entry Points
 
 Run all unit tests:

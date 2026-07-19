@@ -79,6 +79,13 @@ required_files=(
   demo/scripts/51_alignment_ensemble_report.sh
   reports/alignment-ensemble-report.json
   reports/alignment-ensemble-report.html
+  traceguard/rag_connector.py
+  traceguard/qdrant_recovery.py
+  traceguard/rag_recovery_evidence.py
+  demo/qdrant_recovery_config.json
+  demo/scripts/52_qdrant_rag_recovery_eval.sh
+  reports/qdrant-rag-recovery-eval.json
+  reports/qdrant-rag-recovery-eval.html
 )
 
 missing_files=()
@@ -100,6 +107,7 @@ fi
 
 exclude_args=(
   --exclude='.env.live-mcp'
+  --exclude='.traceguard-qdrant-rag-eval-v1'
   --exclude='*.db'
   --exclude='*.sqlite*'
   --exclude='.cache'
@@ -183,6 +191,8 @@ archive_roots=(
   reports/alignment-drift-report.html
   reports/alignment-ensemble-report.json
   reports/alignment-ensemble-report.html
+  reports/qdrant-rag-recovery-eval.json
+  reports/qdrant-rag-recovery-eval.html
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'

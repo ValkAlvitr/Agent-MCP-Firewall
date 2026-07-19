@@ -117,6 +117,15 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/alignment-ensemble-report.json",
         "reports/alignment-ensemble-report.html",
     ),
+    "qdrant_rag_recovery_evidence": (
+        "traceguard/rag_connector.py",
+        "traceguard/qdrant_recovery.py",
+        "traceguard/rag_recovery_evidence.py",
+        "demo/qdrant_recovery_config.json",
+        "demo/scripts/52_qdrant_rag_recovery_eval.sh",
+        "reports/qdrant-rag-recovery-eval.json",
+        "reports/qdrant-rag-recovery-eval.html",
+    ),
     "docs": (
         "docs/design.md",
         "docs/deploy.md",
@@ -132,6 +141,7 @@ FORBIDDEN_ARCHIVE_DIRECTORY_NAMES = frozenset(
     {
         ".cache",
         ".docker",
+        ".traceguard-qdrant-rag-eval-v1",
         "browser-profile",
         "browser-profiles",
         "browser_profile",

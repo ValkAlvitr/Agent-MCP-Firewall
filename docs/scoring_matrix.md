@@ -1,5 +1,11 @@
 # TraceGuard-MCP Scoring Matrix
 
+## Qdrant Recovery Evidence
+
+| Capability | Evidence | Command | Status |
+|---|---|---|---|
+| Qdrant RAG recovery | Real `local_persistent` ingest/retrieve plus copy/verify/delete/absence quarantine, pending/retry/failed/review/idempotency states, 4/4 provenance edges, and 5 recomputable node commitments; `decision_runtime_effect=none`, no Console UI | `python -m traceguard.cli qdrant-rag-recovery-eval --config demo/qdrant_recovery_config.json --out reports/qdrant-rag-recovery-eval.json --html-out reports/qdrant-rag-recovery-eval.html` or `bash demo/scripts/52_qdrant_rag_recovery_eval.sh` | Passed, 13/13; active=5, quarantine=2; independent offline gate |
+
 This matrix maps contest requirements to implemented files, tests, and demo commands.
 
 Fast judge path:
