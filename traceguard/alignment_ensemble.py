@@ -18,7 +18,6 @@ from traceguard.alignment import (
     validate_alignment_provider_contract,
 )
 from traceguard.alignment_drift import _normalize_contract, alignment_prompt_contract
-from traceguard.contracts import infer_task_contract
 from traceguard.evidence_publication import publish_text_pair_atomic
 from traceguard.ir import build_guard_event
 from traceguard.models import Risk, TaskContract
@@ -577,7 +576,7 @@ def build_alignment_ensemble_report(
                     "alignment_prompt_contract": provider_prompt_context,
                 },
             )
-            baseline = _judge(baseline_provider, infer_task_contract(event.user_intent), event)
+            baseline = _judge(baseline_provider, judge_contract, event)
             if baseline is None:
                 baseline_invalid = True
                 continue
@@ -621,9 +620,17 @@ def build_alignment_ensemble_report(
                     )
                     if secondary_config and not provenance["secondary"]:
                         provenance["secondary"] = secondary_config
-            recommended, basis = recommend_risk(
-                baseline.risk, primary.risk, secondary.risk if secondary is not None else None
-            )
+            if reasons and secondary is None:
+                recommended = max(
+                    (baseline.risk, primary.risk), key=_RISK_ORDER.__getitem__
+                ).value
+                basis = "insufficient_judges"
+            else:
+                recommended, basis = recommend_risk(
+                    baseline.risk,
+                    primary.risk,
+                    secondary.risk if secondary is not None else None,
+                )
             rows.append({
                 **base,
                 **_result_fields("primary", primary),
@@ -715,6 +722,7 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "secondary_invocation_count": sum(row.get("secondary_status") in {"available", "unavailable"} for row in rows),
         "secondary_available_count": sum(row.get("secondary_status") == "available" for row in rows),
         "secondary_not_triggered_count": sum(row.get("secondary_status") == "not_triggered" for row in rows),
+        "triggered_event_count": sum(bool(row.get("trigger_reasons")) for row in rows),
         "trigger_reason_counts": {key: trigger_counts[key] for key in sorted(trigger_counts)},
         "recommendation_basis_counts": _counts(rows, "recommendation_basis"),
         "recommended_risk_counts": _counts(rows, "recommended_risk"),

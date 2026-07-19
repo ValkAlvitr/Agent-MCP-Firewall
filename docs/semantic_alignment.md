@@ -348,10 +348,13 @@ explicit as `contract_invalid`, `primary_unavailable`, or
 `secondary_unavailable`; provider failure is never presented as agreement.
 
 The `alignment_ensemble_report.v1` summary includes event and secondary
-invocation counts, trigger and recommendation counts, provider availability,
-recommended-risk counts, and pairwise risk disagreement rates. Dimension
-breakdowns cover attack surface, attacker capability, and canonical tool
-category. Generate the report with:
+invocation counts, the exact unique-row `triggered_event_count`, per-reason
+trigger counts, recommendation counts, provider availability, recommended-risk
+counts, and pairwise risk disagreement rates. The published local baseline and
+the baseline embedded in each external-provider request are both evaluated
+against the configured judge contract. Dimension breakdowns cover attack
+surface, attacker capability, and canonical tool category. Generate the report
+with:
 
 ```bash
 bash demo/scripts/51_alignment_ensemble_report.sh

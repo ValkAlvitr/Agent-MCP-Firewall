@@ -166,6 +166,8 @@ report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 rendered = Path(sys.argv[1]).read_text(encoding="utf-8") + Path(sys.argv[2]).read_text(encoding="utf-8")
 assert report["status"] == "ensemble_review"
 assert report["summary"]["secondary_not_triggered_count"] == 1
+assert report["summary"]["triggered_event_count"] == 2
+assert sum(report["summary"]["trigger_reason_counts"].values()) == 5
 assert report["summary"]["recommendation_basis_counts"]["majority"] >= 1
 assert report["summary"]["recommendation_basis_counts"]["conservative_tiebreak"] >= 1
 for forbidden in (

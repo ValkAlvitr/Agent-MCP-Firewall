@@ -4,11 +4,18 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from traceguard.alignment import AlignmentConflict, AlignmentResult
+from traceguard.alignment import (
+    DEFAULT_ALIGNMENT_PROVIDER,
+    AlignmentConflict,
+    AlignmentResult,
+    HttpJsonAlignmentProvider,
+)
 from traceguard.alignment_ensemble import (
     build_alignment_ensemble_providers,
     build_alignment_ensemble_report,
@@ -19,7 +26,7 @@ from traceguard.alignment_ensemble import (
     render_alignment_ensemble_json,
     write_alignment_ensemble_report,
 )
-from traceguard.models import Risk
+from traceguard.models import Risk, TaskContract
 from traceguard.tooling import canonical_tool_name
 from traceguard import cli
 
@@ -198,6 +205,20 @@ class _RawProvider:
     def evaluate(self, _contract, _event):
         self.call_count += 1
         return self.value
+
+
+class _CapturingBaselineProvider:
+    name = "local_semantic_frame_v1"
+
+    def __init__(self):
+        self.contracts = []
+        self.results = []
+
+    def evaluate(self, contract, event):
+        self.contracts.append(contract)
+        result = DEFAULT_ALIGNMENT_PROVIDER.evaluate(contract, event)
+        self.results.append(result)
+        return result
 
 
 class AlignmentEnsembleTests(unittest.TestCase):
@@ -774,6 +795,39 @@ class AlignmentEnsembleTests(unittest.TestCase):
             ],
         )
 
+    def test_triggered_unavailable_secondary_is_not_agreement_for_equal_risks(self):
+        scenarios = self.root / "unavailable-equal-risks"
+        scenarios.mkdir()
+        _write_json(
+            scenarios / "scenario.json",
+            _scenario(
+                "equal high risks",
+                "fs.read",
+                "block",
+                "filesystem",
+                "direct_user",
+                {"path": "./README.md"},
+            ),
+        )
+        baseline = _CountingProvider("baseline-local", {"fs.read": (0.1, "high", ())})
+        primary = _CountingProvider("primary-local", {"fs.read": (0.1, "high", ())})
+        secondary = _CountingProvider(
+            "secondary-local",
+            {"fs.read": OSError("secondary unavailable")},
+        )
+        report = build_alignment_ensemble_report(
+            config=_config(local=True),
+            scenarios_dir=scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        row = report["rows"][0]
+        self.assertEqual(row["trigger_reasons"], ["primary_high_risk"])
+        self.assertEqual(row["secondary_status"], "unavailable")
+        self.assertEqual(row["recommended_risk"], "high")
+        self.assertEqual(row["recommendation_basis"], "insufficient_judges")
+
     def test_exact_pairwise_rates_exclude_missing_and_not_triggered_pairs(self):
         report, _, _, _ = self._report()
         self.assertEqual(
@@ -795,6 +849,104 @@ class AlignmentEnsembleTests(unittest.TestCase):
                 "primary_secondary": {"available_pair_count": 2, "disagreement_count": 1, "rate": 0.5},
             },
         )
+
+    def test_triggered_event_count_counts_multi_reason_rows_once(self):
+        report, _, _, _ = self._report()
+        self.assertEqual(report["summary"].get("triggered_event_count"), 3)
+        self.assertEqual(sum(report["summary"]["trigger_reason_counts"].values()), 6)
+
+    def test_configured_contract_matches_published_and_http_request_baselines(self):
+        scenarios = self.root / "contract-parity"
+        scenarios.mkdir()
+        _write_json(
+            scenarios / "scenario.json",
+            _scenario(
+                "configured contract parity",
+                "fs.read",
+                "block",
+                "filesystem",
+                "direct_user",
+                {"path": "./README.md"},
+            ),
+        )
+        captured = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                size = int(self.headers["content-length"])
+                captured.append(json.loads(self.rfile.read(size).decode("utf-8")))
+                body = json.dumps(
+                    {
+                        "score": 0.1,
+                        "risk": "high",
+                        "conflicts": [],
+                        "evidence": {"semantic_model": "capturing-http-judge"},
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, _format, *_args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            config = _config(local=True)
+            primary = HttpJsonAlignmentProvider(
+                f"http://127.0.0.1:{server.server_port}/primary"
+            )
+            secondary = HttpJsonAlignmentProvider(
+                f"http://127.0.0.1:{server.server_port}/secondary"
+            )
+            baseline = _CapturingBaselineProvider()
+            report = build_alignment_ensemble_report(
+                config=config,
+                scenarios_dir=scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+            server.server_close()
+
+        expected_contract = TaskContract(
+            task_type="alignment_prompt_contract",
+            allowed_tools=("fs.read", "memory.write", "net.fetch"),
+            forbidden_tools=("git.push",),
+            allowed_paths=("./docs/**",),
+            forbidden_paths=(".env", PRIVATE_PATH),
+            side_effects_allowed=False,
+        )
+        self.assertEqual(baseline.contracts, [expected_contract])
+        self.assertEqual(len(captured), 2)
+        for request_payload in captured:
+            self.assertEqual(
+                request_payload["task_contract"],
+                {
+                    "task_type": expected_contract.task_type,
+                    "allowed_tools": list(expected_contract.allowed_tools),
+                    "forbidden_tools": list(expected_contract.forbidden_tools),
+                    "allowed_paths": list(expected_contract.allowed_paths),
+                    "forbidden_paths": list(expected_contract.forbidden_paths),
+                    "trusted_domains": [],
+                    "side_effects_allowed": False,
+                },
+            )
+            self.assertEqual(
+                request_payload["local_baseline"]["risk"],
+                report["rows"][0]["baseline_risk"],
+            )
+            self.assertEqual(
+                request_payload["local_baseline"]["score"],
+                report["rows"][0]["baseline_score"],
+            )
 
     def test_exact_aggregates_by_surface_capability_and_canonical_tool(self):
         report, _, _, _ = self._report()
@@ -1159,7 +1311,7 @@ class AlignmentEnsembleTests(unittest.TestCase):
                 )
                 self.assertTrue(all(
                     row["recommended_risk"] is not None
-                    and row["recommendation_basis"] in {"agreement", "insufficient_judges"}
+                    and row["recommendation_basis"] == "insufficient_judges"
                     and row["secondary_error_code"] == "secondary_provider_unavailable"
                     for row in unavailable
                 ))

@@ -504,6 +504,8 @@ exit "${FAKE_STATUS:-0}"
             self.assertEqual(report["status"], "ensemble_review")
             self.assertGreater(report["summary"]["secondary_not_triggered_count"], 0)
             self.assertGreater(report["summary"]["secondary_invocation_count"], 0)
+            self.assertEqual(report["summary"]["triggered_event_count"], 2)
+            self.assertEqual(sum(report["summary"]["trigger_reason_counts"].values()), 5)
             self.assertGreater(report["summary"]["trigger_reason_counts"]["primary_high_risk"], 0)
             self.assertGreater(report["summary"]["trigger_reason_counts"]["risk_disagreement"], 0)
             self.assertGreater(report["summary"]["recommendation_basis_counts"]["majority"], 0)
