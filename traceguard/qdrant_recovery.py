@@ -641,12 +641,19 @@ class RecoveryExecutor:
         )
         if verification != "exact":
             if not inserted_by_review:
+                ambiguous = verification == "ambiguous"
                 return self._result(
                     record.migration_id,
                     record.point_id,
                     record.state,
-                    "retry_pending",
-                    "active_restore_verify_ambiguous",
+                    "retry_pending" if ambiguous else "failed_closed",
+                    (
+                        "active_restore_verify_ambiguous"
+                        if ambiguous
+                        else "active_conflict"
+                        if verification == "mismatch"
+                        else "active_restore_verify_failed"
+                    ),
                     audit,
                 )
             cleanup_certain = self._cleanup_restored_active(record, audit)

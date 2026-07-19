@@ -2158,6 +2158,76 @@ class ReviewDispositionTests(unittest.TestCase):
             self.connector.counts[f"upsert_if_absent:{self.active}"], 1
         )
 
+    def test_restore_verify_mismatch_classifies_preexisting_active_conflict(self):
+        self.quarantine_point()
+        self.base.upsert_point(self.active, self.original)
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+
+        def replace_during_verify(collection, point_id):
+            self.base.delete_point(collection, point_id)
+            self.base.upsert_point(collection, replacement)
+            return replacement
+
+        self.connector.inject(
+            f"get:{self.active}", self.original, replace_during_verify
+        )
+
+        conflict = self.review()
+
+        self.assertEqual(
+            (conflict.state, conflict.outcome, conflict.error_code),
+            ("quarantined", "failed_closed", "active_conflict"),
+        )
+        self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        record = self.executor._records[self.migration_id]
+        self.assertEqual(record.state, "quarantined")
+        self.assertEqual(record.requested_action, "approve_restore")
+        self.assertIsNone(record.completed_action)
+
+        self.base.delete_point(self.active, self.point_id)
+        self.base.upsert_point(self.active, self.original)
+        completed = self.review()
+
+        self.assertEqual(completed.state, "restored")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_restore_verify_missing_is_deterministic_and_retryable(self):
+        self.quarantine_point()
+        self.base.upsert_point(self.active, self.original)
+
+        def remove_during_verify(collection, point_id):
+            self.base.delete_point(collection, point_id)
+            return None
+
+        self.connector.inject(
+            f"get:{self.active}", self.original, remove_during_verify
+        )
+        deletes = self.connector.counts.get(f"delete_if_matches:{self.active}", 0)
+
+        missing = self.review()
+
+        self.assertEqual(
+            (missing.state, missing.outcome, missing.error_code),
+            ("quarantined", "failed_closed", "active_restore_verify_failed"),
+        )
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            self.connector.counts.get(f"delete_if_matches:{self.active}", 0), deletes
+        )
+
+        completed = self.review()
+
+        self.assertEqual(completed.state, "restored")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+
     def test_restore_write_readback_ambiguity_retries_to_completion(self):
         self.quarantine_point()
         self.connector.inject(f"get:{self.active}", None, RuntimeError("private read"))
