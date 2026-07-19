@@ -77,6 +77,7 @@ RECOVERY_STATES = (
 RECOVERY_OUTCOMES = (
     "completed",
     "already_completed",
+    "not_ready",
     "delete_pending",
     "retry_pending",
     "failed_closed",
@@ -101,6 +102,18 @@ RECOVERY_ERROR_CODES = (
     "migration_binding_mismatch",
     "record_integrity_failed",
     "migration_failed",
+    "review_not_found",
+    "review_not_ready",
+    "disposition_conflict",
+    "review_quarantine_missing",
+    "review_quarantine_mismatch",
+    "active_conflict",
+    "active_restore_write_failed",
+    "active_restore_ambiguous",
+    "active_restore_verify_failed",
+    "active_cleanup_ambiguous",
+    "review_delete_pending",
+    "review_delete_ambiguous",
 )
 REVIEW_ACTIONS = ("approve_restore", "confirm_delete")
 RECOVERY_REASONS = frozenset(
@@ -152,6 +165,9 @@ class _RecoveryRecord:
     reason: str
     evidence_hash: str
     state: str
+    requested_action: str | None
+    completed_action: str | None
+    review_verified: bool
     seal: str
 
 _ERROR_MESSAGES = {
@@ -377,6 +393,347 @@ class RecoveryExecutor:
                         (),
                     )
             return self._start_quarantine(point_id, reason, evidence_hash, migration_id)
+
+    def review(
+        self, point_id: str, *, migration_id: str, action: str
+    ) -> RecoveryResult:
+        with self._lock:
+            if not self._valid_review_inputs(point_id, migration_id, action):
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    "invalid_request",
+                    (),
+                )
+            record = self._records.get(migration_id)
+            if record is None:
+                binding_exists = any(
+                    existing.point_id == point_id
+                    for existing in self._records.values()
+                    if type(existing) is _RecoveryRecord
+                )
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    (
+                        "migration_binding_mismatch"
+                        if binding_exists
+                        else "review_not_found"
+                    ),
+                    (),
+                )
+            if not self._record_is_intact(record):
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    "record_integrity_failed",
+                    (),
+                )
+            if record.point_id != point_id or record.migration_id != migration_id:
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    "migration_binding_mismatch",
+                    (),
+                )
+            if record.completed_action is not None:
+                if record.completed_action == action:
+                    return self._result(
+                        migration_id,
+                        point_id,
+                        record.state,
+                        "already_completed",
+                        None,
+                        (),
+                    )
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    "disposition_conflict",
+                    (),
+                )
+            if record.requested_action not in (None, action):
+                return self._result(
+                    migration_id,
+                    point_id,
+                    "failed_closed",
+                    "failed_closed",
+                    "disposition_conflict",
+                    (),
+                )
+            if record.state != "quarantined":
+                return self._result(
+                    migration_id,
+                    point_id,
+                    record.state,
+                    "not_ready",
+                    "review_not_ready",
+                    (),
+                )
+            return self._execute_review(record, action)
+
+    def _execute_review(self, record: _RecoveryRecord, action: str) -> RecoveryResult:
+        audit: list[Mapping[str, JSONValue]] = []
+        copy_status, copied = self._review_copy_status(record)
+        audit.append(
+            _audit(
+                "review_quarantine_verify",
+                "succeeded" if copy_status == "exact" else "failed",
+            )
+        )
+        if copy_status == "missing" and record.review_verified:
+            if action == "confirm_delete" or self._active_status(record) == "exact":
+                terminal_state = (
+                    "deleted" if action == "confirm_delete" else "restored"
+                )
+                completed = self._set_record(
+                    record,
+                    state=terminal_state,
+                    completed_action=action,
+                )
+                return self._result(
+                    record.migration_id,
+                    record.point_id,
+                    completed.state,
+                    "completed",
+                    None,
+                    audit,
+                )
+        if copy_status != "exact" or copied is None:
+            error_code = {
+                "missing": "review_quarantine_missing",
+                "mismatch": "review_quarantine_mismatch",
+                "ambiguous": "quarantine_copy_ambiguous",
+            }[copy_status]
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "retry_pending" if copy_status == "ambiguous" else "failed_closed",
+                error_code,
+                audit,
+            )
+        if not record.review_verified:
+            record = self._set_record(
+                record, requested_action=action, review_verified=True
+            )
+        if action == "confirm_delete":
+            return self._delete_review_copy(record, "deleted", audit)
+        return self._restore_review_copy(record, copied, audit)
+
+    def _review_copy_status(
+        self, record: _RecoveryRecord
+    ) -> tuple[str, StoredPoint | None]:
+        try:
+            point = self._connector.get_point(  # type: ignore[attr-defined]
+                record.quarantine_collection, record.point_id
+            )
+            if point is None:
+                return "missing", None
+            exact = (
+                point.point_id == record.point_id
+                and vector_hash(point.vector)
+                == record.expected_quarantine_vector_hash
+                and payload_hash(point.payload)
+                == record.expected_quarantine_payload_hash
+            )
+        except Exception:
+            return "ambiguous", None
+        return ("exact", point) if exact else ("mismatch", point)
+
+    def _restore_review_copy(
+        self,
+        record: _RecoveryRecord,
+        copied: StoredPoint,
+        audit: list[Mapping[str, JSONValue]],
+    ) -> RecoveryResult:
+        try:
+            payload = _thaw_json(copied.payload)
+            for field in _QUARANTINE_FIELDS:
+                payload.pop(field, None)
+            original = StoredPoint(record.point_id, copied.vector, payload)
+            valid = (
+                vector_hash(original.vector) == record.original_vector_hash
+                and payload_hash(original.payload) == record.original_payload_hash
+            )
+        except Exception:
+            valid = False
+            original = None
+        if not valid or original is None:
+            audit.append(_audit("active_restore", "failed"))
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "failed_closed",
+                "review_quarantine_mismatch",
+                audit,
+            )
+
+        active_status = self._active_status(record)
+        restore_status = active_status
+        if active_status == "missing":
+            try:
+                restore_status = self._connector.upsert_point_if_absent(  # type: ignore[attr-defined]
+                    record.active_collection,
+                    original,
+                    expected_vector_hash=record.original_vector_hash,
+                    expected_payload_hash=record.original_payload_hash,
+                )
+            except Exception:
+                restore_status = self._active_status(record)
+                if restore_status == "missing":
+                    restore_status = "write_failed"
+        audit.append(
+            _audit(
+                "active_restore",
+                "succeeded"
+                if restore_status in ("exact", "inserted", "already_exact")
+                else "failed",
+            )
+        )
+        if restore_status in ("mismatch", "conflict"):
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "failed_closed",
+                "active_conflict",
+                audit,
+            )
+        if restore_status in ("ambiguous",):
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "retry_pending",
+                "active_restore_ambiguous",
+                audit,
+            )
+        if restore_status in ("missing", "write_failed"):
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "retry_pending",
+                "active_restore_write_failed",
+                audit,
+            )
+
+        verification = self._active_status(record)
+        audit.append(
+            _audit(
+                "active_restore_verify",
+                "succeeded" if verification == "exact" else "failed",
+            )
+        )
+        if verification != "exact":
+            cleanup_certain = self._cleanup_restored_active(record, audit)
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "retry_pending" if verification == "ambiguous" else "failed_closed",
+                (
+                    "active_restore_verify_failed"
+                    if cleanup_certain
+                    else "active_cleanup_ambiguous"
+                ),
+                audit,
+            )
+        return self._delete_review_copy(record, "restored", audit)
+
+    def _cleanup_restored_active(
+        self, record: _RecoveryRecord, audit: list[Mapping[str, JSONValue]]
+    ) -> bool:
+        try:
+            outcome = self._connector.delete_point_if_matches(  # type: ignore[attr-defined]
+                record.active_collection,
+                record.point_id,
+                vector_hash_value=record.original_vector_hash,
+                payload_hash_value=record.original_payload_hash,
+            )
+        except Exception:
+            outcome = None
+        certain = outcome in ("deleted", "missing", "mismatch")
+        audit.append(
+            _audit("active_restore_cleanup", "succeeded" if certain else "failed")
+        )
+        return certain
+
+    def _delete_review_copy(
+        self,
+        record: _RecoveryRecord,
+        terminal_state: str,
+        audit: list[Mapping[str, JSONValue]],
+    ) -> RecoveryResult:
+        try:
+            outcome = self._connector.delete_point_if_matches(  # type: ignore[attr-defined]
+                record.quarantine_collection,
+                record.point_id,
+                vector_hash_value=record.expected_quarantine_vector_hash,
+                payload_hash_value=record.expected_quarantine_payload_hash,
+            )
+        except Exception:
+            outcome = None
+        if outcome in ("deleted", "missing"):
+            status = "succeeded"
+        elif outcome == "mismatch":
+            status = "failed"
+        else:
+            copy_status, _ = self._review_copy_status(record)
+            if copy_status == "missing":
+                outcome = "deleted"
+                status = "succeeded"
+            elif copy_status == "mismatch":
+                outcome = "mismatch"
+                status = "failed"
+            elif copy_status == "ambiguous":
+                outcome = "ambiguous"
+                status = "failed"
+            else:
+                outcome = "pending"
+                status = "failed"
+        audit.append(_audit("review_quarantine_delete", status))
+        if outcome in ("deleted", "missing"):
+            completed = self._set_record(
+                record,
+                state=terminal_state,
+                completed_action=record.requested_action,
+            )
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                completed.state,
+                "completed",
+                None,
+                audit,
+            )
+        error_code = (
+            "review_quarantine_mismatch"
+            if outcome == "mismatch"
+            else "review_delete_ambiguous"
+            if outcome == "ambiguous"
+            else "review_delete_pending"
+        )
+        return self._result(
+            record.migration_id,
+            record.point_id,
+            record.state,
+            "retry_pending" if outcome != "mismatch" else "failed_closed",
+            error_code,
+            audit,
+        )
 
     def _start_quarantine(
         self, point_id: str, reason: str, evidence_hash: str, migration_id: str
@@ -802,12 +1159,28 @@ class RecoveryExecutor:
             reason=reason,
             evidence_hash=evidence_hash,
             state="copy_pending",
+            requested_action=None,
+            completed_action=None,
+            review_verified=False,
             seal="",
         )
         return replace(record, seal=_record_seal(record))
 
     def _record_is_intact(self, record: _RecoveryRecord) -> bool:
         if type(record) is not _RecoveryRecord or record.state not in RECOVERY_STATES:
+            return False
+        if record.requested_action not in (None, *REVIEW_ACTIONS):
+            return False
+        if record.completed_action not in (None, *REVIEW_ACTIONS):
+            return False
+        if type(record.review_verified) is not bool:
+            return False
+        if record.completed_action is not None and (
+            record.requested_action != record.completed_action
+            or record.state not in ("restored", "deleted")
+        ):
+            return False
+        if record.state in ("restored", "deleted") and record.completed_action is None:
             return False
         try:
             matches = record.seal == _record_seal(record)
@@ -835,10 +1208,32 @@ class RecoveryExecutor:
         )
 
     def _set_state(self, record: _RecoveryRecord, state: str) -> _RecoveryRecord:
-        updated = replace(record, state=state, seal="")
+        return self._set_record(record, state=state)
+
+    def _set_record(self, record: _RecoveryRecord, **changes: object) -> _RecoveryRecord:
+        updated = replace(record, **changes, seal="")
         updated = replace(updated, seal=_record_seal(updated))
         self._records[record.migration_id] = updated
         return updated
+
+    def _valid_review_inputs(
+        self, point_id: object, migration_id: object, action: object
+    ) -> bool:
+        if (
+            type(point_id) is not str
+            or type(migration_id) is not str
+            or type(action) is not str
+        ):
+            return False
+        try:
+            canonical_point = str(UUID(point_id)) == point_id
+        except (ValueError, AttributeError):
+            return False
+        return (
+            canonical_point
+            and _MIGRATION_PATTERN.fullmatch(migration_id) is not None
+            and action in REVIEW_ACTIONS
+        )
 
     def _valid_inputs(
         self,
@@ -907,6 +1302,9 @@ def _record_seal(record: _RecoveryRecord) -> str:
             "reason": record.reason,
             "evidence_hash": record.evidence_hash,
             "state": record.state,
+            "requested_action": record.requested_action,
+            "completed_action": record.completed_action,
+            "review_verified": record.review_verified,
         }
     )
 
@@ -1157,6 +1555,67 @@ class QdrantLocalConnector:
                 collection_name=name, points=[qdrant_point], wait=True
             ),
         )
+
+    @_serialized
+    def upsert_point_if_absent(
+        self,
+        collection: str,
+        point: StoredPoint,
+        *,
+        expected_vector_hash: str,
+        expected_payload_hash: str,
+    ) -> str:
+        self._require_open()
+        name = self._collection(collection)
+        if (
+            type(expected_vector_hash) is not str
+            or _SHA256_PATTERN.fullmatch(expected_vector_hash) is None
+            or type(expected_payload_hash) is not str
+            or _SHA256_PATTERN.fullmatch(expected_payload_hash) is None
+        ):
+            raise QdrantRecoveryError("invalid_point")
+        try:
+            validate_stored_point(point, vector_size=self._vector_size)
+            valid_expected = (
+                vector_hash(point.vector) == expected_vector_hash
+                and payload_hash(point.payload) == expected_payload_hash
+            )
+        except (TypeError, ValueError):
+            raise QdrantRecoveryError("invalid_point") from None
+        if not valid_expected:
+            raise QdrantRecoveryError("invalid_point")
+        self._point_id(point.point_id)
+        self._require_collection(name)
+
+        try:
+            existing = self.get_point(name, point.point_id)
+        except Exception:
+            return "ambiguous"
+        if existing is not None:
+            if (
+                vector_hash(existing.vector) == expected_vector_hash
+                and payload_hash(existing.payload) == expected_payload_hash
+            ):
+                return "already_exact"
+            return "conflict"
+
+        write_failed = False
+        try:
+            self.upsert_point(name, point)
+        except Exception:
+            write_failed = True
+        try:
+            stored = self.get_point(name, point.point_id)
+        except Exception:
+            return "ambiguous"
+        if stored is None:
+            return "write_failed"
+        if (
+            vector_hash(stored.vector) == expected_vector_hash
+            and payload_hash(stored.payload) == expected_payload_hash
+        ):
+            return "already_exact" if write_failed else "inserted"
+        return "conflict"
 
     @_serialized
     def delete_point(self, collection: str, point_id: str) -> None:

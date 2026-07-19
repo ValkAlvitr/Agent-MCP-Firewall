@@ -851,6 +851,30 @@ class DelegatingFaultConnector:
             f"upsert:{collection}", self.base.upsert_point, collection, point
         )
 
+    def upsert_point_if_absent(
+        self,
+        collection: str,
+        point: StoredPoint,
+        *,
+        expected_vector_hash: str,
+        expected_payload_hash: str,
+    ) -> str:
+        return self._call(
+            f"upsert_if_absent:{collection}",
+            lambda bound_collection, bound_point, bound_vector, bound_payload: (
+                self.base.upsert_point_if_absent(
+                    bound_collection,
+                    bound_point,
+                    expected_vector_hash=bound_vector,
+                    expected_payload_hash=bound_payload,
+                )
+            ),
+            collection,
+            point,
+            expected_vector_hash,
+            expected_payload_hash,
+        )
+
     def delete_point(self, collection: str, point_id: str) -> None:
         return self._call(
             f"delete:{collection}", self.base.delete_point, collection, point_id
@@ -1698,6 +1722,538 @@ class RecoveryExecutorTests(unittest.TestCase):
                 result = self.run_quarantine(**values)
                 self.assertEqual(result.state, "failed_closed")
         self.assertEqual(self.base.get_point(self.active, reserved_id), reserved)
+
+
+class ReviewDispositionTests(unittest.TestCase):
+    active = "review_active_723"
+    quarantine = "review_quarantine_723"
+    migration_id = "review-migration-1"
+    reason = "rag_poisoning"
+    evidence_hash = "d" * 64
+
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.base = QdrantLocalConnector(
+            self.directory.name, vector_size=8, distance="cosine"
+        )
+        for collection in (self.active, self.quarantine):
+            self.base.ensure_collection(collection, vector_size=8, distance="cosine")
+        self.point_id = stable_point_id(self.active, "review-doc", "review-chunk")
+        self.original = StoredPoint(
+            self.point_id,
+            (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            {
+                **recovery_payload(chunk_id="review-chunk", text="raw private token"),
+                "nested": {"items": [1, {"kept": True}]},
+            },
+        )
+        self.base.upsert_point(self.active, self.original)
+        self.connector = DelegatingFaultConnector(self.base)
+        self.executor = RecoveryExecutor(
+            self.connector,
+            active_collection=self.active,
+            quarantine_collection=self.quarantine,
+        )
+
+    def tearDown(self):
+        self.base.close()
+        self.directory.cleanup()
+
+    def quarantine_point(self):
+        result = self.executor.quarantine(
+            self.point_id,
+            reason=self.reason,
+            evidence_hash=self.evidence_hash,
+            migration_id=self.migration_id,
+        )
+        self.assertEqual(result.state, "quarantined")
+        return result
+
+    def review(self, action="approve_restore", **values):
+        return self.executor.review(
+            values.get("point_id", self.point_id),
+            migration_id=values.get("migration_id", self.migration_id),
+            action=action,
+        )
+
+    def assert_safe(self, result):
+        encoded = json.dumps(result.to_dict(), sort_keys=True, allow_nan=False)
+        for raw in (
+            self.active,
+            self.quarantine,
+            self.point_id,
+            self.migration_id,
+            "raw private token",
+            "/private/customer/path",
+        ):
+            self.assertNotIn(raw, encoded)
+
+    def test_approve_restore_reconstructs_exact_original_and_removes_copy(self):
+        self.quarantine_point()
+        quarantined = self.base.get_point(self.quarantine, self.point_id)
+        self.assertIsNotNone(quarantined)
+
+        result = self.review()
+
+        self.assertEqual((result.state, result.outcome, result.error_code), (
+            "restored", "completed", None
+        ))
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            [entry["stage"] for entry in result.audit],
+            [
+                "review_quarantine_verify",
+                "active_restore",
+                "active_restore_verify",
+                "review_quarantine_delete",
+            ],
+        )
+        self.assert_safe(result)
+
+    def test_conditional_restore_write_has_fixed_non_overwriting_outcomes(self):
+        candidate_id = stable_point_id(self.active, "conditional", "restore")
+        candidate = StoredPoint(
+            candidate_id,
+            self.original.vector,
+            recovery_payload(chunk_id="conditional", text="conditional private"),
+        )
+        expected_vector = vector_hash(candidate.vector)
+        expected_payload = payload_hash(candidate.payload)
+
+        inserted = self.base.upsert_point_if_absent(
+            self.active,
+            candidate,
+            expected_vector_hash=expected_vector,
+            expected_payload_hash=expected_payload,
+        )
+        already = self.base.upsert_point_if_absent(
+            self.active,
+            candidate,
+            expected_vector_hash=expected_vector,
+            expected_payload_hash=expected_payload,
+        )
+        replacement = StoredPoint(
+            candidate_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+        self.base.upsert_point(self.active, replacement)
+        conflict = self.base.upsert_point_if_absent(
+            self.active,
+            candidate,
+            expected_vector_hash=expected_vector,
+            expected_payload_hash=expected_payload,
+        )
+
+        self.assertEqual((inserted, already, conflict), (
+            "inserted", "already_exact", "conflict"
+        ))
+        self.assertEqual(self.base.get_point(self.active, candidate_id), replacement)
+
+    def test_conditional_restore_write_disambiguates_backend_failures(self):
+        candidate_id = stable_point_id(self.active, "conditional", "failure")
+        candidate = StoredPoint(
+            candidate_id,
+            self.original.vector,
+            recovery_payload(chunk_id="failure", text="failure private"),
+        )
+        expected_vector = vector_hash(candidate.vector)
+        expected_payload = payload_hash(candidate.payload)
+        raw_upsert = self.base._client.upsert
+
+        self.base._client.upsert = lambda *args, **kwargs: (_ for _ in ()).throw(
+            RuntimeError("private pre-write")
+        )
+        failed = self.base.upsert_point_if_absent(
+            self.active,
+            candidate,
+            expected_vector_hash=expected_vector,
+            expected_payload_hash=expected_payload,
+        )
+
+        def write_then_raise(*args, **kwargs):
+            raw_upsert(*args, **kwargs)
+            raise RuntimeError("private post-write")
+
+        self.base._client.upsert = write_then_raise
+        committed = self.base.upsert_point_if_absent(
+            self.active,
+            candidate,
+            expected_vector_hash=expected_vector,
+            expected_payload_hash=expected_payload,
+        )
+        self.assertEqual((failed, committed), ("write_failed", "already_exact"))
+
+        ambiguous_id = stable_point_id(self.active, "conditional", "ambiguous")
+        ambiguous_point = StoredPoint(
+            ambiguous_id,
+            self.original.vector,
+            recovery_payload(chunk_id="ambiguous", text="ambiguous private"),
+        )
+        raw_retrieve = self.base._client.retrieve
+        retrieve_calls = 0
+
+        def ambiguous_readback(*args, **kwargs):
+            nonlocal retrieve_calls
+            retrieve_calls += 1
+            if retrieve_calls == 2:
+                raise RuntimeError("private readback")
+            return raw_retrieve(*args, **kwargs)
+
+        self.base._client.upsert = raw_upsert
+        self.base._client.retrieve = ambiguous_readback
+        ambiguous = self.base.upsert_point_if_absent(
+            self.active,
+            ambiguous_point,
+            expected_vector_hash=vector_hash(ambiguous_point.vector),
+            expected_payload_hash=payload_hash(ambiguous_point.payload),
+        )
+        self.base._client.retrieve = raw_retrieve
+
+        self.assertEqual(ambiguous, "ambiguous")
+        self.assertEqual(
+            self.base.get_point(self.active, ambiguous_id), ambiguous_point
+        )
+
+    def test_confirm_delete_revalidates_binding_and_completes(self):
+        self.quarantine_point()
+
+        result = self.review("confirm_delete")
+
+        self.assertEqual((result.state, result.outcome, result.error_code), (
+            "deleted", "completed", None
+        ))
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            [entry["stage"] for entry in result.audit],
+            ["review_quarantine_verify", "review_quarantine_delete"],
+        )
+
+    def test_completed_repeat_is_idempotent_and_conflicting_action_is_rejected(self):
+        self.quarantine_point()
+        first = self.review()
+        counts = dict(self.connector.counts)
+
+        repeated = self.review()
+        conflict = self.review("confirm_delete")
+
+        self.assertEqual(first.state, "restored")
+        self.assertEqual(repeated.outcome, "already_completed")
+        self.assertEqual(conflict.error_code, "disposition_conflict")
+        self.assertEqual(self.connector.counts, counts)
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(self.executor._records[self.migration_id].state, "restored")
+
+    def test_invalid_unknown_mismatch_and_pending_requests_do_not_mutate(self):
+        unknown = self.review()
+        invalid = self.review("restore-now")
+        self.connector.inject(
+            f"delete_if_matches:{self.active}", RuntimeError("pending private")
+        )
+        pending = self.executor.quarantine(
+            self.point_id,
+            reason=self.reason,
+            evidence_hash=self.evidence_hash,
+            migration_id=self.migration_id,
+        )
+        before = self.executor._records[self.migration_id]
+        not_ready = self.review()
+        mismatch = self.review(migration_id="different-migration")
+
+        self.assertEqual(unknown.error_code, "review_not_found")
+        self.assertEqual(invalid.error_code, "invalid_request")
+        self.assertEqual(pending.state, "copy_verified_delete_pending")
+        self.assertEqual((not_ready.outcome, not_ready.error_code), (
+            "not_ready", "review_not_ready"
+        ))
+        self.assertEqual(mismatch.error_code, "migration_binding_mismatch")
+        self.assertEqual(self.executor._records[self.migration_id], before)
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_missing_or_tampered_quarantine_fails_closed_without_other_mutation(self):
+        self.quarantine_point()
+        before = self.executor._records[self.migration_id]
+        other_id = stable_point_id(self.active, "review-doc", "other")
+        other = StoredPoint(
+            other_id,
+            self.original.vector,
+            recovery_payload(chunk_id="other", text="other private token"),
+        )
+        self.base.upsert_point(self.active, other)
+        quarantined = self.base.get_point(self.quarantine, self.point_id)
+        assert quarantined is not None
+        tampered_payload = {
+            **recovery_payload(chunk_id="review-chunk", text="raw private token"),
+            "nested": {"items": [1, {"kept": True}]},
+        }
+        for field in (
+            "original_collection",
+            "original_point_id",
+            "quarantine_reason",
+            "quarantine_evidence_hash",
+            "disposition",
+            "migration_id",
+        ):
+            tampered_payload[field] = quarantined.payload[field]
+        self.base.upsert_point(
+            self.quarantine,
+            StoredPoint(
+                self.point_id,
+                (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                tampered_payload,
+            ),
+        )
+
+        result = self.review()
+
+        self.assertEqual(result.error_code, "review_quarantine_mismatch")
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        self.assertEqual(self.base.get_point(self.active, other_id), other)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(self.executor._records[self.migration_id], before)
+
+    def test_restore_never_overwrites_active_replacement(self):
+        self.quarantine_point()
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement secret"),
+        )
+        self.base.upsert_point(self.active, replacement)
+
+        result = self.review()
+
+        self.assertEqual(result.error_code, "active_conflict")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_restore_write_failures_are_retryable_and_write_then_raise_converges(self):
+        self.quarantine_point()
+        self.connector.inject(
+            f"upsert_if_absent:{self.active}", RuntimeError("private pre-write")
+        )
+        first = self.review()
+        self.assertEqual((first.state, first.outcome, first.error_code), (
+            "quarantined", "retry_pending", "active_restore_write_failed"
+        ))
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+        def write_then_raise(collection, point, vector_value, payload_value):
+            self.base.upsert_point_if_absent(
+                collection,
+                point,
+                expected_vector_hash=vector_value,
+                expected_payload_hash=payload_value,
+            )
+            raise RuntimeError("private post-write")
+
+        self.connector.inject(f"upsert_if_absent:{self.active}", write_then_raise)
+        completed = self.review()
+        self.assertEqual(completed.state, "restored")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+
+    def test_restore_partial_delete_failure_retries_without_upsert(self):
+        self.quarantine_point()
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}",
+            RuntimeError("private delete failure"),
+        )
+        first = self.review()
+        upserts = self.connector.counts[f"upsert_if_absent:{self.active}"]
+
+        retry = self.review()
+
+        self.assertEqual(first.error_code, "review_delete_pending")
+        self.assertEqual(retry.state, "restored")
+        self.assertEqual(
+            self.connector.counts[f"upsert_if_absent:{self.active}"], upserts
+        )
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+
+    def test_restore_verification_mismatch_preserves_wrong_inserted_binding(self):
+        self.quarantine_point()
+        wrong = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="wrong", text="wrong private token"),
+        )
+
+        def insert_wrong(collection, point, vector_value, payload_value):
+            self.base.upsert_point(collection, wrong)
+            return "inserted"
+
+        self.connector.inject(f"upsert_if_absent:{self.active}", insert_wrong)
+
+        result = self.review()
+
+        self.assertEqual(result.error_code, "active_restore_verify_failed")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), wrong)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_restore_verification_cleanup_preserves_replacement(self):
+        self.quarantine_point()
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+
+        def insert_original(collection, point, vector_value, payload_value):
+            return self.base.upsert_point_if_absent(
+                collection,
+                point,
+                expected_vector_hash=vector_value,
+                expected_payload_hash=payload_value,
+            )
+
+        def replace_during_verify(collection, point_id):
+            self.base.delete_point(collection, point_id)
+            self.base.upsert_point(collection, replacement)
+            return replacement
+
+        self.connector.inject(f"get:{self.active}", None, replace_during_verify)
+        self.connector.inject(f"upsert_if_absent:{self.active}", insert_original)
+
+        result = self.review()
+
+        self.assertEqual(result.error_code, "active_restore_verify_failed")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_restore_write_readback_ambiguity_retries_to_completion(self):
+        self.quarantine_point()
+        self.connector.inject(f"get:{self.active}", None, RuntimeError("private read"))
+        self.connector.inject(
+            f"upsert_if_absent:{self.active}", RuntimeError("private write")
+        )
+
+        first = self.review()
+        retry = self.review()
+
+        self.assertEqual(first.error_code, "active_restore_ambiguous")
+        self.assertEqual(retry.state, "restored")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+
+    def test_restore_delete_then_raise_absence_ambiguity_retries_without_upsert(self):
+        self.quarantine_point()
+
+        def delete_then_raise(collection, point_id, vector_value, payload_value):
+            self.base.delete_point_if_matches(
+                collection,
+                point_id,
+                vector_hash_value=vector_value,
+                payload_hash_value=payload_value,
+            )
+            raise RuntimeError("private post-delete")
+
+        quarantined = self.base.get_point(self.quarantine, self.point_id)
+        assert quarantined is not None
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}", delete_then_raise
+        )
+        self.connector.inject(
+            f"get:{self.quarantine}", quarantined, RuntimeError("private absence")
+        )
+        first = self.review()
+        upserts = self.connector.counts[f"upsert_if_absent:{self.active}"]
+        retry = self.review()
+
+        self.assertEqual(first.error_code, "review_delete_ambiguous")
+        self.assertEqual(retry.state, "restored")
+        self.assertEqual(
+            self.connector.counts[f"upsert_if_absent:{self.active}"], upserts
+        )
+
+    def test_confirm_delete_retry_preserves_replacement_quarantine(self):
+        self.quarantine_point()
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}", RuntimeError("private pre-delete")
+        )
+        first = self.review("confirm_delete")
+        self.assertEqual(first.error_code, "review_delete_pending")
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="replacement", text="replacement private"),
+        )
+        self.base.upsert_point(self.quarantine, replacement)
+
+        retry = self.review("confirm_delete")
+
+        self.assertEqual(retry.error_code, "review_quarantine_mismatch")
+        self.assertEqual(
+            self.base.get_point(self.quarantine, self.point_id), replacement
+        )
+
+    def test_confirm_delete_delete_then_raise_and_ambiguous_lookup_retry(self):
+        self.quarantine_point()
+
+        def delete_then_raise(collection, point_id, vector_value, payload_value):
+            self.base.delete_point_if_matches(
+                collection,
+                point_id,
+                vector_hash_value=vector_value,
+                payload_hash_value=payload_value,
+            )
+            raise RuntimeError("private post-delete")
+
+        self.connector.inject(
+            f"delete_if_matches:{self.quarantine}", delete_then_raise
+        )
+        quarantined = self.base.get_point(self.quarantine, self.point_id)
+        assert quarantined is not None
+        self.connector.inject(
+            f"get:{self.quarantine}",
+            quarantined,
+            RuntimeError("private ambiguous absence"),
+        )
+        first = self.review("confirm_delete")
+        retry = self.review("confirm_delete")
+
+        self.assertEqual(first.error_code, "review_delete_ambiguous")
+        self.assertEqual(retry.state, "deleted")
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_same_review_concurrency_has_one_effect(self):
+        self.quarantine_point()
+        entered = Event()
+        release = Event()
+
+        def blocking_write(collection, point, vector_value, payload_value):
+            outcome = self.base.upsert_point_if_absent(
+                collection,
+                point,
+                expected_vector_hash=vector_value,
+                expected_payload_hash=payload_value,
+            )
+            entered.set()
+            release.wait(5)
+            return outcome
+
+        self.connector.inject(f"upsert_if_absent:{self.active}", blocking_write)
+        results = []
+        threads = [Thread(target=lambda: results.append(self.review())) for _ in range(2)]
+        threads[0].start()
+        self.assertTrue(entered.wait(2))
+        threads[1].start()
+        self.assertTrue(threads[1].is_alive())
+        release.set()
+        for thread in threads:
+            thread.join(5)
+
+        self.assertEqual(
+            sorted(result.outcome for result in results),
+            ["already_completed", "completed"],
+        )
+        self.assertEqual(self.connector.counts[f"upsert_if_absent:{self.active}"], 1)
+        self.assertEqual(
+            self.connector.counts[f"delete_if_matches:{self.quarantine}"], 1
+        )
 
 
 if __name__ == "__main__":
