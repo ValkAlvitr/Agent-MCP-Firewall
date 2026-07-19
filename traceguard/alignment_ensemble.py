@@ -169,7 +169,7 @@ def _normalize_provider(
         normalized["model"] = model.strip()
 
     credential_env = normalized.get("token_env") or normalized.get("api_key_env")
-    if required and provider_type != "local" and not credential_env:
+    if provider_type != "local" and not credential_env:
         raise ValueError("token_env or api_key_env is required")
     if required and provider_type != "local":
         credential = environ.get(str(credential_env))

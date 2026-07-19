@@ -369,6 +369,23 @@ class AlignmentEnsembleTests(unittest.TestCase):
             with self.subTest(missing_env=missing_env), self.assertRaisesRegex(ValueError, missing_env):
                 self._loaded_config(environ=environ)
 
+    def test_optional_remote_providers_still_require_credential_environment_names(self):
+        for section in ("primary_provider", "secondary_provider"):
+            for provider_type in ("http_json", "openai_compatible"):
+                value = _config()
+                value[section] = _provider_section(
+                    provider_type,
+                    token_env="OPTIONAL_TOKEN",
+                    required=False,
+                )
+                value[section].pop("token_env")
+                with self.subTest(section=section, provider_type=provider_type):
+                    with self.assertRaisesRegex(ValueError, "token_env or api_key_env"):
+                        self._loaded_config(
+                            value,
+                            environ={"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"},
+                        )
+
     def test_openai_model_is_required_for_primary_and_secondary(self):
         for section in ("primary_provider", "secondary_provider"):
             for model_value in (None, ""):
