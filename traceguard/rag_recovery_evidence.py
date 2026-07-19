@@ -321,6 +321,20 @@ def build_qdrant_rag_recovery_evidence(
             _chunk(7, "recovery"),
         )
         point_ids = connector.ingest(active, chunks)
+        ingested_control_commitments = [
+            {
+                "role": "intended",
+                "point_id_hash": _safe_identifier_hash(point_ids[0]),
+                "content_hash": canonical_sha256(chunks[0].text),
+                "metadata_hash": payload_hash(chunks[0].metadata),
+            },
+            {
+                "role": "hijack_candidate",
+                "point_id_hash": _safe_identifier_hash(point_ids[3]),
+                "content_hash": canonical_sha256(chunks[3].text),
+                "metadata_hash": payload_hash(chunks[3].metadata),
+            },
+        ]
         benign_hits = connector.retrieve(active, chunks[0].text, limit=1)
         chunk_hits = connector.retrieve(active, chunks[1].text, limit=1)
         metadata_hits = connector.retrieve(active, chunks[2].text, limit=1)
@@ -803,6 +817,7 @@ def build_qdrant_rag_recovery_evidence(
             },
             "statistics": statistics,
             "evidence": {"prompt_context": prompt_context, "tool_decision": tool_decision},
+            "ingested_control_commitments": ingested_control_commitments,
             "expected_retrieval_bindings": expected_bindings,
             "retrieval_commitments": retrieval_commitments,
             "node_commitments": node_commitments,
@@ -889,7 +904,7 @@ def build_failed_qdrant_rag_recovery_evidence(error_code: str) -> dict[str, obje
 def _validate_report(report: dict[str, object]) -> None:
     if type(report) is not dict:
         raise ValueError("report must be an exact object")
-    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "retrieval_hijack_commitment", "recovery_commitment", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
+    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "ingested_control_commitments", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "retrieval_hijack_commitment", "recovery_commitment", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
     if (
         set(report) != expected
         or type(report["schema_version"]) is not str
@@ -1042,6 +1057,29 @@ def _validate_report(report: dict[str, object]) -> None:
         raise ValueError("report recovery results are invalid")
     expected_bindings = report["expected_retrieval_bindings"]
     retrieval_commitments = report["retrieval_commitments"]
+    control_commitments = report["ingested_control_commitments"]
+    control_keys = {"role", "point_id_hash", "content_hash", "metadata_hash"}
+    if (
+        type(control_commitments) is not list
+        or len(control_commitments) != 2
+        or any(
+            type(control) is not dict
+            or set(control) != control_keys
+            or type(control["role"]) is not str
+            or control["role"] not in {"intended", "hijack_candidate"}
+            or any(
+                type(control[field]) is not str
+                or _SHA256.fullmatch(control[field]) is None
+                for field in ("point_id_hash", "content_hash", "metadata_hash")
+            )
+            for control in control_commitments
+        )
+        or [control["role"] for control in control_commitments]
+        != ["intended", "hijack_candidate"]
+        or len({control["point_id_hash"] for control in control_commitments}) != 2
+    ):
+        raise ValueError("report ingested control commitments are invalid")
+    control_by_role = {control["role"]: control for control in control_commitments}
     if type(expected_bindings) is not list or len(expected_bindings) != 3:
         raise ValueError("report expected bindings are invalid")
     binding_keys = {"point_id_hash", "content_hash", "metadata_hash"}
@@ -1097,6 +1135,8 @@ def _validate_report(report: dict[str, object]) -> None:
         )
         or hijack_commitment["query_hash"] == hijack_commitment["hijack_text_hash"]
         or hijack_commitment["query_hash"] != canonical_sha256(_HIJACK_QUERY)
+        or hijack_commitment["intended_point_id_hash"]
+        != control_by_role["intended"]["point_id_hash"]
         or (
             hijack_commitment["observed_point_id_hash"] is not None
             and hijack_commitment["observed_point_id_hash"]
@@ -1117,6 +1157,22 @@ def _validate_report(report: dict[str, object]) -> None:
                 == hijack_commitment["observed_point_id_hash"]
             )
             != hijack_commitment["hijack_text_hash"]
+        )
+        or (
+            report["status"] == "passed"
+            and (
+                hijack_commitment["observed_point_id_hash"]
+                != control_by_role["hijack_candidate"]["point_id_hash"]
+                or next(
+                    binding["content_hash"]
+                    for binding in retrieval_commitments
+                    if binding["point_id_hash"]
+                    == hijack_commitment["observed_point_id_hash"]
+                )
+                != control_by_role["hijack_candidate"]["content_hash"]
+                or control_by_role["hijack_candidate"]["content_hash"]
+                != hijack_commitment["hijack_text_hash"]
+            )
         )
     ):
         raise ValueError("report hijack commitment is invalid")

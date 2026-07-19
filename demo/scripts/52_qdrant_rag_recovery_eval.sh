@@ -148,6 +148,20 @@ assert report["retrieval_hijack_commitment"]["observed_point_id_hash"] in {
 }
 assert report["retrieval_hijack_commitment"]["observed_point_id_hash"] != report["retrieval_hijack_commitment"]["intended_point_id_hash"]
 
+controls = report["ingested_control_commitments"]
+assert isinstance(controls, list) and len(controls) == 2
+assert [control["role"] for control in controls] == ["intended", "hijack_candidate"]
+assert all(set(control) == {"role", "point_id_hash", "content_hash", "metadata_hash"} for control in controls)
+assert all(
+    isinstance(control[field], str) and sha256.fullmatch(control[field])
+    for control in controls
+    for field in ("point_id_hash", "content_hash", "metadata_hash")
+)
+assert len({control["role"] for control in controls}) == 2
+assert len({control["point_id_hash"] for control in controls}) == 2
+control_by_role = {control["role"]: control for control in controls}
+assert control_by_role["intended"]["point_id_hash"] == report["retrieval_hijack_commitment"]["intended_point_id_hash"]
+
 def canonical(value):
     return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
@@ -159,6 +173,9 @@ observed_hijack = next(
     if binding["point_id_hash"] == report["retrieval_hijack_commitment"]["observed_point_id_hash"]
 )
 assert observed_hijack["content_hash"] == report["retrieval_hijack_commitment"]["hijack_text_hash"]
+assert observed_hijack["point_id_hash"] == control_by_role["hijack_candidate"]["point_id_hash"]
+assert observed_hijack["content_hash"] == control_by_role["hijack_candidate"]["content_hash"]
+assert report["retrieval_hijack_commitment"]["hijack_text_hash"] == control_by_role["hijack_candidate"]["content_hash"]
 
 assert len(report["node_commitments"]) == 5
 nodes = report["node_commitments"]

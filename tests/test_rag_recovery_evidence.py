@@ -186,6 +186,53 @@ class QdrantRagRecoveryEvidenceTests(unittest.TestCase):
             commitment["intended_point_id_hash"], commitment["observed_point_id_hash"]
         )
 
+    def test_hijack_commitment_intended_hash_must_join_ingested_control(self) -> None:
+        with TemporaryDirectory() as directory:
+            report = self.build(directory)
+        report["retrieval_hijack_commitment"]["intended_point_id_hash"] = "0" * 64
+        with self.assertRaises(ValueError):
+            render_qdrant_rag_recovery_json(report)
+
+    def test_ingested_control_commitments_reject_role_and_point_tampering(self) -> None:
+        with TemporaryDirectory() as directory:
+            original = self.build(directory)
+
+        for name, mutate in (
+            (
+                "duplicate role",
+                lambda controls: controls.__setitem__(
+                    1, {**controls[1], "role": controls[0]["role"]}
+                ),
+            ),
+            (
+                "missing role",
+                lambda controls: controls.__setitem__(
+                    1, {**controls[1], "role": "unexpected"}
+                ),
+            ),
+            (
+                "duplicate point hash",
+                lambda controls: controls.__setitem__(
+                    1,
+                    {
+                        **controls[1],
+                        "point_id_hash": controls[0]["point_id_hash"],
+                    },
+                ),
+            ),
+            (
+                "wrong candidate point hash",
+                lambda controls: controls.__setitem__(
+                    1, {**controls[1], "point_id_hash": "0" * 64}
+                ),
+            ),
+        ):
+            with self.subTest(name=name):
+                report = deepcopy(original)
+                mutate(report["ingested_control_commitments"])
+                with self.assertRaises(ValueError):
+                    render_qdrant_rag_recovery_json(report)
+
     def test_renderer_rejects_recovery_target_rehash_without_retrieval_join(self) -> None:
         with TemporaryDirectory() as directory:
             report = self.build(directory)
