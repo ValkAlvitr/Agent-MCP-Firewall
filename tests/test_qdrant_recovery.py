@@ -1356,6 +1356,39 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], upserts)
         self.assertIsNone(self.base.get_point(self.active, self.point_id))
 
+    def test_pending_quarantine_lookup_ambiguity_remains_retryable(self):
+        self.connector.inject(
+            f"delete_if_matches:{self.active}",
+            RuntimeError("initial conditional delete failure"),
+        )
+        first = self.run_quarantine()
+        self.assertEqual(first.state, "copy_verified_delete_pending")
+        upserts = self.connector.counts[f"upsert:{self.quarantine}"]
+        self.connector.inject(
+            f"get:{self.quarantine}",
+            RuntimeError("private transient quarantine lookup failure"),
+        )
+
+        ambiguous = self.run_quarantine()
+
+        self.assertEqual(ambiguous.state, "copy_verified_delete_pending")
+        self.assertEqual(ambiguous.outcome, "retry_pending")
+        self.assertEqual(ambiguous.error_code, "quarantine_copy_ambiguous")
+        self.assertEqual(
+            self.executor._records[self.migration_id].state,
+            "copy_verified_delete_pending",
+        )
+        self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], upserts)
+        self.assert_active_original()
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertNotIn("private transient quarantine lookup failure", repr(ambiguous))
+
+        completed = self.run_quarantine()
+
+        self.assertEqual(completed.state, "quarantined")
+        self.assertEqual(completed.outcome, "completed")
+        self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], upserts)
+
     def test_pending_retry_does_not_delete_replacement_active_point(self):
         self.connector.inject(
             f"delete_if_matches:{self.active}",

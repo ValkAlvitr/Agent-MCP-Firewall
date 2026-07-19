@@ -583,7 +583,18 @@ class RecoveryExecutor:
 
     def _resume_delete(self, record: _RecoveryRecord) -> RecoveryResult:
         audit: list[Mapping[str, JSONValue]] = []
-        if self._copy_status(record) != "exact":
+        copy_status = self._copy_status(record)
+        if copy_status == "ambiguous":
+            audit.append(_audit("quarantine_verify", "failed"))
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                record.state,
+                "retry_pending",
+                "quarantine_copy_ambiguous",
+                audit,
+            )
+        if copy_status != "exact":
             audit.append(_audit("quarantine_verify", "failed"))
             self._set_state(record, "failed_closed")
             return self._result(
