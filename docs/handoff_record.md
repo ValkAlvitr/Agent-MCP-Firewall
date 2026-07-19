@@ -234,7 +234,8 @@
 
 ### Final-state `run_checks.sh` authoritative result
 
-- 在最终 commit `c4d1ff7` 上完整重跑 `bash run_checks.sh`：Unit phase 为
+- 在 handoff/dist 记录提交前的 pre-handoff commit `c4d1ff7` 上完整重跑
+  `bash run_checks.sh`：Unit phase 为
   `Ran 1007 tests in 241.807s`、`OK`。此前 stale checksum 失败仅是
   intermediate，不能作为最终状态结论。
 - runner 随后执行 offline demos，进入并完成 script 18 的 sections 1/2，
