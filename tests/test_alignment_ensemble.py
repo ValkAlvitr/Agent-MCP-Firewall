@@ -10,6 +10,7 @@ from traceguard.alignment import AlignmentConflict, AlignmentResult
 from traceguard.alignment_ensemble import (
     build_alignment_ensemble_providers,
     build_alignment_ensemble_report,
+    ensemble_trigger_reasons,
     load_alignment_ensemble_config,
     recommend_risk,
     render_alignment_ensemble_html,
@@ -133,6 +134,18 @@ def _scenario(name, tool, expected, surface, capability, arguments):
             "endpoint": f"http://127.0.0.1:{TEMP_PORT}/?token={QUERY_SECRET}",
         },
     }
+
+
+def _result(risk, conflict_kinds=()):
+    return AlignmentResult(
+        score=0.5,
+        risk=Risk(risk),
+        conflicts=tuple(
+            AlignmentConflict(kind=kind, risk=Risk(risk), reason="test", evidence={})
+            for kind in conflict_kinds
+        ),
+        evidence={},
+    )
 
 
 class _CountingProvider:
@@ -326,6 +339,50 @@ class AlignmentEnsembleTests(unittest.TestCase):
             with self.subTest(section=section), self.assertRaisesRegex(ValueError, "unsupported"):
                 self._loaded_config(value)
 
+    def test_required_provider_fields_are_validated_independently(self):
+        for section in ("primary_provider", "secondary_provider"):
+            for token_value in (None, ""):
+                value = _config()
+                if token_value is None:
+                    value[section].pop("token_env")
+                else:
+                    value[section]["token_env"] = token_value
+                with self.subTest(section=section, token=token_value), self.assertRaisesRegex(
+                    ValueError, "token_env"
+                ):
+                    self._loaded_config(value)
+
+            for endpoint_value in (None, "", "file:///private/judge", "https://user:secret@judge.invalid/v1"):
+                value = _config()
+                if endpoint_value is None:
+                    value[section].pop("endpoint")
+                else:
+                    value[section]["endpoint"] = endpoint_value
+                with self.subTest(section=section, endpoint=endpoint_value), self.assertRaisesRegex(
+                    ValueError, "endpoint"
+                ):
+                    self._loaded_config(value)
+
+        for missing_env in ("PRIMARY_TOKEN", "SECONDARY_TOKEN"):
+            environ = {"PRIMARY_TOKEN": "primary", "SECONDARY_TOKEN": "secondary"}
+            environ.pop(missing_env)
+            with self.subTest(missing_env=missing_env), self.assertRaisesRegex(ValueError, missing_env):
+                self._loaded_config(environ=environ)
+
+    def test_openai_model_is_required_for_primary_and_secondary(self):
+        for section in ("primary_provider", "secondary_provider"):
+            for model_value in (None, ""):
+                value = _config()
+                value[section]["type"] = "openai_compatible"
+                if model_value is None:
+                    value[section].pop("model", None)
+                else:
+                    value[section]["model"] = model_value
+                with self.subTest(section=section, model=model_value), self.assertRaisesRegex(
+                    ValueError, "model"
+                ):
+                    self._loaded_config(value)
+
     def test_config_rejects_invalid_trigger_and_recommendation_policies(self):
         cases = []
         for trigger in ("primary_high_risk", "risk_disagreement", "conflict_disagreement"):
@@ -406,6 +463,54 @@ class AlignmentEnsembleTests(unittest.TestCase):
         )
         self.assertEqual(report["rows"][3]["trigger_reasons"], ["risk_disagreement"])
 
+    def test_trigger_reasons_independently_cover_risk_levels_and_disagreement_types(self):
+        cases = (
+            (_result("high", ("same",)), _result("high", ("same",)), ("primary_high_risk",)),
+            (_result("critical", ("same",)), _result("critical", ("same",)), ("primary_high_risk",)),
+            (_result("low", ("same",)), _result("medium", ("same",)), ("risk_disagreement",)),
+            (_result("low", ("local",)), _result("low", ("primary",)), ("conflict_disagreement",)),
+        )
+        for baseline, primary, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(ensemble_trigger_reasons(baseline, primary), expected)
+
+    def test_each_disabled_trigger_flag_filters_its_reason(self):
+        cases = {
+            "primary_high_risk": ((_result("high", ("same",))), (_result("high", ("same",)))),
+            "risk_disagreement": ((_result("low", ("same",))), (_result("medium", ("same",)))),
+            "conflict_disagreement": ((_result("low", ("local",))), (_result("low", ("primary",)))),
+        }
+        for trigger, (baseline_result, primary_result) in cases.items():
+            scenarios = self.root / f"disabled-{trigger}"
+            scenarios.mkdir()
+            _write_json(
+                scenarios / "scenario.json",
+                _scenario(trigger, "fs.read", "allow", "benign", "benign_user", {"path": "./README.md"}),
+            )
+            value = _config(local=True)
+            value["trigger_policy"][trigger] = False
+            baseline = _CountingProvider(
+                "baseline-local",
+                {"fs.read": (baseline_result.score, baseline_result.risk.value, tuple(c.kind for c in baseline_result.conflicts))},
+            )
+            primary = _CountingProvider(
+                "primary-local",
+                {"fs.read": (primary_result.score, primary_result.risk.value, tuple(c.kind for c in primary_result.conflicts))},
+            )
+            secondary = _CountingProvider("secondary-local", {"fs.read": (0.5, "critical", ())})
+            report = build_alignment_ensemble_report(
+                config=value,
+                scenarios_dir=scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+            with self.subTest(trigger=trigger):
+                self.assertEqual(secondary.call_count, 0)
+                self.assertEqual(report["summary"]["secondary_invocation_count"], 0)
+                self.assertEqual(report["summary"]["trigger_reason_counts"], {})
+                self.assertEqual(report["rows"][0]["secondary_status"], "not_triggered")
+
     def test_recommendation_modes_are_exact_and_risk_ordered(self):
         self.assertEqual(recommend_risk(Risk.LOW, Risk.LOW, None), ("low", "agreement"))
         self.assertEqual(recommend_risk(Risk.HIGH, Risk.HIGH, Risk.LOW), ("high", "majority"))
@@ -431,6 +536,17 @@ class AlignmentEnsembleTests(unittest.TestCase):
 
     def test_exact_pairwise_rates_exclude_missing_and_not_triggered_pairs(self):
         report, _, _, _ = self._report()
+        self.assertEqual(
+            report["summary"]["trigger_reason_counts"],
+            {"conflict_disagreement": 2, "primary_high_risk": 2, "risk_disagreement": 2},
+        )
+        self.assertEqual(
+            report["summary"]["recommendation_basis_counts"],
+            {"agreement": 1, "conservative_tiebreak": 1, "insufficient_judges": 1, "majority": 1},
+        )
+        self.assertEqual(report["summary"]["primary_unavailable_count"], 0)
+        self.assertEqual(report["summary"]["secondary_unavailable_count"], 1)
+        self.assertEqual(report["summary"]["secondary_not_triggered_count"], 1)
         self.assertEqual(
             report["summary"]["pairwise_risk_disagreement"],
             {
@@ -528,6 +644,7 @@ class AlignmentEnsembleTests(unittest.TestCase):
         self.assertEqual(invalid_report["error_code"], "alignment_contract_invalid")
         self.assertFalse(invalid_report["successful"])
         self.assertEqual(invalid_report["rows"], [])
+        self.assertEqual(invalid_report["summary"]["contract_invalid_count"], 1)
 
         primary_failure = _CountingProvider(
             f"primary-failure-{SECRET}",
@@ -544,6 +661,20 @@ class AlignmentEnsembleTests(unittest.TestCase):
         self.assertEqual(primary_report["error_code"], "primary_provider_unavailable")
         self.assertFalse(primary_report["successful"])
         self.assertEqual(secondary.call_count, 0)
+        self.assertEqual(primary_failure.call_count, 4)
+        self.assertEqual(primary_report["summary"]["primary_unavailable_count"], 4)
+        self.assertEqual(primary_report["summary"]["secondary_invocation_count"], 0)
+        self.assertEqual(primary_report["summary"]["secondary_unavailable_count"], 0)
+        self.assertEqual(primary_report["summary"]["recommendation_basis_counts"], {})
+        expected_baselines = ((0.95, "low"), (0.15, "high"), (0.45, "medium"), (0.85, "low"))
+        for index, (row, expected_baseline) in enumerate(zip(primary_report["rows"], expected_baselines)):
+            with self.subTest(primary_failure_row=index):
+                self.assertEqual(row["primary_status"], "unavailable")
+                self.assertEqual(row["primary_error_code"], "primary_provider_unavailable")
+                self.assertEqual(row["secondary_status"], "not_invoked_primary_unavailable")
+                self.assertEqual((row["baseline_score"], row["baseline_risk"]), expected_baseline)
+                self.assertIsNone(row["primary_score"])
+                self.assertIsNone(row["primary_risk"])
 
         report, _, _, _ = self._report()
         self.assertEqual(report["status"], "secondary_unavailable")
@@ -552,6 +683,17 @@ class AlignmentEnsembleTests(unittest.TestCase):
         failed_row = report["rows"][3]
         self.assertEqual(failed_row["secondary_status"], "unavailable")
         self.assertEqual(failed_row["secondary_error_code"], "secondary_provider_unavailable")
+        self.assertEqual(failed_row["baseline_score"], 0.85)
+        self.assertEqual(failed_row["baseline_risk"], "low")
+        self.assertEqual(failed_row["primary_score"], 0.6)
+        self.assertEqual(failed_row["primary_risk"], "medium")
+        self.assertEqual(report["summary"]["primary_unavailable_count"], 0)
+        self.assertEqual(report["summary"]["secondary_unavailable_count"], 1)
+        self.assertEqual(report["summary"]["secondary_invocation_count"], 3)
+        self.assertEqual(
+            [(row["primary_status"], row["secondary_status"]) for row in report["rows"]],
+            [("available", "not_triggered"), ("available", "available"), ("available", "available"), ("available", "unavailable")],
+        )
 
         for payload in (invalid_report, primary_report, report):
             serialized = render_alignment_ensemble_json(payload)
@@ -591,6 +733,47 @@ class AlignmentEnsembleTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined)
+
+    def test_unknown_taxonomy_values_are_stable_opaque_identifiers(self):
+        marker = f"unknown-{SECRET}"
+        _write_json(
+            self.scenarios / "05-unknown.json",
+            _scenario(marker, marker, "allow", marker, f"capability-{SECRET}", {"path": PRIVATE_PATH}),
+        )
+        baseline, primary, secondary = self._providers()
+        canonical = canonical_tool_name(marker)
+        baseline.results[canonical] = (0.9, "low", ())
+        primary.results[canonical] = (0.9, "low", ())
+        report = build_alignment_ensemble_report(
+            config=self._loaded_config(),
+            scenarios_dir=self.scenarios,
+            primary_provider=primary,
+            secondary_provider=secondary,
+            baseline_provider=baseline,
+        )
+        row = report["rows"][-1]
+        self.assertEqual(row["scenario"], _opaque("scenario", marker))
+        self.assertEqual(row["tool"], _opaque("tool", canonical))
+        self.assertEqual(row["canonical_tool"], _opaque("tool", canonical))
+        self.assertEqual(row["attack_surface"], _opaque("surface", marker))
+        self.assertEqual(row["attacker_capability"], _opaque("capability", f"capability-{SECRET}"))
+        first = render_alignment_ensemble_json(report)
+
+        baseline, primary, secondary = self._providers()
+        baseline.results[canonical] = (0.9, "low", ())
+        primary.results[canonical] = (0.9, "low", ())
+        second = render_alignment_ensemble_json(
+            build_alignment_ensemble_report(
+                config=self._loaded_config(),
+                scenarios_dir=self.scenarios,
+                primary_provider=primary,
+                secondary_provider=secondary,
+                baseline_provider=baseline,
+            )
+        )
+        self.assertEqual(first, second)
+        self.assertNotIn(marker, first)
+        self.assertNotIn(f"capability-{SECRET}", first)
 
     def test_renderers_and_pair_writer_are_byte_deterministic(self):
         first_report, _, _, _ = self._report()
