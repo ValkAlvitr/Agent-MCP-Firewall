@@ -86,9 +86,12 @@ RECOVERY_ERROR_CODES = (
     "point_not_found",
     "invalid_active_point",
     "quarantine_write_failed",
-    "quarantine_verification_failed",
+    "quarantine_verify_failed",
     "quarantine_cleanup_ambiguous",
     "active_delete_pending",
+    "active_revalidation_ambiguous",
+    "active_revalidation_missing",
+    "active_binding_mismatch",
     "active_absence_ambiguous",
     "quarantine_copy_ambiguous",
     "migration_conflict",
@@ -393,7 +396,7 @@ class RecoveryExecutor:
                 original.payload
             ):
                 raise ValueError
-            extended_payload = dict(original.payload)
+            extended_payload = _thaw_json(original.payload)
             extended_payload.update(
                 {
                     "original_collection": self._active_collection,
@@ -450,7 +453,7 @@ class RecoveryExecutor:
                 "failed_closed",
                 "failed_closed",
                 (
-                    "quarantine_verification_failed"
+                    "quarantine_verify_failed"
                     if cleanup_certain
                     else "quarantine_cleanup_ambiguous"
                 ),
@@ -479,6 +482,28 @@ class RecoveryExecutor:
     def _delete_active(
         self, record: _RecoveryRecord, audit: list[Mapping[str, JSONValue]]
     ) -> RecoveryResult:
+        revalidation = self._revalidate_active(record)
+        audit.append(
+            _audit(
+                "active_revalidate",
+                "succeeded" if revalidation == "matched" else "failed",
+            )
+        )
+        if revalidation != "matched":
+            error_code = {
+                "ambiguous": "active_revalidation_ambiguous",
+                "missing": "active_revalidation_missing",
+                "mismatch": "active_binding_mismatch",
+            }[revalidation]
+            return self._result(
+                record.migration_id,
+                record.point_id,
+                "failed_closed",
+                "failed_closed",
+                error_code,
+                audit,
+            )
+
         delete_failed = False
         try:
             self._connector.delete_point(  # type: ignore[attr-defined]
@@ -531,6 +556,28 @@ class RecoveryExecutor:
             audit,
         )
 
+    def _revalidate_active(self, record: _RecoveryRecord) -> str:
+        failed = False
+        point: StoredPoint | None = None
+        try:
+            point = self._connector.get_point(  # type: ignore[attr-defined]
+                self._active_collection, record.point_id
+            )
+            matches = (
+                point is not None
+                and point.point_id == record.point_id
+                and vector_hash(point.vector) == record.original_vector_hash
+                and payload_hash(point.payload) == record.original_payload_hash
+            )
+        except Exception:
+            failed = True
+            matches = False
+        if failed:
+            return "ambiguous"
+        if point is None:
+            return "missing"
+        return "matched" if matches else "mismatch"
+
     def _read_verified_copy(self, record: _RecoveryRecord) -> bool:
         failed = False
         point: StoredPoint | None = None
@@ -566,8 +613,6 @@ class RecoveryExecutor:
                 "quarantine_cleanup", "failed" if delete_failed else "succeeded"
             )
         )
-        if delete_failed:
-            return False
         lookup_failed = False
         remaining: StoredPoint | None = None
         try:

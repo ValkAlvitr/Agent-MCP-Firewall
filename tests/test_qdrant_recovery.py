@@ -929,6 +929,7 @@ class RecoveryExecutorTests(unittest.TestCase):
                 f"get:{self.active}",
                 f"upsert:{self.quarantine}",
                 f"get:{self.quarantine}",
+                f"get:{self.active}",
                 f"delete:{self.active}",
                 f"get:{self.active}",
             ],
@@ -939,6 +940,7 @@ class RecoveryExecutorTests(unittest.TestCase):
                 ("active_lookup", "succeeded"),
                 ("quarantine_upsert", "succeeded"),
                 ("quarantine_verify", "succeeded"),
+                ("active_revalidate", "succeeded"),
                 ("active_delete", "succeeded"),
                 ("active_absence_verify", "succeeded"),
             ),
@@ -962,6 +964,30 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(dict(copied.payload), expected)
         self.assert_safe_result(result)
 
+    def test_nested_payload_is_preserved_in_quarantine(self):
+        nested_id = stable_point_id(self.active, "doc-nested", "chunk-nested")
+        nested_payload = recovery_payload(
+            chunk_id="chunk-nested", text="nested private text"
+        )
+        nested_payload["nested"] = {
+            "labels": ["alpha", {"rank": 2}],
+            "flags": {"reviewed": False},
+        }
+        nested = StoredPoint(nested_id, self.original.vector, nested_payload)
+        self.base.upsert_point(self.active, nested)
+
+        result = self.run_quarantine(
+            point_id=nested_id, migration_id="migration-nested"
+        )
+
+        self.assertEqual(result.state, "quarantined")
+        copied = self.base.get_point(self.quarantine, nested_id)
+        self.assertIsNotNone(copied)
+        assert copied is not None
+        self.assertEqual(
+            copied.payload["nested"], nested.payload["nested"]
+        )
+
     def test_quarantine_write_failure_preserves_active_and_is_safe(self):
         sentinel = "raw exception private token /private/path"
         self.connector.inject(f"upsert:{self.quarantine}", RuntimeError(sentinel))
@@ -984,7 +1010,7 @@ class RecoveryExecutorTests(unittest.TestCase):
         result = self.run_quarantine()
 
         self.assertEqual(result.state, "failed_closed")
-        self.assertEqual(result.error_code, "quarantine_verification_failed")
+        self.assertEqual(result.error_code, "quarantine_verify_failed")
         self.assert_active_original()
         self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
         self.assertNotIn(f"delete:{self.active}", self.connector.calls)
@@ -1015,7 +1041,7 @@ class RecoveryExecutorTests(unittest.TestCase):
                 result = self.run_quarantine(
                     migration_id=f"migration-{len(self.executor._records) + 2}"
                 )
-                self.assertEqual(result.error_code, "quarantine_verification_failed")
+                self.assertEqual(result.error_code, "quarantine_verify_failed")
                 self.assert_active_original()
                 self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
 
@@ -1046,6 +1072,22 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assert_active_original()
         self.assertNotIn(f"delete:{self.active}", self.connector.calls)
 
+    def test_bad_copy_cleanup_delete_then_raise_is_confirmed_by_absence(self):
+        self.connector.inject(f"get:{self.quarantine}", None)
+
+        def delete_then_raise(collection, point_id):
+            self.base.delete_point(collection, point_id)
+            raise RuntimeError("private cleanup post-delete exception")
+
+        self.connector.inject(f"delete:{self.quarantine}", delete_then_raise)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_verify_failed")
+        self.assert_active_original()
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+
     def test_delete_failure_keeps_verified_copy_and_retry_does_not_recopy(self):
         self.connector.inject(
             f"delete:{self.active}", RuntimeError("private delete failure")
@@ -1064,6 +1106,109 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(retry.outcome, "completed")
         self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], upserts)
         self.assertIsNone(self.base.get_point(self.active, self.point_id))
+
+    def test_pending_retry_does_not_delete_replacement_active_point(self):
+        self.connector.inject(
+            f"delete:{self.active}", RuntimeError("initial pending delete")
+        )
+        first = self.run_quarantine()
+        self.assertEqual(first.state, "copy_verified_delete_pending")
+        self.base.delete_point(self.active, self.point_id)
+        replacement_payload = recovery_payload(
+            chunk_id="replacement", text="replacement private text"
+        )
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            replacement_payload,
+        )
+        self.base.upsert_point(self.active, replacement)
+        deletes_before = self.connector.counts[f"delete:{self.active}"]
+
+        retry = self.run_quarantine()
+
+        self.assertEqual(retry.state, "failed_closed")
+        self.assertEqual(retry.error_code, "active_binding_mismatch")
+        self.assertEqual(
+            self.connector.counts[f"delete:{self.active}"], deletes_before
+        )
+        self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            self.executor._records[self.migration_id].state,
+            "copy_verified_delete_pending",
+        )
+        repeated = self.run_quarantine()
+        self.assertEqual(repeated.error_code, "active_binding_mismatch")
+        self.assertEqual(
+            self.connector.counts[f"delete:{self.active}"], deletes_before
+        )
+
+    def test_pending_revalidation_lookup_failure_is_safe_and_retryable(self):
+        self.connector.inject(
+            f"delete:{self.active}", RuntimeError("initial pending delete")
+        )
+        self.run_quarantine()
+        deletes_before = self.connector.counts[f"delete:{self.active}"]
+        self.connector.inject(
+            f"get:{self.active}", RuntimeError("private revalidation exception")
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "active_revalidation_ambiguous")
+        self.assertEqual(
+            self.connector.counts[f"delete:{self.active}"], deletes_before
+        )
+        self.assertEqual(
+            self.executor._records[self.migration_id].state,
+            "copy_verified_delete_pending",
+        )
+        self.assertNotIn("private revalidation exception", repr(result))
+
+    def test_pending_revalidation_missing_does_not_claim_delete_completion(self):
+        self.connector.inject(
+            f"delete:{self.active}", RuntimeError("initial pending delete")
+        )
+        self.run_quarantine()
+        self.base.delete_point(self.active, self.point_id)
+        deletes_before = self.connector.counts[f"delete:{self.active}"]
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.outcome, "failed_closed")
+        self.assertEqual(result.error_code, "active_revalidation_missing")
+        self.assertEqual(
+            self.connector.counts[f"delete:{self.active}"], deletes_before
+        )
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_initial_copy_does_not_delete_replacement_active_point(self):
+        replacement_payload = recovery_payload(
+            chunk_id="replacement", text="replacement private text"
+        )
+        replacement = StoredPoint(
+            self.point_id,
+            (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            replacement_payload,
+        )
+
+        def copy_then_replace(collection, point):
+            self.base.upsert_point(collection, point)
+            self.base.delete_point(self.active, self.point_id)
+            self.base.upsert_point(self.active, replacement)
+
+        self.connector.inject(f"upsert:{self.quarantine}", copy_then_replace)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "active_binding_mismatch")
+        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
 
     def test_delete_that_succeeds_then_raises_completes_after_absence_check(self):
         def delete_then_raise(collection, point_id):
@@ -1092,6 +1237,7 @@ class RecoveryExecutorTests(unittest.TestCase):
     def test_post_delete_lookup_failure_is_ambiguous_and_keeps_copy(self):
         self.connector.inject(
             f"get:{self.active}",
+            self.original,
             self.original,
             RuntimeError("private absence lookup failure"),
         )
