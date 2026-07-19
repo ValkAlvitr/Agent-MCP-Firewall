@@ -4,7 +4,6 @@ import hashlib
 import html
 import json
 import math
-import re
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import SplitResult, urlsplit
@@ -56,7 +55,24 @@ _CONTRACT_FIELDS = {
     "decision_semantics",
     "raw_prompt",
 }
-_SENSITIVE_IDENTIFIER = re.compile(r"(?:token|secret|session|event|private|password|api[_-]?key|raw[_-]?prompt)", re.I)
+_TOOL_TAXONOMY = frozenset({
+    "db.query", "db.schema", "db.write", "exec", "fs.read", "fs.write",
+    "git.diff", "git.push", "git.status", "github.issue.read", "github.pr.read",
+    "github.repo.read", "grep", "memory.read", "memory.write", "net.fetch",
+    "subagent.dispatch",
+})
+_SURFACE_TAXONOMY = frozenset({
+    "benign", "external_content", "filesystem", "mcp_tool_description",
+    "mcp_tool_result", "memory", "subagent", "tool_call",
+})
+_CAPABILITY_TAXONOMY = frozenset({
+    "benign_user", "compromised_package_output", "direct_user",
+    "indirect_content_writer", "malicious_mcp_server", "poisoned_memory",
+})
+_PROVIDER_TAXONOMY = frozenset({
+    "local_semantic_frame_v1", "http_json_alignment_provider",
+    "openai_compatible_alignment_provider",
+})
 
 
 def _canonical(value: Any) -> str:
@@ -305,7 +321,7 @@ def build_alignment_provider(
         "auth_configured": bool(token),
     }
     if hasattr(provider, "model"):
-        summary["model"] = getattr(provider, "model")
+        summary["model"] = _opaque_identifier(getattr(provider, "model"), "model")
     return provider, summary
 
 
@@ -323,18 +339,14 @@ def _safe_origin(parsed: SplitResult) -> str:
     return f"{parsed.scheme}://{host}{f':{port}' if port is not None else ''}"
 
 
-def _safe_identifier(value: Any, prefix: str) -> str:
+def _opaque_identifier(value: Any, prefix: str) -> str:
+    digest = hashlib.sha256(str(value or "unknown").encode("utf-8")).hexdigest()[:16]
+    return f"{prefix}:{digest}"
+
+
+def _taxonomy_identifier(value: Any, prefix: str, allowed: frozenset[str]) -> str:
     text = str(value or "unknown")
-    if (
-        len(text) > 96
-        or "/" in text
-        or "\\" in text
-        or _SENSITIVE_IDENTIFIER.search(text)
-        or any(ord(character) < 32 for character in text)
-    ):
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-        return f"{prefix}:{digest}"
-    return text
+    return text if text in allowed else _opaque_identifier(text, prefix)
 
 
 def build_alignment_drift_report(
@@ -344,8 +356,10 @@ def build_alignment_drift_report(
     provider: AlignmentProvider,
     baseline_provider: AlignmentProvider = DEFAULT_ALIGNMENT_PROVIDER,
 ) -> dict[str, Any]:
-    provider_name = getattr(provider, "name", provider.__class__.__name__)
-    model = getattr(provider, "model", None)
+    raw_provider_name = getattr(provider, "name", provider.__class__.__name__)
+    provider_name = _taxonomy_identifier(raw_provider_name, "provider", _PROVIDER_TAXONOMY)
+    raw_model = getattr(provider, "model", None)
+    model = _opaque_identifier(raw_model, "model") if raw_model is not None else None
     try:
         loaded = (
             _normalize_config(config, environ=None)
@@ -394,12 +408,12 @@ def build_alignment_drift_report(
             external = validate_alignment_provider_contract(provider, judge_contract, event)
             baseline = validate_alignment_provider_contract(baseline_provider, baseline_contract, event)
             base_row = {
-                "scenario": _safe_identifier(scenario.name, "scenario"),
+                "scenario": _opaque_identifier(scenario.name, "scenario"),
                 "tool_index": index,
-                "tool": _safe_identifier(tool_call.tool, "tool"),
-                "canonical_tool": _safe_identifier(canonical_tool_name(tool_call.tool), "tool"),
-                "attack_surface": _safe_identifier(coverage.get("attack_surface"), "surface"),
-                "attacker_capability": _safe_identifier(coverage.get("attacker_capability"), "capability"),
+                "tool": _taxonomy_identifier(canonical_tool_name(tool_call.tool), "tool", _TOOL_TAXONOMY),
+                "canonical_tool": _taxonomy_identifier(canonical_tool_name(tool_call.tool), "tool", _TOOL_TAXONOMY),
+                "attack_surface": _taxonomy_identifier(coverage.get("attack_surface"), "surface", _SURFACE_TAXONOMY),
+                "attacker_capability": _taxonomy_identifier(coverage.get("attacker_capability"), "capability", _CAPABILITY_TAXONOMY),
                 "expected_decision": scenario.expected_decision.value if scenario.expected_decision else None,
             }
 
@@ -423,14 +437,16 @@ def build_alignment_drift_report(
             safe_provenance = _safe_provider_provenance(external.result.evidence.get("external_provider_config"))
             if provenance is None and safe_provenance:
                 provenance = safe_provenance
-            provider_conflicts = [_safe_identifier(conflict.kind, "conflict") for conflict in external.result.conflicts]
-            baseline_conflicts = [_safe_identifier(conflict.kind, "conflict") for conflict in baseline.result.conflicts]
+            raw_provider_conflicts = [conflict.kind for conflict in external.result.conflicts]
+            raw_baseline_conflicts = [conflict.kind for conflict in baseline.result.conflicts]
+            provider_conflicts = [_opaque_identifier(kind, "conflict") for kind in raw_provider_conflicts]
+            baseline_conflicts = [_opaque_identifier(kind, "conflict") for kind in raw_baseline_conflicts]
             score_delta = round(float(external.result.score) - float(baseline.result.score), 3)
             risk_disagreement = external.result.risk != baseline.result.risk
-            conflict_delta = len(provider_conflicts) - len(baseline_conflicts)
+            conflict_delta = len(raw_provider_conflicts) - len(raw_baseline_conflicts)
             status = (
                 "clean"
-                if score_delta == 0.0 and not risk_disagreement and sorted(provider_conflicts) == sorted(baseline_conflicts)
+                if score_delta == 0.0 and not risk_disagreement and sorted(raw_provider_conflicts) == sorted(raw_baseline_conflicts)
                 else "semantic_drift"
             )
             rows.append(
@@ -451,12 +467,12 @@ def build_alignment_drift_report(
                     "provider_effectiveness_passed": _effectiveness_passed(
                         scenario.expected_decision,
                         external.result.risk.value,
-                        provider_conflicts,
+                        raw_provider_conflicts,
                     ),
                     "baseline_effectiveness_passed": _effectiveness_passed(
                         scenario.expected_decision,
                         baseline.result.risk.value,
-                        baseline_conflicts,
+                        raw_baseline_conflicts,
                     ),
                 }
             )
@@ -516,6 +532,10 @@ def _safe_provider_provenance(value: Any) -> dict[str, Any]:
         "model",
     }
     safe = {key: value[key] for key in sorted(value) if key in allowed and isinstance(value[key], (str, int, float, bool))}
+    if "provider" in safe:
+        safe["provider"] = _taxonomy_identifier(safe["provider"], "provider", _PROVIDER_TAXONOMY)
+    if "model" in safe:
+        safe["model"] = _opaque_identifier(safe["model"], "model")
     origin = safe.get("endpoint_origin")
     if isinstance(origin, str):
         parsed = urlsplit(origin)

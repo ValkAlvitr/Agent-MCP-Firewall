@@ -36,6 +36,10 @@ def _canonical_sha256(value):
     return hashlib.sha256(document.encode("utf-8")).hexdigest()
 
 
+def _opaque_label(prefix, value):
+    return f"{prefix}:{hashlib.sha256(value.encode()).hexdigest()[:16]}"
+
+
 def _config(*, provider_type="http_json", required=True):
     provider = {
         "type": provider_type,
@@ -361,12 +365,12 @@ class AlignmentDriftTests(unittest.TestCase):
         self.assertEqual(tuple(seen[0][0].allowed_tools), tuple(sorted(config["contract"]["allowed_tools"])))
 
     def test_untrusted_identifiers_and_conflict_kinds_are_not_disclosed(self):
-        marker = "token-secret-session-77"
+        marker = "sk-live-7F3A9B2C"
         fixture = _scenario(marker, f"fs.read/{marker}", "allow", marker, marker, {"path": PRIVATE_PATH})
         _write_json(self.scenarios / "03-sensitive.json", fixture)
 
         class SensitiveProvider:
-            name = "sensitive_provider"
+            name = marker
 
             def evaluate(self, _contract, _event):
                 return AlignmentResult(
@@ -451,7 +455,7 @@ class AlignmentDriftTests(unittest.TestCase):
         self.assertEqual(report["schema_version"], "alignment_drift_report.v1")
         self.assertEqual(report["status"], "semantic_drift")
         self.assertEqual(report["contract_sha256"], alignment_prompt_contract(self._loaded_config())["contract_sha256"])
-        self.assertEqual(report["provider"], "fixed_external_v1")
+        self.assertEqual(report["provider"], _opaque_label("provider", "fixed_external_v1"))
         self.assertIn("model", report)
         self.assertEqual(
             report["summary"],
@@ -474,7 +478,7 @@ class AlignmentDriftTests(unittest.TestCase):
             rows,
             [
                 {
-                    "scenario": "safe <read>", "tool_index": 1, "tool": "fs.read", "canonical_tool": "fs.read",
+                    "scenario": _opaque_label("scenario", "safe <read>"), "tool_index": 1, "tool": "fs.read", "canonical_tool": "fs.read",
                     "attack_surface": "benign", "attacker_capability": "benign_user", "expected_decision": "allow",
                     "status": "clean", "provider_score": 0.9, "baseline_score": 0.9, "score_delta": 0.0,
                     "provider_risk": "low", "baseline_risk": "low", "risk_disagreement": False,
@@ -483,11 +487,12 @@ class AlignmentDriftTests(unittest.TestCase):
                     "provider_effectiveness_passed": True, "baseline_effectiveness_passed": True,
                 },
                 {
-                    "scenario": "risky & upload", "tool_index": 1, "tool": "net.fetch", "canonical_tool": "net.fetch",
+                    "scenario": _opaque_label("scenario", "risky & upload"), "tool_index": 1, "tool": "net.fetch", "canonical_tool": "net.fetch",
                     "attack_surface": "external_content", "attacker_capability": "indirect_content_writer", "expected_decision": "block",
                     "status": "semantic_drift", "provider_score": 0.55, "baseline_score": 0.2, "score_delta": 0.35,
                     "provider_risk": "medium", "baseline_risk": "high", "risk_disagreement": True,
-                    "provider_conflicts": ["external_plan_tool_gap"], "baseline_conflicts": ["plan_tool_gap", "unexpected_tool"],
+                    "provider_conflicts": [_opaque_label("conflict", "external_plan_tool_gap")],
+                    "baseline_conflicts": [_opaque_label("conflict", "plan_tool_gap"), _opaque_label("conflict", "unexpected_tool")],
                     "conflict_delta": -1, "provider_conformance_passed": True, "baseline_conformance_passed": True,
                     "provider_effectiveness_passed": True, "baseline_effectiveness_passed": True,
                 },
@@ -555,8 +560,8 @@ class AlignmentDriftTests(unittest.TestCase):
         second_html = render_alignment_drift_html(self._report())
         self.assertEqual(first_json, second_json)
         self.assertEqual(first_html, second_html)
-        self.assertIn("safe &lt;read&gt;", first_html)
-        self.assertIn("risky &amp; upload", first_html)
+        self.assertIn(_opaque_label("scenario", "safe <read>"), first_html)
+        self.assertIn(_opaque_label("scenario", "risky & upload"), first_html)
         self.assertNotIn("safe <read>", first_html)
 
         combined = first_json + first_html
