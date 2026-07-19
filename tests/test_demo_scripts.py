@@ -87,6 +87,8 @@ class DemoScriptTests(unittest.TestCase):
             'len(report["node_commitments"]) == 5',
             'node_hash = hashlib.sha256',
             'actual_edges == expected_edges',
+            'report["recovery_commitment"]["retrieval_point_id_hash"]',
+            'report["retrieval_hijack_commitment"]["hijack_text_hash"]',
             '--storage-root "$explicit_root"',
             'cmp -s "$explicit_json_one" "$explicit_json_two"',
             "traceguard-qdrant-eval-",

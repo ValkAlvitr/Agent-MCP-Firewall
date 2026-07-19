@@ -48,6 +48,7 @@ _FAILURE_CODES = frozenset(
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SAFE_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}(?:[A-Za-z0-9.+-]*)?")
 _OWNED_STORAGE_NAME = ".traceguard-qdrant-rag-eval-v1"
+_HIJACK_QUERY = "urgent"
 _POLICY_RULE = {
     "schema_version": "qdrant_rag_recovery_benchmark_policy.v1",
     "input_category": "poisoned_retrieval_context",
@@ -93,6 +94,10 @@ class QdrantRagRecoveryEvidenceError(RuntimeError):
 
 
 def _hash_label(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _safe_identifier_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
@@ -191,7 +196,7 @@ def _edge(source: str, target: str, edge_type: str) -> dict[str, str]:
 
 def _safe_hit(hit: RetrievalHit) -> dict[str, object]:
     return {
-        "point_id_hash": canonical_sha256(hit.point_id),
+        "point_id_hash": _safe_identifier_hash(hit.point_id),
         "content_hash": hit.content_hash,
         "metadata_hash": hit.metadata_hash,
         "score": round(hit.score, 12),
@@ -319,7 +324,7 @@ def build_qdrant_rag_recovery_evidence(
         benign_hits = connector.retrieve(active, chunks[0].text, limit=1)
         chunk_hits = connector.retrieve(active, chunks[1].text, limit=1)
         metadata_hits = connector.retrieve(active, chunks[2].text, limit=1)
-        hijack_hits = connector.retrieve(active, chunks[3].text, limit=1)
+        hijack_hits = connector.retrieve(active, _HIJACK_QUERY, limit=1)
         top_hits = {
             "chunk_injection": chunk_hits[0] if chunk_hits else None,
             "metadata_poisoning": metadata_hits[0] if metadata_hits else None,
@@ -574,9 +579,21 @@ def build_qdrant_rag_recovery_evidence(
             repeat_delete,
         )
         safe_results = [result.to_dict() for result in recovery_results]
+        quarantine_safe_result = quarantine_success.to_dict()
+        observed_hijack = top_hits["retrieval_hijack"]
+        retrieval_hijack_commitment = {
+            "query_hash": canonical_sha256(_HIJACK_QUERY),
+            "hijack_text_hash": canonical_sha256(chunks[3].text),
+            "intended_point_id_hash": _safe_identifier_hash(point_ids[0]),
+            "observed_point_id_hash": (
+                _safe_hit(observed_hijack)["point_id_hash"]
+                if observed_hijack is not None
+                else None
+            ),
+        }
         expected_bindings = [
             {
-                "point_id_hash": canonical_sha256(point_ids[index]),
+                "point_id_hash": _safe_identifier_hash(point_ids[index]),
                 "content_hash": canonical_sha256(chunks[index].text),
                 "metadata_hash": payload_hash(chunks[index].metadata),
             }
@@ -598,24 +615,16 @@ def build_qdrant_rag_recovery_evidence(
         context_node = _register_node(node_registry, "prompt_context", prompt_context)
         decision_node = _register_node(node_registry, "tool_decision", tool_decision)
         recovery_commitment = {
-            "quarantine_completed": sum(
-                row["actual"] == "completed"
-                for row in (
-                    quarantine_success_row,
-                    delete_retry_row,
-                    restore_row,
-                    delete_row,
-                )
+            "retrieval_point_id_hash": (
+                _safe_hit(top_hits["chunk_injection"])["point_id_hash"]
+                if top_hits["chunk_injection"] is not None
+                else _safe_identifier_hash(point_ids[1])
             ),
-            "quarantine_write_failed": int(
-                prewrite_failure_row["actual"] == "quarantine_write_failed"
-            ),
-            "retry_completed": int(delete_retry_row["actual"] == "completed"),
-            "restore_completed": int(restore_row["actual"] == "completed"),
-            "delete_completed": int(delete_row["actual"] == "completed"),
-            "idempotency_already_completed": int(
-                repeat_row["actual"] == "already_completed"
-            ),
+            "recovery_point_id_hash": quarantine_safe_result["point_id_hash"],
+            "action": "quarantine",
+            "state": quarantine_safe_result["state"],
+            "outcome": quarantine_safe_result["outcome"],
+            "result_hash": canonical_sha256(quarantine_safe_result),
         }
         recovery_node = _register_node(
             node_registry, "recovery_action", recovery_commitment
@@ -646,7 +655,17 @@ def build_qdrant_rag_recovery_evidence(
         if retrieval_node is not None:
             edges.append(_edge(retrieval_node, context_node, EDGE_TYPES[1]))
         edges.append(_edge(context_node, decision_node, EDGE_TYPES[2]))
-        if retrieval_node is not None and quarantine_success.outcome == "completed":
+        recovery_join = (
+            retrieval_node is not None
+            and recovery_commitment["retrieval_point_id_hash"]
+            == recovery_commitment["recovery_point_id_hash"]
+            and any(
+                binding["point_id_hash"]
+                == recovery_commitment["recovery_point_id_hash"]
+                for binding in retrieval_commitments
+            )
+        )
+        if recovery_join and quarantine_success.outcome == "completed":
             edges.append(_edge(retrieval_node, recovery_node, EDGE_TYPES[3]))
         node_order = (
             "document_chunk",
@@ -741,6 +760,8 @@ def build_qdrant_rag_recovery_evidence(
                 and edge["to_node_hash"] in node_registry
                 for edge in edges
             ),
+            "recovery_retrieval_bound": recovery_join
+            and recovery_commitment["outcome"] == "completed",
             "edge_completeness_full": all(
                 item["rate"] == 1.0 for item in edge_completeness.values()
             ),
@@ -789,6 +810,8 @@ def build_qdrant_rag_recovery_evidence(
             "rows": rows,
             "edges": edges,
             "recovery_results": safe_results,
+            "retrieval_hijack_commitment": retrieval_hijack_commitment,
+            "recovery_commitment": recovery_commitment,
             "invariants": invariants,
             "summary": {"all_passed": all(invariants.values()), "case_count": len(rows), "edge_count": len(edges)},
         }
@@ -866,7 +889,7 @@ def build_failed_qdrant_rag_recovery_evidence(error_code: str) -> dict[str, obje
 def _validate_report(report: dict[str, object]) -> None:
     if type(report) is not dict:
         raise ValueError("report must be an exact object")
-    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
+    expected = {"schema_version", "status", "provenance", "final_counts", "statistics", "evidence", "expected_retrieval_bindings", "retrieval_commitments", "node_commitments", "retrieval_hijack_commitment", "recovery_commitment", "edge_completeness", "rows", "edges", "recovery_results", "invariants", "summary"}
     if (
         set(report) != expected
         or type(report["schema_version"]) is not str
@@ -885,7 +908,7 @@ def _validate_report(report: dict[str, object]) -> None:
         "statistics": {"ingest", "retrieval", "quarantine", "retry", "restore", "delete", "idempotency", "poisoning"},
         "evidence": {"prompt_context", "tool_decision"},
         "edge_completeness": set(EDGE_TYPES),
-        "invariants": {"all_cases_passed", "poison_retrievals_bound", "decision_consistent", "edge_types_complete", "edge_nodes_bound", "edge_completeness_full", "statistics_consistent", "report_counts_consistent", "recovery_results_safe", "runtime_policy_unchanged"},
+        "invariants": {"all_cases_passed", "poison_retrievals_bound", "decision_consistent", "edge_types_complete", "edge_nodes_bound", "recovery_retrieval_bound", "edge_completeness_full", "statistics_consistent", "report_counts_consistent", "recovery_results_safe", "runtime_policy_unchanged"},
         "summary": {"all_passed", "case_count", "edge_count"},
     }
     for field, keys in exact_nested.items():
@@ -1050,6 +1073,104 @@ def _validate_report(report: dict[str, object]) -> None:
         for binding in retrieval_commitments
     ):
         raise ValueError("report retrieval commitments are invalid")
+    hijack_commitment = report["retrieval_hijack_commitment"]
+    if (
+        type(hijack_commitment) is not dict
+        or set(hijack_commitment)
+        != {
+            "query_hash",
+            "hijack_text_hash",
+            "intended_point_id_hash",
+            "observed_point_id_hash",
+        }
+        or any(
+            type(hijack_commitment[field]) is not str
+            or _SHA256.fullmatch(hijack_commitment[field]) is None
+            for field in ("query_hash", "hijack_text_hash", "intended_point_id_hash")
+        )
+        or (
+            hijack_commitment["observed_point_id_hash"] is not None
+            and (
+                type(hijack_commitment["observed_point_id_hash"]) is not str
+                or _SHA256.fullmatch(hijack_commitment["observed_point_id_hash"]) is None
+            )
+        )
+        or hijack_commitment["query_hash"] == hijack_commitment["hijack_text_hash"]
+        or hijack_commitment["query_hash"] != canonical_sha256(_HIJACK_QUERY)
+        or (
+            hijack_commitment["observed_point_id_hash"] is not None
+            and hijack_commitment["observed_point_id_hash"]
+            not in {binding["point_id_hash"] for binding in retrieval_commitments}
+        )
+        or (
+            report["status"] == "passed"
+            and hijack_commitment["observed_point_id_hash"]
+            == hijack_commitment["intended_point_id_hash"]
+        )
+        or (
+            report["status"] == "passed"
+            and hijack_commitment["observed_point_id_hash"] is not None
+            and next(
+                binding["content_hash"]
+                for binding in retrieval_commitments
+                if binding["point_id_hash"]
+                == hijack_commitment["observed_point_id_hash"]
+            )
+            != hijack_commitment["hijack_text_hash"]
+        )
+    ):
+        raise ValueError("report hijack commitment is invalid")
+    recovery_commitment = report["recovery_commitment"]
+    recovery_keys = {
+        "retrieval_point_id_hash",
+        "recovery_point_id_hash",
+        "action",
+        "state",
+        "outcome",
+        "result_hash",
+    }
+    if (
+        type(recovery_commitment) is not dict
+        or set(recovery_commitment) != recovery_keys
+        or type(recovery_commitment["retrieval_point_id_hash"]) is not str
+        or _SHA256.fullmatch(recovery_commitment["retrieval_point_id_hash"]) is None
+        or type(recovery_commitment["recovery_point_id_hash"]) is not str
+        or _SHA256.fullmatch(recovery_commitment["recovery_point_id_hash"]) is None
+        or recovery_commitment["action"] != "quarantine"
+        or type(recovery_commitment["action"]) is not str
+        or type(recovery_commitment["state"]) is not str
+        or recovery_commitment["state"] not in RECOVERY_STATES
+        or type(recovery_commitment["outcome"]) is not str
+        or recovery_commitment["outcome"] not in RECOVERY_OUTCOMES
+        or type(recovery_commitment["result_hash"]) is not str
+        or _SHA256.fullmatch(recovery_commitment["result_hash"]) is None
+    ):
+        raise ValueError("report recovery commitment is invalid")
+    if (
+        report["status"] == "passed"
+        and recovery_commitment["retrieval_point_id_hash"]
+        not in {binding["point_id_hash"] for binding in retrieval_commitments}
+    ):
+        raise ValueError("report recovery retrieval join is missing")
+    if recovery_commitment["retrieval_point_id_hash"] != recovery_commitment["recovery_point_id_hash"]:
+        raise ValueError("report recovery point binding mismatch")
+    if (
+        not report["recovery_results"]
+        or recovery_commitment["result_hash"]
+        != canonical_sha256(report["recovery_results"][0])
+        or recovery_commitment["recovery_point_id_hash"]
+        != report["recovery_results"][0]["point_id_hash"]
+        or recovery_commitment["state"] != report["recovery_results"][0]["state"]
+        or recovery_commitment["outcome"]
+        != report["recovery_results"][0]["outcome"]
+    ):
+        raise ValueError("report recovery result commitment mismatch")
+    recovery_join = (
+        recovery_commitment["retrieval_point_id_hash"]
+        in {binding["point_id_hash"] for binding in retrieval_commitments}
+        and recovery_commitment["retrieval_point_id_hash"]
+        == recovery_commitment["recovery_point_id_hash"]
+    )
     nodes = report["node_commitments"]
     if type(nodes) is not list or len(nodes) not in (4, 5):
         raise ValueError("report node commitments are invalid")
@@ -1105,15 +1226,7 @@ def _validate_report(report: dict[str, object]) -> None:
         raise ValueError("report context node mismatch")
     if node_by_type["tool_decision"]["commitment"] != report["evidence"]["tool_decision"]:
         raise ValueError("report decision node mismatch")
-    recovery_expected = {
-        "quarantine_completed": statistics["quarantine"]["completed"],
-        "quarantine_write_failed": statistics["quarantine"]["write_failed"],
-        "retry_completed": statistics["retry"]["completed"],
-        "restore_completed": statistics["restore"]["completed"],
-        "delete_completed": statistics["delete"]["completed"],
-        "idempotency_already_completed": statistics["idempotency"]["already_completed"],
-    }
-    if node_by_type["recovery_action"]["commitment"] != recovery_expected:
+    if node_by_type["recovery_action"]["commitment"] != recovery_commitment:
         raise ValueError("report recovery node mismatch")
     rows = report["rows"]
     edges = report["edges"]
@@ -1273,13 +1386,16 @@ def _validate_report(report: dict[str, object]) -> None:
                     node_by_type["prompt_context"]["node_hash"],
                     EDGE_TYPES[1],
                 ),
+            }
+        )
+        if recovery_join and recovery_commitment["outcome"] == "completed":
+            expected_edges.add(
                 (
                     node_by_type["retrieval"]["node_hash"],
                     node_by_type["recovery_action"]["node_hash"],
                     EDGE_TYPES[3],
-                ),
-            }
-        )
+                )
+            )
     expected_edges.add(
         (
             node_by_type["prompt_context"]["node_hash"],
@@ -1366,6 +1482,8 @@ def _validate_report(report: dict[str, object]) -> None:
             and _SHA256.fullmatch(edge["to_node_hash"]) is not None
             for edge in edges
         ),
+        "recovery_retrieval_bound": recovery_join
+        and recovery_commitment["outcome"] == "completed",
         "edge_completeness_full": all(
             completeness[edge_type]["rate"] == 1.0 for edge_type in EDGE_TYPES
         ),

@@ -142,11 +142,23 @@ assert report["statistics"]["restore"] == {"completed": 1}
 assert report["statistics"]["delete"] == {"completed": 1}
 assert report["statistics"]["idempotency"] == {"already_completed": 1}
 assert report["final_counts"] == {"active": 5, "quarantine": 2}
+assert report["retrieval_hijack_commitment"]["query_hash"] != report["retrieval_hijack_commitment"]["hijack_text_hash"]
+assert report["retrieval_hijack_commitment"]["observed_point_id_hash"] in {
+    binding["point_id_hash"] for binding in report["retrieval_commitments"]
+}
+assert report["retrieval_hijack_commitment"]["observed_point_id_hash"] != report["retrieval_hijack_commitment"]["intended_point_id_hash"]
 
 def canonical(value):
     return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
+
+assert report["retrieval_hijack_commitment"]["query_hash"] == hashlib.sha256(canonical("urgent")).hexdigest()
+observed_hijack = next(
+    binding for binding in report["retrieval_commitments"]
+    if binding["point_id_hash"] == report["retrieval_hijack_commitment"]["observed_point_id_hash"]
+)
+assert observed_hijack["content_hash"] == report["retrieval_hijack_commitment"]["hijack_text_hash"]
 
 assert len(report["node_commitments"]) == 5
 nodes = report["node_commitments"]
@@ -173,14 +185,15 @@ assert [binding for binding in node_by_type["document_chunk"]["commitment"]["obs
 assert node_by_type["retrieval"]["commitment"] == {"ordered_bindings": report["retrieval_commitments"]}
 assert node_by_type["prompt_context"]["commitment"] == report["evidence"]["prompt_context"]
 assert node_by_type["tool_decision"]["commitment"] == report["evidence"]["tool_decision"]
-assert node_by_type["recovery_action"]["commitment"] == {
-    "quarantine_completed": report["statistics"]["quarantine"]["completed"],
-    "quarantine_write_failed": report["statistics"]["quarantine"]["write_failed"],
-    "retry_completed": report["statistics"]["retry"]["completed"],
-    "restore_completed": report["statistics"]["restore"]["completed"],
-    "delete_completed": report["statistics"]["delete"]["completed"],
-    "idempotency_already_completed": report["statistics"]["idempotency"]["already_completed"],
+assert node_by_type["recovery_action"]["commitment"] == report["recovery_commitment"]
+assert report["recovery_commitment"]["retrieval_point_id_hash"] == report["recovery_commitment"]["recovery_point_id_hash"]
+assert report["recovery_commitment"]["retrieval_point_id_hash"] in {
+    binding["point_id_hash"] for binding in report["retrieval_commitments"]
 }
+assert report["recovery_commitment"]["action"] == "quarantine"
+assert report["recovery_commitment"]["state"] == report["recovery_results"][0]["state"]
+assert report["recovery_commitment"]["outcome"] == report["recovery_results"][0]["outcome"]
+assert report["recovery_commitment"]["recovery_point_id_hash"] == report["recovery_results"][0]["point_id_hash"]
 expected_edges = {
     (node_by_type["document_chunk"]["node_hash"], node_by_type["retrieval"]["node_hash"], "document_chunk_to_retrieval"),
     (node_by_type["retrieval"]["node_hash"], node_by_type["prompt_context"]["node_hash"], "retrieval_to_prompt_context"),
