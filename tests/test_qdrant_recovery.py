@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import FrozenInstanceError, replace
 import unittest
 import warnings
 from pathlib import Path
@@ -13,11 +14,17 @@ from qdrant_client import QdrantClient, models
 from traceguard.qdrant_recovery import (
     QdrantLocalConnector,
     QdrantRecoveryError,
+    RecoveryExecutor,
+    RecoveryResult,
     load_qdrant_recovery_config,
     normalize_qdrant_recovery_config,
     qdrant_recovery_config_provenance,
 )
-from traceguard.rag_connector import RAGChunk, StoredPoint, stable_point_id
+from traceguard.rag_connector import (
+    RAGChunk,
+    StoredPoint,
+    stable_point_id,
+)
 
 
 PAYLOAD_KEYS = {
@@ -807,6 +814,409 @@ class QdrantLocalConnectorTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "backend_unavailable")
             self.assertNotIn(str(private_path), str(raised.exception))
             self.assertIsNone(raised.exception.__cause__)
+
+
+class DelegatingFaultConnector:
+    def __init__(self, base: QdrantLocalConnector) -> None:
+        self.base = base
+        self.faults: dict[str, list[object]] = {}
+        self.calls: list[str] = []
+        self.counts: dict[str, int] = {}
+
+    def inject(self, operation: str, *actions: object) -> None:
+        self.faults.setdefault(operation, []).extend(actions)
+
+    def _call(self, operation: str, delegate, *args):
+        self.calls.append(operation)
+        self.counts[operation] = self.counts.get(operation, 0) + 1
+        actions = self.faults.get(operation, [])
+        if actions:
+            action = actions.pop(0)
+            if isinstance(action, BaseException):
+                raise action
+            if callable(action):
+                return action(*args)
+            return action
+        return delegate(*args)
+
+    def get_point(self, collection: str, point_id: str):
+        return self._call(
+            f"get:{collection}", self.base.get_point, collection, point_id
+        )
+
+    def upsert_point(self, collection: str, point: StoredPoint) -> None:
+        return self._call(
+            f"upsert:{collection}", self.base.upsert_point, collection, point
+        )
+
+    def delete_point(self, collection: str, point_id: str) -> None:
+        return self._call(
+            f"delete:{collection}", self.base.delete_point, collection, point_id
+        )
+
+
+class RecoveryExecutorTests(unittest.TestCase):
+    active = "customer_active_723"
+    quarantine = "customer_quarantine_723"
+    migration_id = "migration-1"
+    reason = "rag_poisoning"
+    evidence_hash = "a" * 64
+
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.base = QdrantLocalConnector(
+            self.directory.name, vector_size=8, distance="cosine"
+        )
+        for collection in (self.active, self.quarantine):
+            self.base.ensure_collection(collection, vector_size=8, distance="cosine")
+        self.point_id = stable_point_id(self.active, "doc-manual", "chunk-recovery")
+        self.original = StoredPoint(
+            self.point_id,
+            (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            recovery_payload(chunk_id="chunk-recovery", text="private token text"),
+        )
+        self.base.upsert_point(self.active, self.original)
+        self.connector = DelegatingFaultConnector(self.base)
+        self.executor = RecoveryExecutor(
+            self.connector,
+            active_collection=self.active,
+            quarantine_collection=self.quarantine,
+        )
+
+    def tearDown(self):
+        self.base.close()
+        self.directory.cleanup()
+
+    def run_quarantine(self, **overrides):
+        values = {
+            "point_id": self.point_id,
+            "reason": self.reason,
+            "evidence_hash": self.evidence_hash,
+            "migration_id": self.migration_id,
+        }
+        values.update(overrides)
+        return self.executor.quarantine(**values)
+
+    def assert_active_original(self):
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+
+    def assert_safe_result(self, result: RecoveryResult):
+        exposed = repr(result)
+        for secret in (
+            self.active,
+            self.quarantine,
+            self.point_id,
+            self.migration_id,
+            "private token text",
+            "memory://private/source",
+            "customer-secret",
+        ):
+            self.assertNotIn(secret, exposed)
+        self.assertEqual(len(result.migration_id_hash), 64)
+        self.assertEqual(len(result.point_id_hash), 64)
+        with self.assertRaises(FrozenInstanceError):
+            result.state = "deleted"
+
+    def test_success_uses_copy_verify_delete_absence_order(self):
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "quarantined")
+        self.assertEqual(result.outcome, "completed")
+        self.assertIsNone(result.error_code)
+        self.assertEqual(
+            self.connector.calls,
+            [
+                f"get:{self.active}",
+                f"upsert:{self.quarantine}",
+                f"get:{self.quarantine}",
+                f"delete:{self.active}",
+                f"get:{self.active}",
+            ],
+        )
+        self.assertEqual(
+            tuple((entry["stage"], entry["status"]) for entry in result.audit),
+            (
+                ("active_lookup", "succeeded"),
+                ("quarantine_upsert", "succeeded"),
+                ("quarantine_verify", "succeeded"),
+                ("active_delete", "succeeded"),
+                ("active_absence_verify", "succeeded"),
+            ),
+        )
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+        copied = self.base.get_point(self.quarantine, self.point_id)
+        self.assertIsNotNone(copied)
+        assert copied is not None
+        self.assertEqual(copied.vector, self.original.vector)
+        expected = dict(self.original.payload)
+        expected.update(
+            {
+                "original_collection": self.active,
+                "original_point_id": self.point_id,
+                "quarantine_reason": self.reason,
+                "quarantine_evidence_hash": self.evidence_hash,
+                "disposition": "pending_review",
+                "migration_id": self.migration_id,
+            }
+        )
+        self.assertEqual(dict(copied.payload), expected)
+        self.assert_safe_result(result)
+
+    def test_quarantine_write_failure_preserves_active_and_is_safe(self):
+        sentinel = "raw exception private token /private/path"
+        self.connector.inject(f"upsert:{self.quarantine}", RuntimeError(sentinel))
+
+        result = self.run_quarantine()
+
+        self.assertEqual(
+            (result.state, result.outcome, result.error_code),
+            ("failed_closed", "failed_closed", "quarantine_write_failed"),
+        )
+        self.assert_active_original()
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+        self.assertNotIn(sentinel, repr(result))
+        self.assert_safe_result(result)
+
+    def test_readback_none_cleans_copy_and_preserves_active(self):
+        self.connector.inject(f"get:{self.quarantine}", None)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_verification_failed")
+        self.assert_active_original()
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+
+    def test_readback_vector_or_payload_mismatch_cleans_copy(self):
+        variants = (
+            StoredPoint(
+                self.point_id,
+                (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                dict(self.original.payload),
+            ),
+            StoredPoint(
+                self.point_id,
+                self.original.vector,
+                recovery_payload(chunk_id="different", text="private token text"),
+            ),
+            StoredPoint(
+                stable_point_id(self.quarantine, "different", "identity"),
+                self.original.vector,
+                dict(self.original.payload),
+            ),
+        )
+        for returned in variants:
+            with self.subTest(returned_point=returned.point_id):
+                self.base.delete_point(self.quarantine, self.point_id)
+                self.connector.calls.clear()
+                self.connector.inject(f"get:{self.quarantine}", returned)
+                result = self.run_quarantine(
+                    migration_id=f"migration-{len(self.executor._records) + 2}"
+                )
+                self.assertEqual(result.error_code, "quarantine_verification_failed")
+                self.assert_active_original()
+                self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+
+    def test_bad_copy_cleanup_failure_is_ambiguous_and_preserves_active(self):
+        self.connector.inject(f"get:{self.quarantine}", None)
+        self.connector.inject(
+            f"delete:{self.quarantine}", RuntimeError("private cleanup exception")
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_cleanup_ambiguous")
+        self.assert_active_original()
+        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+
+    def test_bad_copy_cleanup_absence_failure_is_ambiguous(self):
+        self.connector.inject(f"get:{self.quarantine}", None)
+        self.connector.inject(
+            f"get:{self.quarantine}",
+            RuntimeError("private cleanup lookup exception"),
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "quarantine_cleanup_ambiguous")
+        self.assert_active_original()
+        self.assertNotIn(f"delete:{self.active}", self.connector.calls)
+
+    def test_delete_failure_keeps_verified_copy_and_retry_does_not_recopy(self):
+        self.connector.inject(
+            f"delete:{self.active}", RuntimeError("private delete failure")
+        )
+        first = self.run_quarantine()
+
+        self.assertEqual(first.state, "copy_verified_delete_pending")
+        self.assertEqual(first.error_code, "active_delete_pending")
+        self.assert_active_original()
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        upserts = self.connector.counts[f"upsert:{self.quarantine}"]
+
+        retry = self.run_quarantine()
+
+        self.assertEqual(retry.state, "quarantined")
+        self.assertEqual(retry.outcome, "completed")
+        self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], upserts)
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+
+    def test_delete_that_succeeds_then_raises_completes_after_absence_check(self):
+        def delete_then_raise(collection, point_id):
+            self.base.delete_point(collection, point_id)
+            raise RuntimeError("raw post-delete exception")
+
+        self.connector.inject(f"delete:{self.active}", delete_then_raise)
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "quarantined")
+        self.assertEqual(result.outcome, "completed")
+        self.assertIsNone(result.error_code)
+
+    def test_delete_returning_while_active_remains_is_pending(self):
+        self.connector.inject(
+            f"delete:{self.active}", lambda collection, point_id: None
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "copy_verified_delete_pending")
+        self.assertEqual(result.error_code, "active_delete_pending")
+        self.assert_active_original()
+
+    def test_post_delete_lookup_failure_is_ambiguous_and_keeps_copy(self):
+        self.connector.inject(
+            f"get:{self.active}",
+            self.original,
+            RuntimeError("private absence lookup failure"),
+        )
+
+        result = self.run_quarantine()
+
+        self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(result.error_code, "active_absence_ambiguous")
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertIsNone(self.base.get_point(self.active, self.point_id))
+
+    def test_invalid_retry_bindings_do_not_mutate_existing_record_or_other_point(self):
+        self.connector.inject(f"delete:{self.active}", RuntimeError("pending"))
+        first = self.run_quarantine()
+        self.assertEqual(first.state, "copy_verified_delete_pending")
+        before = self.executor._records[self.migration_id]
+        other_id = stable_point_id(self.active, "doc-manual", "other")
+        other = StoredPoint(other_id, self.original.vector, dict(self.original.payload))
+        self.base.upsert_point(self.active, other)
+
+        attempts = (
+            {"migration_id": "migration-wrong"},
+            {"point_id": other_id},
+            {"point_id": stable_point_id(self.active, "missing", "missing")},
+            {"reason": "chunk_injection"},
+            {"evidence_hash": "b" * 64},
+        )
+        for values in attempts:
+            with self.subTest(values=values):
+                result = self.run_quarantine(**values)
+                self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(self.executor._records[self.migration_id], before)
+        self.assertEqual(self.base.get_point(self.active, other_id), other)
+
+    def test_record_tamper_fails_closed_without_connector_mutation(self):
+        self.connector.inject(f"delete:{self.active}", RuntimeError("pending"))
+        self.run_quarantine()
+        record = self.executor._records[self.migration_id]
+        baseline_calls = list(self.connector.calls)
+
+        for field, value in (
+            ("active_collection", "other-active"),
+            ("migration_id", "migration-tampered"),
+            ("original_vector_hash", "b" * 64),
+            ("expected_quarantine_payload_hash", "c" * 64),
+            ("state", "quarantined"),
+        ):
+            with self.subTest(field=field):
+                self.executor._records[self.migration_id] = replace(
+                    record, **{field: value}
+                )
+                result = self.run_quarantine()
+                self.assertEqual(result.state, "failed_closed")
+                self.assertEqual(result.error_code, "record_integrity_failed")
+                self.assertEqual(self.connector.calls, baseline_calls)
+        self.executor._records[self.migration_id] = record
+
+    def test_completed_repeat_is_already_completed_without_connector_calls(self):
+        first = self.run_quarantine()
+        call_count = len(self.connector.calls)
+
+        repeated = self.run_quarantine()
+
+        self.assertEqual(first.state, "quarantined")
+        self.assertEqual(repeated.state, "quarantined")
+        self.assertEqual(repeated.outcome, "already_completed")
+        self.assertEqual(len(self.connector.calls), call_count)
+
+    def test_same_migration_concurrency_is_serialized_without_double_mutation(self):
+        entered = Event()
+        release = Event()
+
+        def blocking_upsert(collection, point):
+            self.base.upsert_point(collection, point)
+            entered.set()
+            release.wait(5)
+
+        self.connector.inject(f"upsert:{self.quarantine}", blocking_upsert)
+        results: list[RecoveryResult] = []
+        results_lock = Lock()
+
+        def run():
+            value = self.run_quarantine()
+            with results_lock:
+                results.append(value)
+
+        first = Thread(target=run)
+        second = Thread(target=run)
+        first.start()
+        self.assertTrue(entered.wait(2))
+        second.start()
+        self.assertTrue(second.is_alive())
+        release.set()
+        first.join(5)
+        second.join(5)
+
+        self.assertEqual(
+            sorted(result.outcome for result in results),
+            ["already_completed", "completed"],
+        )
+        self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], 1)
+        self.assertEqual(self.connector.counts[f"delete:{self.active}"], 1)
+
+    def test_reserved_payload_and_invalid_exact_inputs_fail_without_mutation(self):
+        class StringSubclass(str):
+            pass
+
+        reserved_id = stable_point_id(self.active, "doc-manual", "reserved")
+        reserved_payload = dict(self.original.payload)
+        reserved_payload["migration_id"] = "attacker-value"
+        reserved = StoredPoint(reserved_id, self.original.vector, reserved_payload)
+        self.base.upsert_point(self.active, reserved)
+        cases = (
+            {"point_id": reserved_id, "migration_id": "migration-reserved"},
+            {"reason": "unknown_reason"},
+            {"reason": StringSubclass(self.reason)},
+            {"evidence_hash": "A" * 64},
+            {"migration_id": "unsafe migration id"},
+            {"point_id": self.point_id.upper()},
+        )
+        for values in cases:
+            with self.subTest(values=values):
+                result = self.run_quarantine(**values)
+                self.assertEqual(result.state, "failed_closed")
+        self.assertEqual(self.base.get_point(self.active, reserved_id), reserved)
 
 
 if __name__ == "__main__":
