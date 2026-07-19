@@ -2125,6 +2125,39 @@ class ReviewDispositionTests(unittest.TestCase):
         self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
         self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
 
+    def test_restore_verify_ambiguity_preserves_preexisting_exact_active(self):
+        self.quarantine_point()
+        self.base.upsert_point(self.active, self.original)
+        self.connector.inject(
+            f"get:{self.active}", None, RuntimeError("private verify lookup")
+        )
+
+        first = self.review()
+
+        self.assertEqual(
+            (first.state, first.outcome, first.error_code),
+            (
+                "quarantined",
+                "retry_pending",
+                "active_restore_verify_ambiguous",
+            ),
+        )
+        self.assertNotIn("private verify lookup", json.dumps(first.to_dict()))
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNotNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            self.connector.counts[f"upsert_if_absent:{self.active}"], 1
+        )
+
+        completed = self.review()
+
+        self.assertEqual(completed.state, "restored")
+        self.assertEqual(self.base.get_point(self.active, self.point_id), self.original)
+        self.assertIsNone(self.base.get_point(self.quarantine, self.point_id))
+        self.assertEqual(
+            self.connector.counts[f"upsert_if_absent:{self.active}"], 1
+        )
+
     def test_restore_write_readback_ambiguity_retries_to_completion(self):
         self.quarantine_point()
         self.connector.inject(f"get:{self.active}", None, RuntimeError("private read"))

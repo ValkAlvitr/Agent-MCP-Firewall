@@ -110,6 +110,7 @@ RECOVERY_ERROR_CODES = (
     "active_conflict",
     "active_restore_write_failed",
     "active_restore_ambiguous",
+    "active_restore_verify_ambiguous",
     "active_restore_verify_failed",
     "active_cleanup_ambiguous",
     "review_delete_pending",
@@ -630,6 +631,7 @@ class RecoveryExecutor:
                 audit,
             )
 
+        inserted_by_review = restore_status == "inserted"
         verification = self._active_status(record)
         audit.append(
             _audit(
@@ -638,6 +640,15 @@ class RecoveryExecutor:
             )
         )
         if verification != "exact":
+            if not inserted_by_review:
+                return self._result(
+                    record.migration_id,
+                    record.point_id,
+                    record.state,
+                    "retry_pending",
+                    "active_restore_verify_ambiguous",
+                    audit,
+                )
             cleanup_certain = self._cleanup_restored_active(record, audit)
             return self._result(
                 record.migration_id,
