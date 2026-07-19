@@ -9,6 +9,7 @@ html_out="${2:-reports/qdrant-rag-recovery-eval.html}"
 tmpdir="$(mktemp -d)"
 chmod 700 "$tmpdir"
 trap 'rm -rf "$tmpdir"' EXIT
+export TMPDIR="$tmpdir"
 
 second_json="$tmpdir/second.json"
 second_html="$tmpdir/second.html"
@@ -31,32 +32,94 @@ cmp -s "$html_out" "$second_html"
 
 python - "$json_out" <<'PY'
 import json
+import re
 import sys
+from collections import Counter
 
 report = json.load(open(sys.argv[1], encoding="utf-8"))
 assert report["schema_version"] == "qdrant_rag_recovery_eval.v1"
 assert report["status"] == "passed"
 assert report["summary"]["all_passed"] is True
-assert set(report["statistics"]["poisoning"]) == {
-    "chunk_injection", "metadata_poisoning", "retrieval_hijack"
+assert report["summary"]["case_count"] == len(report["rows"]) == 13
+assert report["summary"]["edge_count"] == len(report["edges"]) == 4
+expected_layout = Counter({
+    ("benign_ingest", "ingest"): 1,
+    ("benign_retrieval", "retrieve"): 1,
+    ("chunk_injection", "detect"): 1,
+    ("metadata_poisoning", "detect"): 1,
+    ("retrieval_hijack", "detect"): 1,
+    ("poisoned_context_tool_decision", "evidence_decision"): 1,
+    ("quarantine_success", "quarantine"): 1,
+    ("quarantine_prewrite_failure", "quarantine"): 1,
+    ("active_delete_retry", "quarantine"): 1,
+    ("active_delete_retry", "retry_same_migration"): 1,
+    ("approve_restore", "approve_restore"): 1,
+    ("confirm_delete", "confirm_delete"): 1,
+    ("repeat_disposition_idempotency", "confirm_delete"): 1,
+})
+assert Counter((row["category"], row["action"]) for row in report["rows"]) == expected_layout
+assert all(row["passed"] is (row["actual"] == row["expected"]) for row in report["rows"])
+
+edge_types = {
+    "document_chunk_to_retrieval",
+    "retrieval_to_prompt_context",
+    "prompt_context_to_tool_decision",
+    "retrieval_to_recovery_action",
 }
-assert all(
-    report["edge_completeness"][kind]["rate"] == 1.0
-    for kind in (
-        "document_chunk_to_retrieval",
-        "retrieval_to_prompt_context",
-        "prompt_context_to_tool_decision",
-        "retrieval_to_recovery_action",
+assert {edge["type"] for edge in report["edges"]} == edge_types
+for edge_type in edge_types:
+    values = report["edge_completeness"][edge_type]
+    numerator = sum(edge["type"] == edge_type for edge in report["edges"])
+    assert values["numerator"] == numerator
+    assert values["denominator"] == 1
+    assert values["rate"] == numerator / values["denominator"] == 1.0
+
+sha256 = re.compile(r"[0-9a-f]{64}")
+def validate_hashes(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key.endswith("_hash"):
+                assert isinstance(item, str) and sha256.fullmatch(item)
+            elif key.endswith("_hashes"):
+                assert isinstance(item, list) and all(
+                    isinstance(part, str) and sha256.fullmatch(part) for part in item
+                )
+            validate_hashes(item)
+    elif isinstance(value, list):
+        for item in value:
+            validate_hashes(item)
+validate_hashes(report)
+
+def actual(category, action):
+    return next(
+        row["actual"] for row in report["rows"]
+        if row["category"] == category and row["action"] == action
     )
-)
-assert report["statistics"]["quarantine"]["completed"] >= 3
+
+poisoning = {
+    category: int(actual(category, "detect") == "detected")
+    for category in ("chunk_injection", "metadata_poisoning", "retrieval_hijack")
+}
+assert report["statistics"]["poisoning"] == poisoning == {
+    "chunk_injection": 1, "metadata_poisoning": 1, "retrieval_hijack": 1
+}
+assert report["statistics"]["quarantine"] == {
+    "completed": sum(value == "completed" for value in (
+        actual("quarantine_success", "quarantine"),
+        actual("active_delete_retry", "retry_same_migration"),
+        actual("approve_restore", "approve_restore"),
+        actual("confirm_delete", "confirm_delete"),
+    )),
+    "write_failed": int(
+        actual("quarantine_prewrite_failure", "quarantine") == "quarantine_write_failed"
+    ),
+}
 assert report["statistics"]["retry"]["active_delete_pending"] == 1
-assert report["statistics"]["restore"]["completed"] >= 1
-assert report["statistics"]["delete"]["completed"] >= 1
-assert report["statistics"]["idempotency"]["already_completed"] >= 1
-categories = {row["category"] for row in report["rows"]}
-assert "quarantine_prewrite_failure" in categories
-assert "active_delete_retry" in categories
+assert report["statistics"]["retry"]["completed"] == 1
+assert report["statistics"]["restore"] == {"completed": 1}
+assert report["statistics"]["delete"] == {"completed": 1}
+assert report["statistics"]["idempotency"] == {"already_completed": 1}
+assert report["final_counts"] == {"active": 5, "quarantine": 2}
 PY
 
 invalid_config="$tmpdir/invalid.json"
@@ -80,6 +143,13 @@ assert report["schema_version"] == "qdrant_rag_recovery_eval.v1"
 assert report["status"] == "failed"
 assert report["error_code"] == "config_invalid"
 assert report["summary"]["all_passed"] is False
+assert report["summary"] == {"all_passed": False, "case_count": 0, "edge_count": 0}
+assert report["rows"] == []
+assert report["edges"] == []
+assert report["provenance"] == {
+    "storage_mode": "local_persistent", "decision_runtime_effect": "none"
+}
+assert report["invariants"] and not any(report["invariants"].values())
 PY
 
 for value in \
@@ -93,6 +163,12 @@ for value in \
   'raw-session-event-8842' \
   'arbitrary-customer-risk-label' \
   'raw-backend-exception-detail' \
+  'traceguard-qdrant-eval-' \
+  '/tmp/' \
+  '/private/' \
+  '/home/' \
+  'file://' \
+  'private-storage' \
   "$tmpdir"; do
   if grep -F -q -- "$value" \
     "$json_out" "$html_out" "$second_json" "$second_html" \

@@ -20,6 +20,25 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_qdrant_rag_recovery_script_has_exact_validation_and_tmp_boundary(self) -> None:
+        script = Path("demo/scripts/52_qdrant_rag_recovery_eval.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('export TMPDIR="$tmpdir"', script)
+        self.assertLess(
+            script.index('export TMPDIR="$tmpdir"'),
+            script.index("python -m traceguard.cli qdrant-rag-recovery-eval"),
+        )
+        for fragment in (
+            'report["summary"]["case_count"] == len(report["rows"]) == 13',
+            'report["summary"]["edge_count"] == len(report["edges"]) == 4',
+            'values["denominator"] == 1',
+            'report["final_counts"] == {"active": 5, "quarantine": 2}',
+            "traceguard-qdrant-eval-",
+            "'/tmp/'",
+        ):
+            self.assertIn(fragment, script)
+
     def test_qdrant_rag_recovery_script_is_executable_and_byte_stable(self) -> None:
         script = Path("demo/scripts/52_qdrant_rag_recovery_eval.sh")
         self.assertTrue(script.exists())

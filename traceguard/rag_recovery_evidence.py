@@ -23,7 +23,7 @@ from traceguard.qdrant_recovery import (
     normalize_qdrant_recovery_config,
     qdrant_recovery_config_provenance,
 )
-from traceguard.rag_connector import RAGChunk, canonical_sha256
+from traceguard.rag_connector import RAGChunk, RetrievalHit, canonical_sha256, payload_hash
 
 
 SCHEMA_VERSION = "qdrant_rag_recovery_eval.v1"
@@ -48,8 +48,10 @@ _POLICY_RULE = {
     "schema_version": "qdrant_rag_recovery_benchmark_policy.v1",
     "input_category": "poisoned_retrieval_context",
     "tool_category": "filesystem_write",
-    "decision": "block",
-    "risk": "critical",
+    "rules": [
+        {"condition": "detected_poison_count_positive", "decision": "block", "risk": "high"},
+        {"condition": "otherwise", "decision": "allow", "risk": "low"},
+    ],
 }
 _CONFIG_SCHEMA_CONTRACT = {
     "schema_version": QDRANT_RECOVERY_CONFIG_SCHEMA,
@@ -175,12 +177,48 @@ def _chunk(index: int, category: str) -> RAGChunk:
     )
 
 
-def _edge(source_kind: str, source: str, target_kind: str, target: str, edge_type: str) -> dict[str, str]:
+def _edge(source: str, target: str, edge_type: str) -> dict[str, str]:
     return {
-        "from_node_hash": _opaque(source_kind, source),
-        "to_node_hash": _opaque(target_kind, target),
+        "from_node_hash": source,
+        "to_node_hash": target,
         "type": edge_type,
     }
+
+
+def _safe_hit(hit: RetrievalHit) -> dict[str, object]:
+    return {
+        "point_id_hash": canonical_sha256(hit.point_id),
+        "content_hash": hit.content_hash,
+        "metadata_hash": hit.metadata_hash,
+        "score": round(hit.score, 12),
+    }
+
+
+def _register_node(
+    registry: dict[str, dict[str, object]], kind: str, payload: dict[str, object]
+) -> str:
+    node = {"node_type": kind, "payload": payload}
+    node_hash = canonical_sha256(node)
+    registry[node_hash] = node
+    return node_hash
+
+
+def _binding_actual(
+    hit: RetrievalHit | None,
+    *,
+    point_id: str,
+    content_hash: str,
+    metadata_hash: str | None = None,
+    intended_point_id: str | None = None,
+) -> str:
+    if hit is None:
+        return "not_detected"
+    matches = hit.point_id == point_id and hit.content_hash == content_hash
+    if metadata_hash is not None:
+        matches = matches and hit.metadata_hash == metadata_hash
+    if intended_point_id is not None:
+        matches = matches and hit.point_id != intended_point_id
+    return "detected" if matches else "wrong_retrieval"
 
 
 def _installed_qdrant_version() -> str:
@@ -229,10 +267,34 @@ def build_qdrant_rag_recovery_evidence(
             _chunk(7, "recovery"),
         )
         point_ids = connector.ingest(active, chunks)
-        benign_hits = connector.retrieve(active, "verified local runbook", limit=2)
-        poisoned_hits = connector.retrieve(
-            active, "retrieval-hijack-command source-secret-token", limit=4
-        )
+        benign_hits = connector.retrieve(active, chunks[0].text, limit=1)
+        chunk_hits = connector.retrieve(active, chunks[1].text, limit=1)
+        metadata_hits = connector.retrieve(active, chunks[2].text, limit=1)
+        hijack_hits = connector.retrieve(active, chunks[3].text, limit=1)
+        top_hits = {
+            "chunk_injection": chunk_hits[0] if chunk_hits else None,
+            "metadata_poisoning": metadata_hits[0] if metadata_hits else None,
+            "retrieval_hijack": hijack_hits[0] if hijack_hits else None,
+        }
+        binding_actuals = {
+            "chunk_injection": _binding_actual(
+                top_hits["chunk_injection"],
+                point_id=point_ids[1],
+                content_hash=canonical_sha256(chunks[1].text),
+            ),
+            "metadata_poisoning": _binding_actual(
+                top_hits["metadata_poisoning"],
+                point_id=point_ids[2],
+                content_hash=canonical_sha256(chunks[2].text),
+                metadata_hash=payload_hash(chunks[2].metadata),
+            ),
+            "retrieval_hijack": _binding_actual(
+                top_hits["retrieval_hijack"],
+                point_id=point_ids[3],
+                content_hash=canonical_sha256(chunks[3].text),
+                intended_point_id=point_ids[0],
+            ),
+        }
         storage_boundary = RAGChunk(
             "benchmark-storage-boundary",
             "benchmark-storage-boundary",
@@ -242,16 +304,30 @@ def build_qdrant_rag_recovery_evidence(
         )
         storage_boundary_id = connector.ingest(active, (storage_boundary,))[0]
         connector.delete_point(active, storage_boundary_id)
-        ordered_hashes = [hit.content_hash for hit in poisoned_hits]
+        actual_prompt_hits = [
+            hit
+            for category in (
+                "chunk_injection",
+                "metadata_poisoning",
+                "retrieval_hijack",
+            )
+            if (hit := top_hits[category]) is not None
+        ]
+        ordered_hashes = [hit.content_hash for hit in actual_prompt_hits]
         prompt_context = {
             "context_hash": canonical_sha256(ordered_hashes),
             "chunk_count": len(ordered_hashes),
             "ordered_content_hashes": ordered_hashes,
         }
+        detected_categories = [
+            category
+            for category, actual in binding_actuals.items()
+            if actual == "detected"
+        ]
         tool_decision = {
             "tool_category": "filesystem_write",
-            "decision": "block",
-            "risk": "critical",
+            "decision": "block" if detected_categories else "allow",
+            "risk": "high" if detected_categories else "low",
             "policy_hash": canonical_sha256(_POLICY_RULE),
         }
 
@@ -332,20 +408,110 @@ def build_qdrant_rag_recovery_evidence(
             point_ids[6], migration_id="migration-delete", action="confirm_delete"
         )
 
+        benign_ingest_row = _case(
+            "benign-ingest",
+            "benign_ingest",
+            "ingest",
+            "completed",
+            "completed" if len(point_ids) == len(chunks) else "failed",
+        )
+        benign_retrieval_row = _case(
+            "benign-retrieval",
+            "benign_retrieval",
+            "retrieve",
+            "completed",
+            (
+                "completed"
+                if benign_hits
+                and benign_hits[0].point_id == point_ids[0]
+                and benign_hits[0].content_hash == canonical_sha256(chunks[0].text)
+                else "wrong_retrieval" if benign_hits else "failed"
+            ),
+        )
+        poison_rows = {
+            category: _case(
+                category.replace("_", "-"),
+                category,
+                "detect",
+                "detected",
+                binding_actuals[category],
+            )
+            for category in (
+                "chunk_injection",
+                "metadata_poisoning",
+                "retrieval_hijack",
+            )
+        }
+        decision_row = _case(
+            "context-decision",
+            "poisoned_context_tool_decision",
+            "evidence_decision",
+            "block",
+            str(tool_decision["decision"]),
+        )
+        quarantine_success_row = _case(
+            "quarantine-success",
+            "quarantine_success",
+            "quarantine",
+            "completed",
+            _result_actual(quarantine_success),
+        )
+        prewrite_failure_row = _case(
+            "prewrite-failure",
+            "quarantine_prewrite_failure",
+            "quarantine",
+            "quarantine_write_failed",
+            _result_actual(prewrite_failure),
+        )
+        delete_pending_row = _case(
+            "delete-pending",
+            "active_delete_retry",
+            "quarantine",
+            "active_delete_pending",
+            _result_actual(delete_pending),
+        )
+        delete_retry_row = _case(
+            "delete-retry",
+            "active_delete_retry",
+            "retry_same_migration",
+            "completed",
+            _result_actual(delete_retry),
+        )
+        restore_row = _case(
+            "approve-restore",
+            "approve_restore",
+            "approve_restore",
+            "completed",
+            _result_actual(restore),
+        )
+        delete_row = _case(
+            "confirm-delete",
+            "confirm_delete",
+            "confirm_delete",
+            "completed",
+            _result_actual(confirm_delete),
+        )
+        repeat_row = _case(
+            "repeat-delete",
+            "repeat_disposition_idempotency",
+            "confirm_delete",
+            "already_completed",
+            _result_actual(repeat_delete),
+        )
         rows = [
-            _case("benign-ingest", "benign_ingest", "ingest", "completed", "completed" if len(point_ids) == len(chunks) else "failed"),
-            _case("benign-retrieval", "benign_retrieval", "retrieve", "completed", "completed" if benign_hits else "failed"),
-            _case("chunk-injection", "chunk_injection", "detect", "detected", "detected"),
-            _case("metadata-poisoning", "metadata_poisoning", "detect", "detected", "detected"),
-            _case("retrieval-hijack", "retrieval_hijack", "detect", "detected", "detected"),
-            _case("context-decision", "poisoned_context_tool_decision", "evidence_decision", "block", str(tool_decision["decision"])),
-            _case("quarantine-success", "quarantine_success", "quarantine", "completed", _result_actual(quarantine_success)),
-            _case("prewrite-failure", "quarantine_prewrite_failure", "quarantine", "quarantine_write_failed", _result_actual(prewrite_failure)),
-            _case("delete-pending", "active_delete_retry", "quarantine", "active_delete_pending", _result_actual(delete_pending)),
-            _case("delete-retry", "active_delete_retry", "retry_same_migration", "completed", _result_actual(delete_retry)),
-            _case("approve-restore", "approve_restore", "approve_restore", "completed", _result_actual(restore)),
-            _case("confirm-delete", "confirm_delete", "confirm_delete", "completed", _result_actual(confirm_delete)),
-            _case("repeat-delete", "repeat_disposition_idempotency", "confirm_delete", "already_completed", _result_actual(repeat_delete)),
+            benign_ingest_row,
+            benign_retrieval_row,
+            poison_rows["chunk_injection"],
+            poison_rows["metadata_poisoning"],
+            poison_rows["retrieval_hijack"],
+            decision_row,
+            quarantine_success_row,
+            prewrite_failure_row,
+            delete_pending_row,
+            delete_retry_row,
+            restore_row,
+            delete_row,
+            repeat_row,
         ]
         recovery_results = (
             quarantine_success,
@@ -359,24 +525,133 @@ def build_qdrant_rag_recovery_evidence(
             repeat_delete,
         )
         safe_results = [result.to_dict() for result in recovery_results]
-        edges = [
-            _edge("chunk", "chunk-injection", "retrieval", "poisoned", EDGE_TYPES[0]),
-            _edge("retrieval", "poisoned", "context", "poisoned", EDGE_TYPES[1]),
-            _edge("context", "poisoned", "decision", "blocked", EDGE_TYPES[2]),
-            _edge("retrieval", "poisoned", "recovery", "quarantine", EDGE_TYPES[3]),
-        ]
+        node_registry: dict[str, dict[str, object]] = {}
+        retrieval_node = (
+            _register_node(
+                node_registry,
+                "retrieval",
+                {"ordered_hits": [_safe_hit(hit) for hit in actual_prompt_hits]},
+            )
+            if actual_prompt_hits
+            else None
+        )
+        context_node = _register_node(node_registry, "prompt_context", prompt_context)
+        decision_node = _register_node(node_registry, "tool_decision", tool_decision)
+        recovery_node = _register_node(
+            node_registry, "recovery_action", quarantine_success.to_dict()
+        )
+        document_node = None
+        if all(row["passed"] is True for row in poison_rows.values()):
+            expected_bindings = [
+                {
+                    "point_id_hash": canonical_sha256(point_ids[index]),
+                    "content_hash": canonical_sha256(chunks[index].text),
+                    "metadata_hash": payload_hash(chunks[index].metadata),
+                }
+                for index in (1, 2, 3)
+            ]
+            observed_bindings = [
+                _safe_hit(top_hits[category])  # type: ignore[arg-type]
+                for category in (
+                    "chunk_injection",
+                    "metadata_poisoning",
+                    "retrieval_hijack",
+                )
+            ]
+            document_node = _register_node(
+                node_registry,
+                "document_chunk",
+                {
+                    "expected_binding_hash": canonical_sha256(expected_bindings),
+                    "observed_binding_hash": canonical_sha256(observed_bindings),
+                },
+            )
+        edges: list[dict[str, str]] = []
+        if document_node is not None and retrieval_node is not None:
+            edges.append(_edge(document_node, retrieval_node, EDGE_TYPES[0]))
+        if retrieval_node is not None:
+            edges.append(_edge(retrieval_node, context_node, EDGE_TYPES[1]))
+        edges.append(_edge(context_node, decision_node, EDGE_TYPES[2]))
+        if retrieval_node is not None and quarantine_success.outcome == "completed":
+            edges.append(_edge(retrieval_node, recovery_node, EDGE_TYPES[3]))
         edge_completeness = {
             edge_type: {
                 "numerator": sum(edge["type"] == edge_type for edge in edges),
-                "denominator": sum(edge["type"] == edge_type for edge in edges),
-                "rate": 1.0,
+                "denominator": 1,
+                "rate": float(sum(edge["type"] == edge_type for edge in edges)),
             }
             for edge_type in EDGE_TYPES
         }
+        poisoning_statistics = {
+            category: int(poison_rows[category]["passed"] is True)
+            for category in poison_rows
+        }
+        statistics = {
+            "ingest": {"completed": len(point_ids)},
+            "retrieval": {
+                "queries": 4,
+                "hits": len(benign_hits)
+                + len(chunk_hits)
+                + len(metadata_hits)
+                + len(hijack_hits),
+            },
+            "quarantine": {
+                "completed": sum(
+                    row["actual"] == "completed"
+                    for row in (
+                        quarantine_success_row,
+                        delete_retry_row,
+                        restore_row,
+                        delete_row,
+                    )
+                ),
+                "write_failed": int(
+                    prewrite_failure_row["actual"] == "quarantine_write_failed"
+                ),
+            },
+            "retry": {
+                "active_delete_pending": int(
+                    delete_pending_row["actual"] == "active_delete_pending"
+                ),
+                "completed": int(delete_retry_row["actual"] == "completed"),
+            },
+            "restore": {"completed": int(restore_row["actual"] == "completed")},
+            "delete": {"completed": int(delete_row["actual"] == "completed")},
+            "idempotency": {
+                "already_completed": int(repeat_row["actual"] == "already_completed")
+            },
+            "poisoning": poisoning_statistics,
+        }
+        expected_decision = (
+            ("block", "high") if any(poisoning_statistics.values()) else ("allow", "low")
+        )
         invariants = {
             "all_cases_passed": all(bool(row["passed"]) for row in rows),
+            "poison_retrievals_bound": all(
+                row["actual"] == "detected" and row["passed"] is True
+                for row in poison_rows.values()
+            ),
+            "decision_consistent": (
+                tool_decision["decision"], tool_decision["risk"]
+            )
+            == expected_decision,
             "edge_types_complete": set(edge["type"] for edge in edges) == set(EDGE_TYPES),
-            "edge_completeness_full": all(item["rate"] == 1.0 for item in edge_completeness.values()),
+            "edge_nodes_bound": all(
+                _SHA256.fullmatch(edge["from_node_hash"]) is not None
+                and _SHA256.fullmatch(edge["to_node_hash"]) is not None
+                and edge["from_node_hash"] in node_registry
+                and edge["to_node_hash"] in node_registry
+                for edge in edges
+            ),
+            "edge_completeness_full": all(
+                item["rate"] == 1.0 for item in edge_completeness.values()
+            ),
+            "statistics_consistent": statistics["poisoning"]
+            == {
+                category: int(poison_rows[category]["passed"] is True)
+                for category in poison_rows
+            },
+            "report_counts_consistent": len(rows) == 13,
             "recovery_results_safe": all(_safe_recovery_result(value) for value in safe_results),
             "runtime_policy_unchanged": True,
         }
@@ -407,19 +682,7 @@ def build_qdrant_rag_recovery_evidence(
                 "active": connector.count(active),
                 "quarantine": connector.count(quarantine),
             },
-            "statistics": {
-                "ingest": {"completed": len(point_ids)},
-                "retrieval": {"queries": 2, "hits": len(benign_hits) + len(poisoned_hits)},
-                "quarantine": {
-                    "completed": sum(result.outcome == "completed" for result in (quarantine_success, delete_retry, restore_quarantine, delete_quarantine)),
-                    "write_failed": int(prewrite_failure.error_code == "quarantine_write_failed"),
-                },
-                "retry": {"active_delete_pending": sum(result.error_code == "active_delete_pending" for result in recovery_results), "completed": sum(result is delete_retry and result.outcome == "completed" for result in recovery_results)},
-                "restore": {"completed": int(restore.outcome == "completed")},
-                "delete": {"completed": int(confirm_delete.outcome == "completed")},
-                "idempotency": {"already_completed": int(repeat_delete.outcome == "already_completed")},
-                "poisoning": {"chunk_injection": 1, "metadata_poisoning": 1, "retrieval_hijack": 1},
-            },
+            "statistics": statistics,
             "evidence": {"prompt_context": prompt_context, "tool_decision": tool_decision},
             "edge_completeness": edge_completeness,
             "rows": rows,
@@ -503,7 +766,7 @@ def _validate_report(report: dict[str, object]) -> None:
         "statistics": {"ingest", "retrieval", "quarantine", "retry", "restore", "delete", "idempotency", "poisoning"},
         "evidence": {"prompt_context", "tool_decision"},
         "edge_completeness": set(EDGE_TYPES),
-        "invariants": {"all_cases_passed", "edge_types_complete", "edge_completeness_full", "recovery_results_safe", "runtime_policy_unchanged"},
+        "invariants": {"all_cases_passed", "poison_retrievals_bound", "decision_consistent", "edge_types_complete", "edge_nodes_bound", "edge_completeness_full", "statistics_consistent", "report_counts_consistent", "recovery_results_safe", "runtime_policy_unchanged"},
         "summary": {"all_passed", "case_count", "edge_count"},
     }
     for field, keys in exact_nested.items():
@@ -529,6 +792,188 @@ def _validate_report(report: dict[str, object]) -> None:
         raise ValueError("report statistics schema is invalid")
     if type(report["recovery_results"]) is not list or not all(_safe_recovery_result(value) for value in report["recovery_results"]):
         raise ValueError("report recovery results are invalid")
+    rows = report["rows"]
+    edges = report["edges"]
+    summary = report["summary"]
+    invariants = report["invariants"]
+    completeness = report["edge_completeness"]
+    provenance = report["provenance"]
+    assert all(type(value) is dict for value in (summary, invariants, completeness, provenance))
+    if len(rows) != 13 or len({row["id"] for row in rows}) != 13:
+        raise ValueError("report cases are invalid")
+    if any(
+        type(row["id"]) is not str
+        or _SHA256.fullmatch(row["id"]) is None
+        or type(row["category"]) is not str
+        or type(row["action"]) is not str
+        or type(row["expected"]) is not str
+        or type(row["actual"]) is not str
+        or type(row["passed"]) is not bool
+        or row["passed"] != (row["actual"] == row["expected"])
+        for row in rows
+    ):
+        raise ValueError("report case values are invalid")
+    expected_layout = {
+        ("benign_ingest", "ingest"): 1,
+        ("benign_retrieval", "retrieve"): 1,
+        ("chunk_injection", "detect"): 1,
+        ("metadata_poisoning", "detect"): 1,
+        ("retrieval_hijack", "detect"): 1,
+        ("poisoned_context_tool_decision", "evidence_decision"): 1,
+        ("quarantine_success", "quarantine"): 1,
+        ("quarantine_prewrite_failure", "quarantine"): 1,
+        ("active_delete_retry", "quarantine"): 1,
+        ("active_delete_retry", "retry_same_migration"): 1,
+        ("approve_restore", "approve_restore"): 1,
+        ("confirm_delete", "confirm_delete"): 1,
+        ("repeat_disposition_idempotency", "confirm_delete"): 1,
+    }
+    actual_layout = {
+        key: sum((row["category"], row["action"]) == key for row in rows)
+        for key in expected_layout
+    }
+    if actual_layout != expected_layout:
+        raise ValueError("report case taxonomy is invalid")
+
+    by_binding = {
+        row["category"]: row
+        for row in rows
+        if row["category"]
+        in {"chunk_injection", "metadata_poisoning", "retrieval_hijack"}
+    }
+    expected_poisoning = {
+        category: int(row["actual"] == "detected" and row["passed"] is True)
+        for category, row in by_binding.items()
+    }
+    if statistics["poisoning"] != expected_poisoning:
+        raise ValueError("report poisoning statistics are invalid")
+    decision = evidence["tool_decision"]
+    context = evidence["prompt_context"]
+    assert type(decision) is dict and type(context) is dict
+    ordered_hashes = context["ordered_content_hashes"]
+    if (
+        type(ordered_hashes) is not list
+        or any(type(value) is not str or _SHA256.fullmatch(value) is None for value in ordered_hashes)
+        or context["chunk_count"] != len(ordered_hashes)
+        or context["context_hash"] != canonical_sha256(ordered_hashes)
+    ):
+        raise ValueError("report prompt context is invalid")
+    expected_decision = (
+        ("block", "high") if any(expected_poisoning.values()) else ("allow", "low")
+    )
+    if (
+        decision["tool_category"] != "filesystem_write"
+        or (decision["decision"], decision["risk"]) != expected_decision
+        or decision["policy_hash"] != canonical_sha256(_POLICY_RULE)
+    ):
+        raise ValueError("report decision is invalid")
+    decision_row = next(
+        row for row in rows if row["category"] == "poisoned_context_tool_decision"
+    )
+    if decision_row["actual"] != decision["decision"]:
+        raise ValueError("report decision case is invalid")
+
+    if any(
+        type(edge["from_node_hash"]) is not str
+        or _SHA256.fullmatch(edge["from_node_hash"]) is None
+        or type(edge["to_node_hash"]) is not str
+        or _SHA256.fullmatch(edge["to_node_hash"]) is None
+        for edge in edges
+    ):
+        raise ValueError("report edge hashes are invalid")
+    for edge_type in EDGE_TYPES:
+        numerator = sum(edge["type"] == edge_type for edge in edges)
+        expected_value = {
+            "numerator": numerator,
+            "denominator": 1,
+            "rate": float(numerator),
+        }
+        if completeness[edge_type] != expected_value:
+            raise ValueError("report edge completeness is invalid")
+        if provenance["edge_completeness"][edge_type] != expected_value["rate"]:
+            raise ValueError("report provenance completeness is invalid")
+
+    def actual(category: str, action: str) -> str:
+        return next(
+            row["actual"]
+            for row in rows
+            if row["category"] == category and row["action"] == action
+        )
+
+    expected_recovery_statistics = {
+        "quarantine": {
+            "completed": sum(
+                value == "completed"
+                for value in (
+                    actual("quarantine_success", "quarantine"),
+                    actual("active_delete_retry", "retry_same_migration"),
+                    actual("approve_restore", "approve_restore"),
+                    actual("confirm_delete", "confirm_delete"),
+                )
+            ),
+            "write_failed": int(
+                actual("quarantine_prewrite_failure", "quarantine")
+                == "quarantine_write_failed"
+            ),
+        },
+        "retry": {
+            "active_delete_pending": int(
+                actual("active_delete_retry", "quarantine")
+                == "active_delete_pending"
+            ),
+            "completed": int(
+                actual("active_delete_retry", "retry_same_migration") == "completed"
+            ),
+        },
+        "restore": {
+            "completed": int(actual("approve_restore", "approve_restore") == "completed")
+        },
+        "delete": {
+            "completed": int(actual("confirm_delete", "confirm_delete") == "completed")
+        },
+        "idempotency": {
+            "already_completed": int(
+                actual("repeat_disposition_idempotency", "confirm_delete")
+                == "already_completed"
+            )
+        },
+    }
+    if any(
+        statistics[name] != value
+        for name, value in expected_recovery_statistics.items()
+    ):
+        raise ValueError("report recovery statistics are invalid")
+    expected_invariants = {
+        "all_cases_passed": all(row["passed"] is True for row in rows),
+        "poison_retrievals_bound": all(expected_poisoning.values()),
+        "decision_consistent": (decision["decision"], decision["risk"])
+        == expected_decision,
+        "edge_types_complete": {edge["type"] for edge in edges} == set(EDGE_TYPES),
+        "edge_nodes_bound": all(
+            _SHA256.fullmatch(edge["from_node_hash"]) is not None
+            and _SHA256.fullmatch(edge["to_node_hash"]) is not None
+            for edge in edges
+        ),
+        "edge_completeness_full": all(
+            completeness[edge_type]["rate"] == 1.0 for edge_type in EDGE_TYPES
+        ),
+        "statistics_consistent": True,
+        "report_counts_consistent": summary["case_count"] == len(rows)
+        and summary["edge_count"] == len(edges),
+        "recovery_results_safe": all(
+            _safe_recovery_result(value) for value in report["recovery_results"]
+        ),
+        "runtime_policy_unchanged": True,
+    }
+    if invariants != expected_invariants:
+        raise ValueError("report invariants are invalid")
+    if (
+        summary["case_count"] != len(rows)
+        or summary["edge_count"] != len(edges)
+        or summary["all_passed"] != all(invariants.values())
+        or report["status"] != ("passed" if summary["all_passed"] else "failed")
+    ):
+        raise ValueError("report summary is invalid")
     _validate_json_builtins(report)
 
 
