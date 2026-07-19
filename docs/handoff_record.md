@@ -231,3 +231,24 @@
   进入 demo/18，也未执行 network scripts 43/46/48。最终 handoff 后刷新
   package/audit/checksum，再记录 clean-copy、full suite 与 checksum 结果；
   archive SHA 只以 `dist/SHA256SUMS` 为准，不写入 archive 自身。
+
+### Final-state `run_checks.sh` authoritative result
+
+- 在最终 commit `c4d1ff7` 上完整重跑 `bash run_checks.sh`：Unit phase 为
+  `Ran 1007 tests in 241.807s`、`OK`。此前 stale checksum 失败仅是
+  intermediate，不能作为最终状态结论。
+- runner 随后执行 offline demos，进入并完成 script 18 的 sections 1/2，
+  在 `demo/scripts/18_judge_showcase.sh` section 3
+  `setup wizard product loop and report export` 因
+  `urllib.error.HTTPError: HTTP Error 503: Service Unavailable` 早停；整体
+  exit=1，不能声称 run_checks pass。
+- 未到达 scripts 43/46/48，未执行 public-network script；没有读取
+  `.env.live-mcp` 或 `.env.hosted-mcp`。
+- runner 产生的 19 个 unrelated tracked replay/report paths 已用显式
+  pathspec 保存至新 stash
+  `stash@{0}: qdrant-final-run-checks-generated-report-churn`；旧
+  `stash@{1,2}` 未应用、删除或修改；feature handoff/dist/Qdrant reports
+  未进入 stash。
+- script52 独立 offline gate 通过。handoff 更新后将重新 package/audit/
+  SHA256SUMS/check，并运行 focused docs/demo 57、clean-copy 与 script52；
+  archive counts/zero issues 应保持不变，`dist/SHA256SUMS` 为唯一权威。
