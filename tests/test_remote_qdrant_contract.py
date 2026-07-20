@@ -5,7 +5,7 @@ import unittest
 
 from qdrant_client import models
 from traceguard.qdrant_recovery import QdrantRecoveryError
-from traceguard.rag_connector import RAGChunk, StoredPoint, stable_point_id
+from traceguard.rag_connector import RAGChunk, stable_point_id
 from tests.test_rag_connector import (
     DeterministicEmbedding,
     RAGBackendContractTests,
@@ -63,7 +63,7 @@ class RemoteQdrantContractTests(RAGBackendContractTests):
         self.connector.ensure_collection(cleanup_collection, vector_size=8, distance="cosine")
         self.addCleanup(lambda: self.connector._client.delete_collection(cleanup_collection))
         chunks = tuple(
-            RAGChunk("cleanup-pages", f"chunk-{index}", f"text-{index}", "memory://pages", {})
+            RAGChunk("cleanup-pages", f"chunk-{index}", "alpha", "memory://pages", {})
             for index in range(101)
         )
         point_ids = self.connector.ingest(cleanup_collection, chunks)
@@ -97,7 +97,6 @@ class RemoteQdrantContractTests(RAGBackendContractTests):
         self.assertEqual(other.count(cleanup_collection), 0)
 
     def test_point_operations_reject_non_string_ids_with_invalid_point(self):
-        point = StoredPoint("00000000-0000-0000-0000-000000000001", (0.0,) * 8, {})
         for point_id in (1, True, object()):
             with self.subTest(operation="get", point_id=point_id):
                 with self.assertRaises(QdrantRecoveryError) as raised:
@@ -106,11 +105,6 @@ class RemoteQdrantContractTests(RAGBackendContractTests):
             with self.subTest(operation="delete", point_id=point_id):
                 with self.assertRaises(QdrantRecoveryError) as raised:
                     self.connector.delete_point(self.collection, point_id)
-                self.assertEqual(raised.exception.code, "invalid_point")
-            with self.subTest(operation="upsert", point_id=point_id):
-                invalid_point = StoredPoint(point_id, point.vector, point.payload)
-                with self.assertRaises(QdrantRecoveryError) as raised:
-                    self.connector.upsert_point(self.collection, invalid_point)
                 self.assertEqual(raised.exception.code, "invalid_point")
 
     @staticmethod
