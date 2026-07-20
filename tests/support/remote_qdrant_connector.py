@@ -20,7 +20,7 @@ from traceguard.rag_connector import (
     validate_stored_point,
 )
 
-_TEST_RUN_MARKER = uuid4().hex
+_TEST_RUN_OWNERS: set[str] = set()
 _TEST_RUN_OWNED_IDS: set[tuple[str, str]] = set()
 
 _COLLECTION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,254}")
@@ -46,7 +46,8 @@ class RemoteQdrantConnector:
             raise QdrantRecoveryError("backend_unavailable") from None
         self._vector_size, self._distance, self._embed = vector_size, distance, embed
         self._closed = False
-        self._ownership_marker = _TEST_RUN_MARKER
+        self._ownership_marker = uuid4().hex
+        _TEST_RUN_OWNERS.add(self._ownership_marker)
 
     def close(self):
         if not self._closed:
@@ -59,8 +60,26 @@ class RemoteQdrantConnector:
             name = self._name(collection)
             if not self._call(lambda: self._client.collection_exists(name)):
                 continue
-            records, _ = self._call(lambda: self._client.scroll(name, limit=100, with_payload=True, with_vectors=False))
-            ids = [str(record.id) for record in records if (name, str(record.id)) in _TEST_RUN_OWNED_IDS and (record.payload or {}).get("_traceguard_test_owner") == self._ownership_marker]
+            ids = []
+            offset = None
+            while True:
+                records, offset = self._call(
+                    lambda offset=offset: self._client.scroll(
+                        name,
+                        limit=100,
+                        offset=offset,
+                        with_payload=True,
+                        with_vectors=False,
+                    )
+                )
+                ids.extend(
+                    str(record.id)
+                    for record in records
+                    if (name, str(record.id)) in _TEST_RUN_OWNED_IDS
+                    and (record.payload or {}).get("_traceguard_test_owner") in _TEST_RUN_OWNERS
+                )
+                if offset is None:
+                    break
             if ids:
                 self._call(lambda: self._client.delete(collection_name=name, points_selector=models.PointIdsList(points=ids), wait=True))
                 _TEST_RUN_OWNED_IDS.difference_update((name, point_id) for point_id in ids)
@@ -123,8 +142,7 @@ class RemoteQdrantConnector:
 
     def get_point(self, collection, point_id):
         name = self._name(collection)
-        try: UUID(point_id)
-        except (ValueError, TypeError): raise QdrantRecoveryError("invalid_point") from None
+        self._point_id(point_id)
         self._require_collection(name)
         records = self._call(lambda: self._client.retrieve(collection_name=name, ids=[point_id], with_payload=True, with_vectors=True))
         if not records: return None
@@ -137,6 +155,7 @@ class RemoteQdrantConnector:
         name = self._name(collection)
         try: validate_stored_point(point, vector_size=self._vector_size)
         except (TypeError, ValueError): raise QdrantRecoveryError("invalid_point") from None
+        self._point_id(point.point_id)
         self._require_collection(name)
         payload = dict(point.payload)
         payload["_traceguard_test_owner"] = self._ownership_marker
@@ -145,12 +164,7 @@ class RemoteQdrantConnector:
 
     def delete_point(self, collection, point_id):
         name = self._name(collection)
-        try:
-            parsed = UUID(point_id)
-        except (ValueError, TypeError):
-            raise QdrantRecoveryError("invalid_point") from None
-        if str(parsed) != point_id:
-            raise QdrantRecoveryError("invalid_point")
+        self._point_id(point_id)
         self._require_collection(name)
         self._call(lambda: self._client.delete(collection_name=name, points_selector=models.PointIdsList(points=[point_id]), wait=True))
         _TEST_RUN_OWNED_IDS.discard((name, point_id))
@@ -171,3 +185,15 @@ class RemoteQdrantConnector:
             if set(payload) != _PAYLOAD_FIELDS or type(payload.get("document_id")) is not str or type(payload.get("source_uri_hash")) is not str or _HASH.fullmatch(payload.get("source_uri_hash", "")) is None or payload.get("ingested_at_label") != "deterministic_local_v1": raise QdrantRecoveryError("invalid_point")
             hits.append(RetrievalHit(str(raw.id), payload["chunk_id"], float(raw.score), payload["content_hash"], payload["metadata_hash"], payload["_text"]))
         return tuple(sorted(hits, key=lambda hit: (-hit.score, hit.point_id))[:limit])
+
+    @staticmethod
+    def _point_id(value: object) -> str:
+        if type(value) is not str:
+            raise QdrantRecoveryError("invalid_point")
+        try:
+            parsed = UUID(value)
+        except (ValueError, TypeError, AttributeError):
+            raise QdrantRecoveryError("invalid_point") from None
+        if str(parsed) != value:
+            raise QdrantRecoveryError("invalid_point")
+        return value
