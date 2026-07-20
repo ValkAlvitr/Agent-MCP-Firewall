@@ -1,5 +1,8 @@
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +56,39 @@ def current_reviewer_doc_paths() -> tuple[str, ...]:
 
 
 class SubmissionDocumentationTests(unittest.TestCase):
+    def test_policy_version_showcase_is_authenticated(self):
+        completed = subprocess.run(
+            ["bash", "demo/scripts/24_policy_version_management.sh"],
+            cwd=ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout)
+        self.assertIn('"version_count": 2', completed.stdout)
+        self.assertNotIn("HTTP Error 503", completed.stdout)
+
+    def test_judge_showcase_setup_flow_is_authenticated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            isolated_root = Path(tmp) / "submission"
+            shutil.copytree(
+                ROOT,
+                isolated_root,
+                ignore=shutil.ignore_patterns(
+                    ".git", ".worktrees", "dist", "__pycache__", "*.pyc", ".pytest_cache"
+                ),
+            )
+            completed = subprocess.run(
+                ["bash", "demo/scripts/18_judge_showcase.sh"],
+                cwd=isolated_root,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+        self.assertEqual(completed.returncode, 0, completed.stdout)
+        self.assertIn('"ready_after_install": true', completed.stdout)
+        self.assertNotIn("HTTP Error 503", completed.stdout)
+
     def test_qdrant_deployment_and_handoff_claims_are_current(self):
         deploy_raw = (ROOT / "docs/deploy.md").read_text(encoding="utf-8")
         submission_raw = (ROOT / "SUBMISSION.md").read_text(encoding="utf-8")

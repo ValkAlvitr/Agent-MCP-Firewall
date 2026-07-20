@@ -35,21 +35,36 @@ policy_path.write_text(
     encoding="utf-8",
 )
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(db_path))
+server = ThreadingHTTPServer(
+    ("127.0.0.1", 0),
+    _make_handler(
+        db_path,
+        auth_bootstrap_username="admin",
+        auth_bootstrap_password="demo-policy-version-password",
+    ),
+)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 base_url = f"http://127.0.0.1:{server.server_address[1]}"
 
-def request(path, payload=None):
+def request(path, payload=None, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
     if payload is None:
-        with urlopen(f"{base_url}{path}") as response:
+        req = Request(f"{base_url}{path}", headers=headers)
+        with urlopen(req) as response:
             return json.loads(response.read().decode("utf-8"))
     data = json.dumps(payload).encode("utf-8")
-    req = Request(f"{base_url}{path}", data=data, headers={"Content-Type": "application/json"}, method="POST")
+    req = Request(f"{base_url}{path}", data=data, headers=headers, method="POST")
     with urlopen(req) as response:
         return json.loads(response.read().decode("utf-8"))
 
 try:
+    token = request(
+        "/api/auth/login",
+        {"username": "admin", "password": "demo-policy-version-password"},
+    )["token"]
     first = request(
         "/api/policy",
         {
@@ -62,6 +77,7 @@ try:
             },
             "note": "baseline",
         },
+        token,
     )
     second = request(
         "/api/policy",
@@ -75,8 +91,9 @@ try:
             },
             "note": "tighten ssh and auth",
         },
+        token,
     )
-    versions = request(f"/api/policy-versions?path={policy_path}")
+    versions = request(f"/api/policy-versions?path={policy_path}", token=token)
     diff = request(
         "/api/policy",
         {
@@ -84,6 +101,7 @@ try:
             "left": first["policy"]["config"],
             "right": second["policy"]["config"],
         },
+        token,
     )
     rollback = request(
         "/api/policy",
@@ -92,6 +110,7 @@ try:
             "path": str(policy_path),
             "version_id": first["policy"]["version_id"],
         },
+        token,
     )
     print(json.dumps(
         {
