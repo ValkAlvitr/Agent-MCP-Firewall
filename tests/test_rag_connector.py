@@ -422,6 +422,97 @@ class RAGBackendContractTests(unittest.TestCase):
         self.assertEqual(self.connector.count(self.collection), 0)
         self.assertEqual(self.connector.count(other), 1)
 
+    def test_shared_deterministic_embedding_contract_matches_local_backends(self):
+        chunks = (
+            RAGChunk("doc-1", "chunk-alpha", "alpha", "memory://one", {"rank": 1}),
+            RAGChunk("doc-1", "chunk-beta", "beta", "memory://one", {"rank": 2}),
+        )
+        self.connector.ingest(self.collection, chunks)
+        hits = self.connector.retrieve(self.collection, "query", limit=1)
+
+        self.assertEqual(
+            tuple(point.point_id for point in (
+                self.connector.get_point(self.collection, point_id)
+                for point_id in (
+                    stable_point_id(self.collection, chunk.document_id, chunk.chunk_id)
+                    for chunk in chunks
+                )
+            ) if point is not None),
+            tuple(stable_point_id(self.collection, chunk.document_id, chunk.chunk_id) for chunk in chunks),
+        )
+        self.assertEqual(self.connector.count(self.collection), 2)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].point_id, stable_point_id(self.collection, "doc-1", "chunk-alpha"))
+        self.assertEqual(hits[0].chunk_id, "chunk-alpha")
+        self.assertEqual(hits[0].score, 1.0)
+        self.assertEqual(hits[0].content_hash, canonical_sha256("alpha"))
+        self.assertEqual(hits[0].metadata_hash, payload_hash({"rank": 1}))
+
+    def test_new_in_memory_connector_starts_empty_and_isolated(self):
+        from tests.support.in_memory_rag_connector import InMemoryRAGConnector
+
+        first = InMemoryRAGConnector(vector_size=8, distance="cosine", embedding=DeterministicEmbedding())
+        second = InMemoryRAGConnector(vector_size=8, distance="cosine", embedding=DeterministicEmbedding())
+        first.ensure_collection(self.collection, vector_size=8, distance="cosine")
+        second.ensure_collection(self.collection, vector_size=8, distance="cosine")
+        first.ingest(self.collection, (RAGChunk("doc", "chunk", "alpha", "memory://one", {}),))
+
+        self.assertEqual(second.count(self.collection), 0)
+        self.assertEqual(first.count(self.collection), 1)
+
+    def test_shared_failure_boundaries_have_stable_codes(self):
+        with self.assertRaises(QdrantRecoveryError) as raised:
+            self.connector.ensure_collection(self.collection, vector_size=16, distance="cosine")
+        self.assertEqual(raised.exception.code, "collection_schema_mismatch")
+
+        with self.assertRaises(QdrantRecoveryError) as raised:
+            self.connector.retrieve(self.collection, "query", limit=0)
+        self.assertEqual(raised.exception.code, "invalid_point")
+
+        with self.assertRaises(QdrantRecoveryError) as raised:
+            self.connector.count("missing")
+        self.assertEqual(raised.exception.code, "collection_missing")
+
+
+class RAGBackendEquivalenceTests(unittest.TestCase):
+    def test_qdrant_local_and_in_memory_have_identical_deterministic_results(self):
+        from tests.support.in_memory_rag_connector import InMemoryRAGConnector
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        embedding = DeterministicEmbedding()
+        qdrant = QdrantLocalConnector(
+            directory.name, vector_size=8, distance="cosine", embedding=embedding
+        )
+        qdrant_close = getattr(qdrant, "close", None)
+        if qdrant_close is not None:
+            self.addCleanup(qdrant_close)
+        in_memory = InMemoryRAGConnector(
+            vector_size=8, distance="cosine", embedding=embedding
+        )
+        in_memory_close = getattr(in_memory, "close", None)
+        if in_memory_close is not None:
+            self.addCleanup(in_memory_close)
+        backends = (qdrant, in_memory)
+        for backend in backends:
+            backend.ensure_collection("equivalence", vector_size=8, distance="cosine")
+
+        chunks = (
+            RAGChunk("doc", "alpha", "alpha", "memory://one", {"rank": 1}),
+            RAGChunk("doc", "beta", "beta", "memory://one", {"rank": 2}),
+        )
+        ids = tuple(backend.ingest("equivalence", chunks) for backend in backends)
+        hits = tuple(backend.retrieve("equivalence", "query", limit=1) for backend in backends)
+
+        self.assertEqual(ids[0], ids[1])
+        self.assertEqual(tuple(len(result) for result in hits), (1, 1))
+        self.assertEqual(tuple(hit.point_id for hit in hits[0]), tuple(hit.point_id for hit in hits[1]))
+        self.assertEqual(tuple(hit.score for hit in hits[0]), tuple(hit.score for hit in hits[1]))
+        self.assertEqual(
+            tuple((hit.content_hash, hit.metadata_hash) for hit in hits[0]),
+            tuple((hit.content_hash, hit.metadata_hash) for hit in hits[1]),
+        )
+        self.assertEqual(tuple(backend.count("equivalence") for backend in backends), (2, 2))
 
 class QdrantRAGBackendContractTests(RAGBackendContractTests):
     __unittest_skip__ = False
