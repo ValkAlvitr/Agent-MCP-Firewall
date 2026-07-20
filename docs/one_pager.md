@@ -143,5 +143,6 @@ bypass categories, with no missing core categories.
 - Authenticated Hosted Streamable HTTP vendor expansion beyond the committed
   credential-free Context7/Cloudflare evidence.
 - Enterprise approval workflow and RBAC.
+- Policy release workflow with developer drafts, security review, admin publish, immutable hashes, and rollback provenance.
 - Model-assisted semantic judge calibration.
 - Real vector database/RAG connector isolation executors.

@@ -27,6 +27,17 @@ The Console policy panel can:
 - diff the current config against a saved version
 - roll back to a selected version
 
+## Release Workflow
+
+Policy changes can be staged through the local release workflow:
+
+`draft -> in_review -> approved -> published -> rolled_back`
+
+Developers create and submit drafts, security reviewers approve or reject them,
+and administrators publish or roll back approved releases. Only `published`
+content is written to the policy file and affects runtime decisions. Release
+hashes, review comments, actors, and transitions are stored in SQLite.
+
 ## Notes
 
 The policy format is JSON-compatible and validated by `inspect_policy`.

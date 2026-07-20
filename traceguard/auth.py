@@ -170,6 +170,8 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
     "developer": tuple(("GET", path, False) for path in _REPORT_READS) + (
         ("GET", "/api/sessions/", True),
         ("POST", "/api/simulate", False),
+        ("POST", "/api/policy-releases", False),
+        ("POST", "/api/policy-releases/", True),
     ),
     "security_reviewer": tuple(("GET", path, False) for path in _REPORT_READS) + (
         ("GET", "/api/sessions/", True),
@@ -178,6 +180,8 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("POST", "/api/approvals/", True),
         ("GET", "/api/memory-recovery", False),
         ("POST", "/api/memory-sources/", True),
+        ("GET", "/api/policy-releases", False),
+        ("POST", "/api/policy-releases/", True),
     ),
     "admin": tuple(("GET", path, False) for path in _REPORT_READS) + (
         ("GET", "/api/sessions/", True),
@@ -188,6 +192,9 @@ _ROLE_RULES: dict[str, tuple[tuple[str, str, bool], ...]] = {
         ("POST", "/api/policy-profiles", False),
         ("GET", "/api/policy-versions", False),
         ("POST", "/api/policy-versions", False),
+        ("GET", "/api/policy-releases", False),
+        ("POST", "/api/policy-releases", False),
+        ("POST", "/api/policy-releases/", True),
         ("GET", "/api/scenario-drafts", False),
         ("POST", "/api/scenario-drafts", False),
         ("POST", "/api/scenario-drafts/", True),
@@ -222,6 +229,14 @@ def role_allows(role: str, method: str, path: str) -> bool:
     if not isinstance(role, str) or not isinstance(method, str) or not isinstance(path, str):
         return False
     normalized_method = method.upper()
+    if path.startswith("/api/policy-releases/") and path.count("/") >= 4 and normalized_method == "POST":
+        action = path.rsplit("/", 1)[-1]
+        allowed_actions = {
+            "developer": {"submit"},
+            "security_reviewer": {"review"},
+            "admin": {"submit", "review", "publish", "rollback"},
+        }
+        return action in allowed_actions.get(role, set())
     for allowed_method, route, prefix in _ROLE_RULES.get(role, ()):
         if normalized_method != allowed_method:
             continue

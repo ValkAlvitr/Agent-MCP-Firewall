@@ -415,6 +415,12 @@ def _make_handler(
                         }
                     )
                 return
+            if path == "/api/policy-releases":
+                query = parse_qs(parsed.query)
+                policy_path = query.get("path", ["policies/default.yaml"])[0]
+                with _store(db_path) as store:
+                    self._send_json({"releases": store.list_policy_releases(policy_path)})
+                return
             if path == "/api/scenario-drafts":
                 self._send_json({"drafts": list_scenario_drafts(scenario_draft_dir)})
                 return
@@ -559,6 +565,12 @@ def _make_handler(
                 return
             if path == "/api/policy":
                 self._handle_policy_post()
+                return
+            if path == "/api/policy-releases":
+                self._handle_policy_release_create()
+                return
+            if path.startswith("/api/policy-releases/"):
+                self._handle_policy_release_action(path)
                 return
             if path == "/api/scenario-drafts":
                 self._handle_scenario_draft_create()
@@ -1242,6 +1254,52 @@ def _make_handler(
                 self._send_json({"error": str(exc)}, status=400)
                 return
             self._send_json({"simulation": comparison["baseline"], "comparison": comparison}, status=201)
+
+        def _policy_actor(self) -> str:
+            return str(getattr(self.auth_identity, "username", "") or getattr(self.auth_identity, "user_id", ""))
+
+        def _handle_policy_release_create(self) -> None:
+            payload = self._read_json_body()
+            try:
+                with _store(db_path) as store:
+                    release = store.create_policy_release(
+                        path=str(payload.get("path") or "policies/default.yaml"),
+                        config=payload.get("config"),
+                        created_by=self._policy_actor(),
+                        note=str(payload.get("note") or ""),
+                    )
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            self._send_json({"release": release}, status=201)
+
+        def _handle_policy_release_action(self, path: str) -> None:
+            parts = path.split("/")
+            if len(parts) != 5:
+                self._send_json({"error": "not found"}, status=404)
+                return
+            release_id, action = parts[3], parts[4]
+            payload = self._read_json_body()
+            actor = self._policy_actor()
+            try:
+                with _store(db_path) as store:
+                    if action == "submit":
+                        result = store.submit_policy_release_review(release_id, actor=actor)
+                    elif action == "review":
+                        result = store.review_policy_release(
+                            release_id, reviewer=actor, decision=str(payload.get("decision") or ""), comment=str(payload.get("comment") or "")
+                        )
+                    elif action == "publish":
+                        result = store.publish_policy_release(release_id, publisher=actor)
+                    elif action == "rollback":
+                        result = store.rollback_policy_release(release_id, publisher=actor)
+                    else:
+                        self._send_json({"error": "not found"}, status=404)
+                        return
+            except (TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            self._send_json({"release": result})
 
         def _handle_policy_post(self) -> None:
             payload = self._read_json_body()
@@ -2367,6 +2425,24 @@ def _console_html() -> str:
           </label>
           <div id="policyProfileResult" class="event-list"></div>
         </div>
+        <div class="event">
+          <div class="event-title"><strong>Policy Release Workflow</strong><span id="policyReleaseStatus" class="muted">loading</span></div>
+          <div class="actions">
+            <button type="button" onclick="createPolicyRelease()">Create Draft</button>
+            <button type="button" onclick="loadPolicyReleases()">Refresh Releases</button>
+            <button type="button" onclick="submitPolicyRelease()">Submit Review</button>
+            <button type="button" onclick="reviewPolicyRelease('approve')">Approve</button>
+            <button type="button" onclick="publishPolicyRelease()">Publish</button>
+            <button type="button" onclick="rollbackPolicyRelease()">Rollback</button>
+          </div>
+          <label>Review Comment
+            <input id="policyReleaseComment" placeholder="review or release comment">
+          </label>
+          <label>Release History
+            <select id="policyReleaseSelect"></select>
+          </label>
+          <div id="policyReleaseResult" class="event-list"></div>
+        </div>
       </section>
       <section>
         <h2>Provenance DAG</h2>
@@ -2769,6 +2845,35 @@ def _console_html() -> str:
         </div>
       `;
     }}
+
+    async function loadPolicyReleases() {{
+      const path = window.__currentPolicyPath || 'policies/default.yaml';
+      const payload = await getJson(`/api/policy-releases?path=${{encodeURIComponent(path)}}`);
+      const releases = payload.releases || [];
+      const select = document.getElementById('policyReleaseSelect');
+      select.innerHTML = releases.length ? releases.map(release => `<option value="${{escapeHtml(release.id)}}">r${{release.revision}} - ${{escapeHtml(release.status)}} - ${{escapeHtml(release.config_sha256.slice(0, 12))}}</option>`).join('') : '<option value="">No releases</option>';
+      document.getElementById('policyReleaseStatus').textContent = `${{releases.length}} releases`;
+      document.getElementById('policyReleaseResult').innerHTML = `<pre>${{escapeHtml(JSON.stringify(releases, null, 2))}}</pre>`;
+    }}
+
+    function selectedPolicyRelease() {{ return document.getElementById('policyReleaseSelect').value; }}
+    async function policyReleaseAction(id, action, payload={{}}) {{
+      const response = await fetch(`/api/policy-releases/${{encodeURIComponent(id)}}/${{action}}`, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(payload)}});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `HTTP ${{response.status}}`);
+      await loadPolicyReleases();
+      return result;
+    }}
+    async function createPolicyRelease() {{
+      const path = window.__currentPolicyPath || 'policies/default.yaml';
+      const config = JSON.parse(document.getElementById('policyEditor').value || '{{}}');
+      await fetch('/api/policy-releases', {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{path, config, note: document.getElementById('policyVersionNote').value}})}});
+      await loadPolicyReleases();
+    }}
+    async function submitPolicyRelease() {{ await policyReleaseAction(selectedPolicyRelease(), 'submit'); }}
+    async function reviewPolicyRelease(decision) {{ await policyReleaseAction(selectedPolicyRelease(), 'review', {{decision, comment: document.getElementById('policyReleaseComment').value}}); }}
+    async function publishPolicyRelease() {{ await policyReleaseAction(selectedPolicyRelease(), 'publish'); }}
+    async function rollbackPolicyRelease() {{ await policyReleaseAction(selectedPolicyRelease(), 'rollback'); }}
 
     async function loadSelectedPolicy() {{
       const select = document.getElementById('policyProfileSelect');
@@ -3812,6 +3917,7 @@ def _console_html() -> str:
       if (me.user.role === 'admin') {{
         await loadPolicyProfiles();
         await loadPolicyVersions();
+        await loadPolicyReleases();
       }}
       if (sessionPayload.sessions.length) await loadSession(sessionPayload.sessions[0].id);
     }}

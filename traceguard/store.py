@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import sqlite3
 from pathlib import Path
 from time import time
@@ -10,6 +11,7 @@ from uuid import uuid4
 from traceguard.metrics import summarize_run
 from traceguard.models import TraceEvent
 from traceguard.auth import hash_password, hash_session_token, new_session_token
+from traceguard.evidence_publication import write_text_atomic
 
 
 DEFAULT_DB_PATH = Path("data/traceguard.db")
@@ -592,6 +594,111 @@ class AuditStore:
         data["config"] = _loads(data.pop("config_json"))
         return data
 
+    def create_policy_release(
+        self, *, path: str, config: dict[str, Any], created_by: str, note: str = ""
+    ) -> dict[str, Any]:
+        if not isinstance(path, str) or not path.strip() or not isinstance(created_by, str) or not created_by.strip():
+            raise ValueError("invalid policy release identity")
+        canonical = _canonical_policy_json(config)
+        release_id = str(uuid4())
+        now = time()
+        self.conn.execute(
+            """insert into policy_releases
+               (id, path, revision, status, config_json, config_sha256, created_by,
+                note, created_at, updated_at)
+               values (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)""",
+            (release_id, path, self._next_policy_release_revision(path), canonical,
+             hashlib.sha256(canonical.encode("utf-8")).hexdigest(), created_by, note, now, now),
+        )
+        self.conn.commit()
+        self._record_policy_release_event(release_id, "", "draft", created_by, "created")
+        return self.get_policy_release(release_id) or {}
+
+    def get_policy_release(self, release_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select * from policy_releases where id = ?", (release_id,)).fetchone()
+        return _policy_release_row(row) if row else None
+
+    def list_policy_releases(self, path: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        if path is None:
+            rows = self.conn.execute("select * from policy_releases order by revision desc limit ?", (limit,)).fetchall()
+        else:
+            rows = self.conn.execute("select * from policy_releases where path = ? order by revision desc limit ?", (path, limit)).fetchall()
+        return [_policy_release_row(row) for row in rows]
+
+    def submit_policy_release_review(self, release_id: str, *, actor: str) -> dict[str, Any]:
+        release = self._require_policy_release(release_id)
+        if release["status"] != "draft" or release["created_by"] != actor:
+            raise ValueError("policy release cannot be submitted")
+        return self._transition_policy_release(release_id, "in_review", actor, "submitted")
+
+    def review_policy_release(self, release_id: str, *, reviewer: str, decision: str, comment: str = "") -> dict[str, Any]:
+        release = self._require_policy_release(release_id)
+        if release["status"] != "in_review" or release["created_by"] == reviewer:
+            raise ValueError("policy release review is not permitted")
+        if decision not in {"approve", "reject"}:
+            raise ValueError("invalid policy release review decision")
+        now = time()
+        status = "approved" if decision == "approve" else "draft"
+        self.conn.execute(
+            "insert into policy_release_reviews (id, release_id, reviewer, decision, comment, created_at) values (?, ?, ?, ?, ?, ?)",
+            (str(uuid4()), release_id, reviewer, decision, comment, now),
+        )
+        self.conn.commit()
+        return self._transition_policy_release(release_id, status, reviewer, decision)
+
+    def publish_policy_release(self, release_id: str, *, publisher: str) -> dict[str, Any]:
+        release = self._require_policy_release(release_id)
+        review = self.conn.execute(
+            "select reviewer from policy_release_reviews where release_id = ? and decision = 'approve' order by created_at desc limit 1",
+            (release_id,),
+        ).fetchone()
+        if release["status"] != "approved" or review is None or review["reviewer"] == publisher:
+            raise ValueError("policy release is not approved for publication")
+        path = Path(release["path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(path, json.dumps(release["config"], ensure_ascii=False, indent=2) + "\n")
+        self.create_policy_version(path=str(path), config=release["config"], note=f"published release {release_id}", created_by=publisher)
+        return self._transition_policy_release(release_id, "published", publisher, "published")
+
+    def rollback_policy_release(self, release_id: str, *, publisher: str) -> dict[str, Any]:
+        release = self._require_policy_release(release_id)
+        if release["status"] != "published":
+            raise ValueError("only published policy releases can be rolled back")
+        versions = self.list_policy_versions(release["path"], limit=2)
+        previous = versions[1] if len(versions) > 1 else None
+        if previous is not None:
+            write_text_atomic(release["path"], json.dumps(previous["config"], ensure_ascii=False, indent=2) + "\n")
+            self.create_policy_version(path=release["path"], config=previous["config"], note=f"rollback release {release_id}", created_by=publisher)
+        result = self._transition_policy_release(release_id, "rolled_back", publisher, "rolled_back")
+        result["rollback_of"] = release_id
+        return result
+
+    def _require_policy_release(self, release_id: str) -> dict[str, Any]:
+        release = self.get_policy_release(release_id)
+        if release is None:
+            raise ValueError("policy release not found")
+        return release
+
+    def _transition_policy_release(self, release_id: str, status: str, actor: str, event: str) -> dict[str, Any]:
+        release = self._require_policy_release(release_id)
+        allowed = {"draft": {"in_review"}, "in_review": {"approved", "draft"}, "approved": {"published"}, "published": {"rolled_back"}, "rolled_back": set()}
+        if status not in allowed.get(release["status"], set()):
+            raise ValueError("invalid policy release transition")
+        now = time()
+        self.conn.execute("update policy_releases set status = ?, updated_at = ?, reviewer = coalesce(reviewer, ?), publisher = case when ? = 'published' or ? = 'rolled_back' then ? else publisher end where id = ?", (status, now, actor if status == "approved" else None, status, status, actor, release_id))
+        self.conn.commit()
+        self._record_policy_release_event(release_id, release["status"], status, actor, event)
+        return self.get_policy_release(release_id) or {}
+
+    def _record_policy_release_event(self, release_id: str, old_status: str, new_status: str, actor: str, event: str) -> None:
+        release = self.get_policy_release(release_id)
+        self.conn.execute("insert into policy_release_events (id, release_id, old_status, new_status, actor, event, config_sha256, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)", (str(uuid4()), release_id, old_status, new_status, actor, event, release["config_sha256"] if release else "", time()))
+        self.conn.commit()
+
+    def _next_policy_release_revision(self, path: str) -> int:
+        row = self.conn.execute("select coalesce(max(revision), 0) + 1 from policy_releases where path = ?", (path,)).fetchone()
+        return int(row[0])
+
     def list_setup_operations(self, limit: int = 50) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
@@ -707,6 +814,45 @@ class AuditStore:
             create index if not exists idx_policy_versions_path on policy_versions(path);
             create index if not exists idx_policy_versions_created_at on policy_versions(created_at);
 
+            create table if not exists policy_releases (
+                id text primary key,
+                path text not null,
+                revision integer not null,
+                status text not null,
+                config_json text not null,
+                config_sha256 text not null,
+                created_by text not null,
+                reviewer text,
+                publisher text,
+                note text not null default '',
+                created_at real not null,
+                updated_at real not null
+            );
+            create index if not exists idx_policy_releases_path on policy_releases(path);
+            create index if not exists idx_policy_releases_status on policy_releases(status);
+            create table if not exists policy_release_reviews (
+                id text primary key,
+                release_id text not null,
+                reviewer text not null,
+                decision text not null,
+                comment text not null default '',
+                created_at real not null,
+                foreign key(release_id) references policy_releases(id)
+            );
+            create index if not exists idx_policy_release_reviews_release on policy_release_reviews(release_id);
+            create table if not exists policy_release_events (
+                id text primary key,
+                release_id text not null,
+                old_status text not null,
+                new_status text not null,
+                actor text not null,
+                event text not null,
+                config_sha256 text not null,
+                created_at real not null,
+                foreign key(release_id) references policy_releases(id)
+            );
+            create index if not exists idx_policy_release_events_release on policy_release_events(release_id);
+
             create table if not exists memory_source_status (
                 source_id text primary key,
                 status text not null,
@@ -809,6 +955,18 @@ def _auth_user_row(row: sqlite3.Row) -> dict[str, Any]:
 def _auth_event_row(row: sqlite3.Row) -> dict[str, Any]:
     data = _row_dict(row)
     data["detail"] = _loads(data.pop("detail_json"))
+    return data
+
+
+def _canonical_policy_json(config: dict[str, Any]) -> str:
+    if not isinstance(config, dict):
+        raise ValueError("policy config must be an object")
+    return json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _policy_release_row(row: sqlite3.Row) -> dict[str, Any]:
+    data = _row_dict(row)
+    data["config"] = _loads(data.pop("config_json"))
     return data
 
 
