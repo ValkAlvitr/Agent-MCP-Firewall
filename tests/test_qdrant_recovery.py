@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
+from unittest.mock import patch
 
 from qdrant_client import QdrantClient, models
 
@@ -646,6 +647,32 @@ class QdrantLocalConnectorTests(unittest.TestCase):
             self.assertEqual(hits[0].text, "text-higher")
             self.assertEqual(hits[0].content_hash, "b" * 64)
             self.assertEqual(hits[0].metadata_hash, "c" * 64)
+            connector.close()
+
+    def test_retrieve_uses_bounded_backend_top_k(self):
+        with TemporaryDirectory() as directory:
+            connector = QdrantLocalConnector(directory, vector_size=8, distance="cosine")
+            connector.ensure_collection("active", vector_size=8, distance="cosine")
+            for index in range(5):
+                connector.upsert_point(
+                    "active",
+                    StoredPoint(
+                        f"00000000-0000-0000-0000-00000000000{index + 1}",
+                        (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                        recovery_payload(chunk_id=f"bounded-{index}", text="bounded"),
+                    ),
+                )
+            original = connector._client.query_points
+            observed = []
+
+            def bounded_query(**kwargs):
+                observed.append(kwargs["limit"])
+                return original(**kwargs)
+
+            with patch.object(connector._client, "query_points", bounded_query):
+                hits = connector.retrieve("active", "query", limit=2)
+            self.assertEqual(len(hits), 2)
+            self.assertEqual(observed, [2])
             connector.close()
 
     def test_get_missing_delete_and_count(self):

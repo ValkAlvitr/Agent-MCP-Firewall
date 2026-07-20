@@ -1599,15 +1599,12 @@ class QdrantLocalConnector:
             raise QdrantRecoveryError("invalid_point")
         self._require_collection(name)
         vector = self._embed(query)
-        total = self._count_existing(name)
-        if total == 0:
-            return ()
         response = self._backend_call(
             "operation_failed",
             lambda: self._client.query_points(
                 collection_name=name,
                 query=list(vector),
-                limit=total,
+                limit=limit,
                 with_payload=True,
                 with_vectors=False,
             ),
