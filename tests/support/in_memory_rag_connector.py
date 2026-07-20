@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from traceguard.qdrant_recovery import QdrantRecoveryError
@@ -20,6 +20,19 @@ from traceguard.rag_connector import (
 )
 
 _COLLECTION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,254}")
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+_INGESTED_AT_LABEL = "deterministic_local_v1"
+_PAYLOAD_FIELDS = frozenset(
+    {
+        "_text",
+        "document_id",
+        "chunk_id",
+        "source_uri_hash",
+        "content_hash",
+        "metadata_hash",
+        "ingested_at_label",
+    }
+)
 
 
 class InMemoryRAGConnector:
@@ -71,6 +84,23 @@ class InMemoryRAGConnector:
             ).vector
         except Exception:
             raise QdrantRecoveryError("invalid_point") from None
+
+    @staticmethod
+    def _validate_retrieval_payload(payload: object) -> Mapping:
+        try:
+            if not isinstance(payload, Mapping) or set(payload.keys()) != _PAYLOAD_FIELDS:
+                raise ValueError
+            if type(payload["document_id"]) is not str:
+                raise TypeError
+            if type(payload["source_uri_hash"]) is not str:
+                raise TypeError
+            if _SHA256_PATTERN.fullmatch(payload["source_uri_hash"]) is None:
+                raise ValueError
+            if payload["ingested_at_label"] != _INGESTED_AT_LABEL:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise QdrantRecoveryError("invalid_point") from None
+        return payload
 
     def ensure_collection(self, collection: str, *, vector_size: int, distance: str) -> None:
         name = self._collection_name(collection)
@@ -133,7 +163,7 @@ class InMemoryRAGConnector:
             )
             if not math.isfinite(score):
                 raise QdrantRecoveryError("invalid_point")
-            payload = point.payload
+            payload = self._validate_retrieval_payload(point.payload)
             try:
                 hit = RetrievalHit(
                     point.point_id, payload["chunk_id"], score,

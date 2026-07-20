@@ -563,6 +563,38 @@ class InMemoryRAGBackendContractTests(RAGBackendContractTests):
             vector_size=8, distance="cosine", embedding=DeterministicEmbedding()
         )
 
+    def test_retrieve_rejects_malformed_stored_point_payload_without_leaking_it(self):
+        point_id = stable_point_id(self.collection, "doc-1", "chunk-1")
+        valid_payload = {
+            "_text": "alpha",
+            "document_id": "doc-1",
+            "chunk_id": "chunk-1",
+            "source_uri_hash": "c" * 64,
+            "content_hash": CONTENT_HASH,
+            "metadata_hash": METADATA_HASH,
+            "ingested_at_label": "deterministic_local_v1",
+        }
+        malformed_payloads = (
+            {**valid_payload, "unexpected_secret": "private-value"},
+            {key: value for key, value in valid_payload.items() if key != "document_id"},
+            {**valid_payload, "document_id": 42},
+            {**valid_payload, "source_uri_hash": "private-source"},
+            {**valid_payload, "content_hash": "private-content"},
+            {**valid_payload, "metadata_hash": "private-metadata"},
+            {**valid_payload, "_text": 42},
+            {**valid_payload, "ingested_at_label": "private-label"},
+        )
+
+        for payload in malformed_payloads:
+            with self.subTest(payload=payload):
+                self.connector.upsert_point(
+                    self.collection, StoredPoint(point_id, (1.0,) + (0.0,) * 7, payload)
+                )
+                with self.assertRaises(QdrantRecoveryError) as raised:
+                    self.connector.retrieve(self.collection, "alpha", limit=1)
+                self.assertEqual(raised.exception.code, "invalid_point")
+                self.assertNotIn("private", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
