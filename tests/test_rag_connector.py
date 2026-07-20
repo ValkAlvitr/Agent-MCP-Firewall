@@ -26,6 +26,15 @@ CONTENT_HASH = "a" * 64
 METADATA_HASH = "b" * 64
 
 
+class DeterministicEmbedding:
+    def embed(self, text):
+        return {
+            "alpha": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "beta": (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "query": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        }[text]
+
+
 class RAGConnectorContractTests(unittest.TestCase):
     def test_result_types_are_frozen(self):
         chunk = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {})
@@ -522,7 +531,10 @@ class QdrantRAGBackendContractTests(RAGBackendContractTests):
         directory = tempfile.TemporaryDirectory()
         try:
             connector = QdrantLocalConnector(
-                directory.name, vector_size=8, distance="cosine"
+                directory.name,
+                vector_size=8,
+                distance="cosine",
+                embedding=DeterministicEmbedding(),
             )
         except Exception:
             directory.cleanup()
@@ -547,7 +559,9 @@ class InMemoryRAGBackendContractTests(RAGBackendContractTests):
             raise AssertionError(
                 "Task 1 contract is red: implement tests.support.in_memory_rag_connector in Task 2"
             ) from error
-        return InMemoryRAGConnector(vector_size=8, distance="cosine")
+        return InMemoryRAGConnector(
+            vector_size=8, distance="cosine", embedding=DeterministicEmbedding()
+        )
 
 
 if __name__ == "__main__":
