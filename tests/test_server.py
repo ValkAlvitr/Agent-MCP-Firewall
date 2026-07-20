@@ -345,6 +345,8 @@ class ConsoleServerTests(unittest.TestCase):
         self.assertIn("/api/setup/status", html)
         self.assertIn("/api/setup/operations", html)
         self.assertIn("/api/setup/report", html)
+        self.assertIn("Policy Release Workflow", html)
+        self.assertIn("/api/policy-releases", html)
         self.assertIn("/api/policy", html)
         self.assertIn("/api/policy-profiles", html)
         self.assertIn("/api/simulate", html)

@@ -111,6 +111,11 @@ class AuthPrimitiveTests(unittest.TestCase):
         for role, routes in forbidden.items():
             for method, path in routes:
                 self.assertFalse(role_allows(role, method, path), (role, method, path))
+        self.assertTrue(role_allows("developer", "POST", "/api/policy-releases/r1/submit"))
+        self.assertFalse(role_allows("developer", "POST", "/api/policy-releases/r1/publish"))
+        self.assertTrue(role_allows("security_reviewer", "POST", "/api/policy-releases/r1/review"))
+        self.assertFalse(role_allows("security_reviewer", "POST", "/api/policy-releases/r1/publish"))
+        self.assertTrue(role_allows("admin", "POST", "/api/policy-releases/r1/publish"))
 
     def test_declared_role_rules_and_route_boundaries(self) -> None:
         from traceguard.auth import _ROLE_RULES

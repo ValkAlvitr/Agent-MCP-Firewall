@@ -723,6 +723,7 @@ exit "${FAKE_STATUS:-0}"
             Path("demo/scripts/43_live_third_party_mcp_eval.sh"),
             Path("demo/scripts/44_native_agent_sdk_hooks.sh"),
             Path("demo/scripts/45_streamable_http_resilience.sh"),
+            Path("demo/scripts/53_policy_release_workflow.sh"),
             Path("demo/scripts/46_hosted_streamable_http_mcp_eval.sh"),
             Path("demo/scripts/50_alignment_drift_report.sh"),
             Path("demo/scripts/51_alignment_ensemble_report.sh"),

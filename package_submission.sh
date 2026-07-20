@@ -86,6 +86,7 @@ required_files=(
   demo/scripts/52_qdrant_rag_recovery_eval.sh
   reports/qdrant-rag-recovery-eval.json
   reports/qdrant-rag-recovery-eval.html
+  demo/scripts/53_policy_release_workflow.sh
 )
 
 missing_files=()

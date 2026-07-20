@@ -72,6 +72,14 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/evaluation-summary.json",
         "reports/evaluation-summary.html",
     ),
+    "policy_release_workflow": (
+        "traceguard/store.py",
+        "traceguard/policy_profiles.py",
+        "traceguard/auth.py",
+        "traceguard/server.py",
+        "demo/scripts/53_policy_release_workflow.sh",
+        "docs/policy_profiles.md",
+    ),
     "live_mcp_evidence": (
         "traceguard/live_mcp.py",
         "traceguard/live_mcp_credentials.py",
