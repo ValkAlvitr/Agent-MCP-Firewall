@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
@@ -18,6 +19,7 @@ from traceguard.rag_connector import (
     validate_stored_point,
     vector_hash,
 )
+from traceguard.qdrant_recovery import QdrantLocalConnector, QdrantRecoveryError
 
 
 CONTENT_HASH = "a" * 64
@@ -329,6 +331,132 @@ class RAGConnectorContractTests(unittest.TestCase):
 
         with self.assertRaises((TypeError, ValueError)):
             validate_stored_point(StoredPoint("point-1", (1.0,), {}), vector_size=0)
+
+
+class RAGBackendContractTests(unittest.TestCase):
+    """Shared behavior contract run by each backend factory subclass."""
+
+    __unittest_skip__ = True
+    backend_factory = None
+
+    def setUp(self):
+        self.assertIsNotNone(self.backend_factory)
+        self.connector = self.backend_factory()
+        self.addCleanup(self._cleanup_connector)
+        self.collection = "contract"
+        self.connector.ensure_collection(self.collection, vector_size=8, distance="cosine")
+
+    def _cleanup_connector(self):
+        close = getattr(self.connector, "close", None)
+        try:
+            if close is not None:
+                close()
+        finally:
+            tempdir = getattr(self.connector, "_contract_tempdir", None)
+            if tempdir is not None:
+                tempdir.cleanup()
+
+    def test_lifecycle_ingest_retrieve_get_and_delete(self):
+        chunks = (RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {}),)
+        ids = self.connector.ingest(self.collection, chunks)
+        self.assertEqual(len(ids), 1)
+        self.assertEqual(self.connector.count(self.collection), 1)
+        self.assertIsNotNone(self.connector.get_point(self.collection, ids[0]))
+        self.assertEqual(len(self.connector.retrieve(self.collection, "alpha", limit=1)), 1)
+        self.connector.delete_point(self.collection, ids[0])
+        self.assertIsNone(self.connector.get_point(self.collection, ids[0]))
+        self.assertEqual(self.connector.count(self.collection), 0)
+
+    def test_duplicate_identity_is_rejected_before_mutation(self):
+        chunk = RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {})
+        self.connector.ingest(self.collection, (chunk,))
+        with self.assertRaises(QdrantRecoveryError) as raised:
+            self.connector.ingest(self.collection, (chunk,))
+        self.assertEqual(raised.exception.code, "duplicate_identity")
+        self.assertEqual(self.connector.count(self.collection), 1)
+
+    def test_retrieval_limit_is_bounded(self):
+        chunks = tuple(RAGChunk("doc-1", f"chunk-{i}", "alpha", "memory://one", {}) for i in range(3))
+        self.connector.ingest(self.collection, chunks)
+        self.assertEqual(len(self.connector.retrieve(self.collection, "alpha", limit=2)), 2)
+
+    def test_retrieval_is_sorted_by_score_then_point_id(self):
+        chunks = (
+            RAGChunk("doc-1", "chunk-high", "alpha", "memory://one", {}),
+            RAGChunk("doc-1", "chunk-tie-b", "beta", "memory://one", {}),
+            RAGChunk("doc-1", "chunk-tie-a", "beta", "memory://one", {}),
+        )
+        self.connector.ingest(self.collection, chunks)
+        hits = self.connector.retrieve(self.collection, "alpha", limit=3)
+        self.assertEqual(len(hits), 3)
+        self.assertGreater(hits[0].score, hits[1].score)
+        self.assertEqual(hits[1].score, hits[2].score)
+        expected_tie_ids = sorted(
+            (
+                stable_point_id(self.collection, "doc-1", "chunk-tie-b"),
+                stable_point_id(self.collection, "doc-1", "chunk-tie-a"),
+            )
+        )
+        self.assertEqual(
+            [hits[1].point_id, hits[2].point_id],
+            expected_tie_ids,
+        )
+
+    def test_upsert_replaces_point(self):
+        point_id = self.connector.ingest(
+            self.collection, (RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {}),)
+        )[0]
+        replacement = StoredPoint(point_id, (0.0,) * 8, {"text": "replacement"})
+        self.connector.upsert_point(self.collection, replacement)
+        self.assertEqual(self.connector.get_point(self.collection, point_id), replacement)
+        self.assertEqual(self.connector.count(self.collection), 1)
+
+    def test_collections_are_isolated(self):
+        other = "other"
+        self.connector.ensure_collection(other, vector_size=8, distance="cosine")
+        point_id = self.connector.ingest(
+            self.collection, (RAGChunk("doc-1", "chunk-1", "alpha", "memory://one", {}),)
+        )[0]
+        self.connector.ingest(other, (RAGChunk("doc-2", "chunk-1", "beta", "memory://two", {}),))
+        self.connector.delete_point(self.collection, point_id)
+        self.assertEqual(self.connector.count(self.collection), 0)
+        self.assertEqual(self.connector.count(other), 1)
+
+
+class QdrantRAGBackendContractTests(RAGBackendContractTests):
+    __unittest_skip__ = False
+
+    @staticmethod
+    def backend_factory():
+        directory = tempfile.TemporaryDirectory()
+        try:
+            connector = QdrantLocalConnector(
+                directory.name, vector_size=8, distance="cosine"
+            )
+        except Exception:
+            directory.cleanup()
+            raise
+        connector._contract_tempdir = directory
+        return connector
+
+
+class InMemoryRAGBackendContractTests(RAGBackendContractTests):
+    __unittest_skip__ = False
+
+    @staticmethod
+    def backend_factory():
+        try:
+            from tests.support.in_memory_rag_connector import InMemoryRAGConnector
+        except ModuleNotFoundError as error:
+            if error.name not in {
+                "tests.support.in_memory_rag_connector",
+                "tests.support",
+            }:
+                raise
+            raise AssertionError(
+                "Task 1 contract is red: implement tests.support.in_memory_rag_connector in Task 2"
+            ) from error
+        return InMemoryRAGConnector(vector_size=8, distance="cosine")
 
 
 if __name__ == "__main__":
