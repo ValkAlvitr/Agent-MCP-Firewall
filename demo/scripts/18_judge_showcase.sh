@@ -94,16 +94,22 @@ from urllib.request import Request, urlopen
 from traceguard.server import _make_handler
 
 
-def request(base_url, path, *, method="GET", payload=None):
+def request(base_url, path, *, method="GET", payload=None, token=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    req = Request(base_url + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(base_url + path, data=data, method=method, headers=headers)
     with urlopen(req, timeout=10) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def request_allow_error(base_url, path, *, method="GET", payload=None):
+def request_allow_error(base_url, path, *, method="GET", payload=None, token=None):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
-    req = Request(base_url + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    req = Request(base_url + path, data=data, method=method, headers=headers)
     try:
         with urlopen(req, timeout=10) as response:
             return {"status": response.status, "body": json.loads(response.read().decode("utf-8"))}
@@ -127,12 +133,26 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     invalid_path.write_text('{"mcpServers": ', encoding="utf-8")
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(root / "traceguard.db"))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        _make_handler(
+            root / "traceguard.db",
+            auth_bootstrap_username="admin",
+            auth_bootstrap_password="demo-judge-showcase-password",
+        ),
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        before = request(base_url, f"/api/setup/status?home={tmpdir}")["setup"]
+        login = request(
+            base_url,
+            "/api/auth/login",
+            method="POST",
+            payload={"username": "admin", "password": "demo-judge-showcase-password"},
+        )
+        token = login["token"]
+        before = request(base_url, f"/api/setup/status?home={tmpdir}", token=token)["setup"]
         installed = request(
             base_url,
             "/api/mcp-client-configs/install",
@@ -144,18 +164,21 @@ with tempfile.TemporaryDirectory() as tmpdir:
                 "auto_probe": True,
                 "verify_proxy": True,
             },
+            token=token,
         )["install"]
         verify_failed = request_allow_error(
             base_url,
             "/api/mcp-client-configs/verify",
             method="POST",
             payload={"path": str(raw_path)},
+            token=token,
         )
         invalid_failed = request_allow_error(
             base_url,
             "/api/mcp-client-configs/install",
             method="POST",
             payload={"path": str(invalid_path)},
+            token=token,
         )
         missing_backup = config_path.with_name("mcp.json.traceguard-backup-missing")
         backup_failed = request_allow_error(
@@ -163,8 +186,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
             "/api/mcp-client-configs/restore",
             method="POST",
             payload={"path": str(config_path), "backup_path": str(missing_backup)},
+            token=token,
         )
-        report = request(base_url, "/api/setup/report?limit=8")["report"]
+        report = request(base_url, "/api/setup/report?limit=8", token=token)["report"]
         print(json.dumps(
             {
                 "ready_before": before["ready"],
