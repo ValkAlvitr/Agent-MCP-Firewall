@@ -27,6 +27,7 @@ from traceguard.rag_connector import (
     stable_point_id,
     vector_hash,
 )
+from traceguard.store import AuditStore
 
 
 PAYLOAD_KEYS = {
@@ -1218,6 +1219,84 @@ class RecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(retry.state, "quarantined")
         self.assertEqual(retry.outcome, "completed")
         self.assertEqual(self.connector.counts[f"upsert:{self.quarantine}"], 2)
+
+    def test_pending_recovery_is_mirrored_to_persistent_ledger(self):
+        store = AuditStore(Path(self.directory.name) / "audit.db")
+        try:
+            connector = DelegatingFaultConnector(self.base)
+            connector.inject(f"upsert:{self.quarantine}", RuntimeError("pending write"))
+            connector.inject(f"get:{self.quarantine}", RuntimeError("pending readback"))
+            executor = RecoveryExecutor(
+                connector,
+                active_collection=self.active,
+                quarantine_collection=self.quarantine,
+                audit_store=store,
+            )
+            result = executor.quarantine(
+                self.point_id,
+                reason=self.reason,
+                evidence_hash=self.evidence_hash,
+                migration_id="migration-persistent",
+            )
+            self.assertEqual(result.state, "copy_pending")
+            record = store.get_qdrant_recovery_ledger("migration-persistent")
+            self.assertIsNotNone(record)
+            assert record is not None
+            self.assertEqual(record["state"], "copy_pending")
+        finally:
+            store.close()
+
+    def test_restart_reconciles_pending_delete_from_ledger(self):
+        store = AuditStore(Path(self.directory.name) / "restart.db")
+        try:
+            connector = DelegatingFaultConnector(self.base)
+            connector.inject(f"delete_if_matches:{self.active}", RuntimeError("pending delete"))
+            first = RecoveryExecutor(
+                connector,
+                active_collection=self.active,
+                quarantine_collection=self.quarantine,
+                audit_store=store,
+            )
+            initial = first.quarantine(
+                self.point_id,
+                reason=self.reason,
+                evidence_hash=self.evidence_hash,
+                migration_id="migration-restart",
+            )
+            self.assertEqual(initial.state, "copy_verified_delete_pending")
+            restarted = RecoveryExecutor(
+                connector,
+                active_collection=self.active,
+                quarantine_collection=self.quarantine,
+                audit_store=store,
+            )
+            results = restarted.reconcile_pending_recoveries()
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0].state, "quarantined")
+            self.assertIsNone(self.base.get_point(self.active, self.point_id))
+            ledger = store.get_qdrant_recovery_ledger("migration-restart")
+            self.assertEqual(ledger["state"], "quarantined")
+            self.assertEqual(ledger["attempts"], 1)
+        finally:
+            store.close()
+
+    def test_restart_reconciliation_preserves_replacement_on_commitment_mismatch(self):
+        store = AuditStore(Path(self.directory.name) / "replacement.db")
+        try:
+            connector = DelegatingFaultConnector(self.base)
+            connector.inject(f"delete_if_matches:{self.active}", RuntimeError("pending delete"))
+            first = RecoveryExecutor(connector, active_collection=self.active, quarantine_collection=self.quarantine, audit_store=store)
+            initial = first.quarantine(self.point_id, reason=self.reason, evidence_hash=self.evidence_hash, migration_id="migration-replacement")
+            self.assertEqual(initial.state, "copy_verified_delete_pending")
+            replacement = StoredPoint(self.point_id, self.original.vector, recovery_payload(chunk_id="replacement", text="replacement"))
+            self.base.upsert_point(self.active, replacement)
+            restarted = RecoveryExecutor(connector, active_collection=self.active, quarantine_collection=self.quarantine, audit_store=store)
+            result = restarted.reconcile_pending_recoveries()[0]
+            self.assertEqual(result.error_code, "active_binding_mismatch")
+            self.assertEqual(self.base.get_point(self.active, self.point_id), replacement)
+            self.assertEqual(store.get_qdrant_recovery_ledger("migration-replacement")["state"], "copy_verified_delete_pending")
+        finally:
+            store.close()
 
     def test_quarantine_write_mismatched_replacement_is_preserved(self):
         replacement = StoredPoint(

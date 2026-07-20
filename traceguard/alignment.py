@@ -174,6 +174,12 @@ class OpenAICompatibleAlignmentProvider:
     def evaluate(self, contract: TaskContract, event: GuardEvent) -> AlignmentResult:
         try:
             result = _parse_alignment_response(self._post(contract, event), provider_name=self.name)
+            result = AlignmentResult(
+                score=result.score,
+                risk=result.risk,
+                conflicts=result.conflicts,
+                evidence={**result.evidence, "semantic_model": self.model},
+            )
             return _with_external_provider_config(result, self._provenance())
         except Exception as exc:
             return _external_provider_failure_result(

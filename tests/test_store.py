@@ -207,6 +207,60 @@ class AuditStoreTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_qdrant_recovery_ledger_survives_restart_and_updates(self) -> None:
+        record = {
+            "migration_id": "migration-1",
+            "point_id": "00000000-0000-0000-0000-000000000001",
+            "point_id_hash": "a" * 64,
+            "active_collection": "active",
+            "quarantine_collection": "quarantine",
+            "original_vector_hash": "b" * 64,
+            "original_payload_hash": "c" * 64,
+            "expected_quarantine_vector_hash": "b" * 64,
+            "expected_quarantine_payload_hash": "d" * 64,
+            "reason": "rag_poisoning",
+            "evidence_hash": "e" * 64,
+            "state": "copy_verified_delete_pending",
+            "requested_action": None,
+            "completed_action": None,
+            "review_verified": False,
+            "attempts": 1,
+            "last_error_code": "active_delete_pending",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "audit.db"
+            store = AuditStore(db_path)
+            try:
+                created = store.create_qdrant_recovery_ledger(record)
+                self.assertEqual(created["migration_id"], "migration-1")
+                with self.assertRaises(ValueError):
+                    store.create_qdrant_recovery_ledger(record)
+            finally:
+                store.close()
+
+            reopened = AuditStore(db_path)
+            try:
+                loaded = reopened.get_qdrant_recovery_ledger("migration-1")
+                self.assertEqual(loaded["state"], "copy_verified_delete_pending")
+                reopened.update_qdrant_recovery_ledger(
+                    "migration-1", state="quarantined", attempts=2, last_error_code=None
+                )
+                self.assertEqual(reopened.list_pending_qdrant_recovery_ledgers(), [])
+            finally:
+                reopened.close()
+
+            tampered = AuditStore(db_path)
+            try:
+                tampered.conn.execute(
+                    "update qdrant_recovery_ledger set state = 'deleted' where migration_id = ?",
+                    ("migration-1",),
+                )
+                tampered.conn.commit()
+                with self.assertRaises(ValueError):
+                    tampered.get_qdrant_recovery_ledger("migration-1")
+            finally:
+                tampered.close()
+
 
 if __name__ == "__main__":
     unittest.main()

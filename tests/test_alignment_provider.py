@@ -221,7 +221,7 @@ class AlignmentProviderTests(unittest.TestCase):
         self.assertEqual(result.score, 0.27)
         self.assertEqual(result.risk.value, "high")
         self.assertEqual(result.conflicts[0].kind, "external_intent_plan_tool_gap")
-        self.assertEqual(result.evidence["semantic_model"], "unit-openai-compatible-judge")
+        self.assertEqual(result.evidence["semantic_model"], "unit-model")
         provider_config = result.evidence["external_provider_config"]
         self.assertEqual(provider_config["provider"], "openai_compatible_alignment_provider")
         self.assertEqual(provider_config["endpoint_origin"], f"http://127.0.0.1:{server.server_port}")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import hmac
 import sqlite3
 from pathlib import Path
 from time import time
@@ -15,6 +16,23 @@ from traceguard.evidence_publication import write_text_atomic
 
 
 DEFAULT_DB_PATH = Path("data/traceguard.db")
+
+_QDRANT_LEDGER_FIELDS = (
+    "migration_id", "point_id", "point_id_hash", "active_collection", "quarantine_collection",
+    "original_vector_hash", "original_payload_hash", "expected_quarantine_vector_hash",
+    "expected_quarantine_payload_hash", "reason", "evidence_hash", "state",
+    "requested_action", "completed_action", "review_verified", "attempts", "last_error_code",
+    "created_at", "updated_at",
+)
+
+
+def _qdrant_recovery_ledger_seal(record: dict[str, Any]) -> str:
+    payload = {field: record.get(field) for field in _QDRANT_LEDGER_FIELDS}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
+
+
+def hmac_compare(left: object, right: object) -> bool:
+    return type(left) is str and type(right) is str and hmac.compare_digest(left, right)
 
 
 class AuditStore:
@@ -122,6 +140,105 @@ class AuditStore:
             values (?, ?, ?, ?, ?)
             """,
             (session_id, event.trace_id, event.event_type, event.timestamp, _json(event.payload)),
+        )
+        self.conn.commit()
+
+    def create_qdrant_recovery_ledger(self, record: dict[str, Any]) -> dict[str, Any]:
+        required = (
+            "migration_id", "point_id", "point_id_hash", "active_collection", "quarantine_collection",
+            "original_vector_hash", "original_payload_hash", "expected_quarantine_vector_hash",
+            "expected_quarantine_payload_hash", "reason", "evidence_hash", "state",
+            "requested_action", "completed_action", "review_verified", "attempts", "last_error_code",
+        )
+        if type(record) is not dict or any(field not in record for field in required):
+            raise ValueError("qdrant recovery ledger record is incomplete")
+        if self.get_qdrant_recovery_ledger(str(record["migration_id"])) is not None:
+            raise ValueError("qdrant recovery migration already exists")
+        now = time()
+        values = {field: record[field] for field in required}
+        values["review_verified"] = 1 if values["review_verified"] else 0
+        values["attempts"] = int(values["attempts"])
+        values.update({"created_at": now, "updated_at": now})
+        seal = _qdrant_recovery_ledger_seal(values)
+        self.conn.execute(
+            """
+            insert into qdrant_recovery_ledger (
+                migration_id, point_id, point_id_hash, active_collection, quarantine_collection,
+                original_vector_hash, original_payload_hash, expected_quarantine_vector_hash,
+                expected_quarantine_payload_hash, reason, evidence_hash, state,
+                requested_action, completed_action, review_verified, attempts, last_error_code,
+                seal, created_at, updated_at
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            tuple(values[field] for field in required) + (seal, now, now),
+        )
+        self.conn.commit()
+        return self.get_qdrant_recovery_ledger(str(record["migration_id"]))
+
+    def get_qdrant_recovery_ledger(self, migration_id: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "select * from qdrant_recovery_ledger where migration_id = ?",
+            (migration_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        record = dict(row)
+        if not hmac_compare(record["seal"], _qdrant_recovery_ledger_seal(record)):
+            raise ValueError("qdrant recovery ledger integrity check failed")
+        return record
+
+    def update_qdrant_recovery_ledger(self, migration_id: str, **changes: Any) -> dict[str, Any]:
+        current = self.get_qdrant_recovery_ledger(migration_id)
+        if current is None:
+            raise KeyError("qdrant recovery migration was not found")
+        allowed = {"state", "requested_action", "completed_action", "review_verified", "attempts", "last_error_code"}
+        if not set(changes).issubset(allowed):
+            raise ValueError("qdrant recovery ledger update contains unsupported fields")
+        current.update(changes)
+        current["review_verified"] = 1 if current["review_verified"] else 0
+        current["attempts"] = int(current["attempts"])
+        current["updated_at"] = time()
+        seal = _qdrant_recovery_ledger_seal(current)
+        assignments = ", ".join(f"{field} = ?" for field in (*changes, "updated_at", "seal"))
+        values = [current[field] for field in (*changes, "updated_at")] + [seal, migration_id]
+        self.conn.execute(f"update qdrant_recovery_ledger set {assignments} where migration_id = ?", values)
+        self.conn.commit()
+        return self.get_qdrant_recovery_ledger(migration_id)
+
+    def list_pending_qdrant_recovery_ledgers(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "select migration_id from qdrant_recovery_ledger where state not in ('quarantined', 'restored', 'deleted', 'failed_closed') order by created_at, migration_id"
+        ).fetchall()
+        return [self.get_qdrant_recovery_ledger(str(row["migration_id"])) for row in rows]
+
+    def get_soc_delivery(self, connector_id: str, key: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "select * from soc_deliveries where connector_id = ? and idempotency_key = ?",
+            (connector_id, key),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def record_soc_delivery(
+        self,
+        *,
+        connector_id: str,
+        key: str,
+        status: str,
+        attempts: int,
+        response_code: int = 0,
+        error: str = "",
+    ) -> None:
+        self.conn.execute(
+            """
+            insert into soc_deliveries
+                (connector_id, idempotency_key, status, attempts, response_code, error, updated_at)
+            values (?, ?, ?, ?, ?, ?, ?)
+            on conflict(connector_id, idempotency_key) do update set
+                status=excluded.status, attempts=excluded.attempts,
+                response_code=excluded.response_code, error=excluded.error,
+                updated_at=excluded.updated_at
+            """,
+            (connector_id, key, status, attempts, response_code, error[:240], time()),
         )
         self.conn.commit()
 
@@ -735,6 +852,40 @@ class AuditStore:
 
             create index if not exists idx_trace_events_session_id on trace_events(session_id);
             create index if not exists idx_trace_events_trace_id on trace_events(trace_id);
+
+            create table if not exists qdrant_recovery_ledger (
+                migration_id text primary key,
+                point_id text not null,
+                point_id_hash text not null,
+                active_collection text not null,
+                quarantine_collection text not null,
+                original_vector_hash text not null,
+                original_payload_hash text not null,
+                expected_quarantine_vector_hash text not null,
+                expected_quarantine_payload_hash text not null,
+                reason text not null,
+                evidence_hash text not null,
+                state text not null,
+                requested_action text,
+                completed_action text,
+                review_verified integer not null,
+                attempts integer not null,
+                last_error_code text,
+                seal text not null,
+                created_at real not null,
+                updated_at real not null
+            );
+
+            create table if not exists soc_deliveries (
+                connector_id text not null,
+                idempotency_key text not null,
+                status text not null,
+                attempts integer not null,
+                response_code integer not null default 0,
+                error text not null default '',
+                updated_at real not null,
+                primary key (connector_id, idempotency_key)
+            );
 
             create table if not exists scenario_results (
                 id integer primary key autoincrement,

@@ -34,6 +34,7 @@ from traceguard.rag_connector import (
     validate_stored_point,
     vector_hash,
 )
+from traceguard.store import AuditStore
 
 
 QDRANT_RECOVERY_CONFIG_SCHEMA = "qdrant_rag_recovery_config.v1"
@@ -303,6 +304,7 @@ class RecoveryExecutor:
         *,
         active_collection: str,
         quarantine_collection: str,
+        audit_store: AuditStore | None = None,
     ) -> None:
         try:
             active = _config_collection(active_collection)
@@ -314,8 +316,58 @@ class RecoveryExecutor:
         self._connector = connector
         self._active_collection = active
         self._quarantine_collection = quarantine
+        self._audit_store = audit_store
         self._records: dict[str, _RecoveryRecord] = {}
         self._lock = RLock()
+        if self._audit_store is not None:
+            self._load_persisted_records()
+
+    def _load_persisted_records(self) -> None:
+        assert self._audit_store is not None
+        for row in self._audit_store.list_pending_qdrant_recovery_ledgers():
+            try:
+                record = _RecoveryRecord(
+                    migration_id=str(row["migration_id"]),
+                    point_id=str(row["point_id"]),
+                    active_collection=str(row["active_collection"]),
+                    quarantine_collection=str(row["quarantine_collection"]),
+                    original_vector_hash=str(row["original_vector_hash"]),
+                    original_payload_hash=str(row["original_payload_hash"]),
+                    expected_quarantine_vector_hash=str(row["expected_quarantine_vector_hash"]),
+                    expected_quarantine_payload_hash=str(row["expected_quarantine_payload_hash"]),
+                    reason=str(row["reason"]),
+                    evidence_hash=str(row["evidence_hash"]),
+                    state=str(row["state"]),
+                    requested_action=row["requested_action"],
+                    completed_action=row["completed_action"],
+                    review_verified=bool(row["review_verified"]),
+                    seal="",
+                )
+                self._records[record.migration_id] = replace(record, seal=_record_seal(record))
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def reconcile_pending_recoveries(self) -> tuple[RecoveryResult, ...]:
+        with self._lock:
+            results: list[RecoveryResult] = []
+            for record in tuple(self._records.values()):
+                if record.state not in ("copy_pending", "copy_verified_delete_pending"):
+                    continue
+                result = (
+                    self._resume_copy(record)
+                    if record.state == "copy_pending"
+                    else self._resume_delete(record)
+                )
+                results.append(result)
+                if self._audit_store is not None:
+                    current = self._audit_store.get_qdrant_recovery_ledger(record.migration_id)
+                    if current is not None:
+                        self._audit_store.update_qdrant_recovery_ledger(
+                            record.migration_id,
+                            attempts=int(current["attempts"]) + 1,
+                            last_error_code=result.error_code,
+                        )
+            return tuple(results)
 
     def quarantine(
         self,
@@ -815,6 +867,7 @@ class RecoveryExecutor:
                 audit,
             )
         self._records[migration_id] = record
+        self._persist_record(record)
         return self._write_copy(record, copied, audit)
 
     def _write_copy(
@@ -1232,7 +1285,42 @@ class RecoveryExecutor:
         updated = replace(record, **changes, seal="")
         updated = replace(updated, seal=_record_seal(updated))
         self._records[record.migration_id] = updated
+        self._persist_record(updated)
         return updated
+
+    def _persist_record(self, record: _RecoveryRecord) -> None:
+        if self._audit_store is None:
+            return
+        values = {
+            "migration_id": record.migration_id,
+            "point_id": record.point_id,
+            "point_id_hash": hashlib.sha256(record.point_id.encode("utf-8")).hexdigest(),
+            "active_collection": record.active_collection,
+            "quarantine_collection": record.quarantine_collection,
+            "original_vector_hash": record.original_vector_hash,
+            "original_payload_hash": record.original_payload_hash,
+            "expected_quarantine_vector_hash": record.expected_quarantine_vector_hash,
+            "expected_quarantine_payload_hash": record.expected_quarantine_payload_hash,
+            "reason": record.reason,
+            "evidence_hash": record.evidence_hash,
+            "state": record.state,
+            "requested_action": record.requested_action,
+            "completed_action": record.completed_action,
+            "review_verified": record.review_verified,
+            "attempts": 0,
+            "last_error_code": None,
+        }
+        existing = self._audit_store.get_qdrant_recovery_ledger(record.migration_id)
+        if existing is None:
+            self._audit_store.create_qdrant_recovery_ledger(values)
+        else:
+            self._audit_store.update_qdrant_recovery_ledger(
+                record.migration_id,
+                state=record.state,
+                requested_action=record.requested_action,
+                completed_action=record.completed_action,
+                review_verified=record.review_verified,
+            )
 
     def _valid_review_inputs(
         self, point_id: object, migration_id: object, action: object

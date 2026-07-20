@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-17T18:51:50Z",
+  "generated_at": "2026-07-20T07:07:53Z",
   "policy": {
     "identifier": "default.yaml",
     "sha256": "5653aaecbbbc77caf54e84adbc79b0f0110e5459b2e742c7477b2a18d981ebbd"
@@ -60,7 +60,7 @@
         "current_tools_list_hash": "0de976dc44e521a317ab0415462c2f83c913a580fefbc33aecc96113a756fe42",
         "has_drift": false
       },
-      "elapsed_ms": 16594.46,
+      "elapsed_ms": 10811.488,
       "endpoint_origin": "https://mcp.context7.com",
       "endpoint_path_hash": "88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944",
       "error": null,
@@ -155,7 +155,7 @@
         "current_tools_list_hash": "95e61685ade85ed327c3c794de9731c93a758c0e5cd30cb38ee7786c772cb6f8",
         "has_drift": false
       },
-      "elapsed_ms": 12126.742,
+      "elapsed_ms": 11026.312,
       "endpoint_origin": "https://docs.mcp.cloudflare.com",
       "endpoint_path_hash": "88fe637beab867e285c088d60d6cc3b3a3bd3823dcabb84f087145eed24b8944",
       "error": null,

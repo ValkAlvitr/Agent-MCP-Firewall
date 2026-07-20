@@ -69,6 +69,7 @@ Primary evidence artifacts:
 | SOC export | `reports/soc-events-all.jsonl` |
 | Adversarial coverage | `reports/scenario-coverage.json` |
 | Alignment batch evidence | `reports/alignment-batch-check.json` |
+| Real-model alignment calibration | `reports/alignment-real-model-calibration.json` |
 | MCP ecosystem evidence | `reports/mcp-ecosystem-evidence.json` |
 | Bundled MCP Compatibility Eval | `reports/real-mcp-eval.json`, `reports/real-mcp-eval.html` |
 | Live Third-Party MCP Eval | `reports/live-third-party-mcp-eval.json`, `reports/live-third-party-mcp-eval.html` |

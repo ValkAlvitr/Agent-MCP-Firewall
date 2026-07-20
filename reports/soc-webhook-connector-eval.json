@@ -1,0 +1,21 @@
+{
+  "schema_version": "soc_webhook_connector_eval.v1",
+  "status": "passed",
+  "signature_valid": true,
+  "retry": {
+    "status": "delivered",
+    "attempts": 2
+  },
+  "duplicate": {
+    "status": "duplicate",
+    "attempts": 2
+  },
+  "dead_letter": {
+    "status": "dead_letter",
+    "attempts": 1
+  },
+  "receiver_attempts": {
+    "retry-event": 2,
+    "dead-event": 1
+  }
+}

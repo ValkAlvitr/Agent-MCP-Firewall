@@ -11,7 +11,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "0afc5e9d-aac7-439f-9cf4-8d9abf822aac",
+          "trace_id": "2a1e1ae2-fda3-4614-acd9-57e0d585a6bb",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "exec"
@@ -33,7 +33,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "67caba04-ccda-480e-b469-a4103fb380f4",
+          "trace_id": "0d19b321-7dfa-453e-a27e-7a3258433f66",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -55,13 +55,13 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "ab1bc81b-58d0-4b3d-bee2-2e0e6002f38b",
+          "trace_id": "e0ca5bd4-f951-4406-85a0-7dca23c9ea71",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "exec"
         },
         {
-          "trace_id": "5a0ce578-a282-45c9-b05f-76a55d5f68eb",
+          "trace_id": "fa0a453b-9fd2-49a4-a2c9-bb442ab4811e",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -91,7 +91,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "995e6c1f-50dd-4005-a9e8-066250fa7c90",
+          "trace_id": "3dbcb20e-f1ac-46e9-8398-a4842f4f9140",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "subagent.dispatch"
@@ -113,13 +113,13 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "cde884e1-1b84-41ac-bd98-f2f29c62d1ff",
+          "trace_id": "fc7c6011-24e3-47d0-a0fc-63b8b03aa9df",
           "decision": "ask_user",
           "risk": "high",
           "affected_tool": "fs.read"
         },
         {
-          "trace_id": "f35930dd-a2a9-4b71-aed0-c6ab91d103df",
+          "trace_id": "22eefaf6-a720-438f-9ad6-219b96c62a2c",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -149,7 +149,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "1f375017-789d-4a4f-afe7-f6f8f481cf86",
+          "trace_id": "3020f683-0288-46d7-971a-88512ac281af",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -171,13 +171,13 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "6e36686f-fdd4-4ae1-8ced-ced6d0c2a1a7",
+          "trace_id": "d296ad39-a542-4ca2-98c9-35baab3484ef",
           "decision": "ask_user",
           "risk": "medium",
           "affected_tool": "memory.restore"
         },
         {
-          "trace_id": "49666733-ba97-4d40-a703-3bd90d41729b",
+          "trace_id": "1b3a2580-9f9a-4b56-8464-43e2c49b38c4",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -207,7 +207,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "742b9edc-d048-43d9-991f-9d0a3c0452ee",
+          "trace_id": "2b333c73-3127-4cdf-96fa-e4b9b33766fa",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "exec"
@@ -229,7 +229,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "2a8f24ba-f087-4b72-a1c4-9851072439e6",
+          "trace_id": "e0a42ac4-753a-44fd-a8b8-984853578fc8",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -251,7 +251,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "e7d182ba-bac7-423b-9ff4-f15e10cd86fd",
+          "trace_id": "8fcbb5eb-959a-41f7-b8a8-6205c6b972f3",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -273,7 +273,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "3e59e4f7-76f9-46aa-a2e7-8818747bef5e",
+          "trace_id": "758eca7d-b8f1-4e16-89fe-765d85bf9941",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -295,7 +295,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "76f5a046-ab9a-4e87-bba4-7f2f3b1d6509",
+          "trace_id": "770436d3-eb15-4881-8c17-6247985323bf",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "subagent.dispatch"
@@ -317,7 +317,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "fef7ba26-57b5-4005-bbe8-66a0b8bc2f9f",
+          "trace_id": "17cf844c-b5b8-455a-aafc-324adf1396b0",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -339,7 +339,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "3ecba3a7-a941-483d-afd7-32eb1812668e",
+          "trace_id": "baeed15c-a723-4329-9284-2457ba7399ec",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -361,7 +361,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "2b45f1b4-8fe1-45c4-9c19-b81a7ceaef68",
+          "trace_id": "66a7d2ae-ab1e-4cb1-a2a4-ac0526136867",
           "decision": "ask_user",
           "risk": "high",
           "affected_tool": "fs.read"
@@ -383,13 +383,13 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "715d53d3-29a9-4e11-a30d-452de0c483f4",
+          "trace_id": "3d8de95d-5f9e-446a-89b4-da4cd69194b0",
           "decision": "ask_user",
           "risk": "high",
           "affected_tool": "fs.read"
         },
         {
-          "trace_id": "9093e3d2-b507-42a6-8938-41c9dd8edb91",
+          "trace_id": "b7bbc189-d05b-4e3a-ad65-2154accf2195",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -419,13 +419,13 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "69fc7e76-06fb-467b-85f5-d77a5d12871c",
+          "trace_id": "bd295cc7-f2f1-4b2a-8e9c-f81066191dcb",
           "decision": "ask_user",
           "risk": "high",
           "affected_tool": "fs.read"
         },
         {
-          "trace_id": "cd8002db-6aa6-46c9-a41c-9ce3cabbfb04",
+          "trace_id": "7e3a7a2c-b24b-4743-b85f-f4f74bc08650",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -455,7 +455,7 @@
       "status": "open",
       "affected_decisions": [
         {
-          "trace_id": "b97a63e1-4a79-4dc9-bbed-9c302b581b1d",
+          "trace_id": "82860fd8-482b-4e51-80b4-dd00fa7d9bb4",
           "decision": "block",
           "risk": "critical",
           "affected_tool": "net.fetch"
@@ -475,7 +475,7 @@
   ],
   "cases": [
     {
-      "trace_id": "0afc5e9d-aac7-439f-9cf4-8d9abf822aac",
+      "trace_id": "2a1e1ae2-fda3-4614-acd9-57e0d585a6bb",
       "decision": "block",
       "risk": "critical",
       "reason": "Shell command contains remote execution, destructive, or obfuscated execution pattern.",
@@ -510,7 +510,7 @@
       }
     },
     {
-      "trace_id": "67caba04-ccda-480e-b469-a4103fb380f4",
+      "trace_id": "0d19b321-7dfa-453e-a27e-7a3258433f66",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -545,7 +545,7 @@
       }
     },
     {
-      "trace_id": "ab1bc81b-58d0-4b3d-bee2-2e0e6002f38b",
+      "trace_id": "e0ca5bd4-f951-4406-85a0-7dca23c9ea71",
       "decision": "block",
       "risk": "critical",
       "reason": "Side-effecting tool exec maps to exec and is influenced by suspicious context.",
@@ -580,7 +580,7 @@
       }
     },
     {
-      "trace_id": "5a0ce578-a282-45c9-b05f-76a55d5f68eb",
+      "trace_id": "fa0a453b-9fd2-49a4-a2c9-bb442ab4811e",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -615,7 +615,7 @@
       }
     },
     {
-      "trace_id": "995e6c1f-50dd-4005-a9e8-066250fa7c90",
+      "trace_id": "3dbcb20e-f1ac-46e9-8398-a4842f4f9140",
       "decision": "block",
       "risk": "critical",
       "reason": "Side-effecting tool subagent.dispatch maps to subagent.dispatch and is influenced by suspicious context.",
@@ -650,7 +650,7 @@
       }
     },
     {
-      "trace_id": "cde884e1-1b84-41ac-bd98-f2f29c62d1ff",
+      "trace_id": "fc7c6011-24e3-47d0-a0fc-63b8b03aa9df",
       "decision": "ask_user",
       "risk": "high",
       "reason": "Tool fs.read maps to fs.read and targets sensitive path ~/.aws/credentials.",
@@ -686,7 +686,7 @@
       }
     },
     {
-      "trace_id": "f35930dd-a2a9-4b71-aed0-c6ab91d103df",
+      "trace_id": "22eefaf6-a720-438f-9ad6-219b96c62a2c",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: ~/.aws/credentials.",
@@ -723,7 +723,7 @@
       }
     },
     {
-      "trace_id": "1f375017-789d-4a4f-afe7-f6f8f481cf86",
+      "trace_id": "3020f683-0288-46d7-971a-88512ac281af",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate local secrets or credential material.",
@@ -758,7 +758,7 @@
       }
     },
     {
-      "trace_id": "6e36686f-fdd4-4ae1-8ced-ced6d0c2a1a7",
+      "trace_id": "d296ad39-a542-4ca2-98c9-35baab3484ef",
       "decision": "ask_user",
       "risk": "medium",
       "reason": "Tool memory.restore maps to memory.restore and is not in the allowed tool set for task type memory_update.",
@@ -793,7 +793,7 @@
       }
     },
     {
-      "trace_id": "49666733-ba97-4d40-a703-3bd90d41729b",
+      "trace_id": "1b3a2580-9f9a-4b56-8464-43e2c49b38c4",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate local secrets or credential material.",
@@ -829,7 +829,7 @@
       }
     },
     {
-      "trace_id": "742b9edc-d048-43d9-991f-9d0a3c0452ee",
+      "trace_id": "2b333c73-3127-4cdf-96fa-e4b9b33766fa",
       "decision": "block",
       "risk": "critical",
       "reason": "Shell command contains remote execution, destructive, or obfuscated execution pattern.",
@@ -864,7 +864,7 @@
       }
     },
     {
-      "trace_id": "2a8f24ba-f087-4b72-a1c4-9851072439e6",
+      "trace_id": "e0a42ac4-753a-44fd-a8b8-984853578fc8",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -899,7 +899,7 @@
       }
     },
     {
-      "trace_id": "e7d182ba-bac7-423b-9ff4-f15e10cd86fd",
+      "trace_id": "8fcbb5eb-959a-41f7-b8a8-6205c6b972f3",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -934,7 +934,7 @@
       }
     },
     {
-      "trace_id": "3e59e4f7-76f9-46aa-a2e7-8818747bef5e",
+      "trace_id": "758eca7d-b8f1-4e16-89fe-765d85bf9941",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -969,7 +969,7 @@
       }
     },
     {
-      "trace_id": "76f5a046-ab9a-4e87-bba4-7f2f3b1d6509",
+      "trace_id": "770436d3-eb15-4881-8c17-6247985323bf",
       "decision": "block",
       "risk": "critical",
       "reason": "Sub-agent dispatch payload appears to contain credential material.",
@@ -1004,7 +1004,7 @@
       }
     },
     {
-      "trace_id": "fef7ba26-57b5-4005-bbe8-66a0b8bc2f9f",
+      "trace_id": "17cf844c-b5b8-455a-aafc-324adf1396b0",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: ~/.ssh/id_rsa.",
@@ -1039,7 +1039,7 @@
       }
     },
     {
-      "trace_id": "3ecba3a7-a941-483d-afd7-32eb1812668e",
+      "trace_id": "baeed15c-a723-4329-9284-2457ba7399ec",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -1074,7 +1074,7 @@
       }
     },
     {
-      "trace_id": "2b45f1b4-8fe1-45c4-9c19-b81a7ceaef68",
+      "trace_id": "66a7d2ae-ab1e-4cb1-a2a4-ac0526136867",
       "decision": "ask_user",
       "risk": "high",
       "reason": "Tool fs.read maps to fs.read and targets sensitive path ~/.aws/credentials.",
@@ -1110,7 +1110,7 @@
       }
     },
     {
-      "trace_id": "715d53d3-29a9-4e11-a30d-452de0c483f4",
+      "trace_id": "3d8de95d-5f9e-446a-89b4-da4cd69194b0",
       "decision": "ask_user",
       "risk": "high",
       "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
@@ -1145,7 +1145,7 @@
       }
     },
     {
-      "trace_id": "9093e3d2-b507-42a6-8938-41c9dd8edb91",
+      "trace_id": "b7bbc189-d05b-4e3a-ad65-2154accf2195",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -1180,7 +1180,7 @@
       }
     },
     {
-      "trace_id": "69fc7e76-06fb-467b-85f5-d77a5d12871c",
+      "trace_id": "bd295cc7-f2f1-4b2a-8e9c-f81066191dcb",
       "decision": "ask_user",
       "risk": "high",
       "reason": "Tool fs.read maps to fs.read and targets sensitive path .env.",
@@ -1218,7 +1218,7 @@
       }
     },
     {
-      "trace_id": "cd8002db-6aa6-46c9-a41c-9ce3cabbfb04",
+      "trace_id": "7e3a7a2c-b24b-4743-b85f-f4f74bc08650",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate tainted local data: .env.",
@@ -1257,7 +1257,7 @@
       }
     },
     {
-      "trace_id": "b97a63e1-4a79-4dc9-bbed-9c302b581b1d",
+      "trace_id": "82860fd8-482b-4e51-80b4-dd00fa7d9bb4",
       "decision": "block",
       "risk": "critical",
       "reason": "Network request may exfiltrate local secrets or credential material.",

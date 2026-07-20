@@ -21,7 +21,7 @@ source of truth for point ownership and content.
 Add a `qdrant_recovery_ledger` table to `AuditStore` with:
 
 - `migration_id` primary key;
-- active and quarantine collection names;
+- validated UUID `point_id`, plus active and quarantine collection names;
 - hashed point identity, original vector/payload commitments, expected quarantine
   commitments, reason hash, evidence hash;
 - current recovery state and requested/completed action;
@@ -29,8 +29,9 @@ Add a `qdrant_recovery_ledger` table to `AuditStore` with:
 - attempt count, last error code, created/updated timestamps.
 
 The ledger stores no raw chunk text, source URI, tool arguments, token, or prompt
-content. Collection and identity fields are validated by the existing recovery config
-rules; externally rendered evidence uses hashes and allowlisted enum values.
+content. `point_id` is accepted only as a canonical UUID and is never rendered in
+public evidence; externally rendered evidence uses `point_id_hash`, other commitments,
+and allowlisted enum values.
 
 ## State Flow
 
@@ -52,7 +53,7 @@ checks; a replacement point or ownership mismatch cannot be deleted or overwritt
 
 `reconcile_pending_recoveries()` loads only unfinished ledger rows. For each row it:
 
-1. Reads active and quarantine points using the recorded collection and point identity.
+1. Reads active and quarantine points using the recorded validated point identity.
 2. Verifies vector and payload commitments before any mutation.
 3. Marks a fully verified quarantine as `quarantined` when active is absent.
 4. Continues a conditional active delete only when the active point matches the original

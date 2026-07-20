@@ -66,6 +66,7 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/metrics.json",
         "reports/scenario-coverage.json",
         "reports/alignment-batch-check.json",
+        "reports/alignment-real-model-calibration.json",
         "reports/mcp-ecosystem-evidence.json",
         "reports/real-mcp-eval.json",
         "reports/real-mcp-eval.html",

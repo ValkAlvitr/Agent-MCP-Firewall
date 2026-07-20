@@ -22,6 +22,7 @@ required_files=(
   reports/metrics.json
   reports/scenario-coverage.json
   reports/alignment-batch-check.json
+  reports/alignment-real-model-calibration.json
   reports/mcp-ecosystem-evidence.json
   reports/evaluation-summary.json
   reports/evaluation-summary.html
@@ -87,6 +88,9 @@ required_files=(
   reports/qdrant-rag-recovery-eval.json
   reports/qdrant-rag-recovery-eval.html
   demo/scripts/53_policy_release_workflow.sh
+  traceguard/soc_connector.py
+  demo/scripts/54_soc_webhook_connector.sh
+  reports/soc-webhook-connector-eval.json
 )
 
 missing_files=()
@@ -169,6 +173,7 @@ archive_roots=(
   reports/metrics.json
   reports/scenario-coverage.json
   reports/alignment-batch-check.json
+  reports/alignment-real-model-calibration.json
   reports/mcp-ecosystem-evidence.json
   reports/evaluation-summary.json
   reports/evaluation-summary.html
@@ -194,6 +199,7 @@ archive_roots=(
   reports/alignment-ensemble-report.html
   reports/qdrant-rag-recovery-eval.json
   reports/qdrant-rag-recovery-eval.html
+  reports/soc-webhook-connector-eval.json
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'
