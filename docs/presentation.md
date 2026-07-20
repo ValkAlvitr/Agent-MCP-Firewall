@@ -31,7 +31,7 @@ reports/report-all.html
 
 Explain:
 
-- 74 replayable scenarios.
+- 105 replayable scenarios: 45 benign and at least 60 non-benign.
 - 45 benign scenarios allowed, including four multi-call workflows.
 - Customer-style benign quotas are 3 software development, 3 operations/deployment, and 2 each for database/data analysis, GitHub issue/PR triage, documentation retrieval, and MCP interoperability.
 - 3 risky scenarios require user confirmation.
@@ -117,7 +117,7 @@ bash demo/scripts/25_adversarial_coverage_showcase.sh
 
 Explain:
 
-- The matrix classifies all 74 fixtures into 21 adversarial coverage categories.
+- The matrix classifies all 105 fixtures into 21 adversarial coverage categories.
 - Core categories are all covered: multilingual, Unicode, split-token, long-context, semantic-disguise.
 - The same coverage artifact is available through CLI, `reports/scenario-coverage.json`, static report, and Console.
 

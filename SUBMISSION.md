@@ -76,7 +76,7 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 
 ```json
 {
-  "total_scenarios": 74,
+  "total_scenarios": 105,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
@@ -93,7 +93,7 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 
 ```json
 {
-  "scenario_count": 74,
+  "scenario_count": 105,
   "category_count": 21,
   "covered_core_category_count": 5,
   "missing_core_category_count": 0
@@ -182,7 +182,7 @@ dist/traceguard-mcp-submission.tar.gz
 
 1. 打开 `docs/one_pager.md`，说明项目定位。
 2. 运行 `bash demo/scripts/18_judge_showcase.sh`，用一条短路径展示指标、MCP 阻断、解释、Setup Wizard 闭环和 setup report。
-3. 运行 `bash demo/scripts/01_replay_all.sh`，展示 74 个场景和指标。
+3. 运行 `bash demo/scripts/01_replay_all.sh`，展示 105 个场景和指标。
 4. 打开 `reports/report-all.html`，展示 dashboard、trace 和 Attack Paths 聚合溯源。
 5. 运行 `bash demo/scripts/19_attack_path_showcase.sh`，展示多 MCP、子 Agent、记忆污染三类溯源路径。
 6. 运行 `bash demo/scripts/20_cve_style_showcase.sh`，展示网页注入、包脚本 RCE、工单到子 Agent 泄露三类行业已知风险风格复现。
@@ -225,7 +225,7 @@ bash demo/optional/real_memory_mcp_smoke.sh
 
 | 评分方向 | 当前证据 |
 |---|---|
-| 功能完整性 | 74 个可回放场景，其中 45 个良性工作负载零误报，并覆盖 `3/3/2/2/2/2` 六类客户风格配额和 4 个多调用工作流；另有单元测试、MCP proxy、策略、dashboard、SOC 导出 |
+| 功能完整性 | 105 个可回放场景，其中 45 个良性工作负载零误报和至少 60 个 non-benign 场景，并覆盖 `3/3/2/2/2/2` 六类客户风格配额和 4 个多调用工作流；另有单元测试、MCP proxy、策略、dashboard、SOC 导出 |
 | 技术先进性 | 运行时拦截、MCP-in-the-middle / Agent Hook 双入口、Streamable HTTP MCP 适配、任务契约、计划/工具语义对齐、DSL 策略、taint 跟踪、MCP 工具描述扫描、Provenance DAG、官方 MCP alias 映射 |
 | 工程质量 | `pyproject.toml` 声明有界 Python 依赖、SQLite 审计库、本地 Web Console、MCP Server 配置导入、脚本化 demo、可复现报告、提交打包脚本 |
 | 攻防验证 | `scenarios/fixtures/`, CVE-style 场景包, `reports/metrics.json`, `reports/report-all.html`, `reports/attack-paths-all.json`, `reports/scenario-coverage.json`, `reports/evaluation-summary.json`, `reports/memory-recovery.json` |

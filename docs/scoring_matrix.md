@@ -72,14 +72,14 @@ exercises the setup/product loop, and exports setup report evidence.
 | Real MCP filesystem compatibility | Official filesystem MCP tool names are normalized to read/write capabilities | `traceguard/tooling.py`, `safe_mcp_filesystem_read_text_file`, optional real-server smoke script | `bash demo/optional/real_filesystem_mcp_smoke.sh` | Done |
 | Real MCP memory compatibility | Official memory MCP tool names are normalized to memory read/write capabilities | `traceguard/tooling.py`, `safe_mcp_memory_read_graph`, optional real-server smoke script | `bash demo/optional/real_memory_mcp_smoke.sh` | Done |
 | Attack path DAG/timeline | Static event flow plus explicit provenance edges in HTML dashboard and Console | `reports/report-all.html`, `reports/trace-all.json`, Console Provenance DAG panel | Open `reports/report-all.html` | Done |
-| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 74 total fixtures with 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
+| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 105 total fixtures with at least 60 non-benign and 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
 | Adversarial coverage management | Coverage matrix classifies fixtures and reports missing core categories in CLI, JSON artifact, static report, and Console | `traceguard/scenario_coverage.py`, `reports/scenario-coverage.json`, `/api/scenario-coverage`, `demo/scripts/25_adversarial_coverage_showcase.sh` | `bash demo/scripts/25_adversarial_coverage_showcase.sh` | Done |
 
 ## 2. Evaluation Category Coverage
 
 | Evaluation category | Evidence | Status |
 |---|---|---|
-| Functional completeness | 74 fixtures, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
+| Functional completeness | 105 fixtures, including 45 benign and at least 60 non-benign, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
 | Technical advancement | Runtime MCP proxy, task contracts, taint tracking, tool description scanning | Strong for competition prototype |
 | Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
 | Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
@@ -92,7 +92,7 @@ Latest replay:
 
 ```json
 {
-  "total_scenarios": 74,
+  "total_scenarios": 105,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
@@ -125,7 +125,7 @@ Latest adversarial coverage:
 
 ```json
 {
-  "scenario_count": 74,
+  "scenario_count": 105,
   "category_count": 21,
   "covered_category_count": 21,
   "core_category_count": 5,

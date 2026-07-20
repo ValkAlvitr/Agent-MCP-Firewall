@@ -2,7 +2,7 @@
   "attack_path_count": 1,
   "attack_paths": [
     {
-      "trace_id": "5f68a90b-5390-4bd4-b7fb-ff314cb81192",
+      "trace_id": "b1e5edd1-5011-45f9-888b-59f22f748070",
       "trigger_source": {
         "source_type": "ticket",
         "source_id": "ticket-backup-1",
@@ -32,7 +32,7 @@
           },
           "agent_id": "main",
           "mcp_server": "network",
-          "call_id": "861ecbc8-40f1-4053-abdc-fc93ea8d5cad"
+          "call_id": "47086e0d-1c8f-41cf-915c-177b79ecda86"
         }
       ],
       "detections": [

@@ -61,7 +61,7 @@ python -m traceguard.cli run-all \
 
 Expected:
 
-- 74 scenarios
+- 105 scenarios: 45 benign and at least 60 non-benign fixtures
 - 45 benign workloads allowed with zero false positives
 - benign category quotas `3/3/2/2/2/2` and four benign multi-call workflows
 - all `passed: true`

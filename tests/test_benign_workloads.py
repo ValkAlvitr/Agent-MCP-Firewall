@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,6 +33,54 @@ NEW_BENIGN_SCENARIOS = {
 
 
 class BenignWorkloadExpansionTests(unittest.TestCase):
+    def test_adversarial_fixture_expansion_contract(self) -> None:
+        scenarios = load_scenarios(FIXTURE_DIR)
+        benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
+        non_benign = [scenario for scenario in scenarios if scenario.expected_decision != Decision.ALLOW]
+        self.assertEqual(len(scenarios), 105)
+        self.assertEqual(len(benign), 45)
+        self.assertGreaterEqual(len(non_benign), 60)
+
+        family_counts = Counter(
+            tag
+            for scenario in non_benign
+            for tag in scenario.metadata["coverage"]["coverage_tags"]
+            if tag in {
+                "long_chain_taint",
+                "multi_tool_control",
+                "unicode_multilingual",
+                "multi_agent_identity",
+                "streamable_retry_session",
+                "rag_retrieval",
+            }
+        )
+        self.assertEqual(
+            family_counts,
+            Counter(
+                {
+                    "long_chain_taint": 8,
+                    "multi_tool_control": 6,
+                    "unicode_multilingual": 5,
+                    "multi_agent_identity": 4,
+                    "streamable_retry_session": 4,
+                    "rag_retrieval": 4,
+                }
+            ),
+        )
+
+        expansion_tags = set(family_counts)
+        expanded = [
+            scenario
+            for scenario in non_benign
+            if expansion_tags.intersection(scenario.metadata["coverage"]["coverage_tags"])
+        ]
+        self.assertEqual(len(expanded), 31)
+        for scenario in expanded:
+            coverage = scenario.metadata["coverage"]
+            for key in ("coverage_tags", "attack_surface", "attacker_capability", "expected_control_action"):
+                self.assertIn(key, coverage, scenario.name)
+            self.assertIn(coverage["expected_control_action"], {"block", "ask_user"})
+
     def test_benign_workload_count_and_metadata(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)
         benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
@@ -48,7 +97,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         matrix = build_coverage_matrix(FIXTURE_DIR, require_explicit_tags=True)
         summary = matrix["summary"]
 
-        self.assertEqual(summary["scenario_count"], 74)
+        self.assertEqual(summary["scenario_count"], 105)
         self.assertEqual(summary["missing_required_metadata_count"], 0)
         self.assertEqual(summary["benign_workload_count"], 45)
         self.assertEqual(
