@@ -1,0 +1,26 @@
+{
+  "rows": [
+    {
+      "allowed": true,
+      "approval_required": false,
+      "category": "software_development"
+    },
+    {
+      "allowed": true,
+      "approval_required": false,
+      "category": "data_analysis"
+    },
+    {
+      "allowed": true,
+      "approval_required": true,
+      "category": "operations"
+    },
+    {
+      "allowed": true,
+      "approval_required": false,
+      "category": "knowledge_base"
+    }
+  ],
+  "schema_version": "redacted_replay.v1",
+  "sequence_count": 4
+}

@@ -43,6 +43,9 @@ Evidence reports include:
   local synthetic run; it is not a production capacity claim.
 - `reports/phase6-security-matrix.json` records six offline security cases; it
   is not a network or container security certification.
+- `reports/phase6-customer-replay.json` and
+  `reports/phase6-usability-summary.json` are synthetic, redacted harness
+  outputs and are not an independent customer pilot.
 
 ## Runbook Entry Points
 
