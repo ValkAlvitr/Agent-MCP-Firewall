@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable, Mapping, Sequence
 
 
 class StoreMigrationError(RuntimeError):
@@ -21,6 +21,15 @@ class Migration:
     name: str
     sql: str
     sha256: str
+
+
+META_SCHEMA = """
+CREATE TABLE IF NOT EXISTS traceguard_schema_migrations (
+    version INTEGER PRIMARY KEY,
+    sha256 TEXT NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+)
+""".strip()
 
 
 def migration_integrity(migration: Migration) -> str:
@@ -70,3 +79,39 @@ def verify_migration_integrity(migrations: Iterable[Migration] = MIGRATIONS) -> 
     for migration in records:
         if migration_integrity(migration) != migration.sha256:
             raise StoreMigrationError("migration integrity failure")
+
+
+def _applied_hashes(records: Iterable[Sequence[object] | Mapping[str, object]]) -> dict[int, str]:
+    hashes = {}
+    for record in records:
+        if isinstance(record, Mapping):
+            version = record["version"]
+            sha256 = record["sha256"]
+        else:
+            version, sha256 = record[:2]
+        hashes[int(version)] = str(sha256)
+    return hashes
+
+
+def apply_migrations(
+    execute: Callable[[str], object],
+    read_applied: Callable[[], Iterable[Sequence[object] | Mapping[str, object]]],
+    migrations: Iterable[Migration] = MIGRATIONS,
+) -> None:
+    """Apply verified migrations through injected SQL callbacks."""
+    records = tuple(migrations)
+    verify_migration_integrity(records)
+    execute(META_SCHEMA)
+    applied = _applied_hashes(read_applied())
+
+    for migration in records:
+        existing = applied.get(migration.version)
+        if existing is not None:
+            if existing != migration.sha256:
+                raise StoreMigrationError("migration_mismatch")
+            continue
+        execute(migration.sql)
+        execute(
+            "INSERT INTO traceguard_schema_migrations (version, sha256) "
+            f"VALUES ({migration.version}, '{migration.sha256}')"
+        )
