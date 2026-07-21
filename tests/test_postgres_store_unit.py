@@ -7,12 +7,19 @@ class FakeCursor:
     def __init__(self, rows=()):
         self.rows = list(rows)
         self.executed = []
+        self.close_count = 0
+        self.close_error = None
 
     def execute(self, sql, params=None):
         self.executed.append((sql, params))
 
     def fetchall(self):
         return self.rows
+
+    def close(self):
+        self.close_count += 1
+        if self.close_error is not None:
+            raise self.close_error
 
     def __enter__(self):
         return self
@@ -27,6 +34,7 @@ class FakeConnection:
         self.commit_count = 0
         self.rollback_count = 0
         self.close_count = 0
+        self.close_error = None
         self.cursor_obj = FakeCursor(rows)
 
     def cursor(self):
@@ -40,6 +48,8 @@ class FakeConnection:
 
     def close(self):
         self.close_count += 1
+        if self.close_error is not None:
+            raise self.close_error
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
@@ -68,6 +78,7 @@ class PostgresStoreUnitTests(unittest.TestCase):
 
         self.assertEqual(connection.commit_count, 1)
         self.assertEqual(connection.rollback_count, 0)
+        self.assertEqual(connection.cursor_obj.close_count, 1)
 
     def test_transaction_rolls_back_and_reraises_on_exception(self):
         connection = FakeConnection()
@@ -79,6 +90,36 @@ class PostgresStoreUnitTests(unittest.TestCase):
 
         self.assertEqual(connection.commit_count, 0)
         self.assertEqual(connection.rollback_count, 1)
+        self.assertEqual(connection.cursor_obj.close_count, 1)
+
+    def test_transaction_cursor_close_failure_does_not_mask_transaction_error(self):
+        connection = FakeConnection()
+        connection.cursor_obj.close_error = RuntimeError("cursor close failed")
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        with self.assertRaisesRegex(ValueError, "boom"):
+            with store.transaction():
+                raise ValueError("boom")
+
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertEqual(connection.cursor_obj.close_count, 1)
+
+    def test_close_failure_preserves_retryable_state(self):
+        connection = FakeConnection()
+        connection.close_error = RuntimeError("close failed")
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        with self.assertRaises(StoreError) as raised:
+            store.close()
+
+        self.assertEqual(raised.exception.code, "operation_failed")
+        self.assertFalse(store._closed)
+
+        connection.close_error = None
+        store.close()
+
+        self.assertTrue(store._closed)
+        self.assertEqual(connection.close_count, 2)
 
     def test_close_is_idempotent(self):
         connection = FakeConnection()

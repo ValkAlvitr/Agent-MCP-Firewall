@@ -59,14 +59,20 @@ class PostgresAuditStore:
             except Exception:
                 pass
             raise
-        try:
-            self._connection.commit()
-        except Exception as error:
+        else:
             try:
-                self._connection.rollback()
+                self._connection.commit()
+            except Exception as error:
+                try:
+                    self._connection.rollback()
+                except Exception:
+                    pass
+                raise StoreError("operation_failed") from error
+        finally:
+            try:
+                cursor.close()
             except Exception:
                 pass
-            raise StoreError("operation_failed") from error
 
     def apply_migrations(self) -> None:
         try:
@@ -100,8 +106,8 @@ class PostgresAuditStore:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
         try:
             self._connection.close()
         except Exception as error:
             raise StoreError("operation_failed") from error
+        self._closed = True
