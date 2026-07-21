@@ -1,0 +1,10 @@
+{
+  "schema_version": "phase3_worker_qualification.v1",
+  "status": "passed",
+  "sqlite_fault_restart_tests": "passed",
+  "postgres_contract_tests": "passed",
+  "postgres_restart_tests": "passed",
+  "credential_values_recorded": false,
+  "raw_job_payload_recorded": false,
+  "capacity_claimed": false
+}

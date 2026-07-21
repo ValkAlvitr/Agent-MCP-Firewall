@@ -293,3 +293,14 @@
 - Remaining product work: real Worker job handlers, TLS certificate provisioning
   automation, backup/restore workflow, end-to-end service restart tests, and
   capacity/fault-injection qualification.
+
+### Enterprise Gateway Productization Phase 3 Progress
+
+- Added durable Worker jobs with idempotency, atomic claim, lease, heartbeat,
+  retry, dead-letter, and expired-lease recovery on SQLite and PostgreSQL.
+- Added SOC delivery, Qdrant reconciliation, retention, evidence, and backup
+  handler boundaries with runtime secret injection and bounded errors.
+- SQLite fault/restart tests and real PostgreSQL contract/restart tests passed;
+  evidence is in `reports/phase3-worker-qualification.json`.
+- Production backup restore, real endpoint fault injection, capacity/SLO testing,
+  and customer replay remain qualification work and are not claimed here.

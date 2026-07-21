@@ -505,6 +505,18 @@ backup, and Qdrant reconciliation jobs require the next implementation step.
 Capacity, fault injection, backup restoration, and customer replay are not
 claimed by this skeleton.
 
+## Phase 3 Worker Boundary
+
+The Worker now has a PostgreSQL/SQLite durable job contract with idempotency
+keys, atomic claims, leases, retry backoff, dead-letter state, and expired-lease
+recovery. SOC and Qdrant handlers use runtime credentials and sealed Store
+records; retention, evidence, and backup handlers use bounded injected adapters.
+
+The qualification report is `reports/phase3-worker-qualification.json`. It does
+not claim production capacity, full backup restoration, or independent fault
+injection. Those gates require deployment-specific backup commands, real SOC
+and Qdrant endpoints, and the later observability/capacity qualification work.
+
 For presentation flow, see:
 
 ```bash
