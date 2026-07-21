@@ -8,11 +8,28 @@ from __future__ import annotations
 
 import signal
 import threading
-from time import sleep
+from dataclasses import dataclass, field
+from typing import Callable
 
 
-def run_worker(*, interval: float = 5.0) -> None:
+@dataclass
+class WorkerScheduler:
+    """Bounded polling boundary for durable worker jobs.
+
+    Job handlers are injected so the scheduler remains independent of backend
+    details. Each handler must be idempotent and perform its own Store lease.
+    """
+
+    handlers: tuple[Callable[[], None], ...] = field(default_factory=tuple)
+
+    def run_once(self) -> None:
+        for handler in self.handlers:
+            handler()
+
+
+def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | None = None) -> None:
     """Run the durable worker process boundary until it receives SIGTERM."""
+    scheduler = scheduler or WorkerScheduler()
     stopped = threading.Event()
 
     def stop(_signum, _frame):
@@ -21,4 +38,4 @@ def run_worker(*, interval: float = 5.0) -> None:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     while not stopped.wait(max(0.1, interval)):
-        pass
+        scheduler.run_once()
