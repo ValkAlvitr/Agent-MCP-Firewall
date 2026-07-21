@@ -259,6 +259,34 @@ class AuditStore:
         )
         self.conn.commit()
 
+    def enqueue_worker_job(self, *, job_type, idempotency_key, payload, next_attempt_at=None):
+        now = time(); due = now if next_attempt_at is None else float(next_attempt_at); job_id = str(uuid4())
+        try:
+            self.conn.execute("insert into worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)", (job_id,job_type,idempotency_key,"pending",json.dumps(payload, sort_keys=True),0,due,"",None,"",now,now)); self.conn.commit()
+        except sqlite3.IntegrityError:
+            self.conn.rollback()
+            row = self.conn.execute("select * from worker_jobs where idempotency_key = ?", (idempotency_key,)).fetchone()
+            return dict(row)
+        return dict(self.conn.execute("select * from worker_jobs where id = ?", (job_id,)).fetchone())
+
+    def claim_worker_job(self, *, worker_id, now=None, lease_seconds=60.0):
+        now = time() if now is None else float(now); expires = now + lease_seconds
+        self.conn.execute("update worker_jobs set status='pending', lease_owner='', lease_expires_at=null where status='running' and lease_expires_at is not null and lease_expires_at <= ?", (now,))
+        row = self.conn.execute("select id from worker_jobs where status='pending' and next_attempt_at <= ? order by next_attempt_at, created_at, id limit 1", (now,)).fetchone()
+        if row is None: self.conn.commit(); return None
+        cur = self.conn.execute("update worker_jobs set status='running',lease_owner=?,lease_expires_at=?,attempts=attempts+1,updated_at=? where id=? and status='pending'", (worker_id,expires,now,row["id"]))
+        self.conn.commit()
+        return dict(self.conn.execute("select * from worker_jobs where id=?", (row["id"],)).fetchone()) if cur.rowcount else None
+
+    def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error="", lease_expires_at=None):
+        now=time(); cur=self.conn.execute("update worker_jobs set status=?,next_attempt_at=coalesce(?,next_attempt_at),last_error=?,lease_owner='',lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (status,next_attempt_at,error[:240],lease_expires_at,now,job_id,worker_id)); self.conn.commit(); return cur.rowcount > 0
+    def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self.conn.execute("update worker_jobs set lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (time()+lease_seconds,time(),job_id,worker_id)).rowcount > 0
+    def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
+    def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
+    def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
+    def reclaim_expired_worker_jobs(self, *, now=None):
+        now=time() if now is None else float(now); cur=self.conn.execute("update worker_jobs set status='pending',lease_owner='',lease_expires_at=null,updated_at=? where status='running' and lease_expires_at <= ?", (now,now)); self.conn.commit(); return cur.rowcount
+
     def add_scenario_result(self, session_id: str, row: dict[str, Any]) -> None:
         self.conn.execute(
             """
@@ -931,6 +959,13 @@ class AuditStore:
                 updated_at real not null,
                 primary key (connector_id, idempotency_key)
             );
+            create table if not exists worker_jobs (
+                id text primary key, job_type text not null, idempotency_key text not null unique,
+                status text not null, payload text not null, attempts integer not null default 0,
+                next_attempt_at real not null, lease_owner text not null default '', lease_expires_at real,
+                last_error text not null default '', created_at real not null, updated_at real not null
+            );
+            create index if not exists idx_worker_jobs_due on worker_jobs(status, next_attempt_at);
 
             create table if not exists scenario_results (
                 id integer primary key autoincrement,

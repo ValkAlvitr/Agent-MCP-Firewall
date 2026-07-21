@@ -379,6 +379,31 @@ class PostgresAuditStore:
     def get_soc_delivery(self, connector_id, key): return self._execute("SELECT * FROM soc_deliveries WHERE connector_id=%s AND idempotency_key=%s",(connector_id,key),fetch="one")
     def record_soc_delivery(self, *, connector_id, key, status, attempts, response_code=0, error=""):
         self._execute("INSERT INTO soc_deliveries(connector_id,idempotency_key,status,attempts,response_code,error) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(connector_id,idempotency_key) DO UPDATE SET status=excluded.status,attempts=excluded.attempts,response_code=excluded.response_code,error=excluded.error",(connector_id,key,status,attempts,response_code,error[:240]))
+
+    def enqueue_worker_job(self, *, job_type, idempotency_key, payload, next_attempt_at=None):
+        now=time(); due=now if next_attempt_at is None else float(next_attempt_at); job_id=str(uuid4())
+        try:
+            self._execute("INSERT INTO worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) VALUES (%s,%s,%s,'pending',%s,0,%s,'',NULL,'',%s,%s)",(job_id,job_type,idempotency_key,self._json(payload),due,now,now))
+        except StoreError:
+            row=self._execute("SELECT * FROM worker_jobs WHERE idempotency_key=%s",(idempotency_key,),fetch="one")
+            if row is None: raise
+            return row
+        return self._execute("SELECT * FROM worker_jobs WHERE id=%s",(job_id,),fetch="one")
+    def claim_worker_job(self, *, worker_id, now=None, lease_seconds=60.0):
+        now=time() if now is None else float(now); expires=now+lease_seconds
+        with self.transaction() as cursor:
+            cursor.execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= %s",(now,))
+            cursor.execute("SELECT id FROM worker_jobs WHERE status='pending' AND next_attempt_at <= %s ORDER BY next_attempt_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1",(now,)); row=cursor.fetchone()
+            if row is None:return None
+            cursor.execute("UPDATE worker_jobs SET status='running',lease_owner=%s,lease_expires_at=%s,attempts=attempts+1,updated_at=%s WHERE id=%s AND status='pending'",(worker_id,expires,now,row[0]))
+            cursor.execute("SELECT * FROM worker_jobs WHERE id=%s",(row[0],)); result=cursor.fetchone(); return dict(zip([d.name for d in cursor.description],result))
+    def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self._execute("UPDATE worker_jobs SET lease_expires_at=%s,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(time()+lease_seconds,time(),job_id,worker_id)) > 0
+    def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error=""):
+        return self._execute("UPDATE worker_jobs SET status=%s,next_attempt_at=coalesce(%s,next_attempt_at),last_error=%s,lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(status,next_attempt_at,error[:240],time(),job_id,worker_id)) > 0
+    def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
+    def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
+    def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
+    def reclaim_expired_worker_jobs(self, *, now=None): return self._execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_expires_at <= %s",(time() if now is None else now,time() if now is None else now))
     def create_qdrant_recovery_ledger(self, record):
         required = _QDRANT_FIELDS[:-2]
         if not isinstance(record, dict) or any(k not in record for k in required):

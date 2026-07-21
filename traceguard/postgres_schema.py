@@ -148,6 +148,20 @@ ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL 
 ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
 ALTER TABLE pending_approvals DROP COLUMN IF EXISTS payload;
 ALTER TABLE qdrant_recovery_ledger DROP COLUMN IF EXISTS payload;
+        """.strip(),
+    ),
+    _migration(
+        5,
+        "worker_jobs",
+        """
+CREATE TABLE IF NOT EXISTS worker_jobs (
+    id TEXT PRIMARY KEY, job_type TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL, payload JSONB NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at DOUBLE PRECISION NOT NULL, lease_owner TEXT NOT NULL DEFAULT '',
+    lease_expires_at DOUBLE PRECISION, last_error TEXT NOT NULL DEFAULT '',
+    created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_worker_jobs_due ON worker_jobs(status, next_attempt_at);
 """.strip(),
     ),
 )
