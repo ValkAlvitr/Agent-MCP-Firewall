@@ -1,11 +1,42 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from traceguard.store_factory import StoreConfig
+from traceguard import cli
 
 
 class CliStoreFactoryTests(unittest.TestCase):
     def test_cli_has_no_direct_audit_store_construction(self) -> None:
         source = Path("traceguard/cli.py").read_text(encoding="utf-8")
         self.assertNotIn("AuditStore(", source)
+
+    def test_audit_session_passes_explicit_postgres_backend_to_factory(self) -> None:
+        store = type("Store", (), {"create_session": lambda *args, **kwargs: "session"})()
+        with patch.dict(
+            "os.environ",
+            {
+                "TRACEGUARD_STORE_BACKEND": "postgres",
+                "TRACEGUARD_POSTGRES_DSN": "postgresql://service@db/traceguard",
+            },
+            clear=True,
+        ), patch("traceguard.cli.create_store", return_value=store) as create_store:
+            cli._audit_session("temporary-test.db", kind="test", name="case")
+
+        create_store.assert_called_once_with(
+            StoreConfig(backend="postgres", postgres_dsn="postgresql://service@db/traceguard")
+        )
+
+    def test_audit_session_keeps_explicit_sqlite_test_path(self) -> None:
+        store = type("Store", (), {"create_session": lambda *args, **kwargs: "session"})()
+        with patch.dict("os.environ", {}, clear=True), patch(
+            "traceguard.cli.create_store", return_value=store
+        ) as create_store:
+            cli._audit_session("temporary-test.db", kind="test", name="case")
+
+        create_store.assert_called_once_with(
+            StoreConfig(backend="sqlite", sqlite_path="temporary-test.db")
+        )
 
 
 if __name__ == "__main__":
