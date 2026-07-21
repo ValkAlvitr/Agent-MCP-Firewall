@@ -1350,7 +1350,9 @@ def _audit_session(
     user_request: str = "",
     metadata: dict | None = None,
 ) -> tuple[AuditStore | None, str | None]:
-    if not audit_db:
+    if not audit_db and not (
+        "TRACEGUARD_STORE_BACKEND" in os.environ or "TRACEGUARD_SQLITE_PATH" in os.environ
+    ):
         return None, None
     store = create_store(_cli_store_config(audit_db))
     session_id = store.create_session(kind=kind, name=name, user_request=user_request, metadata=metadata)
