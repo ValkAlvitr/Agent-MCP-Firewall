@@ -85,6 +85,9 @@ class StoreContractMixin:
             store.submit_policy_release_review(release["id"], actor="tester")
             reviewed = store.review_policy_release(release["id"], reviewer="reviewer", decision="approve")
             self.assertEqual(reviewed["status"], "approved")
+            published = store.publish_policy_release(release["id"], publisher="publisher")
+            self.assertEqual(published["status"], "published")
+            self.assertEqual(store.rollback_policy_release(release["id"], publisher="publisher")["status"], "rolled_back")
         finally:
             self.close_store(store)
 

@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from typing import Callable, Iterator, Any
+import json
+import hashlib
+import time
+from pathlib import Path
+from uuid import uuid4
 
 from traceguard.postgres_schema import StoreMigrationError, apply_migrations
+from traceguard.evidence_publication import write_text_atomic
 
 
 class StoreError(RuntimeError):
@@ -23,7 +29,7 @@ def _default_connect(*args: Any, **kwargs: Any) -> Any:
 
 class PostgresAuditStore:
     def __init__(self, dsn: str, *, connect: Callable[..., Any] | None = None,
-                 password_file: str | None = None):
+                 password_file: str | None = None, schema: str | None = None):
         del password_file  # Credential loading belongs to the factory layer.
         connector = _default_connect if connect is None else connect
         try:
@@ -40,6 +46,18 @@ class PostgresAuditStore:
         except Exception as error:
             raise StoreError("backend_unavailable") from error
         self._closed = False
+        self.schema = schema
+        if schema:
+            if not schema.replace("_", "").isalnum() or not schema.startswith("traceguard_"):
+                raise StoreError("invalid_schema")
+            try:
+                with self.transaction() as cursor:
+                    cursor.execute("CREATE SCHEMA IF NOT EXISTS " + schema)
+                    cursor.execute("SET search_path TO " + schema)
+            except StoreError:
+                raise
+            except Exception as error:
+                raise StoreError("operation_failed") from error
 
     @contextmanager
     def transaction(self) -> Iterator[Any]:
@@ -111,3 +129,218 @@ class PostgresAuditStore:
         except Exception as error:
             raise StoreError("operation_failed") from error
         self._closed = True
+
+    @staticmethod
+    def _json(value: Any) -> Any:
+        try:
+            from psycopg.types.json import Jsonb
+            return Jsonb(value)
+        except ImportError:
+            return json.dumps(value, separators=(",", ":"))
+
+    def _rows(self, cursor: Any) -> list[dict[str, Any]]:
+        names = [item.name if hasattr(item, "name") else item[0] for item in cursor.description]
+        return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+    @staticmethod
+    def _decode(row, *fields):
+        if row is None: return None
+        row = dict(row)
+        for field in fields:
+            if isinstance(row.get(field), str):
+                try: row[field] = json.loads(row[field])
+                except (TypeError, ValueError): pass
+        return row
+
+    def _execute(self, sql: str, params: tuple[Any, ...] = (), *, fetch: str = "none") -> Any:
+        try:
+            with self.transaction() as cursor:
+                cursor.execute(sql, params)
+                if fetch == "one":
+                    row = cursor.fetchone()
+                    if row is None: return None
+                    return dict(zip([d.name for d in cursor.description], row))
+                if fetch == "all": return self._rows(cursor)
+                return cursor.rowcount
+        except StoreError:
+            raise
+        except (ValueError, KeyError):
+            raise
+        except Exception as error:
+            raise StoreError("operation_failed") from error
+
+    def count_users(self):
+        row = self._execute("SELECT count(*) AS count FROM users", fetch="one"); return int(row["count"])
+
+    def get_user(self, user_id):
+        row = self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM users WHERE id=%s", (user_id,), fetch="one")
+        return row
+
+    def get_user_by_username(self, username):
+        return self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM users WHERE username=%s", (username,), fetch="one")
+
+    def create_user(self, *, username, password, role="developer", enabled=True):
+        from traceguard.auth import hash_password
+        if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or len(password) < 12: raise ValueError("invalid user credentials")
+        if role not in {"developer", "security_reviewer", "admin"}: raise ValueError("invalid role")
+        uid, now = str(uuid4()), time.time()
+        try:
+            self._execute("INSERT INTO users (id,username,password_hash,role,enabled,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s)", (uid, username.strip(), hash_password(password), role, enabled, now, now))
+        except StoreError as error: raise ValueError("username already exists") from error
+        return self.get_user(uid) or {}
+
+    def disable_user(self, user_id):
+        return self._execute("UPDATE users SET enabled=false,updated_at=%s WHERE id=%s", (time.time(), user_id)) > 0
+
+    def bootstrap_admin(self, username, password):
+        if self.count_users() or username is None or password is None:
+            return self.get_user_by_username(username) if username and self.count_users() else None
+        return self.create_user(username=username, password=password, role="admin")
+    ensure_bootstrap_admin = bootstrap_admin
+    find_user = get_user_by_username
+
+    def create_auth_session(self, user_id, *, expires_at, user_agent_hash=""):
+        from traceguard.auth import hash_session_token, new_session_token
+        user = self.get_user(user_id)
+        if user is None or not user["enabled"]: raise ValueError("user does not exist or is disabled")
+        token, sid, now = new_session_token(), str(uuid4()), time.time()
+        self._execute("INSERT INTO auth_sessions (id,user_id,token_hash,created_at,expires_at,revoked_at,last_seen_at,user_agent_hash) VALUES (%s,%s,%s,%s,%s,NULL,%s,%s)", (sid,user_id,hash_session_token(token),now,expires_at,now,user_agent_hash[:128]))
+        return token, self.get_auth_session(sid) or {}
+
+    def get_auth_session(self, session_id): return self._execute("SELECT * FROM auth_sessions WHERE id=%s", (session_id,), fetch="one")
+    def revoke_auth_session(self, session_id): return self._execute("UPDATE auth_sessions SET revoked_at=coalesce(revoked_at,%s) WHERE id=%s", (time.time(),session_id)) > 0
+    def update_auth_session_last_seen(self, session_id, now=None): self._execute("UPDATE auth_sessions SET last_seen_at=%s WHERE id=%s", (time.time() if now is None else now,session_id))
+
+    def add_auth_event(self, *, event_type, result, method="", route="", user_id="", role="", session_id="", detail=None):
+        from traceguard.auth import hash_session_token
+        eid=str(uuid4()); detail=dict(detail or {}); detail.update({"session_id_hash": hash_session_token(session_id)} if session_id else {})
+        self._execute("INSERT INTO auth_events (id,event_type,result,method,route,user_id,role,session_id,detail,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (eid,event_type,result,method.upper(),route,user_id,role,"",self._json(detail),time.time()))
+        return eid
+    insert_auth_event = add_auth_event
+    def list_auth_events(self, *, limit=100, route=None):
+        if route is None: return self._execute("SELECT * FROM auth_events ORDER BY created_at DESC LIMIT %s", (limit,), fetch="all")
+        return self._execute("SELECT * FROM auth_events WHERE route=%s ORDER BY created_at DESC LIMIT %s", (route,limit), fetch="all")
+
+    def create_session(self, *, kind, name, user_request="", metadata=None):
+        sid=str(uuid4()); self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(sid,kind,name,user_request,self._json(metadata or {}),time.time())); return sid
+    def get_session(self, session_id): return self._decode(self._execute("SELECT * FROM audit_sessions WHERE id=%s",(session_id,),fetch="one"), "metadata")
+    def add_event(self, session_id, event): self._execute("INSERT INTO audit_events (session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s)",(session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
+    def list_events(self, session_id, limit=500): return self._execute("SELECT * FROM audit_events WHERE session_id=%s ORDER BY timestamp LIMIT %s",(session_id,limit),fetch="all")
+    def add_scenario_result(self, session_id, row): self._execute("INSERT INTO scenario_results (session_id,scenario,decision,risk,expected,passed,elapsed_ms,trace_event_count,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",(session_id,str(row.get("scenario","")),str(row.get("decision","")),str(row.get("risk","")),row.get("expected"),bool(row.get("passed")),float(row.get("elapsed_ms",0) or 0),int(row.get("trace_event_count",0) or 0),time.time()))
+    def list_scenario_results(self, session_id): return self._execute("SELECT * FROM scenario_results WHERE session_id=%s ORDER BY created_at",(session_id,),fetch="all")
+    def list_sessions(self, limit=50): return self._execute("SELECT * FROM audit_sessions ORDER BY created_at DESC LIMIT %s",(limit,),fetch="all")
+    def overview(self):
+        row=self._execute("SELECT count(*) AS session_count FROM audit_sessions",fetch="one"); events=self._execute("SELECT count(*) AS count FROM audit_events",fetch="one"); pending=self._execute("SELECT count(*) AS count FROM pending_approvals WHERE status='pending'",fetch="one"); mcp=self._execute("SELECT count(*) AS count FROM mcp_servers",fetch="one"); return {"session_count":int(row["session_count"]),"event_count":int(events["count"]),"pending_approval_count":int(pending["count"]),"mcp_server_count":int(mcp["count"]),"scenario_metrics":{}}
+
+    def create_pending_approval(self, *, session_id, trace_id, tool, request, guard_response):
+        aid=str(uuid4()); self._execute("INSERT INTO pending_approvals (id,session_id,trace_id,status,tool,request,guard_response,created_at,decided_by,decision_note) VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,'','')",(aid,session_id,trace_id,tool,self._json(request),self._json(guard_response),time.time())); return aid
+    def get_pending_approval(self, approval_id): return self._execute("SELECT * FROM pending_approvals WHERE id=%s",(approval_id,),fetch="one")
+    def list_pending_approvals(self, status=None, limit=100):
+        if status is None: return self._execute("SELECT * FROM pending_approvals ORDER BY created_at DESC LIMIT %s",(limit,),fetch="all")
+        return self._execute("SELECT * FROM pending_approvals WHERE status=%s ORDER BY created_at DESC LIMIT %s",(status,limit),fetch="all")
+    def decide_pending_approval(self, approval_id, status, *, decided_by="console", note=""):
+        with self.transaction() as cursor:
+            cursor.execute("UPDATE pending_approvals SET status=%s,decided_at=%s,decided_by=%s,decision_note=%s WHERE id=%s AND status='pending'",(status,time.time(),decided_by,note,approval_id))
+            if cursor.rowcount == 0: return None
+            cursor.execute("SELECT * FROM pending_approvals WHERE id=%s",(approval_id,)); row=cursor.fetchone(); return dict(zip([d.name for d in cursor.description],row))
+
+    def create_mcp_server(self, *, name, transport="stdio", command, args=None, env=None, enabled=True):
+        sid=str(uuid4()); now=time.time(); config={"transport":transport,"command":command,"args":args or [],"env":env or {}}
+        self._execute("INSERT INTO mcp_servers (id,name,config,enabled,created_at,updated_at,last_test_json) VALUES (%s,%s,%s,%s,%s,%s,%s)",(sid,name,self._json(config),enabled,now,now,self._json({}))); return sid
+    def get_mcp_server(self, server_id):
+        row=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
+        if row is None:return None
+        config=row.pop("config",{}) or {}; config=json.loads(config) if isinstance(config,str) else config
+        row.update(config); row["args"]=config.get("args",[]); row["env"]=config.get("env",{}); return row
+    def list_mcp_servers(self, limit=100): return self._execute("SELECT * FROM mcp_servers ORDER BY name LIMIT %s",(limit,),fetch="all")
+    def update_mcp_server(self, server_id, *, name=None, transport=None, command=None, args=None, env=None, enabled=None):
+        current=self.get_mcp_server(server_id)
+        if current is None:return None
+        config=current["config"] if isinstance(current["config"],dict) else json.loads(current["config"])
+        for key,value in (("transport",transport),("command",command),("args",args),("env",env)):
+            if value is not None:config[key]=value
+        self._execute("UPDATE mcp_servers SET name=coalesce(%s,name),config=%s,enabled=coalesce(%s,enabled),updated_at=%s WHERE id=%s",(name,self._json(config),enabled,time.time(),server_id)); return self.get_mcp_server(server_id)
+    def delete_mcp_server(self, server_id): return self._execute("DELETE FROM mcp_servers WHERE id=%s",(server_id,)) > 0
+    def record_mcp_server_test(self, server_id, result):
+        self._execute("UPDATE mcp_servers SET last_test_at=%s,last_test_ok=%s,last_test_json=%s,updated_at=%s WHERE id=%s",(time.time(),bool(result.get("ok")),self._json(result),time.time(),server_id)); return self.get_mcp_server(server_id)
+    def add_setup_operation(self, *, operation, target_path="", status, detail=None, error="", elapsed_ms=0.0):
+        oid=str(uuid4()); self._execute("INSERT INTO setup_operations (id,operation,target_path,status,detail,error,elapsed_ms,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",(oid,operation,target_path,status,self._json(detail or {}),error[:240],elapsed_ms,time.time())); return oid
+    def list_setup_operations(self, limit=50): return self._execute("SELECT * FROM setup_operations ORDER BY created_at DESC LIMIT %s",(limit,),fetch="all")
+    def set_memory_source_status(self, *, source_id, status, note="", actor=""):
+        self._execute("INSERT INTO memory_source_status(source_id,status,note,actor,updated_at) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(source_id) DO UPDATE SET status=excluded.status,note=excluded.note,actor=excluded.actor,updated_at=excluded.updated_at",(source_id,status,note,actor,time.time())); return self._execute("SELECT * FROM memory_source_status WHERE source_id=%s",(source_id,),fetch="one")
+    def list_memory_source_statuses(self): return self._execute("SELECT * FROM memory_source_status ORDER BY source_id",fetch="all")
+    def memory_source_status_map(self): return {row["source_id"]:row["status"] for row in self.list_memory_source_statuses()}
+
+    def create_policy_version(self, *, path, config, note="", created_by="console"):
+        vid=str(uuid4()); now=time.time(); row=self._execute("SELECT coalesce(max(version),0)+1 AS version FROM policy_versions WHERE path=%s",(path,),fetch="one"); self._execute("INSERT INTO policy_versions(id,path,version,created_by,note,config,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s)",(vid,path,row["version"],created_by,note,self._json(config),now)); return vid
+    def get_policy_version(self, version_id): return self._execute("SELECT * FROM policy_versions WHERE id=%s",(version_id,),fetch="one")
+    def list_policy_versions(self, path, limit=50): return self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT %s",(path,limit),fetch="all")
+    def get_current_policy_version(self, path):
+        return self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT 1",(path,),fetch="one")
+    def rollback_policy_version(self, path, version_id, *, created_by="console"):
+        row=self.get_policy_version(version_id)
+        if row is None or row["path"] != path: raise ValueError("policy version not found")
+        config=row["config"] if isinstance(row["config"],dict) else json.loads(row["config"]); return {**(self.get_policy_version(self.create_policy_version(path=path,config=config,created_by=created_by,note="rollback")) or {}),"rolled_back_from":version_id}
+    def create_policy_release(self, *, path, config, created_by, note=""):
+        rid=str(uuid4()); now=time.time(); row=self._execute("SELECT coalesce(max(revision),0)+1 AS revision FROM policy_releases WHERE path=%s",(path,),fetch="one"); canonical=json.dumps(config,sort_keys=True,separators=(",",":")); self._execute("INSERT INTO policy_releases(id,path,revision,status,config,config_sha256,created_by,note,created_at,updated_at) VALUES(%s,%s,%s,'draft',%s,%s,%s,%s,%s,%s)",(rid,path,row["revision"],self._json(config),hashlib.sha256(canonical.encode()).hexdigest(),created_by,note,now,now)); return self.get_policy_release(rid)
+    def get_policy_release(self, release_id): return self._execute("SELECT * FROM policy_releases WHERE id=%s",(release_id,),fetch="one")
+    def list_policy_releases(self, path=None, limit=50):
+        if path is None:return self._execute("SELECT * FROM policy_releases ORDER BY revision DESC LIMIT %s",(limit,),fetch="all")
+        return self._execute("SELECT * FROM policy_releases WHERE path=%s ORDER BY revision DESC LIMIT %s",(path,limit),fetch="all")
+    def submit_policy_release_review(self, release_id, *, actor):
+        self._execute("UPDATE policy_releases SET status='in_review',updated_at=%s WHERE id=%s AND status='draft'",(time.time(),release_id)); return self.get_policy_release(release_id)
+    def review_policy_release(self, release_id, *, reviewer, decision, comment=""):
+        status="approved" if decision == "approve" else "draft"; self._execute("UPDATE policy_releases SET status=%s,reviewer=%s,updated_at=%s WHERE id=%s AND status='in_review'",(status,reviewer,time.time(),release_id)); self._execute("INSERT INTO policy_release_reviews(id,release_id,reviewer,decision,comment,created_at) VALUES(%s,%s,%s,%s,%s,%s)",(str(uuid4()),release_id,reviewer,decision,comment,time.time())); return self.get_policy_release(release_id)
+    def publish_policy_release(self, release_id, *, publisher):
+        with self.transaction() as cursor:
+            cursor.execute("SELECT * FROM policy_releases WHERE id=%s FOR UPDATE",(release_id,)); row=cursor.fetchone()
+            if row is None: raise ValueError("policy release not found")
+            columns=[d.name for d in cursor.description]; release=dict(zip(columns,row))
+            cursor.execute("SELECT reviewer FROM policy_release_reviews WHERE release_id=%s AND decision='approve' ORDER BY created_at DESC LIMIT 1",(release_id,)); review=cursor.fetchone()
+            if release["status"] != "approved" or review is None or review[0] == publisher: raise ValueError("policy release is not approved for publication")
+            config=release["config"]; config=json.loads(config) if isinstance(config,str) else config
+            write_text_atomic(Path(release["path"]), json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+            cursor.execute("UPDATE policy_releases SET status='published',publisher=%s,updated_at=%s WHERE id=%s",(publisher,time.time(),release_id))
+        self.create_policy_version(path=release["path"],config=config,note=f"published release {release_id}",created_by=publisher)
+        return self.get_policy_release(release_id)
+    def rollback_policy_release(self, release_id, *, publisher):
+        release=self.get_policy_release(release_id)
+        if release is None or release["status"] != "published": raise ValueError("only published policy releases can be rolled back")
+        versions=self.list_policy_versions(release["path"],limit=2); previous=versions[1] if len(versions)>1 else None
+        if previous is not None:
+            config=previous["config"]; config=json.loads(config) if isinstance(config,str) else config
+            write_text_atomic(Path(release["path"]),json.dumps(config,ensure_ascii=False,indent=2)+"\n")
+            self.create_policy_version(path=release["path"],config=config,note=f"rollback release {release_id}",created_by=publisher)
+        self._execute("UPDATE policy_releases SET status='rolled_back',publisher=%s,updated_at=%s WHERE id=%s AND status='published'",(publisher,time.time(),release_id)); result=self.get_policy_release(release_id) or {}; result["rollback_of"]=release_id; return result
+
+    def get_soc_delivery(self, connector_id, key): return self._execute("SELECT * FROM soc_deliveries WHERE connector_id=%s AND idempotency_key=%s",(connector_id,key),fetch="one")
+    def record_soc_delivery(self, *, connector_id, key, status, attempts, response_code=0, error=""):
+        self._execute("INSERT INTO soc_deliveries(connector_id,idempotency_key,status,attempts,response_code,error) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(connector_id,idempotency_key) DO UPDATE SET status=excluded.status,attempts=excluded.attempts,response_code=excluded.response_code,error=excluded.error",(connector_id,key,status,attempts,response_code,error[:240]))
+    def create_qdrant_recovery_ledger(self, record):
+        if not isinstance(record,dict) or any(k not in record for k in ("migration_id","state")): raise ValueError("qdrant recovery ledger record is incomplete")
+        self._execute("INSERT INTO qdrant_recovery_ledger(migration_id,payload,state,updated_at) VALUES(%s,%s,%s,%s)",(record["migration_id"],self._json(record),record["state"],time.time())); return self.get_qdrant_recovery_ledger(record["migration_id"])
+    def get_qdrant_recovery_ledger(self, migration_id):
+        row=self._execute("SELECT * FROM qdrant_recovery_ledger WHERE migration_id=%s",(migration_id,),fetch="one")
+        if row is None:return None
+        payload=row.get("payload") or {}; return {**payload,"migration_id":row["migration_id"],"state":row["state"]}
+    def update_qdrant_recovery_ledger(self, migration_id, **changes):
+        current=self.get_qdrant_recovery_ledger(migration_id)
+        if current is None: raise KeyError("qdrant recovery migration was not found")
+        current.update(changes); self._execute("UPDATE qdrant_recovery_ledger SET payload=%s,state=%s,updated_at=%s WHERE migration_id=%s",(self._json(current),current["state"],time.time(),migration_id)); return current
+    def list_pending_qdrant_recovery_ledgers(self): return [self.get_qdrant_recovery_ledger(row["migration_id"]) for row in self._execute("SELECT migration_id FROM qdrant_recovery_ledger WHERE state NOT IN ('quarantined','restored','deleted','failed_closed') ORDER BY updated_at",fetch="all")]
+
+
+def drop_test_schema(dsn: str, schema: str) -> None:
+    """Drop only an explicitly generated integration-test schema."""
+    if not schema.startswith("traceguard_test_") or not schema.replace("_", "").isalnum():
+        raise StoreError("invalid_schema")
+    try:
+        connection = _default_connect(dsn, connect_timeout=10, application_name="traceguard-test-cleanup")
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE")
+            connection.commit()
+        finally:
+            connection.close()
+    except Exception as error:
+        raise StoreError("operation_failed") from error

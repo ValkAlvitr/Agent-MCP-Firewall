@@ -66,6 +66,57 @@ CREATE TABLE IF NOT EXISTS policy_versions (id TEXT PRIMARY KEY, path TEXT NOT N
 CREATE TABLE IF NOT EXISTS policy_releases (id TEXT PRIMARY KEY, path TEXT NOT NULL, config JSONB NOT NULL, status TEXT NOT NULL, created_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS soc_deliveries (connector_id TEXT NOT NULL, delivery_key TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, response_code INTEGER NOT NULL, error TEXT NOT NULL, PRIMARY KEY (connector_id, delivery_key));
 CREATE TABLE IF NOT EXISTS qdrant_recovery_ledgers (migration_id TEXT PRIMARY KEY, payload JSONB NOT NULL, state TEXT NOT NULL, updated_at DOUBLE PRECISION NOT NULL);
+        """.strip(),
+    ),
+    _migration(
+        3,
+        "sqlite_parity_columns",
+        """
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, enabled BOOLEAN NOT NULL, created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL);
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS token_hash TEXT UNIQUE;
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS user_agent_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_events ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS event_type TEXT;
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS timestamp DOUBLE PRECISION;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS tool TEXT;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS request JSONB;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS guard_response JSONB;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decided_at DOUBLE PRECISION;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test_at DOUBLE PRECISION;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test_ok BOOLEAN;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test JSONB;
+ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS target_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS error TEXT NOT NULL DEFAULT '';
+ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS elapsed_ms DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE memory_source_status ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+ALTER TABLE policy_versions ADD COLUMN IF NOT EXISTS version INTEGER;
+ALTER TABLE policy_versions ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT 'console';
+ALTER TABLE policy_versions ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS revision INTEGER;
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS config_sha256 TEXT;
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS reviewer TEXT;
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS publisher TEXT;
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE policy_releases ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+CREATE TABLE IF NOT EXISTS scenario_results (id BIGSERIAL PRIMARY KEY, session_id TEXT NOT NULL, scenario TEXT NOT NULL, decision TEXT NOT NULL, risk TEXT NOT NULL, expected TEXT, passed BOOLEAN NOT NULL, elapsed_ms DOUBLE PRECISION NOT NULL, trace_event_count INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS policy_release_reviews (id TEXT PRIMARY KEY, release_id TEXT NOT NULL, reviewer TEXT NOT NULL, decision TEXT NOT NULL, comment TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS policy_release_events (id TEXT PRIMARY KEY, release_id TEXT NOT NULL, old_status TEXT NOT NULL, new_status TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, config_sha256 TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL);
+ALTER TABLE soc_deliveries RENAME COLUMN delivery_key TO idempotency_key;
+ALTER TABLE qdrant_recovery_ledgers RENAME TO qdrant_recovery_ledger;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS seal TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
 """.strip(),
     ),
 )

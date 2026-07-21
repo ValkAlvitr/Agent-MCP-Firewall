@@ -1,4 +1,5 @@
 import inspect
+import os
 import tempfile
 import unittest
 from typing import get_type_hints
@@ -39,6 +40,27 @@ class SQLiteStoreContractTests(StoreContractMixin, unittest.TestCase):
     def make_store(self):
         self.directory = tempfile.TemporaryDirectory()
         return AuditStore(Path(self.directory.name) / "audit.db")
+
+
+@unittest.skipUnless(os.environ.get("TRACEGUARD_POSTGRES_TEST_DSN"), "TRACEGUARD_POSTGRES_TEST_DSN is not set")
+class PostgresStoreContractTests(StoreContractMixin, unittest.TestCase):
+    def make_store(self):
+        from traceguard.postgres_store import PostgresAuditStore
+        import uuid
+
+        self.schema = "traceguard_test_" + uuid.uuid4().hex
+        dsn = os.environ["TRACEGUARD_POSTGRES_TEST_DSN"]
+        store = PostgresAuditStore(dsn, schema=self.schema)
+        store.apply_migrations()
+        return store
+
+    def close_store(self, store):
+        try:
+            store.close()
+        finally:
+            if hasattr(self, "schema"):
+                from traceguard.postgres_store import drop_test_schema
+                drop_test_schema(os.environ["TRACEGUARD_POSTGRES_TEST_DSN"], self.schema)
 
 
 if __name__ == "__main__":
