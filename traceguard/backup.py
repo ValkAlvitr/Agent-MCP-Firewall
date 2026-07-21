@@ -33,3 +33,18 @@ def verify_backup(artifact: Path, manifest_path: Path, *, expected_schema_versio
     if len(data) != manifest.get("bytes") or hashlib.sha256(data).hexdigest() != manifest.get("sha256"):
         raise ValueError("backup_integrity_failed")
     return manifest
+
+
+def restore_backup(artifact: Path, manifest_path: Path, target: Path, *, expected_schema_version: str, rollback_dir: Path) -> Path | None:
+    """Verify and atomically restore an artifact, retaining the old target."""
+    verify_backup(artifact, manifest_path, expected_schema_version=expected_schema_version)
+    if not rollback_dir.is_dir():
+        raise ValueError("invalid_rollback_path")
+    rollback = None
+    if target.exists():
+        rollback = rollback_dir / f"{target.name}.rollback"
+        rollback.write_bytes(target.read_bytes())
+    temporary = target.with_name(f".{target.name}.restore")
+    temporary.write_bytes(artifact.read_bytes())
+    os.replace(temporary, target)
+    return rollback
