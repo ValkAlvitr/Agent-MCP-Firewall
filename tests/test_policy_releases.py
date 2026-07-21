@@ -1,5 +1,6 @@
 import hashlib
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,6 +65,24 @@ class PolicyReleaseStoreTests(unittest.TestCase):
             self.store.review_policy_release(release["id"], reviewer="developer-1", decision="approve")
         with self.assertRaises(ValueError):
             self.store.publish_policy_release(release["id"], publisher="admin-1")
+
+    def test_publish_commit_failure_restores_previous_file_and_db_state(self) -> None:
+        release = self.store.create_policy_release(
+            path=str(self.policy_path), config={"secret_keys": ["new-token"]}, created_by="developer-1"
+        )
+        self.store.submit_policy_release_review(release["id"], actor="developer-1")
+        self.store.review_policy_release(release["id"], reviewer="reviewer-1", decision="approve")
+        original = self.policy_path.read_bytes()
+        real_commit = self.store._commit
+        self.store._commit = lambda: (_ for _ in ()).throw(sqlite3.OperationalError("commit failed"))
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                self.store.publish_policy_release(release["id"], publisher="admin-1")
+        finally:
+            self.store._commit = real_commit
+        self.assertEqual(self.policy_path.read_bytes(), original)
+        self.assertEqual(self.store.get_policy_release(release["id"])["status"], "approved")
+        self.assertEqual(self.store.list_policy_versions(str(self.policy_path)), [])
 
 
 if __name__ == "__main__":

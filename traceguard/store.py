@@ -47,17 +47,20 @@ class AuditStore:
     def close(self) -> None:
         self.conn.close()
 
+    def _commit(self) -> None:
+        self.conn.commit()
+
     # Authentication persistence is deliberately kept here so all writes use
     # the same connection/transaction as the rest of the audit database.
     def count_users(self) -> int:
-        return int(self.conn.execute("select count(*) from users").fetchone()[0])
+        return int(self.conn.execute("select count(*) from auth_users").fetchone()[0])
 
     def get_user(self, user_id: str) -> dict[str, Any] | None:
-        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where id = ?", (user_id,)).fetchone()
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from auth_users where id = ?", (user_id,)).fetchone()
         return _auth_user_row(row) if row else None
 
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
-        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where username = ?", (username,)).fetchone()
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from auth_users where username = ?", (username,)).fetchone()
         return _auth_user_row(row) if row else None
 
     def create_user(self, *, username: str, password: str, role: str = "developer", enabled: bool = True) -> dict[str, Any]:
@@ -67,8 +70,8 @@ class AuditStore:
             raise ValueError("invalid role")
         now = time(); user_id = str(uuid4())
         try:
-            self.conn.execute("insert into users (id, username, password_hash, role, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", (user_id, username.strip(), hash_password(password), role, int(enabled), now, now))
-            self.conn.commit()
+            self.conn.execute("insert into auth_users (id, username, password_hash, role, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", (user_id, username.strip(), hash_password(password), role, int(enabled), now, now))
+            self._commit()
         except sqlite3.IntegrityError as exc:
             self.conn.rollback(); raise ValueError("username already exists") from exc
         return self.get_user(user_id) or {}
@@ -82,7 +85,7 @@ class AuditStore:
     find_user = get_user_by_username
 
     def disable_user(self, user_id: str) -> bool:
-        cur = self.conn.execute("update users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
+        cur = self.conn.execute("update auth_users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
 
     def create_auth_session(self, user_id: str, *, expires_at: float, user_agent_hash: str = "") -> tuple[str, dict[str, Any]]:
         user = self.get_user(user_id)
@@ -188,21 +191,29 @@ class AuditStore:
         return record
 
     def update_qdrant_recovery_ledger(self, migration_id: str, **changes: Any) -> dict[str, Any]:
-        current = self.get_qdrant_recovery_ledger(migration_id)
-        if current is None:
-            raise KeyError("qdrant recovery migration was not found")
         allowed = {"state", "requested_action", "completed_action", "review_verified", "attempts", "last_error_code"}
         if not set(changes).issubset(allowed):
             raise ValueError("qdrant recovery ledger update contains unsupported fields")
-        current.update(changes)
-        current["review_verified"] = 1 if current["review_verified"] else 0
-        current["attempts"] = int(current["attempts"])
-        current["updated_at"] = time()
-        seal = _qdrant_recovery_ledger_seal(current)
-        assignments = ", ".join(f"{field} = ?" for field in (*changes, "updated_at", "seal"))
-        values = [current[field] for field in (*changes, "updated_at")] + [seal, migration_id]
-        self.conn.execute(f"update qdrant_recovery_ledger set {assignments} where migration_id = ?", values)
-        self.conn.commit()
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self.conn.execute("select * from qdrant_recovery_ledger where migration_id = ?", (migration_id,)).fetchone()
+            if row is None:
+                raise KeyError("qdrant recovery migration was not found")
+            current = dict(row)
+            if not hmac_compare(current["seal"], _qdrant_recovery_ledger_seal(current)):
+                raise ValueError("qdrant recovery ledger integrity check failed")
+            current.update(changes)
+            current["review_verified"] = 1 if current["review_verified"] else 0
+            current["attempts"] = int(current["attempts"])
+            current["updated_at"] = time()
+            seal = _qdrant_recovery_ledger_seal(current)
+            assignments = ", ".join(f"{field} = ?" for field in (*changes, "updated_at", "seal"))
+            values = [current[field] for field in (*changes, "updated_at")] + [seal, migration_id]
+            self.conn.execute(f"update qdrant_recovery_ledger set {assignments} where migration_id = ?", values)
+            self._commit()
+        except Exception:
+            self.conn.rollback()
+            raise
         return self.get_qdrant_recovery_ledger(migration_id)
 
     def list_pending_qdrant_recovery_ledgers(self) -> list[dict[str, Any]]:
@@ -773,9 +784,37 @@ class AuditStore:
             raise ValueError("policy release is not approved for publication")
         path = Path(release["path"])
         path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(path, json.dumps(release["config"], ensure_ascii=False, indent=2) + "\n")
-        self.create_policy_version(path=str(path), config=release["config"], note=f"published release {release_id}", created_by=publisher)
-        return self._transition_policy_release(release_id, "published", publisher, "published")
+        old_exists = path.exists()
+        old_bytes = path.read_bytes() if old_exists else None
+        new_text = json.dumps(release["config"], ensure_ascii=False, indent=2) + "\n"
+        try:
+            write_text_atomic(path, new_text)
+            now = time()
+            version_id = str(uuid4())
+            self.conn.execute(
+                "insert into policy_versions (id, path, version, created_by, note, config_json, created_at) values (?, ?, ?, ?, ?, ?, ?)",
+                (version_id, str(path), self._next_policy_version(str(path)), publisher, f"published release {release_id}", _json(release["config"]), now),
+            )
+            self.conn.execute(
+                "update policy_releases set status = 'published', updated_at = ?, publisher = ? where id = ? and status = 'approved'",
+                (now, publisher, release_id),
+            )
+            self.conn.execute(
+                "insert into policy_release_events (id, release_id, old_status, new_status, actor, event, config_sha256, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                (str(uuid4()), release_id, "approved", "published", publisher, "published", release["config_sha256"], now),
+            )
+            self._commit()
+        except Exception:
+            self.conn.rollback()
+            try:
+                if old_exists:
+                    write_text_atomic(path, old_bytes.decode("utf-8"))
+                elif path.exists():
+                    path.unlink()
+            except Exception as restore_error:
+                raise RuntimeError("policy publication recovery failed") from restore_error
+            raise
+        return self.get_policy_release(release_id) or {}
 
     def rollback_policy_release(self, release_id: str, *, publisher: str) -> dict[str, Any]:
         release = self._require_policy_release(release_id)
@@ -1014,17 +1053,17 @@ class AuditStore:
 
             create index if not exists idx_memory_source_status_status on memory_source_status(status);
 
-            create table if not exists users (
+            create table if not exists auth_users (
                 id text primary key, username text not null unique, password_hash text not null,
                 role text not null, enabled integer not null default 1,
                 created_at real not null, updated_at real not null
             );
-            create index if not exists idx_users_enabled on users(enabled);
+            create index if not exists idx_auth_users_enabled on auth_users(enabled);
             create table if not exists auth_sessions (
                 id text primary key, user_id text not null, token_hash text not null unique,
                 created_at real not null, expires_at real not null, revoked_at real,
                 last_seen_at real not null, user_agent_hash text not null default '',
-                foreign key(user_id) references users(id)
+                foreign key(user_id) references auth_users(id)
             );
             create index if not exists idx_auth_sessions_user_id on auth_sessions(user_id);
             create index if not exists idx_auth_sessions_expires_at on auth_sessions(expires_at);

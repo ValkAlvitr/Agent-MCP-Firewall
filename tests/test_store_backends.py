@@ -42,14 +42,14 @@ class SQLiteStoreContractTests(StoreContractMixin, unittest.TestCase):
         return AuditStore(Path(self.directory.name) / "audit.db")
 
 
-@unittest.skipUnless(os.environ.get("TRACEGUARD_POSTGRES_TEST_DSN"), "TRACEGUARD_POSTGRES_TEST_DSN is not set")
+@unittest.skipUnless(os.environ.get("TRACEGUARD_TEST_POSTGRES_DSN"), "TRACEGUARD_TEST_POSTGRES_DSN is not set")
 class PostgresStoreContractTests(StoreContractMixin, unittest.TestCase):
     def make_store(self):
         from traceguard.postgres_store import PostgresAuditStore
         import uuid
 
         self.schema = "traceguard_test_" + uuid.uuid4().hex
-        dsn = os.environ["TRACEGUARD_POSTGRES_TEST_DSN"]
+        dsn = os.environ["TRACEGUARD_TEST_POSTGRES_DSN"]
         store = PostgresAuditStore(dsn, schema=self.schema)
         store.apply_migrations()
         return store
@@ -60,7 +60,7 @@ class PostgresStoreContractTests(StoreContractMixin, unittest.TestCase):
         finally:
             if hasattr(self, "schema"):
                 from traceguard.postgres_store import drop_test_schema
-                drop_test_schema(os.environ["TRACEGUARD_POSTGRES_TEST_DSN"], self.schema)
+                drop_test_schema(os.environ["TRACEGUARD_TEST_POSTGRES_DSN"], self.schema)
 
 
 if __name__ == "__main__":

@@ -121,7 +121,7 @@ def validate_session(
             SELECT s.id, s.user_id, s.expires_at, s.revoked_at,
                    u.username, u.role, u.enabled
               FROM auth_sessions AS s
-              JOIN users AS u ON u.id = s.user_id
+              JOIN auth_users AS u ON u.id = s.user_id
              WHERE s.token_hash = ?
              LIMIT 1
             """,

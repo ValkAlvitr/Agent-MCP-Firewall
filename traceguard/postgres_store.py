@@ -6,12 +6,24 @@ from contextlib import contextmanager
 from typing import Callable, Iterator, Any
 import json
 import hashlib
+import hmac
 import time
 from pathlib import Path
 from uuid import uuid4
 
 from traceguard.postgres_schema import StoreMigrationError, apply_migrations
 from traceguard.evidence_publication import write_text_atomic
+
+_QDRANT_FIELDS = (
+    "migration_id", "point_id", "point_id_hash", "active_collection", "quarantine_collection",
+    "original_vector_hash", "original_payload_hash", "expected_quarantine_vector_hash",
+    "expected_quarantine_payload_hash", "reason", "evidence_hash", "state", "requested_action",
+    "completed_action", "review_verified", "attempts", "last_error_code", "created_at", "updated_at",
+)
+
+def _qdrant_seal(record):
+    payload = {field: record.get(field) for field in _QDRANT_FIELDS}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
 
 
 class StoreError(RuntimeError):
@@ -170,14 +182,14 @@ class PostgresAuditStore:
             raise StoreError("operation_failed") from error
 
     def count_users(self):
-        row = self._execute("SELECT count(*) AS count FROM users", fetch="one"); return int(row["count"])
+        row = self._execute("SELECT count(*) AS count FROM auth_users", fetch="one"); return int(row["count"])
 
     def get_user(self, user_id):
-        row = self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM users WHERE id=%s", (user_id,), fetch="one")
+        row = self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM auth_users WHERE id=%s", (user_id,), fetch="one")
         return row
 
     def get_user_by_username(self, username):
-        return self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM users WHERE username=%s", (username,), fetch="one")
+        return self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM auth_users WHERE username=%s", (username,), fetch="one")
 
     def create_user(self, *, username, password, role="developer", enabled=True):
         from traceguard.auth import hash_password
@@ -185,12 +197,12 @@ class PostgresAuditStore:
         if role not in {"developer", "security_reviewer", "admin"}: raise ValueError("invalid role")
         uid, now = str(uuid4()), time.time()
         try:
-            self._execute("INSERT INTO users (id,username,password_hash,role,enabled,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s)", (uid, username.strip(), hash_password(password), role, enabled, now, now))
+            self._execute("INSERT INTO auth_users (id,username,password_hash,role,enabled,created_at,updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s)", (uid, username.strip(), hash_password(password), role, enabled, now, now,))
         except StoreError as error: raise ValueError("username already exists") from error
         return self.get_user(uid) or {}
 
     def disable_user(self, user_id):
-        return self._execute("UPDATE users SET enabled=false,updated_at=%s WHERE id=%s", (time.time(), user_id)) > 0
+        return self._execute("UPDATE auth_users SET enabled=false,updated_at=%s WHERE id=%s", (time.time(), user_id)) > 0
 
     def bootstrap_admin(self, username, password):
         if self.count_users() or username is None or password is None:
@@ -292,16 +304,33 @@ class PostgresAuditStore:
     def review_policy_release(self, release_id, *, reviewer, decision, comment=""):
         status="approved" if decision == "approve" else "draft"; self._execute("UPDATE policy_releases SET status=%s,reviewer=%s,updated_at=%s WHERE id=%s AND status='in_review'",(status,reviewer,time.time(),release_id)); self._execute("INSERT INTO policy_release_reviews(id,release_id,reviewer,decision,comment,created_at) VALUES(%s,%s,%s,%s,%s,%s)",(str(uuid4()),release_id,reviewer,decision,comment,time.time())); return self.get_policy_release(release_id)
     def publish_policy_release(self, release_id, *, publisher):
-        with self.transaction() as cursor:
-            cursor.execute("SELECT * FROM policy_releases WHERE id=%s FOR UPDATE",(release_id,)); row=cursor.fetchone()
-            if row is None: raise ValueError("policy release not found")
-            columns=[d.name for d in cursor.description]; release=dict(zip(columns,row))
-            cursor.execute("SELECT reviewer FROM policy_release_reviews WHERE release_id=%s AND decision='approve' ORDER BY created_at DESC LIMIT 1",(release_id,)); review=cursor.fetchone()
-            if release["status"] != "approved" or review is None or review[0] == publisher: raise ValueError("policy release is not approved for publication")
-            config=release["config"]; config=json.loads(config) if isinstance(config,str) else config
-            write_text_atomic(Path(release["path"]), json.dumps(config, ensure_ascii=False, indent=2) + "\n")
-            cursor.execute("UPDATE policy_releases SET status='published',publisher=%s,updated_at=%s WHERE id=%s",(publisher,time.time(),release_id))
-        self.create_policy_version(path=release["path"],config=config,note=f"published release {release_id}",created_by=publisher)
+        path = None
+        old_exists = False
+        old_bytes = None
+        try:
+            with self.transaction() as cursor:
+                cursor.execute("SELECT * FROM policy_releases WHERE id=%s FOR UPDATE", (release_id,))
+                row=cursor.fetchone()
+                if row is None: raise ValueError("policy release not found")
+                release=dict(zip([d.name for d in cursor.description], row))
+                cursor.execute("SELECT reviewer FROM policy_release_reviews WHERE release_id=%s AND decision='approve' ORDER BY created_at DESC LIMIT 1", (release_id,))
+                review=cursor.fetchone()
+                if release["status"] != "approved" or review is None or review[0] == publisher: raise ValueError("policy release is not approved for publication")
+                path = Path(release["path"]); old_exists = path.exists(); old_bytes = path.read_bytes() if old_exists else None
+                config=release["config"]; config=json.loads(config) if isinstance(config,str) else config
+                write_text_atomic(path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+                now = time.time(); cursor.execute("SELECT coalesce(max(version),0)+1 AS version FROM policy_versions WHERE path=%s", (str(path),))
+                version = cursor.fetchone()[0]
+                cursor.execute("INSERT INTO policy_versions(id,path,version,created_by,note,config,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s)", (str(uuid4()),str(path),version,publisher,f"published release {release_id}",self._json(config),now))
+                cursor.execute("UPDATE policy_releases SET status='published',publisher=%s,updated_at=%s WHERE id=%s", (publisher,now,release_id))
+        except Exception:
+            if path is not None:
+                try:
+                    if old_exists: write_text_atomic(path, old_bytes.decode("utf-8"))
+                    elif path.exists(): path.unlink()
+                except Exception as restore_error:
+                    raise StoreError("policy_publication_recovery_failed") from restore_error
+            raise
         return self.get_policy_release(release_id)
     def rollback_policy_release(self, release_id, *, publisher):
         release=self.get_policy_release(release_id)
@@ -317,16 +346,38 @@ class PostgresAuditStore:
     def record_soc_delivery(self, *, connector_id, key, status, attempts, response_code=0, error=""):
         self._execute("INSERT INTO soc_deliveries(connector_id,idempotency_key,status,attempts,response_code,error) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(connector_id,idempotency_key) DO UPDATE SET status=excluded.status,attempts=excluded.attempts,response_code=excluded.response_code,error=excluded.error",(connector_id,key,status,attempts,response_code,error[:240]))
     def create_qdrant_recovery_ledger(self, record):
-        if not isinstance(record,dict) or any(k not in record for k in ("migration_id","state")): raise ValueError("qdrant recovery ledger record is incomplete")
-        self._execute("INSERT INTO qdrant_recovery_ledger(migration_id,payload,state,updated_at) VALUES(%s,%s,%s,%s)",(record["migration_id"],self._json(record),record["state"],time.time())); return self.get_qdrant_recovery_ledger(record["migration_id"])
+        required = _QDRANT_FIELDS[:-2]
+        if not isinstance(record, dict) or any(k not in record for k in required):
+            raise ValueError("qdrant recovery ledger record is incomplete")
+        now = time.time()
+        values = dict(record, review_verified=bool(record["review_verified"]), attempts=int(record["attempts"]), created_at=now, updated_at=now)
+        values["seal"] = _qdrant_seal(values)
+        columns = ",".join((*_QDRANT_FIELDS, "seal"))
+        placeholders = ",".join(["%s"] * len((*_QDRANT_FIELDS, "seal")))
+        self._execute(f"INSERT INTO qdrant_recovery_ledger ({columns}) VALUES ({placeholders})", tuple(values[field] for field in (*_QDRANT_FIELDS, "seal")))
+        return self.get_qdrant_recovery_ledger(record["migration_id"])
     def get_qdrant_recovery_ledger(self, migration_id):
         row=self._execute("SELECT * FROM qdrant_recovery_ledger WHERE migration_id=%s",(migration_id,),fetch="one")
         if row is None:return None
-        payload=row.get("payload") or {}; return {**payload,"migration_id":row["migration_id"],"state":row["state"]}
+        if not hmac.compare_digest(str(row.get("seal", "")), _qdrant_seal(row)):
+            raise ValueError("qdrant recovery ledger integrity check failed")
+        return row
     def update_qdrant_recovery_ledger(self, migration_id, **changes):
-        current=self.get_qdrant_recovery_ledger(migration_id)
-        if current is None: raise KeyError("qdrant recovery migration was not found")
-        current.update(changes); self._execute("UPDATE qdrant_recovery_ledger SET payload=%s,state=%s,updated_at=%s WHERE migration_id=%s",(self._json(current),current["state"],time.time(),migration_id)); return current
+        allowed = {"state", "requested_action", "completed_action", "review_verified", "attempts", "last_error_code"}
+        if not set(changes).issubset(allowed): raise ValueError("qdrant recovery ledger update contains unsupported fields")
+        try:
+            with self.transaction() as cursor:
+                cursor.execute("SELECT * FROM qdrant_recovery_ledger WHERE migration_id=%s FOR UPDATE", (migration_id,))
+                row = cursor.fetchone()
+                if row is None: raise KeyError("qdrant recovery migration was not found")
+                current = dict(zip([d.name for d in cursor.description], row))
+                if not hmac.compare_digest(str(current.get("seal", "")), _qdrant_seal(current)):
+                    raise ValueError("qdrant recovery ledger integrity check failed")
+                current.update(changes); current["review_verified"] = bool(current["review_verified"]); current["attempts"] = int(current["attempts"]); current["updated_at"] = time.time(); current["seal"] = _qdrant_seal(current)
+                assignments = ",".join(f"{field}=%s" for field in (*changes, "updated_at", "seal"))
+                cursor.execute(f"UPDATE qdrant_recovery_ledger SET {assignments} WHERE migration_id=%s", tuple(current[field] for field in (*changes, "updated_at", "seal", "migration_id")))
+        except KeyError: raise
+        return self.get_qdrant_recovery_ledger(migration_id)
     def list_pending_qdrant_recovery_ledgers(self): return [self.get_qdrant_recovery_ledger(row["migration_id"]) for row in self._execute("SELECT migration_id FROM qdrant_recovery_ledger WHERE state NOT IN ('quarantined','restored','deleted','failed_closed') ORDER BY updated_at",fetch="all")]
 
 

@@ -47,7 +47,7 @@ MIGRATIONS = (
         1,
         "durable_domains",
         """
-CREATE TABLE IF NOT EXISTS auth_users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, enabled BOOLEAN NOT NULL, created_at DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, enabled BOOLEAN NOT NULL, created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES auth_users(id), expires_at DOUBLE PRECISION NOT NULL, revoked_at DOUBLE PRECISION, last_seen_at DOUBLE PRECISION);
 CREATE TABLE IF NOT EXISTS auth_events (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, result TEXT NOT NULL, method TEXT NOT NULL, route TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, session_id TEXT NOT NULL, detail JSONB NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_sessions (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, user_request TEXT NOT NULL, metadata JSONB NOT NULL);
@@ -72,10 +72,10 @@ CREATE TABLE IF NOT EXISTS qdrant_recovery_ledgers (migration_id TEXT PRIMARY KE
         3,
         "sqlite_parity_columns",
         """
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, enabled BOOLEAN NOT NULL, created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL);
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS token_hash TEXT UNIQUE;
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS user_agent_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
 ALTER TABLE auth_events ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE audit_sessions ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS trace_id TEXT;
@@ -93,7 +93,7 @@ ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test_at DOUBLE PRECISION;
 ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test_ok BOOLEAN;
-ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test JSONB;
+ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS last_test_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS target_path TEXT NOT NULL DEFAULT '';
 ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS error TEXT NOT NULL DEFAULT '';
 ALTER TABLE setup_operations ADD COLUMN IF NOT EXISTS elapsed_ms DOUBLE PRECISION NOT NULL DEFAULT 0;
@@ -115,6 +115,21 @@ CREATE TABLE IF NOT EXISTS policy_release_events (id TEXT PRIMARY KEY, release_i
 ALTER TABLE soc_deliveries RENAME COLUMN delivery_key TO idempotency_key;
 ALTER TABLE qdrant_recovery_ledgers RENAME TO qdrant_recovery_ledger;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS seal TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS point_id TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS point_id_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS active_collection TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS quarantine_collection TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS original_vector_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS original_payload_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS expected_quarantine_vector_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS expected_quarantine_payload_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS evidence_hash TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS requested_action TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS completed_action TEXT;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS review_verified BOOLEAN;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS attempts INTEGER;
+ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS last_error_code TEXT;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
 """.strip(),

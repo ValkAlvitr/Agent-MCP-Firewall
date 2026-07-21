@@ -69,7 +69,7 @@ class PostgresSchemaTests(unittest.TestCase):
         self.assertEqual(executed[0], META_SCHEMA)
         self.assertEqual(executed[1], MIGRATIONS[0].sql)
         self.assertEqual(executed[3], MIGRATIONS[1].sql)
-        self.assertEqual(len(executed), 5)
+        self.assertEqual(len(executed), 1 + 2 * len(MIGRATIONS))
 
     def test_apply_migrations_stops_after_hash_mismatch(self):
         executed = []
