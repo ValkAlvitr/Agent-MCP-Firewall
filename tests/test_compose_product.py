@@ -19,4 +19,13 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("USER 10001:10001", dockerfile)
         self.assertIn("client_max_body_size", proxy)
         self.assertIn("traceguard-control-plane:8765", proxy)
+        self.assertIn("listen 8443 ssl", proxy)
+        self.assertIn("ssl_certificate_key", proxy)
 
+    def test_only_reverse_proxy_publishes_host_ports(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
+        for internal in ("traceguard-gateway:", "traceguard-control-plane:", "traceguard-worker:", "postgres:", "qdrant:"):
+            block = compose.split(internal + "\n", 1)[1]
+            block = block.split("\n  ", 1)[0]
+            self.assertNotIn("    ports:", block)
