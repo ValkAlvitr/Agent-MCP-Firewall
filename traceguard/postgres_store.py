@@ -259,19 +259,40 @@ class PostgresAuditStore:
     def create_mcp_server(self, *, name, transport="stdio", command, args=None, env=None, enabled=True):
         sid=str(uuid4()); now=time.time(); config={"transport":transport,"command":command,"args":args or [],"env":env or {}}
         self._execute("INSERT INTO mcp_servers (id,name,config,enabled,created_at,updated_at,last_test_json) VALUES (%s,%s,%s,%s,%s,%s,%s)",(sid,name,self._json(config),enabled,now,now,self._json({}))); return sid
+
+    @staticmethod
+    def _mcp_server_row(row):
+        data = dict(row)
+        config = data.pop("config", {}) or {}
+        if isinstance(config, str):
+            config = json.loads(config)
+        last_test = data.pop("last_test_json", {}) or {}
+        if isinstance(last_test, str):
+            last_test = json.loads(last_test)
+        data.update(config)
+        data["args"] = config.get("args", [])
+        data["env"] = config.get("env", {})
+        data["enabled"] = bool(data["enabled"])
+        if data.get("last_test_ok") is not None:
+            data["last_test_ok"] = bool(data["last_test_ok"])
+        data["last_test"] = last_test
+        return data
+
     def get_mcp_server(self, server_id):
         row=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
         if row is None:return None
-        config=row.pop("config",{}) or {}; config=json.loads(config) if isinstance(config,str) else config
-        row.update(config); row["args"]=config.get("args",[]); row["env"]=config.get("env",{}); return row
+        return self._mcp_server_row(row)
     def list_mcp_servers(self, limit=100): return self._execute("SELECT * FROM mcp_servers ORDER BY name LIMIT %s",(limit,),fetch="all")
     def update_mcp_server(self, server_id, *, name=None, transport=None, command=None, args=None, env=None, enabled=None):
-        current=self.get_mcp_server(server_id)
-        if current is None:return None
-        config=current["config"] if isinstance(current["config"],dict) else json.loads(current["config"])
+        raw=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
+        if raw is None:return None
+        config=raw.get("config",{}) or {}
+        config=json.loads(config) if isinstance(config,str) else dict(config)
         for key,value in (("transport",transport),("command",command),("args",args),("env",env)):
             if value is not None:config[key]=value
-        self._execute("UPDATE mcp_servers SET name=coalesce(%s,name),config=%s,enabled=coalesce(%s,enabled),updated_at=%s WHERE id=%s",(name,self._json(config),enabled,time.time(),server_id)); return self.get_mcp_server(server_id)
+        self._execute("UPDATE mcp_servers SET name=coalesce(%s,name),config=%s,enabled=coalesce(%s,enabled),updated_at=%s WHERE id=%s",(name,self._json(config),enabled,time.time(),server_id))
+        updated=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
+        return self._mcp_server_row(updated) if updated is not None else None
     def delete_mcp_server(self, server_id): return self._execute("DELETE FROM mcp_servers WHERE id=%s",(server_id,)) > 0
     def record_mcp_server_test(self, server_id, result):
         self._execute("UPDATE mcp_servers SET last_test_at=%s,last_test_ok=%s,last_test_json=%s,updated_at=%s WHERE id=%s",(time.time(),bool(result.get("ok")),self._json(result),time.time(),server_id)); return self.get_mcp_server(server_id)

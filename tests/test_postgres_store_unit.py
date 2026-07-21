@@ -53,6 +53,47 @@ class FakeConnection:
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
+    def test_get_mcp_server_returns_sqlite_public_row_contract(self):
+        store = PostgresAuditStore.__new__(PostgresAuditStore)
+        store._execute = lambda *args, **kwargs: {
+            "id": "server-1", "name": "demo", "config": {
+                "transport": "stdio", "command": "python", "args": ["-V"], "env": {"A": "B"}
+            }, "enabled": True, "last_test_at": 12.0, "last_test_ok": True,
+            "last_test_json": {"ok": True, "tool_count": 2},
+        }
+
+        result = store.get_mcp_server("server-1")
+
+        self.assertEqual(result["last_test"], {"ok": True, "tool_count": 2})
+        self.assertEqual(result["args"], ["-V"])
+        self.assertEqual(result["env"], {"A": "B"})
+        self.assertNotIn("config", result)
+        self.assertNotIn("last_test_json", result)
+
+    def test_update_mcp_server_reads_raw_config_before_public_conversion(self):
+        store = PostgresAuditStore.__new__(PostgresAuditStore)
+        raw = {
+            "id": "server-1", "name": "demo", "config": {
+                "transport": "stdio", "command": "python", "args": [], "env": {}
+            }, "enabled": True, "last_test_at": None, "last_test_ok": None,
+            "last_test_json": {},
+        }
+        responses = iter([raw, 1, raw | {"config": raw["config"] | {"args": ["-V"]}}])
+        calls = []
+
+        def execute(*args, **kwargs):
+            calls.append((args, kwargs))
+            return next(responses)
+
+        store._execute = execute
+
+        result = store.update_mcp_server("server-1", args=["-V"])
+
+        self.assertEqual(result["args"], ["-V"])
+        self.assertEqual(result["last_test"], {})
+        self.assertNotIn("config", result)
+        self.assertEqual(calls[1][1], {})
+
     def test_connect_factory_receives_bounded_safe_options(self):
         connection = FakeConnection()
         calls = []
