@@ -73,6 +73,7 @@ from traceguard.rag_recovery_evidence import (
 from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
+from traceguard.service import run_worker
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
 from traceguard.store_factory import StoreConfig, create_store, parse_store_config
 from traceguard.submission_archive import audit_submission_archive
@@ -491,6 +492,21 @@ def main() -> None:
     console_parser.add_argument("--host", default="127.0.0.1", help="Host to bind")
     console_parser.add_argument("--port", type=int, default=8765, help="Port to bind")
     console_parser.set_defaults(func=_console)
+
+    gateway_parser = subparsers.add_parser("gateway", help="Run the production Gateway ingress")
+    gateway_parser.add_argument("mode", choices=("stdio", "http"), help="MCP ingress transport")
+    gateway_parser.add_argument("endpoint", nargs="?", default="", help="Streamable HTTP backend endpoint")
+    gateway_parser.add_argument("--policy", default="policies/default.yaml")
+    gateway_parser.add_argument("--user-request", default="Proxy session")
+    gateway_parser.add_argument("--mcp-server", default="gateway-backend")
+    gateway_parser.add_argument("--backend-cmd", default="")
+    gateway_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_parser.add_argument("--audit-db", default="")
+    gateway_parser.set_defaults(func=_gateway)
+
+    worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
+    worker_parser.add_argument("--interval", type=float, default=5.0)
+    worker_parser.set_defaults(func=_worker)
 
     args = parser.parse_args()
     args.func(args)
@@ -1340,6 +1356,21 @@ def _policy_save(args: argparse.Namespace) -> None:
 
 def _console(args: argparse.Namespace) -> None:
     run_console(args.audit_db, args.host, args.port)
+
+
+def _gateway(args: argparse.Namespace) -> None:
+    if args.mode == "stdio":
+        if args.endpoint:
+            raise SystemExit("stdio gateway does not accept an endpoint")
+        _mcp_stdio(args)
+        return
+    if not args.endpoint:
+        raise SystemExit("http gateway requires an endpoint")
+    _mcp_http(args)
+
+
+def _worker(args: argparse.Namespace) -> None:
+    run_worker(interval=args.interval)
 
 
 def _audit_session(
