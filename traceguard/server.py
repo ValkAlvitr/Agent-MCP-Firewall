@@ -51,6 +51,7 @@ from traceguard.simulation import (
 )
 from traceguard.soc_export import build_soc_events, export_soc_events
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
+from traceguard.store_factory import StoreConfig, create_store, parse_store_config
 
 
 _AUTH_COOKIE_NAME = "traceguard_session"
@@ -334,8 +335,12 @@ def _stop_process(process: subprocess.Popen) -> None:
 
 
 def run_console(db_path: str | Path = DEFAULT_DB_PATH, host: str = "127.0.0.1", port: int = 8765) -> None:
+    config = parse_store_config()
+    if config.backend == "sqlite":
+        config = StoreConfig(backend="sqlite", sqlite_path=str(db_path))
     handler = _make_handler(
         Path(db_path),
+        store_factory=lambda: create_store(config),
         auth_bootstrap_username=os.environ.get("TRACEGUARD_AUTH_BOOTSTRAP_USERNAME"),
         auth_bootstrap_password=os.environ.get("TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD"),
     )
@@ -355,6 +360,7 @@ def _make_handler(
     scenario_draft_dir: Path = Path("scenarios/drafts"),
     scenario_fixture_dir: Path = Path("scenarios/fixtures"),
     *,
+    store_factory: Any | None = None,
     auth_bootstrap_username: str | None = None,
     auth_bootstrap_password: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
@@ -365,7 +371,8 @@ def _make_handler(
             raise ValueError("auth bootstrap username must not be blank")
         if not isinstance(auth_bootstrap_password, str) or len(auth_bootstrap_password) < 12:
             raise ValueError("auth bootstrap password is too short")
-    bootstrap_store = AuditStore(db_path)
+    selected_store_factory = store_factory or (lambda: AuditStore(db_path))
+    bootstrap_store = selected_store_factory()
     try:
         bootstrap_store.bootstrap_admin(auth_bootstrap_username, auth_bootstrap_password)
         auth_not_configured = bootstrap_store.count_users() == 0
@@ -392,7 +399,7 @@ def _make_handler(
                 self._send_json({"user": self._safe_identity()})
                 return
             if path == "/api/summary":
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json(store.overview())
                 return
             if path == "/api/policy":
@@ -407,7 +414,7 @@ def _make_handler(
                 query = parse_qs(parsed.query)
                 policy_path = query.get("path", ["policies/default.yaml"])[0]
                 limit = _int_query(query, "limit", 20)
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json(
                         {
                             "versions": list_policy_version_history(store, policy_path, limit=limit),
@@ -418,7 +425,7 @@ def _make_handler(
             if path == "/api/policy-releases":
                 query = parse_qs(parsed.query)
                 policy_path = query.get("path", ["policies/default.yaml"])[0]
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json({"releases": store.list_policy_releases(policy_path)})
                 return
             if path == "/api/scenario-drafts":
@@ -456,7 +463,7 @@ def _make_handler(
                     self._send_json({"error": "trace is required"}, status=400)
                     return
                 trace_path = Path(query["trace"][0])
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     status_map = store.memory_source_status_map()
                     statuses = store.list_memory_source_statuses()
                 try:
@@ -467,11 +474,11 @@ def _make_handler(
                     self._send_json({"error": str(exc)}, status=400)
                 return
             if path == "/api/sessions":
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json({"sessions": store.list_sessions()})
                 return
             if path == "/api/mcp-servers":
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json(
                         {"servers": [_mcp_server_payload(server, db_path) for server in store.list_mcp_servers()]}
                     )
@@ -482,7 +489,7 @@ def _make_handler(
                 home = query.get("home", [""])[0] or None
                 started = monotonic()
                 configs = discover_mcp_client_configs(home=home, include_missing=include_missing)
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "discover",
@@ -508,7 +515,7 @@ def _make_handler(
             if path == "/api/setup/operations":
                 query = parse_qs(parsed.query)
                 limit = _int_query(query, "limit", 50)
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json({"operations": store.list_setup_operations(limit=limit)})
                 return
             if path == "/api/setup/report":
@@ -516,7 +523,7 @@ def _make_handler(
                 include_missing = query.get("include_missing", ["1"])[0].lower() in {"1", "true", "yes"}
                 home = query.get("home", [""])[0] or None
                 limit = _int_query(query, "limit", 50)
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json(
                         {
                             "report": {**_setup_report(
@@ -532,7 +539,7 @@ def _make_handler(
             if path == "/api/approvals":
                 query = parse_qs(parsed.query)
                 status = query.get("status", ["pending"])[0]
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     self._send_json({"approvals": store.list_pending_approvals(status=status or None)})
                 return
             if path.startswith("/api/sessions/"):
@@ -629,7 +636,7 @@ def _make_handler(
                 self._record_auth_event("authentication_denied", "unauthorized", method, path)
                 self._send_json({"error": "authentication_required"}, status=401)
                 return False
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 identity = validate_session(
                     store.conn,
                     token,
@@ -722,7 +729,7 @@ def _make_handler(
             user = None
             password_hash = ""
             if isinstance(username, str) and isinstance(password, str):
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     row = store.conn.execute(
                         "select id, username, password_hash, role, enabled from users where username = ? limit 1",
                         (username,),
@@ -741,7 +748,7 @@ def _make_handler(
                 return
             user_agent = self.headers.get("User-Agent", "")
             user_agent_hash = hashlib.sha256(user_agent.encode("utf-8")).hexdigest() if user_agent else ""
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 token, session = store.create_auth_session(
                     user["id"],
                     expires_at=time() + _AUTH_SESSION_SECONDS,
@@ -763,7 +770,7 @@ def _make_handler(
 
         def _handle_auth_logout(self) -> None:
             identity = self.auth_identity
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 revoked = store.revoke_auth_session(identity.session_id)
                 store.add_auth_event(
                     event_type="logout_succeeded",
@@ -782,7 +789,7 @@ def _make_handler(
         def _handle_user_create(self) -> None:
             payload = self._read_json_body()
             try:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     user = store.create_user(
                         username=payload.get("username"),
                         password=payload.get("password"),
@@ -796,7 +803,7 @@ def _make_handler(
 
         def _safe_identity(self) -> dict[str, Any]:
             identity = self.auth_identity
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 user = store.get_user(identity.user_id)
             return self._safe_user(user or {})
 
@@ -822,7 +829,7 @@ def _make_handler(
             role: str = "",
             session_id: str = "",
         ) -> None:
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 store.add_auth_event(
                     event_type=event_type,
                     result=result,
@@ -839,7 +846,7 @@ def _make_handler(
                 self._send_json({"error": "missing session id"}, status=400)
                 return
             session_id = parts[3]
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 session = store.get_session(session_id)
                 if session is None:
                     self._send_json({"error": "session not found"}, status=404)
@@ -872,7 +879,7 @@ def _make_handler(
             if len(parts) != 4:
                 self._send_json({"error": "not found"}, status=404)
                 return
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 approval = store.get_pending_approval(parts[3])
             if approval is None:
                 self._send_json({"error": "approval not found"}, status=404)
@@ -886,7 +893,7 @@ def _make_handler(
                 return
             payload = self._read_json_body()
             status = "approved" if parts[4] == "approve" else "denied"
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 approval = store.decide_pending_approval(
                     parts[3],
                     status,
@@ -907,7 +914,7 @@ def _make_handler(
             payload = self._read_json_body()
             status = "quarantined" if parts[4] == "quarantine" else "reviewed"
             try:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     row = store.set_memory_source_status(
                         source_id=source_id,
                         status=status,
@@ -923,7 +930,7 @@ def _make_handler(
             if len(parts) not in {4, 5}:
                 self._send_json({"error": "not found"}, status=404)
                 return
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 server = store.get_mcp_server(parts[3])
             if server is None:
                 self._send_json({"error": "mcp server not found"}, status=404)
@@ -952,7 +959,7 @@ def _make_handler(
             except ValueError as exc:
                 self._send_json(_setup_error_payload("install", str(exc)), status=400)
                 return
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 server_id = store.create_mcp_server(**config)
                 server = store.get_mcp_server(server_id)
             self._send_json({"server": _mcp_server_payload(server, db_path) if server else None}, status=201)
@@ -972,7 +979,7 @@ def _make_handler(
                 else:
                     raise ValueError("MCP config import requires path, config_json, or config.")
                 parsed = parse_mcp_config_document(document, source=source)
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     result = import_mcp_server_configs(store, parsed["servers"])
                 imported = [_mcp_server_payload(server, db_path) for server in result["imported"]]
                 self._send_json(
@@ -1002,7 +1009,7 @@ def _make_handler(
                     document = dict(payload["config"])
                 else:
                     raise ValueError("MCP config protection requires path, config_json, or config.")
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     result = protect_mcp_config_document(
                         store,
                         document,
@@ -1041,7 +1048,7 @@ def _make_handler(
                     if not discovered:
                         raise ValueError("No MCP client config found. Provide path or home.")
                     source_path = str(discovered[0]["path"])
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     result = install_protected_mcp_config(
                         store,
                         source_path=source_path,
@@ -1083,7 +1090,7 @@ def _make_handler(
                     )
                 self._send_json({"install": result}, status=201)
             except (ValueError, OSError, json.JSONDecodeError) as exc:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "install",
@@ -1099,7 +1106,7 @@ def _make_handler(
             target_path = str(payload.get("path") or "").strip()
             started = monotonic()
             if not target_path:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "restore",
@@ -1116,7 +1123,7 @@ def _make_handler(
                     backup_path=str(payload.get("backup_path") or "") or None,
                     dry_run=bool(payload.get("dry_run")),
                 )
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "restore",
@@ -1130,7 +1137,7 @@ def _make_handler(
                     )
                 self._send_json({"restore": result}, status=201)
             except OSError as exc:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "restore",
@@ -1167,7 +1174,7 @@ def _make_handler(
                 result["ok"] = bool(result["proxy_verify_results"]) and all(
                     item.get("test", {}).get("ok") for item in result["proxy_verify_results"]
                 )
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "verify",
@@ -1184,7 +1191,7 @@ def _make_handler(
                     )
                 self._send_json({"verify": result}, status=201)
             except (ValueError, OSError, json.JSONDecodeError) as exc:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     _record_setup_operation(
                         store,
                         "verify",
@@ -1200,7 +1207,7 @@ def _make_handler(
             if len(parts) != 5 or parts[4] != "test":
                 self._send_json({"error": "not found"}, status=404)
                 return
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 server = store.get_mcp_server(parts[3])
                 if server is None:
                     self._send_json({"error": "mcp server not found"}, status=404)
@@ -1231,7 +1238,7 @@ def _make_handler(
             if len(parts) != 4:
                 self._send_json({"error": "not found"}, status=404)
                 return
-            with _store(db_path) as store:
+            with _store(db_path, selected_store_factory) as store:
                 deleted = store.delete_mcp_server(parts[3])
             if not deleted:
                 self._send_json({"error": "mcp server not found"}, status=404)
@@ -1248,7 +1255,7 @@ def _make_handler(
                 }
             policy_path = str(payload.get("policy") or "policies/default.yaml")
             try:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     comparison = simulate_policy_comparison(payload, policy_path=policy_path, audit_store=store)
             except (ValueError, OSError, json.JSONDecodeError) as exc:
                 self._send_json({"error": str(exc)}, status=400)
@@ -1261,7 +1268,7 @@ def _make_handler(
         def _handle_policy_release_create(self) -> None:
             payload = self._read_json_body()
             try:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     release = store.create_policy_release(
                         path=str(payload.get("path") or "policies/default.yaml"),
                         config=payload.get("config"),
@@ -1282,7 +1289,7 @@ def _make_handler(
             payload = self._read_json_body()
             actor = self._policy_actor()
             try:
-                with _store(db_path) as store:
+                with _store(db_path, selected_store_factory) as store:
                     if action == "submit":
                         result = store.submit_policy_release_review(release_id, actor=actor)
                     elif action == "review":
@@ -1316,7 +1323,7 @@ def _make_handler(
                 if action == "save":
                     if not isinstance(payload.get("config"), dict):
                         raise ValueError("policy save requires config object.")
-                    with _store(db_path) as store:
+                    with _store(db_path, selected_store_factory) as store:
                         result = save_policy_profile_versioned(
                             store,
                             path,
@@ -1335,7 +1342,7 @@ def _make_handler(
                     version_id = str(payload.get("version_id") or "").strip()
                     if not version_id:
                         raise ValueError("policy rollback requires version_id.")
-                    with _store(db_path) as store:
+                    with _store(db_path, selected_store_factory) as store:
                         result = rollback_policy_profile(
                             store,
                             path,
@@ -1507,12 +1514,13 @@ def _safe_float(value: Any) -> float:
 
 
 class _store:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, store_factory: Any | None = None) -> None:
         self.db_path = db_path
+        self.store_factory = store_factory or (lambda: AuditStore(db_path))
         self.store: AuditStore | None = None
 
     def __enter__(self) -> AuditStore:
-        self.store = AuditStore(self.db_path)
+        self.store = self.store_factory()
         return self.store
 
     def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
