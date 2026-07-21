@@ -266,8 +266,8 @@ class AuditStore:
         except sqlite3.IntegrityError:
             self.conn.rollback()
             row = self.conn.execute("select * from worker_jobs where idempotency_key = ?", (idempotency_key,)).fetchone()
-            return dict(row)
-        return dict(self.conn.execute("select * from worker_jobs where id = ?", (job_id,)).fetchone())
+            return _worker_job_row(row)
+        return _worker_job_row(self.conn.execute("select * from worker_jobs where id = ?", (job_id,)).fetchone())
 
     def claim_worker_job(self, *, worker_id, now=None, lease_seconds=60.0):
         now = time() if now is None else float(now); expires = now + lease_seconds
@@ -276,7 +276,7 @@ class AuditStore:
         if row is None: self.conn.commit(); return None
         cur = self.conn.execute("update worker_jobs set status='running',lease_owner=?,lease_expires_at=?,attempts=attempts+1,updated_at=? where id=? and status='pending'", (worker_id,expires,now,row["id"]))
         self.conn.commit()
-        return dict(self.conn.execute("select * from worker_jobs where id=?", (row["id"],)).fetchone()) if cur.rowcount else None
+        return _worker_job_row(self.conn.execute("select * from worker_jobs where id=?", (row["id"],)).fetchone()) if cur.rowcount else None
 
     def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error="", lease_expires_at=None):
         now=time(); cur=self.conn.execute("update worker_jobs set status=?,next_attempt_at=coalesce(?,next_attempt_at),last_error=?,lease_owner='',lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (status,next_attempt_at,error[:240],lease_expires_at,now,job_id,worker_id)); self.conn.commit(); return cur.rowcount > 0
@@ -1164,6 +1164,15 @@ def _mcp_server_row(row: sqlite3.Row) -> dict[str, Any]:
     if data["last_test_ok"] is not None:
         data["last_test_ok"] = bool(data["last_test_ok"])
     data["last_test"] = _loads(data.pop("last_test_json"))
+    return data
+
+
+def _worker_job_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    data = dict(row)
+    if isinstance(data.get("payload"), str):
+        data["payload"] = json.loads(data["payload"])
     return data
 
 
