@@ -5,6 +5,7 @@ from unittest.mock import patch
 from traceguard import cli
 from traceguard.service import DurableWorkerScheduler, WorkerScheduler
 from traceguard.store import AuditStore
+from traceguard.observability import MetricRegistry
 from pathlib import Path
 import tempfile
 
@@ -53,4 +54,15 @@ class ServiceEntrypointTests(unittest.TestCase):
             self.assertEqual(result["status"], "retry")
             row = store.conn.execute("select status,last_error from worker_jobs where id=?", (job["id"],)).fetchone()
             self.assertEqual(tuple(row), ("pending", "operation_failed"))
+            store.close()
+
+    def test_durable_scheduler_records_bounded_metrics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            store.enqueue_worker_job(job_type="soc", idempotency_key="metrics", payload={}, next_attempt_at=1)
+            metrics = MetricRegistry()
+            DurableWorkerScheduler(store, "worker-a", {"soc": lambda row: None}, metrics=metrics).run_once(now=1)
+            snapshot = metrics.snapshot()
+            self.assertIn("worker_jobs_completed", str(snapshot))
+            self.assertIn("worker_handler_duration_ms", str(snapshot))
             store.close()
