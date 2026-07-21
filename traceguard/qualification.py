@@ -22,3 +22,8 @@ def build_qualification_report(*, config: dict[str, Any], groups: dict[str, dict
             raise ValueError("invalid_qualification_status")
         normalized[name] = {"status": status, **{key: value for key, value in row.items() if key != "status"}}
     return {"schema_version": "phase6_qualification.v1", "run_identity": run_identity(config), "groups": normalized, "release_ready": all(row["status"] == "passed" for row in normalized.values())}
+
+
+def validate_release_gate(report: dict[str, Any]) -> None:
+    if report.get("schema_version") != "phase6_qualification.v1" or not report.get("release_ready"):
+        raise ValueError("qualification_release_gate_failed")
