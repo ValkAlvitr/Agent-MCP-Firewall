@@ -41,6 +41,8 @@ Evidence reports include:
 - `reports/phase6-qualification-status.json`
 - `reports/phase6-local-capacity.json` records a 50-concurrency/200-request
   local synthetic run; it is not a production capacity claim.
+- `reports/phase6-security-matrix.json` records six offline security cases; it
+  is not a network or container security certification.
 
 ## Runbook Entry Points
 
