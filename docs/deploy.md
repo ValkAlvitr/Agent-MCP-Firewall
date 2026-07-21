@@ -540,6 +540,18 @@ The qualification report is `reports/phase5-recovery-qualification.json`. A
 deployment-specific PostgreSQL backup/restore and service replacement exercise
 is still required before production release.
 
+## Phase 6 Qualification Boundary
+
+Phase 6 provides deterministic harnesses for local capacity measurements,
+offline security cases, redacted customer replay, usability aggregation, and a
+strict release gate. The current status is recorded in
+`reports/phase6-qualification-status.json` and is intentionally `not_run` for
+production capacity and fault injection.
+
+The project must not claim release readiness until all required groups have
+measured `passed` evidence for the target image, host profile, dependencies, and
+deployment configuration.
+
 For presentation flow, see:
 
 ```bash

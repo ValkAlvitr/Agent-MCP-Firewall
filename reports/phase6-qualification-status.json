@@ -1,0 +1,15 @@
+{
+  "schema_version": "phase6_qualification.v1",
+  "status": "not_run",
+  "release_ready": false,
+  "groups": {
+    "capacity": {"status": "not_run"},
+    "fault_injection": {"status": "not_run"},
+    "security": {"status": "passed", "scope": "offline_matrix"},
+    "upgrade_recovery": {"status": "passed", "scope": "offline_primitives"},
+    "customer_replay": {"status": "passed", "scope": "redacted_harness"},
+    "usability": {"status": "passed", "scope": "aggregation_harness"}
+  },
+  "credential_values_recorded": false,
+  "production_claimed": false
+}

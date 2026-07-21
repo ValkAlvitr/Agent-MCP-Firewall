@@ -324,3 +324,13 @@
   `reports/phase5-recovery-qualification.json`.
 - Real deployment backup restoration, service replacement, and disaster-recovery
   timing remain environment-specific release gates.
+
+### Enterprise Gateway Productization Phase 6 Progress
+
+- Added safe qualification report primitives with explicit `not_run` handling
+  and a strict release gate.
+- Added synthetic local capacity harness, offline security matrix, redacted
+  customer replay, and usability aggregation helpers.
+- Current status is intentionally not release-ready; production capacity and
+  fault-injection groups have not been run.
+- Status artifact: `reports/phase6-qualification-status.json`.
