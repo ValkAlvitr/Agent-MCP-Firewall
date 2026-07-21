@@ -13,10 +13,12 @@ class StoreContractMixin:
         raise NotImplementedError
 
     def close_store(self, store):
-        store.close()
-        directory = getattr(self, "directory", None)
-        if directory is not None:
-            directory.cleanup()
+        try:
+            store.close()
+        finally:
+            directory = getattr(self, "directory", None)
+            if directory is not None:
+                directory.cleanup()
 
     def test_auth_and_session_persistence(self):
         store = self.make_store()
