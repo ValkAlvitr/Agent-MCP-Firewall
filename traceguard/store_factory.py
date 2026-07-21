@@ -54,10 +54,17 @@ def create_store(config: StoreConfig | None = None):
     if selected.backend == "sqlite":
         return AuditStore(Path(selected.sqlite_path))
     try:
-        from traceguard.postgres_store import PostgresAuditStore
+        from traceguard.postgres_store import PostgresAuditStore, StoreError
     except (ImportError, ModuleNotFoundError) as exc:
         raise StoreFactoryError("store backend unavailable") from exc
-    return PostgresAuditStore(
-        selected.postgres_dsn,
-        password_file=selected.postgres_password_file or None,
-    )
+    try:
+        return PostgresAuditStore(
+            selected.postgres_dsn,
+            password_file=selected.postgres_password_file or None,
+        )
+    except (ImportError, ModuleNotFoundError) as exc:
+        raise StoreFactoryError("store backend unavailable") from exc
+    except StoreError as exc:
+        if exc.code == "backend_unavailable":
+            raise StoreFactoryError("store backend unavailable") from exc
+        raise

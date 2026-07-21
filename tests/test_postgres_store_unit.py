@@ -1,0 +1,116 @@
+import unittest
+
+from traceguard.postgres_store import PostgresAuditStore, StoreError
+
+
+class FakeCursor:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+        self.executed = []
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+
+    def fetchall(self):
+        return self.rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class FakeConnection:
+    def __init__(self, rows=()):
+        self.autocommit = None
+        self.commit_count = 0
+        self.rollback_count = 0
+        self.close_count = 0
+        self.cursor_obj = FakeCursor(rows)
+
+    def cursor(self):
+        return self.cursor_obj
+
+    def commit(self):
+        self.commit_count += 1
+
+    def rollback(self):
+        self.rollback_count += 1
+
+    def close(self):
+        self.close_count += 1
+
+
+class PostgresStoreUnitTests(unittest.TestCase):
+    def test_connect_factory_receives_bounded_safe_options(self):
+        connection = FakeConnection()
+        calls = []
+
+        def connect(*args, **kwargs):
+            calls.append((args, kwargs))
+            return connection
+
+        store = PostgresAuditStore("postgresql://service@db/traceguard", connect=connect)
+
+        self.assertEqual(calls[0], (("postgresql://service@db/traceguard",), {
+            "connect_timeout": 10, "application_name": "traceguard"
+        }))
+        self.assertFalse(connection.autocommit)
+        store.close()
+
+    def test_transaction_commits_exactly_once_on_success(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        with store.transaction() as cursor:
+            cursor.execute("SELECT 1")
+
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(connection.rollback_count, 0)
+
+    def test_transaction_rolls_back_and_reraises_on_exception(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        with self.assertRaisesRegex(ValueError, "boom"):
+            with store.transaction():
+                raise ValueError("boom")
+
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 1)
+
+    def test_close_is_idempotent(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.close()
+        store.close()
+
+        self.assertEqual(connection.close_count, 1)
+
+    def test_connect_failure_maps_to_safe_store_error(self):
+        def connect(*args, **kwargs):
+            raise RuntimeError("dsn=postgresql://user:secret@db/app")
+
+        with self.assertRaises(StoreError) as raised:
+            PostgresAuditStore("postgresql://user:secret@db/app", connect=connect)
+
+        self.assertEqual(raised.exception.code, "backend_unavailable")
+        self.assertNotIn("secret", str(raised.exception))
+        self.assertNotIn("postgresql", str(raised.exception))
+
+    def test_migrations_use_transaction_lock(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.apply_migrations()
+
+        sql = [entry[0] for entry in connection.cursor_obj.executed]
+        self.assertIn("SELECT pg_advisory_xact_lock", sql[0])
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(connection.rollback_count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
