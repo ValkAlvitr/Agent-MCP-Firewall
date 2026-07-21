@@ -491,6 +491,20 @@ judging can still run the core suite.
 
 See `demo/DEMO.md` for expected outcomes.
 
+## Phase 2 Compose Boundary
+
+The repository now contains a production Compose skeleton in
+`docker-compose.yml` with a non-root TraceGuard image, private internal
+services, a TLS reverse proxy, PostgreSQL secrets, and an optional Qdrant
+profile. Copy `.env.example` to deployment configuration and provide a real
+0600 PostgreSQL password file plus TLS files under `deploy/tls/`.
+
+The image build and Compose configuration have been qualified, but the current
+Worker scheduler is only a polling boundary. SOC retry, retention, evidence,
+backup, and Qdrant reconciliation jobs require the next implementation step.
+Capacity, fault injection, backup restoration, and customer replay are not
+claimed by this skeleton.
+
 For presentation flow, see:
 
 ```bash

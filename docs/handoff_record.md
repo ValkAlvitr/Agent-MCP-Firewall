@@ -281,3 +281,15 @@
 - Phase 1 不代表完整 Gateway/Control Plane/Worker Compose 产品栈；该栈属于
   Phase 2。生产 PostgreSQL 仍需独立备份、恢复验证、secret mount 和升级回滚
   流程。
+
+### Enterprise Gateway Productization Phase 2 Progress
+
+- Added service entrypoints: `gateway`, `console` as Control Plane, and
+  signal-safe `worker` scheduler boundary.
+- Added non-root Docker image, private Compose network, PostgreSQL secret mount,
+  optional Qdrant profile, named volumes, and TLS reverse proxy.
+- Compose image build and static security boundary tests passed; evidence is in
+  `reports/phase2-compose-build.json`.
+- Remaining product work: real Worker job handlers, TLS certificate provisioning
+  automation, backup/restore workflow, end-to-end service restart tests, and
+  capacity/fault-injection qualification.
