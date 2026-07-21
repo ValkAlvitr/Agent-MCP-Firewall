@@ -1,0 +1,22 @@
+import unittest
+from pathlib import Path
+
+
+class ComposeProductTests(unittest.TestCase):
+    def test_production_compose_has_private_services_and_secret_boundary(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        for service in ("reverse-proxy:", "traceguard-gateway:", "traceguard-control-plane:", "traceguard-worker:", "postgres:", "qdrant:"):
+            self.assertIn(service, compose)
+        self.assertIn("internal: true", compose)
+        self.assertIn("postgres_password", compose)
+        self.assertIn("read_only: true", compose)
+        self.assertNotIn("POSTGRES_PASSWORD: traceguard", compose)
+
+    def test_image_and_proxy_configuration_exist(self):
+        dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+        proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
+        self.assertIn("useradd", dockerfile)
+        self.assertIn("USER 10001:10001", dockerfile)
+        self.assertIn("client_max_body_size", proxy)
+        self.assertIn("traceguard-control-plane:8765", proxy)
+
