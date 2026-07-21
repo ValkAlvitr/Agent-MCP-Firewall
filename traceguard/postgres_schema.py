@@ -117,6 +117,12 @@ def apply_migrations(
     rollback: Callable[[], object] | None = None,
 ) -> None:
     """Apply verified migrations through injected SQL callbacks."""
+    transaction_callbacks = (begin, commit, rollback)
+    if any(callback is not None for callback in transaction_callbacks) and not all(
+        callback is not None for callback in transaction_callbacks
+    ):
+        raise StoreMigrationError("migration_transaction_invalid")
+
     records = tuple(migrations)
     verify_migration_integrity(records)
     try:

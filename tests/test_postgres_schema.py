@@ -114,6 +114,20 @@ class PostgresSchemaTests(unittest.TestCase):
 
         self.assertEqual([event[0] for event in events], ["execute", "begin", "execute", "execute", "rollback"])
 
+    def test_apply_migrations_rejects_partial_transaction_callbacks_before_any_ddl(self):
+        partial_callbacks = (
+            {"begin": lambda: None, "commit": lambda: None},
+            {"begin": lambda: None, "rollback": lambda: None},
+            {"commit": lambda: None, "rollback": lambda: None},
+        )
+
+        for callbacks in partial_callbacks:
+            with self.subTest(callbacks=tuple(callbacks)):
+                executed = []
+                with self.assertRaisesRegex(StoreMigrationError, "migration_transaction_invalid"):
+                    apply_migrations(executed.append, lambda: (), **callbacks)
+                self.assertEqual(executed, [])
+
 
 if __name__ == "__main__":
     unittest.main()
