@@ -10,6 +10,7 @@ import signal
 import threading
 from dataclasses import dataclass, field
 from typing import Callable
+from time import time
 
 
 @dataclass
@@ -25,6 +26,35 @@ class WorkerScheduler:
     def run_once(self) -> None:
         for handler in self.handlers:
             handler()
+
+
+@dataclass
+class DurableWorkerScheduler:
+    """Run one leased durable job per tick with bounded retry backoff."""
+
+    store: object
+    worker_id: str
+    handlers: dict[str, Callable[[dict], None]]
+    lease_seconds: float = 60.0
+    max_backoff_seconds: float = 300.0
+
+    def run_once(self, *, now: float | None = None) -> dict | None:
+        current = time() if now is None else float(now)
+        job = self.store.claim_worker_job(worker_id=self.worker_id, now=current, lease_seconds=self.lease_seconds)
+        if job is None:
+            return None
+        handler = self.handlers.get(job["job_type"])
+        if handler is None:
+            self.store.dead_letter_worker_job(job["id"], worker_id=self.worker_id, error="unsupported_job_type")
+            return {"id": job["id"], "status": "dead_letter"}
+        try:
+            handler(job)
+        except Exception:
+            delay = min(self.max_backoff_seconds, 2 ** min(int(job["attempts"]), 8))
+            self.store.retry_worker_job(job["id"], worker_id=self.worker_id, next_attempt_at=current + delay, error="operation_failed")
+            return {"id": job["id"], "status": "retry", "delay_seconds": delay}
+        self.store.complete_worker_job(job["id"], worker_id=self.worker_id)
+        return {"id": job["id"], "status": "completed"}
 
 
 def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | None = None) -> None:

@@ -3,7 +3,10 @@ import unittest
 from unittest.mock import patch
 
 from traceguard import cli
-from traceguard.service import WorkerScheduler
+from traceguard.service import DurableWorkerScheduler, WorkerScheduler
+from traceguard.store import AuditStore
+from pathlib import Path
+import tempfile
 
 
 class ServiceEntrypointTests(unittest.TestCase):
@@ -29,3 +32,25 @@ class ServiceEntrypointTests(unittest.TestCase):
         scheduler = WorkerScheduler(handlers=(lambda: calls.append("soc"), lambda: calls.append("qdrant")))
         scheduler.run_once()
         self.assertEqual(calls, ["soc", "qdrant"])
+
+    def test_durable_scheduler_completes_claimed_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            job = store.enqueue_worker_job(job_type="soc", idempotency_key="one", payload={}, next_attempt_at=1)
+            seen = []
+            scheduler = DurableWorkerScheduler(store, "worker-a", {"soc": lambda row: seen.append(row["id"])})
+            self.assertEqual(scheduler.run_once(now=1)["status"], "completed")
+            self.assertEqual(seen, [job["id"]])
+            self.assertIsNone(store.claim_worker_job(worker_id="worker-b", now=1))
+            store.close()
+
+    def test_durable_scheduler_retries_handler_failure_without_raw_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            job = store.enqueue_worker_job(job_type="soc", idempotency_key="two", payload={}, next_attempt_at=1)
+            scheduler = DurableWorkerScheduler(store, "worker-a", {"soc": lambda row: (_ for _ in ()).throw(RuntimeError("secret"))})
+            result = scheduler.run_once(now=1)
+            self.assertEqual(result["status"], "retry")
+            row = store.conn.execute("select status,last_error from worker_jobs where id=?", (job["id"],)).fetchone()
+            self.assertEqual(tuple(row), ("pending", "operation_failed"))
+            store.close()
