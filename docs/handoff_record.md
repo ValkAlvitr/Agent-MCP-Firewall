@@ -313,3 +313,14 @@
   `reports/phase4-observability-qualification.json`.
 - No capacity, production latency, OpenTelemetry collector, or fault-injection
   claim is made until deployment-specific qualification is executed.
+
+### Enterprise Gateway Productization Phase 5 Progress
+
+- Added verified backup manifests, SHA-256 integrity checks, atomic restore, and
+  rollback snapshots.
+- Added migration downgrade rejection and backup/migrate/replace/health/rollback
+  orchestration.
+- Recovery qualification tests passed; evidence is in
+  `reports/phase5-recovery-qualification.json`.
+- Real deployment backup restoration, service replacement, and disaster-recovery
+  timing remain environment-specific release gates.

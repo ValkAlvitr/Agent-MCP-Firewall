@@ -528,6 +528,18 @@ OpenTelemetry export remains optional and is not required for decisions. The
 report does not claim 50-session/200-request-per-second capacity, production
 P95/P99 performance, or fault-injection coverage.
 
+## Phase 5 Recovery Boundary
+
+Backup primitives now create content-addressed artifacts with schema-versioned
+manifests and SHA-256 verification. Restore validates before atomic replacement
+and retains a rollback snapshot. Upgrade orchestration rejects schema downgrade,
+backs up before migration, and rolls back service configuration after failed
+health checks without silently downgrading the database.
+
+The qualification report is `reports/phase5-recovery-qualification.json`. A
+deployment-specific PostgreSQL backup/restore and service replacement exercise
+is still required before production release.
+
 For presentation flow, see:
 
 ```bash
