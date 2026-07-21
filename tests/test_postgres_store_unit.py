@@ -53,6 +53,29 @@ class FakeConnection:
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
+    def test_list_mcp_servers_returns_public_rows(self):
+        store = PostgresAuditStore.__new__(PostgresAuditStore)
+        store._execute = lambda *args, **kwargs: [{
+            "id": "server-1", "name": "demo", "config": '{"transport":"stdio","command":"python","args":["-V"],"env":{}}',
+            "enabled": True, "last_test_at": None, "last_test_ok": None, "last_test_json": '{}',
+        }]
+
+        result = store.list_mcp_servers()
+
+        self.assertEqual(result[0]["transport"], "stdio")
+        self.assertNotIn("config", result[0])
+        self.assertNotIn("last_test_json", result[0])
+
+    def test_policy_rows_decode_json_config(self):
+        store = PostgresAuditStore.__new__(PostgresAuditStore)
+        store._execute = lambda *args, **kwargs: {
+            "id": "policy-1", "path": "policy.json", "config": '{"rules": []}'
+        }
+
+        result = store.get_policy_version("policy-1")
+
+        self.assertEqual(result["config"], {"rules": []})
+
     def test_get_mcp_server_returns_sqlite_public_row_contract(self):
         store = PostgresAuditStore.__new__(PostgresAuditStore)
         store._execute = lambda *args, **kwargs: {

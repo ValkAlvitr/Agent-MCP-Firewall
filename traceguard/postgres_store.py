@@ -191,6 +191,13 @@ class PostgresAuditStore:
     def get_user_by_username(self, username):
         return self._execute("SELECT id, username, role, enabled, created_at, updated_at FROM auth_users WHERE username=%s", (username,), fetch="one")
 
+    def authenticate_user(self, username, password):
+        from traceguard.auth import verify_password
+        row = self._execute("SELECT id, username, password_hash, role, enabled FROM auth_users WHERE username=%s", (username,), fetch="one")
+        if not row or not row["enabled"] or not verify_password(password, row["password_hash"]):
+            return None
+        return {"id": row["id"], "username": row["username"], "role": row["role"], "enabled": bool(row["enabled"])}
+
     def create_user(self, *, username, password, role="developer", enabled=True):
         from traceguard.auth import hash_password
         if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or len(password) < 12: raise ValueError("invalid user credentials")
@@ -282,7 +289,7 @@ class PostgresAuditStore:
         row=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
         if row is None:return None
         return self._mcp_server_row(row)
-    def list_mcp_servers(self, limit=100): return self._execute("SELECT * FROM mcp_servers ORDER BY name LIMIT %s",(limit,),fetch="all")
+    def list_mcp_servers(self, limit=100): return [self._mcp_server_row(row) for row in self._execute("SELECT * FROM mcp_servers ORDER BY name LIMIT %s",(limit,),fetch="all")]
     def update_mcp_server(self, server_id, *, name=None, transport=None, command=None, args=None, env=None, enabled=None):
         raw=self._execute("SELECT * FROM mcp_servers WHERE id=%s",(server_id,),fetch="one")
         if raw is None:return None
@@ -306,20 +313,26 @@ class PostgresAuditStore:
 
     def create_policy_version(self, *, path, config, note="", created_by="console"):
         vid=str(uuid4()); now=time.time(); row=self._execute("SELECT coalesce(max(version),0)+1 AS version FROM policy_versions WHERE path=%s",(path,),fetch="one"); self._execute("INSERT INTO policy_versions(id,path,version,created_by,note,config,created_at) VALUES(%s,%s,%s,%s,%s,%s,%s)",(vid,path,row["version"],created_by,note,self._json(config),now)); return vid
-    def get_policy_version(self, version_id): return self._execute("SELECT * FROM policy_versions WHERE id=%s",(version_id,),fetch="one")
-    def list_policy_versions(self, path, limit=50): return self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT %s",(path,limit),fetch="all")
+    @staticmethod
+    def _policy_row(row):
+        if row is None: return None
+        data = dict(row)
+        if isinstance(data.get("config"), str): data["config"] = json.loads(data["config"])
+        return data
+    def get_policy_version(self, version_id): return self._policy_row(self._execute("SELECT * FROM policy_versions WHERE id=%s",(version_id,),fetch="one"))
+    def list_policy_versions(self, path, limit=50): return [self._policy_row(row) for row in self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT %s",(path,limit),fetch="all")]
     def get_current_policy_version(self, path):
-        return self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT 1",(path,),fetch="one")
+        return self._policy_row(self._execute("SELECT * FROM policy_versions WHERE path=%s ORDER BY version DESC LIMIT 1",(path,),fetch="one"))
     def rollback_policy_version(self, path, version_id, *, created_by="console"):
         row=self.get_policy_version(version_id)
         if row is None or row["path"] != path: raise ValueError("policy version not found")
         config=row["config"] if isinstance(row["config"],dict) else json.loads(row["config"]); return {**(self.get_policy_version(self.create_policy_version(path=path,config=config,created_by=created_by,note="rollback")) or {}),"rolled_back_from":version_id}
     def create_policy_release(self, *, path, config, created_by, note=""):
         rid=str(uuid4()); now=time.time(); row=self._execute("SELECT coalesce(max(revision),0)+1 AS revision FROM policy_releases WHERE path=%s",(path,),fetch="one"); canonical=json.dumps(config,sort_keys=True,separators=(",",":")); self._execute("INSERT INTO policy_releases(id,path,revision,status,config,config_sha256,created_by,note,created_at,updated_at) VALUES(%s,%s,%s,'draft',%s,%s,%s,%s,%s,%s)",(rid,path,row["revision"],self._json(config),hashlib.sha256(canonical.encode()).hexdigest(),created_by,note,now,now)); return self.get_policy_release(rid)
-    def get_policy_release(self, release_id): return self._execute("SELECT * FROM policy_releases WHERE id=%s",(release_id,),fetch="one")
+    def get_policy_release(self, release_id): return self._policy_row(self._execute("SELECT * FROM policy_releases WHERE id=%s",(release_id,),fetch="one"))
     def list_policy_releases(self, path=None, limit=50):
-        if path is None:return self._execute("SELECT * FROM policy_releases ORDER BY revision DESC LIMIT %s",(limit,),fetch="all")
-        return self._execute("SELECT * FROM policy_releases WHERE path=%s ORDER BY revision DESC LIMIT %s",(path,limit),fetch="all")
+        if path is None:return [self._policy_row(row) for row in self._execute("SELECT * FROM policy_releases ORDER BY revision DESC LIMIT %s",(limit,),fetch="all")]
+        return [self._policy_row(row) for row in self._execute("SELECT * FROM policy_releases WHERE path=%s ORDER BY revision DESC LIMIT %s",(path,limit),fetch="all")]
     def submit_policy_release_review(self, release_id, *, actor):
         self._execute("UPDATE policy_releases SET status='in_review',updated_at=%s WHERE id=%s AND status='draft'",(time.time(),release_id)); return self.get_policy_release(release_id)
     def review_policy_release(self, release_id, *, reviewer, decision, comment=""):

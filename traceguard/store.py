@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from traceguard.metrics import summarize_run
 from traceguard.models import TraceEvent
-from traceguard.auth import hash_password, hash_session_token, new_session_token
+from traceguard.auth import hash_password, hash_session_token, new_session_token, verify_password
 from traceguard.evidence_publication import write_text_atomic
 
 
@@ -62,6 +62,12 @@ class AuditStore:
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
         row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from auth_users where username = ?", (username,)).fetchone()
         return _auth_user_row(row) if row else None
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select id, username, password_hash, role, enabled from auth_users where username = ?", (username,)).fetchone()
+        if not row or not row["enabled"] or not verify_password(password, row["password_hash"]):
+            return None
+        return {"id": row["id"], "username": row["username"], "role": row["role"], "enabled": bool(row["enabled"])}
 
     def create_user(self, *, username: str, password: str, role: str = "developer", enabled: bool = True) -> dict[str, Any]:
         if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or len(password) < 12:

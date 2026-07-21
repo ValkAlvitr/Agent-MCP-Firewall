@@ -727,22 +727,10 @@ def _make_handler(
             username = payload.get("username")
             password = payload.get("password")
             user = None
-            password_hash = ""
             if isinstance(username, str) and isinstance(password, str):
                 with _store(db_path, selected_store_factory) as store:
-                    row = store.conn.execute(
-                        "select id, username, password_hash, role, enabled from users where username = ? limit 1",
-                        (username,),
-                    ).fetchone()
-                    if row is not None:
-                        password_hash = str(row["password_hash"])
-                        user = {
-                            "id": row["id"],
-                            "username": row["username"],
-                            "role": row["role"],
-                            "enabled": bool(row["enabled"]),
-                        }
-            if user is None or not user["enabled"] or not verify_password(password, password_hash):
+                    user = store.authenticate_user(username, password)
+            if user is None:
                 self._record_auth_event("login_failed", "unauthorized", "POST", "/api/auth/login")
                 self._send_json({"error": "authentication_failed"}, status=401)
                 return
