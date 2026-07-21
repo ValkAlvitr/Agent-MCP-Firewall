@@ -55,6 +55,17 @@ class StoreFactoryTests(unittest.TestCase):
         self.assertEqual(str(raised.exception), "conflicting store settings")
         self.assertNotIn("password", str(raised.exception))
 
+    def test_rejects_explicit_default_sqlite_path_with_postgres_settings(self) -> None:
+        with self.assertRaises(StoreFactoryError) as raised:
+            parse_store_config(
+                {
+                    "TRACEGUARD_STORE_BACKEND": "postgres",
+                    "TRACEGUARD_SQLITE_PATH": "traceguard.db",
+                    "TRACEGUARD_POSTGRES_DSN": "postgresql://service@db/traceguard",
+                }
+            )
+        self.assertEqual(str(raised.exception), "conflicting store settings")
+
     def test_factory_constructs_sqlite_store(self) -> None:
         with patch("traceguard.store_factory.AuditStore") as audit_store:
             create_store(StoreConfig(backend="sqlite", sqlite_path="local.db"))

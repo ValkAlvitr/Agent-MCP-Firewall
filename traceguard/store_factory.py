@@ -27,6 +27,7 @@ class StoreConfig:
 def parse_store_config(environ: Mapping[str, str] | None = None) -> StoreConfig:
     values = os.environ if environ is None else environ
     backend = values.get("TRACEGUARD_STORE_BACKEND", "sqlite").strip().lower()
+    sqlite_path_explicit = "TRACEGUARD_SQLITE_PATH" in values
     sqlite_path = values.get("TRACEGUARD_SQLITE_PATH", "traceguard.db")
     dsn = values.get("TRACEGUARD_POSTGRES_DSN", "")
     password_file = values.get("TRACEGUARD_POSTGRES_PASSWORD_FILE", "")
@@ -41,7 +42,7 @@ def parse_store_config(environ: Mapping[str, str] | None = None) -> StoreConfig:
         return StoreConfig(backend="sqlite", sqlite_path=sqlite_path)
     if not dsn.strip():
         raise StoreFactoryError("postgres dsn is required")
-    if sqlite_path != "traceguard.db":
+    if sqlite_path_explicit:
         raise StoreFactoryError("conflicting store settings")
     if password_file.strip() and urlsplit(dsn).password is not None:
         raise StoreFactoryError("postgres dsn must not contain a password")

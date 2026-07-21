@@ -74,6 +74,7 @@ from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
+from traceguard.store_factory import StoreConfig, create_store
 from traceguard.submission_archive import audit_submission_archive
 from traceguard.tracing import TraceRecorder
 
@@ -1147,7 +1148,7 @@ def _submission_archive_audit(args: argparse.Namespace) -> None:
 
 
 def _mcp_stdio_config(args: argparse.Namespace) -> None:
-    store = AuditStore(args.audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=args.audit_db))
     server = store.get_mcp_server(args.server_id)
     if server is None:
         store.close()
@@ -1201,7 +1202,7 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
 def _mcp_import_config(args: argparse.Namespace) -> None:
     document = load_mcp_config_file(args.path)
     parsed = parse_mcp_config_document(document, source=args.path)
-    store = AuditStore(args.audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=args.audit_db))
     try:
         result = import_mcp_server_configs(store, parsed["servers"])
     finally:
@@ -1225,7 +1226,7 @@ def _mcp_import_config(args: argparse.Namespace) -> None:
 
 def _mcp_protect_config(args: argparse.Namespace) -> None:
     document = load_mcp_config_file(args.path)
-    store = AuditStore(args.audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=args.audit_db))
     try:
         result = protect_mcp_config_document(
             store,
@@ -1275,7 +1276,7 @@ def _mcp_install_config(args: argparse.Namespace) -> None:
             raise SystemExit("No MCP client config found. Provide a path or use --home with a test directory.")
         source_path = discovered[0]["path"]
 
-    store = AuditStore(args.audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=args.audit_db))
     try:
         result = install_protected_mcp_config(
             store,
@@ -1303,7 +1304,7 @@ def _mcp_restore_config(args: argparse.Namespace) -> None:
 
 
 def _setup_report_cli(args: argparse.Namespace) -> None:
-    store = AuditStore(args.audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=args.audit_db))
     try:
         report = _setup_report(
             store,
@@ -1351,7 +1352,7 @@ def _audit_session(
 ) -> tuple[AuditStore | None, str | None]:
     if not audit_db:
         return None, None
-    store = AuditStore(audit_db)
+    store = create_store(StoreConfig(backend="sqlite", sqlite_path=audit_db))
     session_id = store.create_session(kind=kind, name=name, user_request=user_request, metadata=metadata)
     return store, session_id
 
