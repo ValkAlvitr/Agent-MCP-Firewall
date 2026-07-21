@@ -132,6 +132,22 @@ ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS attempts INTEGER;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS last_error_code TEXT;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
 ALTER TABLE qdrant_recovery_ledger ADD COLUMN IF NOT EXISTS updated_at DOUBLE PRECISION;
+        """.strip(),
+    ),
+    _migration(
+        4,
+        "pending_approval_domain_columns",
+        """
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS tool TEXT;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS request JSONB;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS guard_response JSONB;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS created_at DOUBLE PRECISION;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decided_at DOUBLE PRECISION;
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE pending_approvals ADD COLUMN IF NOT EXISTS decision_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE pending_approvals DROP COLUMN IF EXISTS payload;
+ALTER TABLE qdrant_recovery_ledger DROP COLUMN IF EXISTS payload;
 """.strip(),
     ),
 )

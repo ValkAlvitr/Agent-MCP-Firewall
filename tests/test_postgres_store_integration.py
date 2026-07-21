@@ -11,7 +11,7 @@ class PostgresStoreIntegrationTests(unittest.TestCase):
     def setUp(self):
         from traceguard.postgres_store import PostgresAuditStore
 
-        self.schema = "traceguard_integration_" + uuid4().hex
+        self.schema = "traceguard_test_integration_" + uuid4().hex
         self.dsn = os.environ["TRACEGUARD_TEST_POSTGRES_DSN"]
         self.store = PostgresAuditStore(self.dsn, schema=self.schema)
         self.store.apply_migrations()
@@ -75,4 +75,3 @@ class PostgresStoreIntegrationTests(unittest.TestCase):
         self.assertEqual(self.store.get_policy_version(version_id)["config"], {"rules": []})
         self.assertEqual(self.store.get_soc_delivery("soc", "restart-key")["status"], "pending")
         self.assertEqual(len(self.store.list_pending_qdrant_recovery_ledgers()), 1)
-
