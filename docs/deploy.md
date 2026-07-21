@@ -517,6 +517,17 @@ not claim production capacity, full backup restoration, or independent fault
 injection. Those gates require deployment-specific backup commands, real SOC
 and Qdrant endpoints, and the later observability/capacity qualification work.
 
+## Phase 4 Observability Boundary
+
+The application includes bounded metrics, JSON log redaction, correlation
+hashes, a private Prometheus-compatible `/metrics` endpoint, and deterministic
+SLO alert evaluation. The qualification report is
+`reports/phase4-observability-qualification.json`.
+
+OpenTelemetry export remains optional and is not required for decisions. The
+report does not claim 50-session/200-request-per-second capacity, production
+P95/P99 performance, or fault-injection coverage.
+
 For presentation flow, see:
 
 ```bash

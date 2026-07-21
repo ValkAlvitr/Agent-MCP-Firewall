@@ -1,0 +1,11 @@
+{
+  "schema_version": "phase4_observability_qualification.v1",
+  "status": "passed",
+  "redaction_tests": "passed",
+  "metric_cardinality_tests": "passed",
+  "metrics_endpoint_tests": "passed",
+  "slo_alert_tests": "passed",
+  "capacity_measured": false,
+  "credential_values_recorded": false,
+  "raw_request_values_recorded": false
+}
