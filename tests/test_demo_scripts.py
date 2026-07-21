@@ -20,6 +20,28 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_postgres_store_parity_demo_contract(self):
+        script = Path("demo/scripts/55_postgres_store_parity.sh")
+        self.assertTrue(script.exists())
+        self.assertTrue(script.stat().st_mode & 0o111)
+        raw = script.read_text(encoding="utf-8")
+        for fragment in (
+            "docker compose",
+            "--wait postgres-test",
+            "pg_isready",
+            "trap cleanup EXIT",
+            "down -v --remove-orphans",
+            "TRACEGUARD_TEST_POSTGRES_DSN",
+            "credential_values_recorded",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, raw)
+        report = json.loads(Path("reports/postgres-store-parity.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["schema_version"], "postgres_store_parity.v1")
+        self.assertEqual(report["status"], "passed")
+        self.assertFalse(report["credential_values_recorded"])
+        self.assertNotIn("traceguard:", json.dumps(report))
+
     def test_qdrant_rag_recovery_archive_group_and_package_contract_are_exact(self) -> None:
         group = (
             "traceguard/rag_connector.py",

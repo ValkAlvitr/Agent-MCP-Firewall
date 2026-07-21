@@ -268,3 +268,16 @@
   limit。该行为适合 fixed local benchmark 且不影响 correctness；large
   collection 可能产生 performance/memory amplification。production 需要
   bounded backend query 与明确 tie policy，本提交不作 scale/SLA claim。
+
+### Enterprise Gateway Productization Phase 1
+
+- Store boundary、factory、PostgreSQL schema、connection primitives 和 domain
+  parity 已完成；SQLite 仍是默认 backend，PostgreSQL 必须显式配置。
+- Task 6 真实 PostgreSQL 并发与重启测试连续三轮通过；完整 PostgreSQL
+  Store contract 5/5 通过。
+- Task 7 parity demo 已通过 Docker Compose isolated PostgreSQL service 验证，
+  报告为 `reports/postgres-store-parity.json`。报告不记录 DSN、密码、endpoint
+  query 或 policy 内容。
+- Phase 1 不代表完整 Gateway/Control Plane/Worker Compose 产品栈；该栈属于
+  Phase 2。生产 PostgreSQL 仍需独立备份、恢复验证、secret mount 和升级回滚
+  流程。

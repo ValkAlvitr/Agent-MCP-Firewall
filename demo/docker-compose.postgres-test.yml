@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: traceguard_test
       POSTGRES_USER: traceguard
-      POSTGRES_PASSWORD: traceguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     ports:
       - "55432:5432"
     healthcheck:

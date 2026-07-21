@@ -1,0 +1,8 @@
+{
+  "credential_values_recorded": false,
+  "migration_count": 4,
+  "postgres_contract": "passed",
+  "schema_version": "postgres_store_parity.v1",
+  "sqlite_contract": "passed",
+  "status": "passed"
+}

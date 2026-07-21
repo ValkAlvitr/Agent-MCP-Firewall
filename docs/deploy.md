@@ -137,7 +137,34 @@ verified on `langchain 1.3.13`, `langgraph 1.2.9`, `autogen-core 0.7.5`, and
 rerun the native evidence command and full test suite after installation.
 CrewAI remains payload-only and has no SDK-native wrapper.
 
-## 4. Run Audit Storage and Web Console
+## 5. PostgreSQL Store Validation
+
+SQLite remains the default backend for local demos and tests. Select PostgreSQL
+only with explicit configuration; do not put a password in the DSN:
+
+```bash
+export TRACEGUARD_STORE_BACKEND=postgres
+export TRACEGUARD_POSTGRES_DSN=postgresql://traceguard@db/traceguard
+export TRACEGUARD_POSTGRES_PASSWORD_FILE=/run/secrets/traceguard-db-password
+```
+
+The store connects with a bounded 10-second timeout and applies immutable,
+versioned migrations before use. Migration mismatches fail closed. Production
+deployments must provide database backups, restore verification, and a mounted
+password file through the deployment secret mechanism. The full Docker Compose
+Gateway/Control Plane/Worker product stack is planned for Phase 2; the current
+Compose file is an isolated PostgreSQL test service only.
+
+Run the reproducible parity check from a clean environment:
+
+```bash
+bash demo/scripts/55_postgres_store_parity.sh
+```
+
+The generated report records only pass/fail state and migration count. It does
+not record DSNs, passwords, endpoint query strings, or policy contents.
+
+## 6. Run Audit Storage and Web Console
 
 Generate an audit database:
 
