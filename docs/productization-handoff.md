@@ -39,6 +39,8 @@ Evidence reports include:
 - `reports/phase4-observability-qualification.json`
 - `reports/phase5-recovery-qualification.json`
 - `reports/phase6-qualification-status.json`
+- `reports/phase6-local-capacity.json` records a 50-concurrency/200-request
+  local synthetic run; it is not a production capacity claim.
 
 ## Runbook Entry Points
 
