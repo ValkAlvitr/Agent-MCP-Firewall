@@ -73,12 +73,46 @@ class PostgresSchemaTests(unittest.TestCase):
 
     def test_apply_migrations_stops_after_hash_mismatch(self):
         executed = []
-        applied = ((MIGRATIONS[0].version, "wrong-hash"),)
+        applied = ((MIGRATIONS[0].version, "0" * 64),)
 
         with self.assertRaisesRegex(StoreMigrationError, "migration_mismatch"):
             apply_migrations(executed.append, lambda: applied)
 
         self.assertEqual(executed, [META_SCHEMA])
+
+    def test_apply_migrations_rejects_duplicate_applied_versions(self):
+        applied = (
+            (MIGRATIONS[0].version, MIGRATIONS[0].sha256),
+            (MIGRATIONS[0].version, MIGRATIONS[0].sha256),
+        )
+
+        with self.assertRaisesRegex(StoreMigrationError, "migration_state_invalid"):
+            apply_migrations(lambda sql: None, lambda: applied)
+
+    def test_apply_migrations_rejects_malformed_applied_records(self):
+        malformed = (("1", MIGRATIONS[0].sha256),)
+
+        with self.assertRaisesRegex(StoreMigrationError, "migration_state_invalid"):
+            apply_migrations(lambda sql: None, lambda: malformed)
+
+    def test_apply_migrations_rolls_back_and_normalizes_apply_failure(self):
+        events = []
+
+        def execute(sql):
+            events.append(("execute", sql))
+            if sql.startswith("INSERT INTO traceguard_schema_migrations"):
+                raise RuntimeError("metadata write failed")
+
+        with self.assertRaisesRegex(StoreMigrationError, "migration_apply_failed"):
+            apply_migrations(
+                execute,
+                lambda: (),
+                begin=lambda: events.append(("begin", None)),
+                commit=lambda: events.append(("commit", None)),
+                rollback=lambda: events.append(("rollback", None)),
+            )
+
+        self.assertEqual([event[0] for event in events], ["execute", "begin", "execute", "execute", "rollback"])
 
 
 if __name__ == "__main__":

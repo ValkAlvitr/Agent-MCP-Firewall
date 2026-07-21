@@ -7,6 +7,7 @@ handling. Applying these statements belongs to the PostgreSQL store layer.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Sequence
 
@@ -82,14 +83,27 @@ def verify_migration_integrity(migrations: Iterable[Migration] = MIGRATIONS) -> 
 
 
 def _applied_hashes(records: Iterable[Sequence[object] | Mapping[str, object]]) -> dict[int, str]:
-    hashes = {}
+    hashes: dict[int, str] = {}
     for record in records:
-        if isinstance(record, Mapping):
-            version = record["version"]
-            sha256 = record["sha256"]
-        else:
-            version, sha256 = record[:2]
-        hashes[int(version)] = str(sha256)
+        try:
+            if isinstance(record, Mapping):
+                if set(record) != {"version", "sha256"}:
+                    raise ValueError
+                version = record["version"]
+                sha256 = record["sha256"]
+            else:
+                if len(record) != 2:
+                    raise ValueError
+                version, sha256 = record
+            if type(version) is not int or version <= 0:
+                raise ValueError
+            if type(sha256) is not str or re.fullmatch(r"[0-9a-f]{64}", sha256) is None:
+                raise ValueError
+            if version in hashes:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            raise StoreMigrationError("migration_state_invalid") from None
+        hashes[version] = sha256
     return hashes
 
 
@@ -97,11 +111,18 @@ def apply_migrations(
     execute: Callable[[str], object],
     read_applied: Callable[[], Iterable[Sequence[object] | Mapping[str, object]]],
     migrations: Iterable[Migration] = MIGRATIONS,
+    *,
+    begin: Callable[[], object] | None = None,
+    commit: Callable[[], object] | None = None,
+    rollback: Callable[[], object] | None = None,
 ) -> None:
     """Apply verified migrations through injected SQL callbacks."""
     records = tuple(migrations)
     verify_migration_integrity(records)
-    execute(META_SCHEMA)
+    try:
+        execute(META_SCHEMA)
+    except Exception as error:
+        raise StoreMigrationError("migration_apply_failed") from error
     applied = _applied_hashes(read_applied())
 
     for migration in records:
@@ -110,8 +131,22 @@ def apply_migrations(
             if existing != migration.sha256:
                 raise StoreMigrationError("migration_mismatch")
             continue
-        execute(migration.sql)
-        execute(
-            "INSERT INTO traceguard_schema_migrations (version, sha256) "
-            f"VALUES ({migration.version}, '{migration.sha256}')"
-        )
+        started = False
+        try:
+            if begin is not None:
+                begin()
+                started = True
+            execute(migration.sql)
+            execute(
+                "INSERT INTO traceguard_schema_migrations (version, sha256) "
+                f"VALUES ({migration.version}, '{migration.sha256}')"
+            )
+            if commit is not None:
+                commit()
+        except Exception as error:
+            if started and rollback is not None:
+                try:
+                    rollback()
+                except Exception:
+                    pass
+            raise StoreMigrationError("migration_apply_failed") from error
