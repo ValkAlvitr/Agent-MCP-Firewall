@@ -1,7 +1,12 @@
 import json
 import argparse
 import importlib
+import os
+import socket
+import subprocess
+import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -212,6 +217,37 @@ class MockSOCReceiverDemoTests(unittest.TestCase):
 
     def test_secret_resolution_preserves_non_whitespace_secret(self) -> None:
         self.assertEqual(demo_mock_soc_receiver._resolve_secret(" secret ", None), " secret ")
+
+    def test_demo_exits_cleanly_after_sigterm(self) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        process = subprocess.Popen(
+            [sys.executable, "demo/mock_soc_receiver.py", "--port", str(port), "--secret", SECRET],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                with socket.socket() as connection:
+                    connection.settimeout(0.1)
+                    try:
+                        connection.connect(("127.0.0.1", port))
+                        break
+                    except OSError:
+                        time.sleep(0.02)
+            else:
+                self.fail("demo did not start listening")
+            process.terminate()
+            stdout, stderr = process.communicate(timeout=3)
+            self.assertEqual(process.returncode, 0, stdout)
+            self.assertNotIn("Traceback", stderr)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=2)
 
 
 class MockSOCReceiverHTTPTests(unittest.TestCase):

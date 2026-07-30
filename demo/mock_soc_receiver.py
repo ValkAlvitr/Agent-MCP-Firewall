@@ -4,6 +4,7 @@ import argparse
 import os
 import signal
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -43,12 +44,20 @@ def main() -> int:
         parser.error(str(error))
     receiver = MockSOCReceiver(secret=secret, faults=dict(args.fault))
     server = make_server(args.host, args.port, receiver)
+    stop_event = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, lambda _signum, _frame: server.shutdown())
+        signal.signal(signum, lambda _signum, _frame: stop_event.set())
+    shutdown_thread = threading.Thread(
+        target=lambda: (stop_event.wait(), server.shutdown()),
+        name="mock-soc-shutdown",
+        daemon=True,
+    )
+    shutdown_thread.start()
     try:
         server.serve_forever()
     finally:
         server.server_close()
+        shutdown_thread.join(timeout=2)
     return 0
 
 
