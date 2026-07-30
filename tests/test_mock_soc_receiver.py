@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 from traceguard.mock_soc_receiver import MockSOCReceiver
@@ -90,6 +91,46 @@ class MockSOCReceiverTests(unittest.TestCase):
         self.assertEqual(observation["metadata"]["secret"], "[REDACTED]")
         self.assertEqual(observation["safe"], "retain-me")
         self.assertEqual(observation["metadata"]["safe_nested"], "also-retain-me")
+
+    def test_accepted_events_are_redacted(self) -> None:
+        event = {"event_id": "accepted-sensitive", "token": "keep-out", "nested": {"password": "keep-out"}}
+        payload = build_delivery_payload(event)
+        receiver = MockSOCReceiver(secret=SECRET)
+
+        receiver.receive(payload, sign_payload(payload, SECRET), idempotency_key(event))
+
+        self.assertEqual(receiver.accepted_events(), [{
+            "event_id": "accepted-sensitive",
+            "token": "[REDACTED]",
+            "nested": {"password": "[REDACTED]"},
+        }])
+
+    def test_non_string_authentication_inputs_return_errors(self) -> None:
+        receiver = MockSOCReceiver(secret=SECRET)
+
+        self.assertEqual(receiver.receive(self.payload, 123, self.key).status_code, 401)
+        self.assertEqual(receiver.receive(self.payload, self.signature, 123).status_code, 400)
+
+    def test_rejects_invalid_fault_statuses_at_initialization(self) -> None:
+        for statuses in ([99], [600], [200, "503"], [True]):
+            with self.subTest(statuses=statuses):
+                with self.assertRaises(ValueError):
+                    MockSOCReceiver(secret=SECRET, faults={"event": statuses})
+
+    def test_concurrent_replays_only_accept_once(self) -> None:
+        receiver = MockSOCReceiver(secret=SECRET)
+
+        def deliver() -> int:
+            return receiver.receive(self.payload, self.signature, self.key).status_code
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            statuses = list(executor.map(lambda _: deliver(), range(32)))
+
+        self.assertEqual(statuses.count(200), 32)
+        self.assertEqual(
+            [item["status"] for item in receiver.observations()].count("accepted"), 1
+        )
+        self.assertEqual(receiver.accepted_events(), [self.event])
 
     def test_fault_sequence_retries_then_accepts_once(self) -> None:
         event = {"event_id": "faulty-event", "event_type": "decision"}

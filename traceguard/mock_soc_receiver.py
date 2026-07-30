@@ -40,9 +40,12 @@ class MockSOCReceiver:
         redact_fields: set[str] | list[str] | tuple[str, ...] | None = None,
     ) -> None:
         self._secret = secret
-        self._faults = {
-            event_id: list(statuses) for event_id, statuses in (faults or {}).items()
-        }
+        self._faults: dict[str, list[int]] = {}
+        for event_id, statuses in (faults or {}).items():
+            for status in statuses:
+                if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
+                    raise ValueError("fault status codes must be integers from 100 through 599")
+            self._faults[event_id] = list(statuses)
         self._redact_fields = {
             field.lower() for field in (_DEFAULT_REDACT_FIELDS | set(redact_fields or ()))
         }
@@ -58,7 +61,7 @@ class MockSOCReceiver:
             event = self._parse_event(payload)
             if event is None:
                 return self._record(400, validation_result="invalid_json")
-            if signature is None or not hmac.compare_digest(
+            if not isinstance(signature, str) or not hmac.compare_digest(
                 signature, sign_payload(payload, self._secret)
             ):
                 return self._record(401, event, validation_result="invalid_signature")
@@ -66,7 +69,9 @@ class MockSOCReceiver:
                 expected_key = idempotency_key(event)
             except (TypeError, ValueError):
                 return self._record(400, event, validation_result="invalid_idempotency_key")
-            if not supplied_key or not hmac.compare_digest(supplied_key, expected_key):
+            if not isinstance(supplied_key, str) or not supplied_key or not hmac.compare_digest(
+                supplied_key, expected_key
+            ):
                 return self._record(
                     400, event, idempotency_key=expected_key,
                     validation_result="invalid_idempotency_key",
@@ -88,7 +93,7 @@ class MockSOCReceiver:
                     status, event, idempotency_key=expected_key,
                     validation_result="valid", attempt_number=attempt_number,
                 )
-            self._accepted[expected_key] = copy.deepcopy(event)
+            self._accepted[expected_key] = self._redact(event)
             return self._record(
                 status, event, idempotency_key=expected_key, status="accepted",
                 validation_result="valid", attempt_number=attempt_number,
