@@ -10,7 +10,7 @@ for end-to-end proxy demonstrations.
 Start the local webhook receiver with a secret:
 
 ```bash
-python3 demo/mock_soc_receiver.py --secret demo-secret
+SOC_WEBHOOK_SECRET=demo-secret python3 demo/mock_soc_receiver.py
 ```
 
 The default address is `127.0.0.1:8091`. Check its health and inspect the
@@ -26,7 +26,6 @@ returns HTTP 200 with `{"status":"duplicate"}`. Configure deterministic
 retry faults by repeating `--fault` in `EVENT_ID:STATUS[,STATUS...]` form:
 
 ```bash
-python3 demo/mock_soc_receiver.py \
-  --secret demo-secret \
+SOC_WEBHOOK_SECRET=demo-secret python3 demo/mock_soc_receiver.py \
   --fault event-1:503,200
 ```

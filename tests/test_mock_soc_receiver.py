@@ -381,11 +381,18 @@ class MockSOCReceiverHTTPTests(unittest.TestCase):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.request(method, path).status, 405)
 
-    def test_post_events_rejects_body_over_limit(self) -> None:
-        response = self.request("POST", "/events", b"x" * (1024 * 1024 + 1))
-        status, body = self.read_json(response)
-        self.assertEqual(status, 413)
-        self.assertEqual(body, {"status": "rejected"})
+    def test_oversized_content_length_is_rejected_without_waiting_for_body(self) -> None:
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=1) as connection:
+            connection.sendall(
+                b"POST /events HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: 1048577\r\n"
+                b"Connection: keep-alive\r\n\r\n"
+            )
+            connection.settimeout(1)
+            response = connection.recv(4096)
+        self.assertIn(b"HTTP/1.0 413", response)
+        self.assertIn(b"Connection: close", response)
 
 
 if __name__ == "__main__":
