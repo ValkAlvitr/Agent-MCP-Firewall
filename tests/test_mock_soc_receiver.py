@@ -213,6 +213,14 @@ class MockSOCReceiverDemoTests(unittest.TestCase):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     demo_mock_soc_receiver._fault(value)
 
+    def test_repeated_fault_events_merge_status_sequences(self) -> None:
+        self.assertEqual(
+            demo_mock_soc_receiver._faults(
+                [("event", [503, 429]), ("event", [200])]
+            ),
+            {"event": [503, 429, 200]},
+        )
+
     def test_secret_resolution_rejects_whitespace_only_values(self) -> None:
         for explicit, environment in (("   ", None), (None, "\t")):
             with self.subTest(explicit=explicit, environment=environment):
@@ -366,7 +374,10 @@ class MockSOCReceiverHTTPTests(unittest.TestCase):
 
     def test_unknown_path_and_wrong_method(self) -> None:
         self.assertEqual(self.request("GET", "/missing").status, 404)
-        for method, path in (("PUT", "/healthz"), ("POST", "/healthz"), ("GET", "/admin/reset")):
+        for method, path in (
+            ("PUT", "/healthz"), ("POST", "/healthz"), ("GET", "/admin/reset"),
+            ("TRACE", "/events"), ("OPTIONS", "/missing"),
+        ):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.request(method, path).status, 405)
 

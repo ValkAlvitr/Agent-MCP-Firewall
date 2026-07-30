@@ -226,9 +226,10 @@ def make_server(host: str, port: int, receiver: MockSOCReceiver) -> ThreadingHTT
         do_OPTIONS = _method_not_allowed
         do_PATCH = _method_not_allowed
         do_PUT = _method_not_allowed
+        do_CONNECT = _method_not_allowed
 
         def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
-            if code == 405:
+            if code in (405, 501):
                 self._json(405, {"status": "method_not_allowed"})
             else:
                 self._json(code, {"status": "error"})

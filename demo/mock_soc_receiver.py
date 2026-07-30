@@ -31,6 +31,13 @@ def _resolve_secret(explicit: str | None, environment: str | None) -> str:
     return secret
 
 
+def _faults(values: list[tuple[str, list[int]]]) -> dict[str, list[int]]:
+    merged: dict[str, list[int]] = {}
+    for event_id, statuses in values:
+        merged.setdefault(event_id, []).extend(statuses)
+    return merged
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the TraceGuard mock SOC webhook receiver")
     parser.add_argument("--host", default="127.0.0.1")
@@ -42,7 +49,7 @@ def main() -> int:
         secret = _resolve_secret(args.secret, os.environ.get("SOC_WEBHOOK_SECRET"))
     except ValueError as error:
         parser.error(str(error))
-    receiver = MockSOCReceiver(secret=secret, faults=dict(args.fault))
+    receiver = MockSOCReceiver(secret=secret, faults=_faults(args.fault))
     server = make_server(args.host, args.port, receiver)
     stop_event = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
