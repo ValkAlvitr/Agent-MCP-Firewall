@@ -176,6 +176,12 @@ def make_server(host: str, port: int, receiver: MockSOCReceiver) -> ThreadingHTT
                 self._json(400, {"status": "rejected"})
                 return None
             if length < 0 or length > _MAX_BODY_BYTES:
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
                 self._json(413, {"status": "rejected"})
                 return None
             return self.rfile.read(length)

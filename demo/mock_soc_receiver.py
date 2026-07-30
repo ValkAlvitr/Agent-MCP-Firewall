@@ -18,7 +18,16 @@ def _fault(value: str) -> tuple[str, list[int]]:
         parsed = [int(status) for status in statuses.split(",")]
     except ValueError as error:
         raise argparse.ArgumentTypeError("fault statuses must be integers") from error
+    if any(status < 100 or status > 599 for status in parsed):
+        raise argparse.ArgumentTypeError("fault statuses must be integers from 100 through 599")
     return event_id, parsed
+
+
+def _resolve_secret(explicit: str | None, environment: str | None) -> str:
+    secret = explicit if explicit is not None else environment
+    if secret is None or not secret.strip():
+        raise ValueError("--secret or SOC_WEBHOOK_SECRET is required")
+    return secret
 
 
 def main() -> int:
@@ -28,9 +37,10 @@ def main() -> int:
     parser.add_argument("--secret")
     parser.add_argument("--fault", action="append", type=_fault, default=[])
     args = parser.parse_args()
-    secret = args.secret or os.environ.get("SOC_WEBHOOK_SECRET")
-    if not secret:
-        parser.error("--secret or SOC_WEBHOOK_SECRET is required")
+    try:
+        secret = _resolve_secret(args.secret, os.environ.get("SOC_WEBHOOK_SECRET"))
+    except ValueError as error:
+        parser.error(str(error))
     receiver = MockSOCReceiver(secret=secret, faults=dict(args.fault))
     server = make_server(args.host, args.port, receiver)
     for signum in (signal.SIGINT, signal.SIGTERM):

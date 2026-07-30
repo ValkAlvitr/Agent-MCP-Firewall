@@ -1,4 +1,6 @@
 import json
+import argparse
+import importlib
 import threading
 import urllib.error
 import urllib.request
@@ -14,6 +16,7 @@ from traceguard.soc_connector import (
 
 
 SECRET = "test-secret"
+demo_mock_soc_receiver = importlib.import_module("demo.mock_soc_receiver")
 
 
 class MockSOCReceiverTests(unittest.TestCase):
@@ -194,6 +197,23 @@ class MockSOCReceiverTests(unittest.TestCase):
         ])
 
 
+class MockSOCReceiverDemoTests(unittest.TestCase):
+    def test_fault_parser_rejects_non_integer_and_out_of_range_statuses(self) -> None:
+        for value in ("event:not-int", "event:99", "event:600", "event:200,700"):
+            with self.subTest(value=value):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    demo_mock_soc_receiver._fault(value)
+
+    def test_secret_resolution_rejects_whitespace_only_values(self) -> None:
+        for explicit, environment in (("   ", None), (None, "\t")):
+            with self.subTest(explicit=explicit, environment=environment):
+                with self.assertRaises(ValueError):
+                    demo_mock_soc_receiver._resolve_secret(explicit, environment)
+
+    def test_secret_resolution_preserves_non_whitespace_secret(self) -> None:
+        self.assertEqual(demo_mock_soc_receiver._resolve_secret(" secret ", None), " secret ")
+
+
 class MockSOCReceiverHTTPTests(unittest.TestCase):
     def setUp(self) -> None:
         self.event = {"event_id": "http-event", "event_type": "decision", "token": "secret-value"}
@@ -264,6 +284,12 @@ class MockSOCReceiverHTTPTests(unittest.TestCase):
     def test_unknown_path_and_wrong_method(self) -> None:
         self.assertEqual(self.request("GET", "/missing").status, 404)
         self.assertEqual(self.request("PUT", "/healthz").status, 405)
+
+    def test_post_events_rejects_body_over_limit(self) -> None:
+        response = self.request("POST", "/events", b"x" * (1024 * 1024 + 1))
+        status, body = self.read_json(response)
+        self.assertEqual(status, 413)
+        self.assertEqual(body, {"status": "rejected"})
 
 
 if __name__ == "__main__":
