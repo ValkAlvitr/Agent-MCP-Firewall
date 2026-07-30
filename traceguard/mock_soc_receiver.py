@@ -34,6 +34,18 @@ _DEFAULT_REDACT_FIELDS = {"secret", "token", "password", "authorization", "api_k
 _MAX_BODY_BYTES = 1024 * 1024
 
 
+def _validate_fault_status(status: object) -> None:
+    if (
+        isinstance(status, bool)
+        or not isinstance(status, int)
+        or not 200 <= status <= 599
+        or status in {204, 304}
+    ):
+        raise ValueError(
+            "fault status codes must be integers from 200 through 599, excluding 204 and 304"
+        )
+
+
 class MockSOCReceiver:
     def __init__(
         self,
@@ -45,8 +57,7 @@ class MockSOCReceiver:
         self._faults: dict[str, list[int]] = {}
         for event_id, statuses in (faults or {}).items():
             for status in statuses:
-                if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
-                    raise ValueError("fault status codes must be integers from 100 through 599")
+                _validate_fault_status(status)
             self._faults[event_id] = list(statuses)
         self._redact_fields = {
             field.lower() for field in (_DEFAULT_REDACT_FIELDS | set(redact_fields or ()))

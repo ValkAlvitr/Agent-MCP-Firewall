@@ -127,7 +127,7 @@ class MockSOCReceiverTests(unittest.TestCase):
         self.assertEqual(receiver.receive(self.payload, self.signature, 123).status_code, 400)
 
     def test_rejects_invalid_fault_statuses_at_initialization(self) -> None:
-        for statuses in ([99], [600], [200, "503"], [True]):
+        for statuses in ([99], [100], [199], [204], [304], [600], [200, "503"], [True]):
             with self.subTest(statuses=statuses):
                 with self.assertRaises(ValueError):
                     MockSOCReceiver(secret=SECRET, faults={"event": statuses})
@@ -208,7 +208,10 @@ class MockSOCReceiverTests(unittest.TestCase):
 
 class MockSOCReceiverDemoTests(unittest.TestCase):
     def test_fault_parser_rejects_non_integer_and_out_of_range_statuses(self) -> None:
-        for value in ("event:not-int", "event:99", "event:600", "event:200,700"):
+        for value in (
+            "event:not-int", "event:99", "event:100", "event:199",
+            "event:204", "event:304", "event:600", "event:200,700",
+        ):
             with self.subTest(value=value):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     demo_mock_soc_receiver._fault(value)

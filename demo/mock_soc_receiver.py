@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from traceguard.mock_soc_receiver import MockSOCReceiver, make_server
+from traceguard.mock_soc_receiver import MockSOCReceiver, _validate_fault_status, make_server
 
 
 def _fault(value: str) -> tuple[str, list[int]]:
@@ -19,8 +19,11 @@ def _fault(value: str) -> tuple[str, list[int]]:
         parsed = [int(status) for status in statuses.split(",")]
     except ValueError as error:
         raise argparse.ArgumentTypeError("fault statuses must be integers") from error
-    if any(status < 100 or status > 599 for status in parsed):
-        raise argparse.ArgumentTypeError("fault statuses must be integers from 100 through 599")
+    try:
+        for status in parsed:
+            _validate_fault_status(status)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
     return event_id, parsed
 
 
