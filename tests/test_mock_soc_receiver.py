@@ -7,12 +7,16 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
+from pathlib import Path
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 from traceguard.mock_soc_receiver import MockSOCReceiver, make_server
+from traceguard.soc_connector import DeliveryResponse, deliver_with_ledger
+from traceguard.store import AuditStore
 from traceguard.soc_connector import (
     build_delivery_payload,
     idempotency_key,
@@ -249,6 +253,49 @@ class MockSOCReceiverDemoTests(unittest.TestCase):
                 process.kill()
                 process.wait(timeout=2)
 
+    def test_http_delivery_retries_fault_and_ledger_suppresses_duplicate(self) -> None:
+        event = {"event_id": "http-fault", "event_type": "decision"}
+        payload = build_delivery_payload(event)
+        receiver = MockSOCReceiver(secret=SECRET, faults={event["event_id"]: [503]})
+        server = make_server("127.0.0.1", 0, receiver)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            def sender(body: bytes, signature: str, key: str) -> DeliveryResponse:
+                request = urllib.request.Request(
+                    f"http://127.0.0.1:{server.server_port}/events",
+                    data=body,
+                    headers={"X-TraceGuard-Signature": signature, "Idempotency-Key": key},
+                    method="POST",
+                )
+                try:
+                    response = urllib.request.urlopen(request, timeout=2)
+                except urllib.error.HTTPError as error:
+                    return DeliveryResponse(error.code, error.read().decode())
+                with response:
+                    return DeliveryResponse(response.status, response.read().decode())
+
+            with tempfile.TemporaryDirectory() as directory:
+                store = AuditStore(Path(directory) / "audit.db")
+                first = deliver_with_ledger(
+                    store=store, connector_id="http", event=event, secret=SECRET,
+                    sender=sender, max_attempts=2, sleeper=lambda _delay: None,
+                )
+                observations_after_delivery = len(receiver.observations())
+                second = deliver_with_ledger(
+                    store=store, connector_id="http", event=event, secret=SECRET,
+                    sender=sender, max_attempts=2, sleeper=lambda _delay: None,
+                )
+                store.close()
+            self.assertEqual((first.status, first.attempts), ("delivered", 2))
+            self.assertEqual((second.status, second.attempts), ("duplicate", 2))
+            self.assertEqual(len(receiver.observations()), observations_after_delivery)
+            self.assertEqual(receiver.accepted_events(), [event])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 class MockSOCReceiverHTTPTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -319,7 +366,9 @@ class MockSOCReceiverHTTPTests(unittest.TestCase):
 
     def test_unknown_path_and_wrong_method(self) -> None:
         self.assertEqual(self.request("GET", "/missing").status, 404)
-        self.assertEqual(self.request("PUT", "/healthz").status, 405)
+        for method, path in (("PUT", "/healthz"), ("POST", "/healthz"), ("GET", "/admin/reset")):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(self.request(method, path).status, 405)
 
     def test_post_events_rejects_body_over_limit(self) -> None:
         response = self.request("POST", "/events", b"x" * (1024 * 1024 + 1))

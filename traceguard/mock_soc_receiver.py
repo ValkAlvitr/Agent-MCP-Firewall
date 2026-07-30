@@ -194,6 +194,8 @@ def make_server(host: str, port: int, receiver: MockSOCReceiver) -> ThreadingHTT
                 for observation in observations:
                     observation.pop("idempotency_key", None)
                 self._json(200, observations)
+            elif self.path == "/admin/reset":
+                self._method_not_allowed()
             else:
                 self._json(404, {"status": "not_found"})
 
@@ -211,6 +213,8 @@ def make_server(host: str, port: int, receiver: MockSOCReceiver) -> ThreadingHTT
             elif self.path == "/admin/reset":
                 receiver.reset()
                 self._json(200, {"status": "reset"})
+            elif self.path == "/healthz":
+                self._method_not_allowed()
             else:
                 self._json(404, {"status": "not_found"})
 
