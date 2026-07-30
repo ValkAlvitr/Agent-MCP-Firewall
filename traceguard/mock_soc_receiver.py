@@ -18,8 +18,11 @@ class ReceiverResponse:
 
 @dataclass(frozen=True)
 class _Observation:
-    status_code: int
-    event_id: str | None = None
+    event_key: str | None
+    idempotency_key: str | None
+    status: str
+    validation_result: str
+    attempt_number: int
     redacted_event: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -45,6 +48,7 @@ class MockSOCReceiver:
         }
         self._observations: list[_Observation] = []
         self._accepted: dict[str, dict[str, Any]] = {}
+        self._attempts: dict[str, int] = {}
         self._lock = threading.RLock()
 
     def receive(
@@ -53,28 +57,42 @@ class MockSOCReceiver:
         with self._lock:
             event = self._parse_event(payload)
             if event is None:
-                return self._record(400)
+                return self._record(400, validation_result="invalid_json")
             if signature is None or not hmac.compare_digest(
                 signature, sign_payload(payload, self._secret)
             ):
-                return self._record(401, event)
+                return self._record(401, event, validation_result="invalid_signature")
             try:
                 expected_key = idempotency_key(event)
             except (TypeError, ValueError):
-                return self._record(400, event)
+                return self._record(400, event, validation_result="invalid_idempotency_key")
             if not supplied_key or not hmac.compare_digest(supplied_key, expected_key):
-                return self._record(400, event)
+                return self._record(
+                    400, event, idempotency_key=expected_key,
+                    validation_result="invalid_idempotency_key",
+                )
 
             event_id = event.get("event_id")
+            attempt_number = self._attempts.get(expected_key, 0) + 1
+            self._attempts[expected_key] = attempt_number
             if expected_key in self._accepted:
-                return self._record(200, event, "duplicate")
+                return self._record(
+                    200, event, idempotency_key=expected_key, status="duplicate",
+                    validation_result="valid", attempt_number=attempt_number,
+                )
             status = self._faults.get(event_id, []).pop(0) if (
                 isinstance(event_id, str) and self._faults.get(event_id)
             ) else 200
-            if status >= 500:
-                return self._record(status, event)
+            if not 200 <= status < 300:
+                return self._record(
+                    status, event, idempotency_key=expected_key,
+                    validation_result="valid", attempt_number=attempt_number,
+                )
             self._accepted[expected_key] = copy.deepcopy(event)
-            return self._record(200, event, "accepted")
+            return self._record(
+                status, event, idempotency_key=expected_key, status="accepted",
+                validation_result="valid", attempt_number=attempt_number,
+            )
 
     def observations(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -88,6 +106,7 @@ class MockSOCReceiver:
         with self._lock:
             self._observations.clear()
             self._accepted.clear()
+            self._attempts.clear()
 
     def _parse_event(self, payload: bytes) -> dict[str, Any] | None:
         try:
@@ -101,11 +120,18 @@ class MockSOCReceiver:
         status_code: int,
         event: dict[str, Any] | None = None,
         status: str | None = None,
+        *,
+        idempotency_key: str | None = None,
+        validation_result: str = "invalid",
+        attempt_number: int = 1,
     ) -> ReceiverResponse:
         redacted = self._redact(event) if event is not None else None
         observation = _Observation(
-            status_code=status_code,
-            event_id=event.get("event_id") if event is not None else None,
+            event_key=event.get("event_id") if event is not None else None,
+            idempotency_key=idempotency_key,
+            status=status or "rejected",
+            validation_result=validation_result,
+            attempt_number=attempt_number,
             redacted_event=redacted,
         )
         self._observations.append(observation)
