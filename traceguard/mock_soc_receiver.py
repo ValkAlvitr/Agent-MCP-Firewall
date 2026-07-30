@@ -4,6 +4,7 @@ import copy
 import hmac
 import json
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -30,6 +31,7 @@ class _Observation:
 
 
 _DEFAULT_REDACT_FIELDS = {"secret", "token", "password", "authorization", "api_key"}
+_MAX_BODY_BYTES = 1024 * 1024
 
 
 class MockSOCReceiver:
@@ -152,3 +154,76 @@ class MockSOCReceiver:
         if isinstance(value, list):
             return [self._redact(item) for item in value]
         return copy.deepcopy(value)
+
+
+def make_server(host: str, port: int, receiver: MockSOCReceiver) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _json(self, status: int, body: Any) -> None:
+            encoded = json.dumps(body, separators=(",", ":")).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def _body(self) -> bytes | None:
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._json(400, {"status": "rejected"})
+                return None
+            if length < 0 or length > _MAX_BODY_BYTES:
+                self._json(413, {"status": "rejected"})
+                return None
+            return self.rfile.read(length)
+
+        def do_GET(self) -> None:
+            if self.path == "/healthz":
+                self._json(200, {"status": "ok"})
+            elif self.path == "/events":
+                observations = receiver.observations()
+                for observation in observations:
+                    observation.pop("idempotency_key", None)
+                self._json(200, observations)
+            else:
+                self._json(404, {"status": "not_found"})
+
+        def do_POST(self) -> None:
+            if self.path == "/events":
+                payload = self._body()
+                if payload is None:
+                    return
+                response = receiver.receive(
+                    payload,
+                    self.headers.get("X-TraceGuard-Signature"),
+                    self.headers.get("Idempotency-Key"),
+                )
+                self._json(response.status_code, response.body)
+            elif self.path == "/admin/reset":
+                receiver.reset()
+                self._json(200, {"status": "reset"})
+            else:
+                self._json(404, {"status": "not_found"})
+
+        def _method_not_allowed(self) -> None:
+            self._json(405, {"status": "method_not_allowed"})
+
+        do_DELETE = _method_not_allowed
+        do_HEAD = _method_not_allowed
+        do_OPTIONS = _method_not_allowed
+        do_PATCH = _method_not_allowed
+        do_PUT = _method_not_allowed
+
+        def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+            if code == 405:
+                self._json(405, {"status": "method_not_allowed"})
+            else:
+                self._json(code, {"status": "error"})
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+    return Server((host, port), Handler)

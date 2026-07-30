@@ -1,8 +1,11 @@
 import json
+import threading
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import unittest
 
-from traceguard.mock_soc_receiver import MockSOCReceiver
+from traceguard.mock_soc_receiver import MockSOCReceiver, make_server
 from traceguard.soc_connector import (
     build_delivery_payload,
     idempotency_key,
@@ -189,6 +192,78 @@ class MockSOCReceiverTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in receiver.observations()], [
             "rejected", "rejected", "accepted"
         ])
+
+
+class MockSOCReceiverHTTPTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.event = {"event_id": "http-event", "event_type": "decision", "token": "secret-value"}
+        self.payload = build_delivery_payload(self.event)
+        self.receiver = MockSOCReceiver(secret=SECRET)
+        self.server = make_server("127.0.0.1", 0, self.receiver)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def request(self, method: str, path: str, data: bytes | None = None, headers: dict[str, str] | None = None):
+        request = urllib.request.Request(self.base_url + path, data=data, headers=headers or {}, method=method)
+        try:
+            return urllib.request.urlopen(request, timeout=2)
+        except urllib.error.HTTPError as error:
+            return error
+
+    def read_json(self, response):
+        body = response.read()
+        self.assertEqual(response.headers["Content-Type"], "application/json")
+        self.assertEqual(int(response.headers["Content-Length"]), len(body))
+        return response.status, json.loads(body)
+
+    def test_post_events_success_and_does_not_leak_sensitive_values(self) -> None:
+        response = self.request("POST", "/events", self.payload, {
+            "X-TraceGuard-Signature": sign_payload(self.payload, SECRET),
+            "Idempotency-Key": idempotency_key(self.event),
+        })
+        status, body = self.read_json(response)
+        self.assertEqual(status, 200)
+        serialized = json.dumps(body)
+        for value in (SECRET, "secret-value", sign_payload(self.payload, SECRET), idempotency_key(self.event)):
+            self.assertNotIn(value, serialized)
+
+    def test_post_events_error_is_json_and_does_not_echo_payload(self) -> None:
+        response = self.request("POST", "/events", self.payload, {
+            "X-TraceGuard-Signature": "invalid-signature",
+            "Idempotency-Key": "sensitive-idempotency-key",
+        })
+        status, body = self.read_json(response)
+        self.assertEqual(status, 401)
+        self.assertNotIn("invalid-signature", json.dumps(body))
+        self.assertNotIn("sensitive-idempotency-key", json.dumps(body))
+        self.assertNotIn("secret-value", json.dumps(body))
+
+    def test_health_events_and_reset(self) -> None:
+        self.request("POST", "/events", self.payload, {
+            "X-TraceGuard-Signature": sign_payload(self.payload, SECRET),
+            "Idempotency-Key": idempotency_key(self.event),
+        }).read()
+        status, health = self.read_json(self.request("GET", "/healthz"))
+        self.assertEqual((status, health), (200, {"status": "ok"}))
+        status, events = self.read_json(self.request("GET", "/events"))
+        self.assertEqual(status, 200)
+        self.assertEqual(len(events), 1)
+        self.assertNotIn("secret-value", json.dumps(events))
+        self.assertNotIn("idempotency_key", events[0])
+        self.assertNotIn(idempotency_key(self.event), json.dumps(events))
+        status, reset = self.read_json(self.request("POST", "/admin/reset"))
+        self.assertEqual((status, reset), (200, {"status": "reset"}))
+        self.assertEqual(self.read_json(self.request("GET", "/events"))[1], [])
+
+    def test_unknown_path_and_wrong_method(self) -> None:
+        self.assertEqual(self.request("GET", "/missing").status, 404)
+        self.assertEqual(self.request("PUT", "/healthz").status, 405)
 
 
 if __name__ == "__main__":
