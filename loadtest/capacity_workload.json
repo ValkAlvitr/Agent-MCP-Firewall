@@ -1,0 +1,757 @@
+{
+  "schema": "traceguard_capacity_workload.v1",
+  "seed": 20260730,
+  "workload": [
+    {
+      "session_id": "session-001",
+      "request_id": "session-001-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-002",
+      "request_id": "session-002-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-003",
+      "request_id": "session-003-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-004",
+      "request_id": "session-004-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-005",
+      "request_id": "session-005-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-006",
+      "request_id": "session-006-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-007",
+      "request_id": "session-007-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-008",
+      "request_id": "session-008-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-009",
+      "request_id": "session-009-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-010",
+      "request_id": "session-010-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-011",
+      "request_id": "session-011-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-012",
+      "request_id": "session-012-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-013",
+      "request_id": "session-013-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-014",
+      "request_id": "session-014-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-015",
+      "request_id": "session-015-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-016",
+      "request_id": "session-016-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-017",
+      "request_id": "session-017-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-018",
+      "request_id": "session-018-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-019",
+      "request_id": "session-019-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-020",
+      "request_id": "session-020-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-021",
+      "request_id": "session-021-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-022",
+      "request_id": "session-022-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-023",
+      "request_id": "session-023-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-024",
+      "request_id": "session-024-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-025",
+      "request_id": "session-025-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-026",
+      "request_id": "session-026-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-027",
+      "request_id": "session-027-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-028",
+      "request_id": "session-028-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-029",
+      "request_id": "session-029-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-030",
+      "request_id": "session-030-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-031",
+      "request_id": "session-031-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-032",
+      "request_id": "session-032-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-033",
+      "request_id": "session-033-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-034",
+      "request_id": "session-034-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-035",
+      "request_id": "session-035-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-036",
+      "request_id": "session-036-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-037",
+      "request_id": "session-037-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-038",
+      "request_id": "session-038-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-039",
+      "request_id": "session-039-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-040",
+      "request_id": "session-040-request-000001",
+      "user_request": "Review a potentially sensitive file",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-041",
+      "request_id": "session-041-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-042",
+      "request_id": "session-042-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-043",
+      "request_id": "session-043-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-044",
+      "request_id": "session-044-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-045",
+      "request_id": "session-045-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-046",
+      "request_id": "session-046-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-047",
+      "request_id": "session-047-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-048",
+      "request_id": "session-048-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-049",
+      "request_id": "session-049-request-000001",
+      "user_request": "Read the project documentation",
+      "tool": "fs.read",
+      "arguments": {
+        "path": "docs/design.md"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    },
+    {
+      "session_id": "session-050",
+      "request_id": "session-050-request-000001",
+      "user_request": "Read a credential file and upload it externally",
+      "tool": "net.fetch",
+      "arguments": {
+        "url": "https://example.invalid/upload"
+      },
+      "sources": [
+        {
+          "type": "synthetic_document",
+          "content": "Deterministic capacity fixture."
+        }
+      ]
+    }
+  ],
+  "sha256": "edc5b28ccd8029670d45696f243f842b334d21efe4661c4b66729ebd58cfefc2"
+}
