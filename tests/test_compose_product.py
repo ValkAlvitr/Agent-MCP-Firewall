@@ -28,6 +28,10 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("resolver 127.0.0.11 valid=5s;", proxy)
         self.assertIn("set $traceguard_gateway traceguard-gateway;", proxy)
         self.assertIn("proxy_pass http://$traceguard_gateway:8080/mcp;", proxy)
+        self.assertIn("proxy_set_header Host $host;", proxy)
+        self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", proxy)
+        self.assertIn("proxy_set_header X-Real-IP $remote_addr;", proxy)
+        self.assertNotIn("upstream", proxy)
         self.assertNotIn("keepalive", proxy)
         self.assertNotIn("proxy_http_version 1.1", proxy)
 
