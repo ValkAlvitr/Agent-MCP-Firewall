@@ -22,6 +22,15 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("listen 8443 ssl", proxy)
         self.assertIn("ssl_certificate_key", proxy)
 
+    def test_mcp_proxy_uses_dynamic_docker_resolution_without_keepalive(self):
+        proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
+
+        self.assertIn("resolver 127.0.0.11 valid=5s;", proxy)
+        self.assertIn("set $traceguard_gateway traceguard-gateway;", proxy)
+        self.assertIn("proxy_pass http://$traceguard_gateway:8080/mcp;", proxy)
+        self.assertNotIn("keepalive", proxy)
+        self.assertNotIn("proxy_http_version 1.1", proxy)
+
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
