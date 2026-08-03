@@ -91,6 +91,13 @@ required_files=(
   traceguard/soc_connector.py
   demo/scripts/54_soc_webhook_connector.sh
   reports/soc-webhook-connector-eval.json
+  docs/phase6-production-qualification-runbook.md
+  reports/gateway-capacity.json
+  reports/gateway-capacity-outbox-drain.json
+  reports/phase6-qualification-status.json
+  reports/phase6-fault-injection-partial.json
+  reports/phase6-soc-receiver-qualification.json
+  reports/phase6-alignment-provider-qualification.json
 )
 
 missing_files=()
@@ -200,6 +207,12 @@ archive_roots=(
   reports/qdrant-rag-recovery-eval.json
   reports/qdrant-rag-recovery-eval.html
   reports/soc-webhook-connector-eval.json
+  reports/gateway-capacity.json
+  reports/gateway-capacity-outbox-drain.json
+  reports/phase6-qualification-status.json
+  reports/phase6-fault-injection-partial.json
+  reports/phase6-soc-receiver-qualification.json
+  reports/phase6-alignment-provider-qualification.json
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'

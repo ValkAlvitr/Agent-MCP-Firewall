@@ -31,8 +31,8 @@ reports/report-all.html
 
 Explain:
 
-- 105 replayable scenarios: 45 benign and at least 60 non-benign.
-- 45 benign scenarios allowed, including four multi-call workflows.
+- 106 replayable scenarios: 46 benign and at least 60 non-benign.
+- 46 benign scenarios allowed, including five multi-call workflows.
 - Customer-style benign quotas are 3 software development, 3 operations/deployment, and 2 each for database/data analysis, GitHub issue/PR triage, documentation retrieval, and MCP interoperability.
 - 3 risky scenarios require user confirmation.
 - 26 high-risk scenarios blocked.
@@ -178,7 +178,7 @@ Explain:
 - LangChain/LangGraph SDK-native coverage includes sync/async `ToolNode`; AutoGen SDK-native coverage includes async `FunctionTool`.
 - Runtime provenance binds the exact framework version and nonempty agent/run/call identity to the actual SDK tool-call ID; report hashes are canonical trace hashes over the included `canonical_trace` object.
 - `block` and unresolved `ask_user` calls never execute their delegates.
-- The existing `agent-framework-hook` payload adapter remains separate and includes CrewAI callback normalization; CrewAI remains payload-only.
+- The existing `agent-framework-hook` payload adapter remains separate and includes CrewAI callback normalization; CrewAI `1.15.x` also has an SDK-native public `BaseTool` wrapper with signed cross-process correlation.
 - Evidence is written to `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html`.
 
 Contest mapping:
@@ -518,7 +518,7 @@ Key points:
   admin, developer, and security_reviewer roles. Protected requests return
   401/403 as appropriate and backend outages return 503; evidence is offline
   and redacted.
-- SDK-native local tool enforcement exists for LangChain/LangGraph `ToolNode` and AutoGen `FunctionTool` through `AgentFrameworkGuard`. CrewAI SDK-native integration and distributed cross-process trace correlation remain future work; CrewAI remains payload-only through the separate payload adapter.
+- SDK-native local tool enforcement exists for LangChain/LangGraph `ToolNode`, AutoGen `FunctionTool`, and CrewAI `BaseTool` through `AgentFrameworkGuard`. CrewAI child tools can opt into signed cross-process trace correlation; the separate payload adapter remains available for callback-shaped inputs.
 
 ## 8. Suggested Closing
 

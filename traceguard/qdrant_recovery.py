@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import re
+import struct
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import wraps
@@ -277,6 +278,17 @@ def _config_vector_size(value: object) -> int:
     if type(value) is not int or value < 8 or value > 4096:
         raise ValueError("vector size is outside the supported range")
     return value
+
+
+def _persist_vector(vector: Sequence[float]) -> tuple[float, ...]:
+    """Match Qdrant cosine storage normalization before hashing or writing."""
+    values = tuple(float(value) for value in vector)
+    norm = math.sqrt(sum(value * value for value in values))
+    if norm == 0.0:
+        return tuple(struct.unpack("!f", struct.pack("!f", value))[0] for value in values)
+    return tuple(
+        struct.unpack("!f", struct.pack("!f", value / norm))[0] for value in values
+    )
 
 
 _T = TypeVar("_T")
@@ -1550,7 +1562,7 @@ class QdrantLocalConnector:
         point_ids: list[str] = []
         for value in validated:
             point_id = stable_point_id(name, value.document_id, value.chunk_id)
-            vector = self._embed(value.text)
+            vector = _persist_vector(self._embed(value.text))
             payload = {
                 "_text": value.text,
                 "document_id": value.document_id,
@@ -1650,7 +1662,7 @@ class QdrantLocalConnector:
             raise QdrantRecoveryError("invalid_point") from None
         self._require_collection(name)
         qdrant_point = models.PointStruct(
-            id=identifier, vector=list(point.vector), payload=payload
+            id=identifier, vector=list(_persist_vector(point.vector)), payload=payload
         )
         self._backend_call(
             "operation_failed",

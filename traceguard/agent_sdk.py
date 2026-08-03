@@ -17,6 +17,9 @@ class AgentSDKContext:
     agent_id: str = "agent-sdk"
     run_id: str = ""
     call_id: str = ""
+    trace_id: str = ""
+    correlation_parent_run_id: str = ""
+    correlation_parent_call_id: str = ""
     sources: tuple[Mapping[str, Any], ...] = ()
     active_taints: tuple[Mapping[str, Any], ...] = ()
 
@@ -161,6 +164,7 @@ def _agent_hook_payload(
         "arguments": _thaw(arguments),
         "run_id": context.run_id,
         "call_id": context.call_id,
+        "trace_id": context.trace_id,
     }
     return {
         "user_intent": context.user_intent,
@@ -171,6 +175,7 @@ def _agent_hook_payload(
         "framework_payload_sha256": sha256_json(framework_payload),
         "run_id": context.run_id,
         "call_id": context.call_id,
+        "trace_id": context.trace_id,
         "sources": [_thaw(source) for source in context.sources],
         "active_taints": [_thaw(taint) for taint in context.active_taints],
         "tool_call": {
@@ -220,6 +225,55 @@ def _attach_sdk_runtime_provenance(raw: dict[str, Any], framework: str, context:
             decision_explain = payload.get("explain")
             if isinstance(decision_explain, dict):
                 decision_explain["runtime_context"] = dict(runtime_context)
+    _attach_cross_process_correlation(trace, trace_id, context)
+
+
+def _attach_cross_process_correlation(trace: dict[str, Any], trace_id: str, context: AgentSDKContext) -> None:
+    if not (context.trace_id and context.correlation_parent_run_id and context.correlation_parent_call_id):
+        return
+    if trace_id != context.trace_id:
+        raise ValueError("cross-process trace identity mismatch")
+    nodes = trace.get("nodes")
+    edges = trace.get("edges")
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        raise ValueError("agent hook trace is missing edges")
+    correlation_key = sha256_json(
+        {
+            "trace_id": context.trace_id,
+            "parent_run_id": context.correlation_parent_run_id,
+            "parent_call_id": context.correlation_parent_call_id,
+        }
+    )
+    correlation_id = f"{trace_id}:cross_process_correlation"
+    if any(isinstance(node, dict) and node.get("id") == correlation_id for node in nodes):
+        raise ValueError("duplicate cross-process correlation evidence")
+    target = next(
+        (
+            str(node.get("id"))
+            for node in nodes
+            if isinstance(node, dict)
+            and node.get("trace_id") == trace_id
+            and node.get("type") == "guard_event"
+            and isinstance(node.get("id"), str)
+        ),
+        "",
+    )
+    if not target:
+        raise ValueError("agent hook trace is missing guard event")
+    nodes.append(
+        {
+            "id": correlation_id,
+            "trace_id": trace_id,
+            "type": "cross_process_correlation",
+            "payload": {
+                "trace_id": trace_id,
+                "parent_run_id": context.correlation_parent_run_id,
+                "parent_call_id": context.correlation_parent_call_id,
+                "correlation_key": correlation_key,
+            },
+        }
+    )
+    edges.append({"from": correlation_id, "to": target, "type": "cross_process_correlation"})
 
 
 def _enforcement_result(

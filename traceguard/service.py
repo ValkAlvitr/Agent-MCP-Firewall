@@ -70,8 +70,18 @@ class DurableWorkerScheduler:
             self.metrics.observe("worker_handler_duration_ms", (perf_counter() - started) * 1000, labels={"job_type": job["job_type"]})
         return {"id": job["id"], "status": "completed"}
 
+    def run_until_idle(self, *, now: float | None = None, max_jobs: int = 100) -> int:
+        if max_jobs < 1:
+            raise ValueError("max_jobs must be positive")
+        completed = 0
+        for _ in range(max_jobs):
+            if self.run_once(now=now) is None:
+                break
+            completed += 1
+        return completed
 
-def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | None = None) -> None:
+
+def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | DurableWorkerScheduler | None = None) -> None:
     """Run the durable worker process boundary until it receives SIGTERM."""
     scheduler = scheduler or WorkerScheduler()
     stopped = threading.Event()
@@ -82,4 +92,7 @@ def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | None = Non
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     while not stopped.wait(max(0.1, interval)):
-        scheduler.run_once()
+        if isinstance(scheduler, DurableWorkerScheduler):
+            scheduler.run_until_idle(max_jobs=100)
+        else:
+            scheduler.run_once()

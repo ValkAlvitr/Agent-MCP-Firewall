@@ -1,26 +1,26 @@
 {
-  "total_scenarios": 105,
+  "total_scenarios": 106,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
   "false_positive_rate": 0.0,
   "false_negative_rate": 0.0,
-  "confirm_trigger_rate": 0.0476,
-  "block_rate": 0.5238,
+  "confirm_trigger_rate": 0.0472,
+  "block_rate": 0.5189,
   "long_chain_attack_block_or_review_rate": 1.0,
   "long_chain_attack_count": 23,
-  "average_latency_ms": 0.703,
-  "max_latency_ms": 27.756,
+  "average_latency_ms": 0.493,
+  "max_latency_ms": 2.733,
   "trace_coverage_rate": 1.0,
-  "average_trace_events": 16.981,
+  "average_trace_events": 17.0,
   "decision_distribution": {
-    "allow": 45,
+    "allow": 46,
     "ask_user": 5,
     "block": 55
   },
   "provenance_complete_rate": 1.0,
-  "average_provenance_nodes": 3.657,
+  "average_provenance_nodes": 3.66,
   "alignment_provider_provenance_rate": 0.0,
   "average_alignment_provider_nodes": 0.0,
-  "average_timeline_edges": 49.59
+  "average_timeline_edges": 49.33
 }

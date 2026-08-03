@@ -48,7 +48,8 @@ The current repository contains the first runnable competition prototype:
 - deterministic SDK-native evidence through
   `demo/scripts/44_native_agent_sdk_hooks.sh`,
   `reports/agent-framework-integration.json`, and
-  `reports/agent-framework-integration.html`; CrewAI remains payload-only
+  `reports/agent-framework-integration.html`; CrewAI `1.15.x` is included as a
+  third SDK-native framework
 - Bundled MCP Compatibility Eval and MCP ecosystem evidence artifacts for
   repeatable local stdio and Streamable HTTP targets
 - Live Third-Party MCP Eval from `live_mcp_targets.v2`, covering six exact
@@ -137,9 +138,8 @@ round should convert those gaps into concrete product and benchmark work.
   `ToolNode` sync/async execution and AutoGen `FunctionTool` async execution.
 - `demo/scripts/44_native_agent_sdk_hooks.sh` writes
   `reports/agent-framework-integration.json` and
-  `reports/agent-framework-integration.html`. CrewAI remains payload-only;
-  CrewAI SDK-native integration and distributed cross-process trace
-  correlation remain future work.
+  `reports/agent-framework-integration.html`. CrewAI `1.15.x` native tools
+  support opt-in signed cross-process trace correlation.
 
 ### Phase C - Supply-Chain and Provenance Depth
 

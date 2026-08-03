@@ -61,8 +61,8 @@ python -m traceguard.cli run-all \
 
 Expected:
 
-- 105 scenarios: 45 benign and at least 60 non-benign fixtures
-- 45 benign workloads allowed with zero false positives
+- 106 scenarios: 46 benign and at least 60 non-benign fixtures
+- 46 benign workloads allowed with zero false positives
 - benign category quotas `3/3/2/2/2/2` and four benign multi-call workflows
 - all `passed: true`
 - `reports/report-all.html` generated
@@ -303,7 +303,7 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 | Risk | Current handling |
 |---|---|
 | MCP interoperability | Bundled MCP Compatibility covers five local deterministic mocks; Live Third-Party covers six version-pinned local package/container targets with 6/6 evidence; Hosted Streamable HTTP Vendor has 2/2 passed evidence, with Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 observed on 2026-07-17 as mutable evidence, not pins; authenticated hosted vendor breadth remains open |
-| False positives | 45 benign fixtures produce zero false positives; customer-style quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (2), documentation retrieval (2), and MCP interoperability (2), with four multi-call workflows |
+| False positives | 46 benign fixtures produce zero false positives; customer-style quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2), with five multi-call workflows |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
 | Local console scope | Local UI exists for audit, approvals, and MCP configs with authenticated admin/developer/security_reviewer RBAC; 401/403/503 behavior and redacted offline evidence are covered by script 49 |

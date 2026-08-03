@@ -164,6 +164,15 @@ CREATE TABLE IF NOT EXISTS worker_jobs (
 CREATE INDEX IF NOT EXISTS idx_worker_jobs_due ON worker_jobs(status, next_attempt_at);
 """.strip(),
     ),
+    _migration(
+        6,
+        "gateway_trace_outbox_event_ids",
+        """
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS outbox_event_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_events_outbox_event_id
+    ON audit_events(outbox_event_id) WHERE outbox_event_id IS NOT NULL;
+""".strip(),
+    ),
 )
 
 

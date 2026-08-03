@@ -23,17 +23,21 @@ semantics.
 
 ## Deployment Topology
 
-`docker compose --scale traceguard-gateway=3` starts three stateless Gateway
-containers. Every replica has the existing read-only published-policy mount,
-the PostgreSQL secret, private PostgreSQL reachability, and edge-network
-reachability to the upstream MCP endpoint. Replicas do not expose host ports.
+Compose declares three named stateless Gateway services:
+`traceguard-gateway-1`, `traceguard-gateway-2`, and
+`traceguard-gateway-3`. Every replica has the existing read-only
+published-policy mount, the PostgreSQL secret, private PostgreSQL reachability,
+and edge-network reachability to the upstream MCP endpoint. Replicas do not
+expose host ports.
 
-Nginx remains the only public service. Its `/mcp` location resolves the
-Compose service name through Docker DNS at request time and forwards each
-request to one Gateway replica. The proxy must not use an upstream keepalive
-pool or force HTTP/1.1 upstream reuse: that combination serialized requests
-against the current HTTP listener and previously caused a latency regression.
-The Control Plane route and all private-network boundaries remain unchanged.
+Nginx remains the only public service. Its `/mcp` location uses an explicit
+round-robin upstream containing the three named Gateway services. Docker
+Compose service-name DNS resolves only one scaled replica in this environment,
+so a variable DNS upstream is not a valid qualification topology. The proxy
+must not use an upstream keepalive pool or force HTTP/1.1 upstream reuse: that
+combination serialized requests against the current HTTP listener and
+previously caused a latency regression. The Control Plane route and all
+private-network boundaries remain unchanged.
 
 ## Request And Audit Flow
 

@@ -1,6 +1,6 @@
 import unittest
 
-from loadtest.run_capacity import build_logical_sessions, classify_measurement, sample_host_metrics
+from loadtest.run_capacity import build_logical_sessions, classify_measurement, meets_target_rps, planned_request_count, sample_host_metrics
 
 
 class CapacityToolTests(unittest.TestCase):
@@ -28,3 +28,10 @@ class CapacityToolTests(unittest.TestCase):
         self.assertIn("cpu_load_1m", sample)
         self.assertIn("memory_available_mb", sample)
         self.assertIn("disk_free_mb", sample)
+
+    def test_planned_request_count_avoids_float_accumulation_extra_request(self):
+        self.assertEqual(planned_request_count(rps=200, seconds=900), 180000)
+
+    def test_target_rps_allows_one_scheduled_request_of_timing_jitter(self):
+        self.assertTrue(meets_target_rps(completed_by_deadline=23999, rps=200, seconds=120))
+        self.assertFalse(meets_target_rps(completed_by_deadline=23998, rps=200, seconds=120))

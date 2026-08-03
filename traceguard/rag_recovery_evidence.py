@@ -876,6 +876,8 @@ def _safe_recovery_result(value: object) -> bool:
                 "active_restore",
                 "active_restore_verify",
                 "review_quarantine_delete",
+                "quarantine_cleanup",
+                "quarantine_cleanup_verify",
             }
             and type(entry["status"]) is str
             and entry["status"] in {"succeeded", "failed"}
@@ -1094,6 +1096,14 @@ def _validate_report(report: dict[str, object]) -> None:
         for binding in expected_bindings
     ):
         raise ValueError("report expected bindings are invalid")
+    candidate_binding = expected_bindings[2]
+    candidate_control = control_by_role["hijack_candidate"]
+    if (
+        candidate_control["point_id_hash"] != candidate_binding["point_id_hash"]
+        or candidate_control["content_hash"] != candidate_binding["content_hash"]
+        or candidate_control["metadata_hash"] != candidate_binding["metadata_hash"]
+    ):
+        raise ValueError("report ingested control commitments are invalid")
     if type(retrieval_commitments) is not list:
         raise ValueError("report retrieval commitments are invalid")
     retrieval_keys = {"point_id_hash", "content_hash", "metadata_hash", "score"}
@@ -1314,7 +1324,9 @@ def _validate_report(report: dict[str, object]) -> None:
         "block",
         "allow",
         "quarantine_write_failed",
+        "quarantine_cleanup_ambiguous",
         "active_delete_pending",
+        "migration_failed",
         "already_completed",
     }
     if any(

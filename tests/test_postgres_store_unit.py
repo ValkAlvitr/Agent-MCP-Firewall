@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from traceguard.postgres_store import PostgresAuditStore, StoreError
 
@@ -7,6 +9,7 @@ class FakeCursor:
     def __init__(self, rows=()):
         self.rows = list(rows)
         self.executed = []
+        self.rowcount = 1
         self.close_count = 0
         self.close_error = None
 
@@ -53,6 +56,63 @@ class FakeConnection:
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
+    def test_gateway_trace_outbox_commits_session_and_job_together(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.create_gateway_trace_outbox(
+            "session-1", kind="gateway_http", name="backend", events=[], summary={"decision": "allow"},
+        )
+
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(len(connection.cursor_obj.executed), 2)
+        self.assertIn("audit_sessions", connection.cursor_obj.executed[0][0])
+        self.assertIn("worker_jobs", connection.cursor_obj.executed[1][0])
+
+    def test_outbox_event_insert_uses_conflict_safe_event_id(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.insert_outbox_trace_event("session-1", {"id": "event-1", "trace_id": "t", "event_type": "decision", "timestamp": 1.0, "payload": {}})
+
+        self.assertIn("ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", connection.cursor_obj.executed[0][0])
+
+    def test_write_outbox_trace_commits_mirror_and_all_events_once(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.write_outbox_trace(
+            "session-1",
+            kind="gateway_http",
+            name="gateway-backend",
+            events=[
+                {"id": "event-1", "trace_id": "trace", "event_type": "decision", "timestamp": 1.0, "payload": {}},
+                {"id": "event-2", "trace_id": "trace", "event_type": "result", "timestamp": 2.0, "payload": {}},
+            ],
+        )
+
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(len(connection.cursor_obj.executed), 3)
+        self.assertIn("ON CONFLICT (id) DO NOTHING", connection.cursor_obj.executed[0][0])
+        self.assertTrue(all(
+            "ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING" in sql
+            for sql, _params in connection.cursor_obj.executed[1:]
+        ))
+    def test_password_file_is_passed_to_connector_without_modifying_dsn(self):
+        connection = FakeConnection()
+        calls = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            password_file = Path(tmpdir) / "postgres-password"
+            password_file.write_text("test-password\n", encoding="utf-8")
+            password_file.chmod(0o600)
+            PostgresAuditStore(
+                "postgresql://service@db/traceguard",
+                password_file=str(password_file),
+                connect=lambda *args, **kwargs: (calls.append((args, kwargs)) or connection),
+            )
+        self.assertEqual(calls[0][0], ("postgresql://service@db/traceguard",))
+        self.assertEqual(calls[0][1]["password"], "test-password")
+
     def test_list_mcp_servers_returns_public_rows(self):
         store = PostgresAuditStore.__new__(PostgresAuditStore)
         store._execute = lambda *args, **kwargs: [{
@@ -215,6 +275,27 @@ class PostgresStoreUnitTests(unittest.TestCase):
         self.assertIn("SELECT pg_advisory_xact_lock", sql[0])
         self.assertEqual(connection.commit_count, 1)
         self.assertEqual(connection.rollback_count, 0)
+
+    def test_validate_auth_session_returns_identity_and_updates_last_seen(self):
+        store = PostgresAuditStore.__new__(PostgresAuditStore)
+        updates = []
+        store._execute = lambda *args, **kwargs: {
+            "session_id": "session-1",
+            "user_id": "user-1",
+            "expires_at": 200.0,
+            "revoked_at": None,
+            "username": "developer",
+            "role": "developer",
+            "enabled": True,
+        }
+        store.update_auth_session_last_seen = lambda session_id, now=None: updates.append(
+            (session_id, now)
+        )
+
+        identity = store.validate_auth_session("token", now=100.0)
+
+        self.assertEqual(identity.username, "developer")
+        self.assertEqual(updates, [("session-1", 100.0)])
 
 
 if __name__ == "__main__":

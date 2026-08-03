@@ -254,8 +254,9 @@ Agent Hook payloads use the same runtime as the MCP proxy:
 
 `agent-framework-hook` is a payload adapter: it normalizes callback-shaped JSON
 without wrapping SDK tool objects. The SDK-native integration instead wraps
-LangChain/LangGraph and AutoGen tools in process. CrewAI remains payload-only;
-this project does not claim a CrewAI SDK-native wrapper.
+LangChain/LangGraph, AutoGen, and CrewAI `1.15.x` tools in process. CrewAI's
+public `BaseTool` wrapper can opt into signed cross-process trace correlation;
+the payload adapter remains available for callback-shaped JSON.
 
 `pyproject.toml` declares these bounded compatibility ranges for dependency
 resolution; the full ranges are not claimed as tested:

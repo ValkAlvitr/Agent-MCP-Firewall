@@ -104,7 +104,7 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
         with patch("traceguard.agent_sdk_evidence._metadata_version", side_effect=RuntimeError("metadata missing")):
             report = build_agent_sdk_evidence()
         self.assertFalse(report["summary"]["all_passed"])
-        self.assertEqual(report["summary"]["failed_count"], 2)
+        self.assertEqual(report["summary"]["failed_count"], 3)
         self.assertTrue(all(row["status"] == "failed" for row in report["frameworks"]))
 
     def test_denied_delegate_counter_forces_failed_modes(self) -> None:
@@ -112,11 +112,11 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
         self.assertEqual(outcomes, {"sync": "failed", "async": "failed"})
         self.assertIn("executed 1", reason)
 
-    def test_sdk_import_failure_writes_both_failed_rows(self) -> None:
+    def test_sdk_import_failure_writes_all_failed_rows(self) -> None:
         real_import = __import__
 
         def fail_sdk_import(name: str, *args: object, **kwargs: object):
-            if name.startswith(("langchain_core", "langgraph", "autogen_core")):
+            if name.startswith(("langchain_core", "langgraph", "autogen_core", "crewai")):
                 raise ImportError(f"unavailable SDK: {name}")
             return real_import(name, *args, **kwargs)
 
@@ -124,7 +124,7 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
             out = Path(tmp) / "failed.json"
             html = Path(tmp) / "failed.html"
             report = build_agent_sdk_evidence(out_path=str(out), html_out_path=str(html))
-        self.assertEqual(report["summary"]["failed_count"], 2)
+        self.assertEqual(report["summary"]["failed_count"], 3)
         self.assertTrue(all(row["error"]["type"] == "ImportError" for row in report["frameworks"]))
 
     def test_builder_runs_native_sdks_and_writes_json_and_html(self) -> None:
@@ -140,19 +140,19 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
 
             self.assertEqual(json.loads(out_path.read_text(encoding="utf-8")), report)
             self.assertEqual(report["schema_version"], "agent_framework_integration.v1")
-            self.assertEqual(report["framework_count"], 2)
+            self.assertEqual(report["framework_count"], 3)
             self.assertEqual(
                 report["summary"],
                 {
-                    "sdk_native_count": 2,
-                    "passed_count": 2,
+                    "sdk_native_count": 3,
+                    "passed_count": 3,
                     "failed_count": 0,
                     "all_passed": True,
                 },
             )
-            self.assertEqual([row["framework"] for row in report["frameworks"]], ["langchain", "autogen"])
+            self.assertEqual([row["framework"] for row in report["frameworks"]], ["langchain", "autogen", "crewai"])
 
-            langchain, autogen = report["frameworks"]
+            langchain, autogen, crewai = report["frameworks"]
             self.assertEqual(
                 langchain["actual_call_ids"],
                 [
@@ -175,6 +175,12 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
                     "autogen-agentchat": version("autogen-agentchat"),
                 },
             )
+            self.assertEqual(crewai["package_versions"], {"crewai": version("crewai")})
+            correlation_nodes = [
+                node for node in crewai["canonical_trace"]["nodes"]
+                if node.get("type") == "cross_process_correlation"
+            ]
+            self.assertEqual(len(correlation_nodes), 1)
             for row in report["frameworks"]:
                 with self.subTest(framework=row["framework"]):
                     self.assertEqual(row["integration_mode"], "sdk_native")
@@ -214,7 +220,7 @@ class AgentSDKEvidenceBuilderTests(unittest.TestCase):
             self.assertIn("SDK-Native Agent Framework Integration", html)
             for heading in ("Framework", "Integration Mode", "Version", "Decision", "Execution", "Provenance"):
                 self.assertIn(f">{heading}<", html)
-            self.assertEqual(html.count(">sdk_native<"), 2)
+            self.assertEqual(html.count(">sdk_native<"), 3)
             for call_id in ("lc-allow-sync", "lc-block-sync", "ag-allow-async", "ag-block-async"):
                 self.assertIn(call_id, html)
             self.assertIn("langchain==", html)
@@ -325,6 +331,8 @@ class AgentSDKEvidenceCLITests(unittest.TestCase):
             html_path = Path(tmp) / "failed.html"
             with patch("traceguard.agent_sdk_evidence._run_langchain_langgraph", side_effect=error), patch(
                 "traceguard.agent_sdk_evidence._run_autogen", side_effect=error
+            ), patch(
+                "traceguard.agent_sdk_evidence._run_crewai", side_effect=error
             ):
                 report = build_agent_sdk_evidence(
                     out_path=str(out_path),
@@ -332,7 +340,7 @@ class AgentSDKEvidenceCLITests(unittest.TestCase):
                 )
 
             self.assertFalse(report["summary"]["all_passed"])
-            self.assertEqual(report["summary"]["failed_count"], 2)
+            self.assertEqual(report["summary"]["failed_count"], 3)
             self.assertTrue(out_path.is_file())
             self.assertTrue(html_path.is_file())
             for row in report["frameworks"]:

@@ -1,0 +1,47 @@
+{
+  "schema_version": "phase6_fault_injection.v1",
+  "observed_at_utc": "2026-08-03T00:11:49Z",
+  "scope": "traceguard-phase6 isolated Compose stack",
+  "status": "passed",
+  "cases": [
+    {
+      "component": "traceguard-worker",
+      "operation": "stop/start",
+      "status": "passed",
+      "observed": "Gateway MCP request returned HTTP 200 with no JSON-RPC error while Worker was stopped; one gateway_trace_expand job was pending and drained after restart."
+    },
+    {
+      "component": "traceguard-control-plane",
+      "operation": "stop/start",
+      "status": "passed",
+      "observed": "Gateway MCP request returned HTTP 200 with no JSON-RPC error while Control Plane was stopped; Control Plane restarted healthy."
+    },
+    {
+      "component": "postgres",
+      "operation": "stop/start",
+      "status": "passed",
+      "observed": "High-risk exec request returned HTTP 502 with a JSON-RPC error while PostgreSQL was stopped; PostgreSQL restarted healthy."
+    },
+    {
+      "component": "qdrant",
+      "operation": "docker stop/start",
+      "status": "passed",
+      "observed": "Health probe refused the connection while stopped and returned healthy after restart."
+    },
+    {
+      "component": "soc-receiver",
+      "operation": "stop/start",
+      "status": "passed",
+      "evidence": "reports/phase6-soc-receiver-qualification.json",
+      "observed": "Existing isolated mock receiver passed HMAC validation, 503-to-200 retry, duplicate suppression, and unreachable dead-letter tests."
+    },
+    {
+      "component": "alignment-provider",
+      "operation": "failure/recovery",
+      "status": "passed",
+      "evidence": "reports/phase6-alignment-provider-qualification.json",
+      "observed": "Local HTTP judge passed contract conformance; unavailable provider path failed closed and blocked the side-effecting tool."
+    }
+  ],
+  "release_gate": "passed_for_isolated_local_qualification_scope"
+}

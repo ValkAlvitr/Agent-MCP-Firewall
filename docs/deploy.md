@@ -135,7 +135,8 @@ or proof that every permitted version was tested. Canonical evidence was
 verified on `langchain 1.3.13`, `langgraph 1.2.9`, `autogen-core 0.7.5`, and
 `autogen-agentchat 0.7.5`. A fresh install can resolve newer patch versions;
 rerun the native evidence command and full test suite after installation.
-CrewAI remains payload-only and has no SDK-native wrapper.
+CrewAI `1.15.x` has a public `BaseTool` SDK-native wrapper. Its optional signed
+`TRACEGUARD_CORRELATION_CONTEXT` is validated before delegation.
 
 ## 5. PostgreSQL Store Validation
 

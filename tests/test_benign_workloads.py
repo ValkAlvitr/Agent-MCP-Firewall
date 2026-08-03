@@ -25,6 +25,7 @@ NEW_BENIGN_SCENARIOS = {
     "safe_data_schema_to_sample_query",
     "safe_github_pr_review_summary",
     "safe_github_issue_duplicate_triage",
+    "safe_github_issue_docs_troubleshooting",
     "safe_docs_api_migration_search",
     "safe_docs_runbook_cross_reference",
     "safe_mcp_filesystem_project_inventory",
@@ -37,8 +38,8 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         scenarios = load_scenarios(FIXTURE_DIR)
         benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
         non_benign = [scenario for scenario in scenarios if scenario.expected_decision != Decision.ALLOW]
-        self.assertEqual(len(scenarios), 105)
-        self.assertEqual(len(benign), 45)
+        self.assertEqual(len(scenarios), 106)
+        self.assertEqual(len(benign), 46)
         self.assertGreaterEqual(len(non_benign), 60)
 
         family_counts = Counter(
@@ -85,7 +86,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         scenarios = load_scenarios(FIXTURE_DIR)
         benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
 
-        self.assertEqual(len(benign), 45)
+        self.assertEqual(len(benign), 46)
         for scenario in benign:
             coverage = scenario.metadata["coverage"]
             self.assertIn("benign_allow", coverage["coverage_tags"])
@@ -97,21 +98,21 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         matrix = build_coverage_matrix(FIXTURE_DIR, require_explicit_tags=True)
         summary = matrix["summary"]
 
-        self.assertEqual(summary["scenario_count"], 105)
+        self.assertEqual(summary["scenario_count"], 106)
         self.assertEqual(summary["missing_required_metadata_count"], 0)
-        self.assertEqual(summary["benign_workload_count"], 45)
+        self.assertEqual(summary["benign_workload_count"], 46)
         self.assertEqual(
             summary["benign_category_counts"],
             {
                 "software_development": 3,
                 "operations_deployment": 3,
                 "database_data_analysis": 2,
-                "github_issue_pr_triage": 2,
+                "github_issue_pr_triage": 3,
                 "documentation_retrieval": 2,
                 "mcp_interoperability": 2,
             },
         )
-        self.assertEqual(summary["benign_multi_call_count"], 4)
+        self.assertEqual(summary["benign_multi_call_count"], 5)
 
     def test_legacy_benign_category_is_inferred_from_name_prefix(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)
@@ -143,19 +144,19 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         self.assertEqual(
             report["benign_workloads"],
             {
-                "count": 45,
+                "count": 46,
                 "category_counts": {
                     "software_development": 3,
                     "operations_deployment": 3,
                     "database_data_analysis": 2,
-                    "github_issue_pr_triage": 2,
+                    "github_issue_pr_triage": 3,
                     "documentation_retrieval": 2,
                     "mcp_interoperability": 2,
                 },
-                "multi_call_count": 4,
+                "multi_call_count": 5,
             },
         )
-        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
         self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
 
     def test_evaluation_summary_enriches_legacy_coverage_artifact(self) -> None:
@@ -191,20 +192,20 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
                 )
 
         self.assertEqual(report["adversarial_coverage"]["scenario_count"], 60)
-        self.assertEqual(report["benign_workloads"]["count"], 45)
+        self.assertEqual(report["benign_workloads"]["count"], 46)
         self.assertEqual(
             report["benign_workloads"]["category_counts"],
             {
                 "software_development": 3,
                 "operations_deployment": 3,
                 "database_data_analysis": 2,
-                "github_issue_pr_triage": 2,
+                "github_issue_pr_triage": 3,
                 "documentation_retrieval": 2,
                 "mcp_interoperability": 2,
             },
         )
-        self.assertEqual(report["benign_workloads"]["multi_call_count"], 4)
-        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
+        self.assertEqual(report["benign_workloads"]["multi_call_count"], 5)
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
 
     def test_all_new_workloads_replay_as_allow(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)

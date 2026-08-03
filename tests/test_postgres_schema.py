@@ -12,6 +12,11 @@ from traceguard.postgres_schema import (
 
 
 class PostgresSchemaTests(unittest.TestCase):
+    def test_outbox_event_migration_adds_idempotency_constraint(self):
+        migration = next(item for item in MIGRATIONS if item.version == 6)
+
+        self.assertIn("outbox_event_id", migration.sql)
+        self.assertIn("unique", migration.sql.lower())
     def test_migrations_are_strictly_ordered_and_cover_durable_domains(self):
         versions = [migration.version for migration in MIGRATIONS]
         self.assertEqual(versions, sorted(versions))

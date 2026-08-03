@@ -25,6 +25,7 @@ def evaluate_agent_hook(
         recorder=trace_recorder,
         policy_path=policy_path,
         runtime_context=event.runtime_context,
+        trace_id=str(payload.get("trace_id") or ""),
     )
     started = perf_counter()
     result = runtime.evaluate_event(event, taints)

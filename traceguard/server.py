@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from traceguard.alignment import DEFAULT_ALIGNMENT_PROVIDER, alignment_provider_from_env
 from traceguard.alignment_batch import build_alignment_batch_report, build_default_compared_alignment_batch_report
-from traceguard.auth import role_allows, validate_session, verify_password
+from traceguard.auth import role_allows, verify_password
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
     import_mcp_server_configs,
@@ -637,11 +637,7 @@ def _make_handler(
                 self._send_json({"error": "authentication_required"}, status=401)
                 return False
             with _store(db_path, selected_store_factory) as store:
-                identity = validate_session(
-                    store.conn,
-                    token,
-                    update_last_seen=store.update_auth_session_last_seen,
-                )
+                identity = store.validate_auth_session(token)
             if identity is None:
                 self._record_auth_event("authentication_denied", "unauthorized", method, path)
                 self._send_json({"error": "authentication_required"}, status=401)

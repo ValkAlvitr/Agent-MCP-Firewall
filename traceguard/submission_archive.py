@@ -40,6 +40,8 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "traceguard/agent_sdk.py",
         "traceguard/langchain_hook.py",
         "traceguard/autogen_hook.py",
+        "traceguard/crewai_hook.py",
+        "traceguard/correlation.py",
         "traceguard/agent_sdk_evidence.py",
         "demo/scripts/44_native_agent_sdk_hooks.sh",
         "reports/agent-framework-integration.json",

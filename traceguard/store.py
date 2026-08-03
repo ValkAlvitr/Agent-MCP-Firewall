@@ -110,6 +110,10 @@ class AuditStore:
     def update_auth_session_last_seen(self, session_id: str, now: float | None = None) -> None:
         self.conn.execute("update auth_sessions set last_seen_at = ? where id = ?", (time() if now is None else now, session_id)); self.conn.commit()
 
+    def validate_auth_session(self, token: str, *, now: float | None = None):
+        from traceguard.auth import validate_session
+        return validate_session(self.conn, token, now=now, update_last_seen=self.update_auth_session_last_seen)
+
     def add_auth_event(self, *, event_type: str, result: str, method: str = "", route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
         event_id = str(uuid4()); safe = _sanitize_auth_detail(detail or {})
         session_ref = hash_session_token(session_id) if session_id else ""
@@ -142,6 +146,19 @@ class AuditStore:
         self.conn.commit()
         return session_id
 
+    def create_gateway_trace_outbox(self, session_id: str, *, kind: str, name: str, events, summary: dict[str, Any], user_request: str = "") -> dict[str, Any]:
+        rows = [{"event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": event.payload} for event in events]
+        serialized = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(serialized.encode()).hexdigest(); now = time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("insert into audit_sessions (id,kind,name,user_request,metadata,created_at) values (?,?,?,?,?,?)", (session_id, kind, name, user_request, _json({"summary": summary, "event_count": len(rows), "event_sha256": digest}), now))
+            self.conn.execute("insert into worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) values (?,?,?,'pending',?,0,?,'',null,'',?,?)", (job_id, "gateway_trace_expand", key, _json({"session_id": session_id, "events": rows, "event_sha256": digest}), now, now, now))
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback(); raise
+        return {"id": job_id, "idempotency_key": key, "event_sha256": digest}
+
     def add_event(self, session_id: str, event: TraceEvent) -> None:
         self.conn.execute(
             """
@@ -149,6 +166,13 @@ class AuditStore:
             values (?, ?, ?, ?, ?)
             """,
             (session_id, event.trace_id, event.event_type, event.timestamp, _json(event.payload)),
+        )
+        self.conn.commit()
+
+    def insert_outbox_trace_event(self, session_id: str, event: dict[str, Any]) -> None:
+        self.conn.execute(
+            "insert into trace_events (session_id, trace_id, event_type, timestamp, payload_json) select ?, ?, ?, ?, ? where not exists (select 1 from trace_events where session_id = ? and trace_id = ? and event_type = ?)",
+            (session_id, event["trace_id"], event["event_type"], event["timestamp"], _json(event["payload"]), session_id, event["trace_id"], event["event_type"]),
         )
         self.conn.commit()
 

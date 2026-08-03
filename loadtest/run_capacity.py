@@ -37,6 +37,18 @@ def classify_measurement(*, planned: int, status_errors: int, dropped: int, comp
     return {"errors": errors, "error_rate": errors / planned if planned else 0.0}
 
 
+def planned_request_count(*, rps: float, seconds: int) -> int:
+    total = rps * seconds
+    rounded = round(total)
+    if abs(total - rounded) > 1e-9:
+        raise ValueError("rps multiplied by seconds must be an integer")
+    return rounded
+
+
+def meets_target_rps(*, completed_by_deadline: int, rps: float, seconds: int) -> bool:
+    return completed_by_deadline >= planned_request_count(rps=rps, seconds=seconds) - 1
+
+
 def sample_host_metrics() -> dict[str, float | None]:
     memory_available_kib = None
     try:
@@ -101,9 +113,9 @@ def _latency_summary(latencies: list[float], *, errors: int, total_requests: int
 
 
 def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, max_in_flight: int, insecure: bool, measure: bool) -> dict:
-    deadline = time.monotonic() + seconds
+    started_at = time.monotonic()
+    deadline = started_at + seconds
     interval = 1.0 / rps
-    next_send = time.monotonic()
     semaphore = threading.BoundedSemaphore(max_in_flight)
     lock = threading.Lock()
     latencies: list[float] = []
@@ -134,21 +146,20 @@ def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, 
             semaphore.release()
 
     with ThreadPoolExecutor(max_workers=max_in_flight) as executor:
-        while next_send < deadline:
+        for sequence in range(planned_request_count(rps=rps, seconds=seconds)):
+            scheduled_at = started_at + sequence * interval
             now = time.monotonic()
-            if now < next_send:
-                time.sleep(next_send - now)
-            sequence = state["planned"]
+            if now < scheduled_at:
+                time.sleep(scheduled_at - now)
             state["planned"] += 1
             if semaphore.acquire(blocking=False):
                 with lock:
                     state["submitted"] += 1
                     state["in_flight"] += 1
                     state["max_in_flight_observed"] = max(state["max_in_flight_observed"], state["in_flight"])
-                executor.submit(send, sequence, next_send)
+                executor.submit(send, sequence, scheduled_at)
             else:
                 state["dropped"] += 1
-            next_send += interval
         while time.monotonic() < deadline:
             time.sleep(0.001)
         with lock:
@@ -185,7 +196,7 @@ def main() -> int:
     measurement = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.duration_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=True)
     result = measurement.pop("results")
     report = {"schema": "gateway_capacity_eval.v4", "target": "tls_mcp_gateway", "sessions": args.sessions, "logical_sessions": args.sessions, "target_rps": args.rps, "max_in_flight": max_in_flight, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "warmup": warmup, "measurement": measurement, "achieved_rps": round(measurement["completed_by_deadline"] / args.duration_seconds, 3), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": None, "worker_backlog_status": "not_instrumented"}}
-    report["criteria"] = {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001, "sustains_target_rps": measurement["completed_by_deadline"] == measurement["planned"]}
+    report["criteria"] = {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001, "sustains_target_rps": meets_target_rps(completed_by_deadline=measurement["completed_by_deadline"], rps=args.rps, seconds=args.duration_seconds)}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))

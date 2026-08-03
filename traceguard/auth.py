@@ -100,6 +100,45 @@ def update_session_last_seen(db: sqlite3.Connection, session_id: str, now: float
     db.commit()
 
 
+def validate_session_record(
+    record: dict[str, object] | None,
+    *,
+    now: float,
+    update_last_seen: Callable[[str, float], None],
+) -> SessionValidationResult | None:
+    """Validate a backend-neutral session lookup record and update activity."""
+    try:
+        if record is None or not math.isfinite(float(now)):
+            return None
+        session_id = record["session_id"]
+        user_id = record["user_id"]
+        expires_at = record["expires_at"]
+        revoked_at = record["revoked_at"]
+        username = record["username"]
+        role = record["role"]
+        enabled = record["enabled"]
+        if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+            return None
+        if revoked_at is not None and (isinstance(revoked_at, bool) or not isinstance(revoked_at, (int, float))):
+            return None
+        if not isinstance(enabled, (bool, int)) or enabled not in (0, 1):
+            return None
+        if not enabled or not math.isfinite(float(expires_at)) or float(expires_at) <= now:
+            return None
+        if revoked_at is not None or any(
+            not isinstance(value, str) or not value
+            for value in (session_id, user_id, username, role)
+        ):
+            return None
+        if role not in _VALID_ROLES:
+            return None
+        session = SessionValidationResult(session_id, user_id, username, role)
+        update_last_seen(session.session_id, now)
+        return session
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def validate_session(
     db: sqlite3.Connection,
     token: str,
@@ -130,30 +169,20 @@ def validate_session(
         if row is None:
             return None
         session_id, user_id, expires_at, revoked_at, username, role, enabled = row
-        if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
-            return None
-        if revoked_at is not None and (isinstance(revoked_at, bool) or not isinstance(revoked_at, (int, float))):
-            return None
-        if not isinstance(enabled, (bool, int)) or enabled not in (0, 1):
-            return None
-        if not enabled or expires_at is None or not math.isfinite(float(expires_at)) or float(expires_at) <= current:
-            return None
-        # A revocation marker invalidates the session immediately, regardless
-        # of the timestamp supplied by a deterministic test clock.
-        if revoked_at is not None and not math.isfinite(float(revoked_at)):
-            return None
-        if revoked_at is not None:
-            return None
-        if any(not isinstance(value, str) or not value for value in (session_id, user_id, username, role)):
-            return None
-        if role not in _VALID_ROLES:
-            return None
-        session = SessionValidationResult(session_id, user_id, username, role)
-        if update_last_seen is None:
-            update_session_last_seen(db, session.session_id, current)
-        else:
-            update_last_seen(session.session_id, current)
-        return session
+        updater = update_last_seen or (lambda sid, seen_at: update_session_last_seen(db, sid, seen_at))
+        return validate_session_record(
+            {
+                "session_id": session_id,
+                "user_id": user_id,
+                "expires_at": expires_at,
+                "revoked_at": revoked_at,
+                "username": username,
+                "role": role,
+                "enabled": enabled,
+            },
+            now=current,
+            update_last_seen=updater,
+        )
     except (sqlite3.Error, TypeError, ValueError, OverflowError):
         return None
 

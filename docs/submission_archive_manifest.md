@@ -112,11 +112,14 @@ exact canonical trace object and its canonical trace hash, and framework
 version plus agent/run/call identity provenance completeness.
 `blocked_delegate_execution_count` and
 `ask_delegate_execution_count` demonstrate zero denied delegate executions.
-The existing `agent-framework-hook` remains a payload adapter, including for
-CrewAI; CrewAI remains payload-only.
+The existing `agent-framework-hook` remains a payload adapter for compatibility.
+CrewAI also has a separate SDK-native `BaseTool` wrapper within the declared
+`crewai>=1.15,<1.16` range. Its opt-in signed correlation context carries only
+trace/run/call identifiers and an integrity hash; malformed present context is
+rejected before delegation.
 
 The evidence records exact resolved versions: `langchain 1.3.13`, `langgraph
-1.2.9`, `autogen-core 0.7.5`, and `autogen-agentchat 0.7.5`. The dependency
+1.2.9`, `autogen-core 0.7.5`, `autogen-agentchat 0.7.5`, and `crewai 1.15.10`. The dependency
 bounds in `pyproject.toml` are compatibility declarations, not a lock or a
 claim that every allowed version was tested. A fresh install can resolve newer
 patches and must rerun the native evidence command and full tests.

@@ -1,0 +1,58 @@
+{
+  "schema": "gateway_capacity_eval.v4",
+  "target": "tls_mcp_gateway",
+  "sessions": 50,
+  "logical_sessions": 50,
+  "target_rps": 200.0,
+  "max_in_flight": 50,
+  "warmup_seconds": 5,
+  "duration_seconds": 15,
+  "warmup": {
+    "planned": 1000,
+    "submitted": 888,
+    "dropped": 112,
+    "completed": 888,
+    "completed_by_deadline": 845,
+    "status_errors": 0,
+    "in_flight": 0,
+    "max_in_flight_observed": 50,
+    "in_flight_at_deadline": 43
+  },
+  "measurement": {
+    "planned": 3000,
+    "submitted": 2491,
+    "dropped": 509,
+    "completed": 2491,
+    "completed_by_deadline": 2441,
+    "status_errors": 0,
+    "in_flight": 0,
+    "max_in_flight_observed": 50,
+    "in_flight_at_deadline": 50
+  },
+  "achieved_rps": 162.733,
+  "results": {
+    "count": 2441,
+    "mean_ms": 259.662,
+    "p95_ms": 443.805,
+    "p99_ms": 1227.34,
+    "min_ms": 22.45,
+    "max_ms": 1515.732,
+    "errors": 559,
+    "error_rate": 0.18633333333333332
+  },
+  "resources": {
+    "host_sample": {
+      "cpu_load_1m": 11.281,
+      "memory_available_mb": 3604.84,
+      "disk_free_mb": 107386.652
+    },
+    "worker_backlog": null,
+    "worker_backlog_status": "not_instrumented"
+  },
+  "criteria": {
+    "p95_lt_30ms": false,
+    "p99_lt_75ms": false,
+    "error_rate_lt_0_1pct": false,
+    "sustains_target_rps": false
+  }
+}

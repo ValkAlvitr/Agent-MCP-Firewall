@@ -8,6 +8,7 @@ import json
 import hashlib
 import hmac
 import time
+import stat
 from pathlib import Path
 from uuid import uuid4
 
@@ -39,14 +40,27 @@ def _default_connect(*args: Any, **kwargs: Any) -> Any:
     return psycopg.connect(*args, **kwargs)
 
 
+def _read_password_file(path: str) -> str:
+    candidate = Path(path)
+    metadata = candidate.stat()
+    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise StoreError("invalid_password_file")
+    password = candidate.read_text(encoding="utf-8").strip()
+    if not password:
+        raise StoreError("invalid_password_file")
+    return password
+
+
 class PostgresAuditStore:
     def __init__(self, dsn: str, *, connect: Callable[..., Any] | None = None,
                  password_file: str | None = None, schema: str | None = None):
-        del password_file  # Credential loading belongs to the factory layer.
         connector = _default_connect if connect is None else connect
         try:
+            connect_options = {"connect_timeout": 10, "application_name": "traceguard"}
+            if password_file:
+                connect_options["password"] = _read_password_file(password_file)
             self._connection = connector(
-                dsn, connect_timeout=10, application_name="traceguard"
+                dsn, **connect_options
             )
             if self._connection is None:
                 raise RuntimeError("connection factory returned no connection")
@@ -230,6 +244,19 @@ class PostgresAuditStore:
     def revoke_auth_session(self, session_id): return self._execute("UPDATE auth_sessions SET revoked_at=coalesce(revoked_at,%s) WHERE id=%s", (time.time(),session_id)) > 0
     def update_auth_session_last_seen(self, session_id, now=None): self._execute("UPDATE auth_sessions SET last_seen_at=%s WHERE id=%s", (time.time() if now is None else now,session_id))
 
+    def validate_auth_session(self, token: str, *, now: float | None = None):
+        from traceguard.auth import hash_session_token, validate_session_record
+        if not isinstance(token, str) or not token:
+            return None
+        current = time.time() if now is None else now
+        row = self._execute(
+            "SELECT s.id AS session_id,s.user_id,s.expires_at,s.revoked_at,"
+            "u.username,u.role,u.enabled FROM auth_sessions AS s "
+            "JOIN auth_users AS u ON u.id=s.user_id WHERE s.token_hash=%s LIMIT 1",
+            (hash_session_token(token),), fetch="one"
+        )
+        return validate_session_record(row, now=current, update_last_seen=self.update_auth_session_last_seen)
+
     def add_auth_event(self, *, event_type, result, method="", route="", user_id="", role="", session_id="", detail=None):
         from traceguard.auth import hash_session_token
         eid=str(uuid4()); detail=dict(detail or {}); detail.update({"session_id_hash": hash_session_token(session_id)} if session_id else {})
@@ -242,8 +269,38 @@ class PostgresAuditStore:
 
     def create_session(self, *, kind, name, user_request="", metadata=None):
         sid=str(uuid4()); self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(sid,kind,name,user_request,self._json(metadata or {}),time.time())); return sid
+    def create_audit_session_mirror(self, session_id, *, kind, name, metadata=None, user_request=""):
+        self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,user_request,self._json(metadata or {}),time.time()))
+        return session_id
+    def create_gateway_trace_outbox(self, session_id, *, kind, name, events, summary, user_request=""):
+        event_rows = [{"id": str(uuid4()), "event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": event.payload} for event in events]
+        serialized = json.dumps(event_rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        digest = hashlib.sha256(serialized.encode()).hexdigest()
+        now = time.time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
+        metadata = {"summary": dict(summary), "event_count": len(event_rows), "event_sha256": digest}
+        payload = {"session_id": session_id, "events": event_rows, "event_sha256": digest}
+        with self.transaction() as cursor:
+            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,user_request,self._json(metadata),now))
+            cursor.execute("INSERT INTO worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) VALUES (%s,%s,%s,'pending',%s,0,%s,'',NULL,'',%s,%s)",(job_id,"gateway_trace_expand",key,self._json(payload),now,now,now))
+        return {"id": job_id, "idempotency_key": key, "event_sha256": digest}
+    def insert_outbox_trace_event(self, session_id, event):
+        self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+    def write_outbox_trace(self, session_id, *, kind, name, events):
+        with self.transaction() as cursor:
+            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,"",self._json({}),time.time()))
+            for event in events:
+                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+    def create_session_with_events(self, session_id, *, kind, name, events, user_request="", metadata=None):
+        with self.transaction() as cursor:
+            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,user_request,self._json(metadata or {}),time.time()))
+            for event in events:
+                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
     def get_session(self, session_id): return self._decode(self._execute("SELECT * FROM audit_sessions WHERE id=%s",(session_id,),fetch="one"), "metadata")
     def add_event(self, session_id, event): self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
+    def add_events(self, session_id, events):
+        with self.transaction() as cursor:
+            for event in events:
+                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
     def list_events(self, session_id, limit=500): return self._execute("SELECT * FROM audit_events WHERE session_id=%s ORDER BY timestamp LIMIT %s",(session_id,limit),fetch="all")
     def add_scenario_result(self, session_id, row): self._execute("INSERT INTO scenario_results (session_id,scenario,decision,risk,expected,passed,elapsed_ms,trace_event_count,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",(session_id,str(row.get("scenario","")),str(row.get("decision","")),str(row.get("risk","")),row.get("expected"),bool(row.get("passed")),float(row.get("elapsed_ms",0) or 0),int(row.get("trace_event_count",0) or 0),time.time()))
     def list_scenario_results(self, session_id): return self._execute("SELECT * FROM scenario_results WHERE session_id=%s ORDER BY created_at",(session_id,),fetch="all")
@@ -381,7 +438,7 @@ class PostgresAuditStore:
         self._execute("INSERT INTO soc_deliveries(connector_id,idempotency_key,status,attempts,response_code,error) VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(connector_id,idempotency_key) DO UPDATE SET status=excluded.status,attempts=excluded.attempts,response_code=excluded.response_code,error=excluded.error",(connector_id,key,status,attempts,response_code,error[:240]))
 
     def enqueue_worker_job(self, *, job_type, idempotency_key, payload, next_attempt_at=None):
-        now=time(); due=now if next_attempt_at is None else float(next_attempt_at); job_id=str(uuid4())
+        now=time.time(); due=now if next_attempt_at is None else float(next_attempt_at); job_id=str(uuid4())
         try:
             self._execute("INSERT INTO worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) VALUES (%s,%s,%s,'pending',%s,0,%s,'',NULL,'',%s,%s)",(job_id,job_type,idempotency_key,self._json(payload),due,now,now))
         except StoreError:
@@ -390,20 +447,20 @@ class PostgresAuditStore:
             return row
         return self._execute("SELECT * FROM worker_jobs WHERE id=%s",(job_id,),fetch="one")
     def claim_worker_job(self, *, worker_id, now=None, lease_seconds=60.0):
-        now=time() if now is None else float(now); expires=now+lease_seconds
+        now=time.time() if now is None else float(now); expires=now+lease_seconds
         with self.transaction() as cursor:
             cursor.execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= %s",(now,))
             cursor.execute("SELECT id FROM worker_jobs WHERE status='pending' AND next_attempt_at <= %s ORDER BY next_attempt_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT 1",(now,)); row=cursor.fetchone()
             if row is None:return None
             cursor.execute("UPDATE worker_jobs SET status='running',lease_owner=%s,lease_expires_at=%s,attempts=attempts+1,updated_at=%s WHERE id=%s AND status='pending'",(worker_id,expires,now,row[0]))
             cursor.execute("SELECT * FROM worker_jobs WHERE id=%s",(row[0],)); result=cursor.fetchone(); return dict(zip([d.name for d in cursor.description],result))
-    def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self._execute("UPDATE worker_jobs SET lease_expires_at=%s,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(time()+lease_seconds,time(),job_id,worker_id)) > 0
+    def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self._execute("UPDATE worker_jobs SET lease_expires_at=%s,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(time.time()+lease_seconds,time.time(),job_id,worker_id)) > 0
     def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error=""):
-        return self._execute("UPDATE worker_jobs SET status=%s,next_attempt_at=coalesce(%s,next_attempt_at),last_error=%s,lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(status,next_attempt_at,error[:240],time(),job_id,worker_id)) > 0
+        return self._execute("UPDATE worker_jobs SET status=%s,next_attempt_at=coalesce(%s,next_attempt_at),last_error=%s,lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(status,next_attempt_at,error[:240],time.time(),job_id,worker_id)) > 0
     def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
     def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
     def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
-    def reclaim_expired_worker_jobs(self, *, now=None): return self._execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_expires_at <= %s",(time() if now is None else now,time() if now is None else now))
+    def reclaim_expired_worker_jobs(self, *, now=None): return self._execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_expires_at <= %s",(time.time() if now is None else now,time.time() if now is None else now))
     def create_qdrant_recovery_ledger(self, record):
         required = _QDRANT_FIELDS[:-2]
         if not isinstance(record, dict) or any(k not in record for k in required):

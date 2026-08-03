@@ -12,7 +12,7 @@ The Gateway returns success only after that transaction commits. The summary inc
 
 ## Worker
 
-The existing durable worker claims the outbox job under its lease protocol. It writes the full trace events for the referenced session, then marks the job completed. Handler failures retain the payload and use existing retry backoff; unsupported or exhausted jobs become visible dead letters. Expansion must be idempotent: a retry cannot duplicate event rows.
+The Worker starts a PostgreSQL-backed DurableWorkerScheduler and claims the outbox job under its lease protocol. Each event receives a stable event ID in the outbox payload. The audit_events schema enforces that ID as unique and the Worker inserts with ON CONFLICT DO NOTHING, then marks the job completed. Handler failures retain the payload and use existing retry backoff; unsupported or exhausted jobs become visible dead letters. A crash after inserts but before completion is safe to retry without duplicate event rows.
 
 ## Observability
 
@@ -21,4 +21,3 @@ Capacity evidence records real outbox pending, completed, retried, and dead-lett
 ## Validation
 
 Tests cover atomic summary-plus-job creation, idempotent enqueue, worker expansion, duplicate-retry safety, retry persistence, and dead-letter visibility. Capacity qualification still measures the public TLS MCP path and keeps the 50-session, 200-RPS gates.
-
