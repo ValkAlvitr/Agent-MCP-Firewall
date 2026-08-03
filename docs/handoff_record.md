@@ -2,7 +2,7 @@
 
 日期：2026-06-30
 
-> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-18.md` 为准；`HANDOFF_2026-07-14.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
+> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-20.md` 为准；`HANDOFF_2026-07-14.md` 与 `HANDOFF_2026-07-18.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
 
 ## 项目定位
 
@@ -268,3 +268,29 @@
   limit。该行为适合 fixed local benchmark 且不影响 correctness；large
   collection 可能产生 performance/memory amplification。production 需要
   bounded backend query 与明确 tie policy，本提交不作 scale/SLA claim。
+
+## 2026-07-20 Task 4 RAG Second Backend Contract
+
+- 新增 deterministic in-memory RAG backend（仅 test support），并将共享
+  `RAGConnector` contract 与 local Qdrant backend 做协议覆盖和确定性结果对比。
+- focused RAG verification：`179 tests/9 skipped`，结果为 `OK`；9 个 skipped
+  来自未参数化的抽象 contract fixture，具体 in-memory 与 local Qdrant contract
+  均已执行通过。
+- 上述段落是 deterministic in-memory evidence；remote Qdrant 结果见下方独立的 opt-in contract evidence。
+- 本 feature 不改变 runtime policy、recovery behavior 或 archive/checksum 产物。
+
+## Remote Qdrant Contract Evidence
+
+- 在显式提供的本地 Qdrant endpoint `http://localhost:6333` 和 collection
+  `traceguard-rag-contract` 上运行 opt-in remote contract suite；14 个 concrete
+  remote contract/cleanup cases 通过，9 个抽象 cases skipped。
+- schema 为 vector size `8`、distance `cosine`；未配置或记录 API key。
+- 默认 offline tests 仍不会连接 Qdrant；本证据不代表其他 remote deployment、scale
+  或 availability 已验证。
+
+## Full Offline Regression and Archive Refresh
+
+- `python -m unittest discover -s tests`：`1080 tests`，`32 skipped`；唯一失败为
+  `test_clean_copy_reproduces_committed_archive_and_audit_bytes`。
+- 该失败表示 committed archive 落后于当前 source/docs，功能测试并未失败；下一步
+  执行 package、archive audit、checksum refresh 和 clean-copy reproducibility。

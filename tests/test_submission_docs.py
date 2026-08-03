@@ -13,10 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIMARY_REVIEWER_DOC_PATHS = (
     "SUBMISSION.md",
     "README.md",
-    "HANDOFF_2026-07-18.md",
+    "HANDOFF_2026-07-20.md",
     "demo/DEMO.md",
 )
-LEGACY_HANDOFF_DOC_PATHS = ("HANDOFF_2026-07-14.md",)
+LEGACY_HANDOFF_DOC_PATHS = ("HANDOFF_2026-07-14.md", "HANDOFF_2026-07-18.md")
 CUMULATIVE_HISTORICAL_DOC_PATHS = ("docs/handoff_record.md",)
 # Dated Superpowers plans/specs record pre-implementation intent and are not
 # current reviewer claims. They remain packaged for engineering traceability.
@@ -115,7 +115,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
         cumulative = re.sub(
             r"\s+", " ", (ROOT / "docs/handoff_record.md").read_text(encoding="utf-8")
         )
-        self.assertIn("HANDOFF_2026-07-18.md", cumulative)
+        self.assertIn("HANDOFF_2026-07-20.md", cumulative)
         self.assertNotIn("当前状态以根目录 `HANDOFF_2026-07-14.md` 为准", cumulative)
         self.assertNotIn("handoff 更新后将重新", cumulative)
         for completed in (
@@ -127,7 +127,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
             self.assertIn(completed, cumulative)
 
         authoritative = re.sub(
-            r"\s+", " ", (ROOT / "HANDOFF_2026-07-18.md").read_text(encoding="utf-8")
+            r"\s+", " ", (ROOT / "HANDOFF_2026-07-20.md").read_text(encoding="utf-8")
         )
         for claim in (
             "pre-handoff source commit `33af7b9`",
@@ -147,11 +147,13 @@ class SubmissionDocumentationTests(unittest.TestCase):
 
     def test_current_handoff_inventory_excludes_legacy_handoff(self):
         current = current_reviewer_doc_paths()
-        self.assertIn("HANDOFF_2026-07-18.md", current)
+        self.assertIn("HANDOFF_2026-07-20.md", current)
         self.assertNotIn("HANDOFF_2026-07-14.md", current)
-        legacy = (ROOT / "HANDOFF_2026-07-14.md").read_text(encoding="utf-8")
-        self.assertIn("historical", legacy.lower())
-        self.assertIn("cumulative", legacy.lower())
+        self.assertNotIn("HANDOFF_2026-07-18.md", current)
+        for path in LEGACY_HANDOFF_DOC_PATHS:
+            legacy = (ROOT / path).read_text(encoding="utf-8")
+            self.assertIn("historical", legacy.lower())
+            self.assertIn("cumulative", legacy.lower())
 
     def test_qdrant_rag_recovery_reviewer_claims_match_committed_evidence(self):
         report = json.loads(
@@ -419,7 +421,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
 
     def _assert_authoritative_handoff_records_current_live_and_archive_metrics(self):
         handoff = re.sub(
-            r"\s+", " ", (ROOT / "HANDOFF_2026-07-18.md").read_text()
+            r"\s+", " ", (ROOT / "HANDOFF_2026-07-20.md").read_text()
         )
         for claim in (
             "qdrant_rag_recovery_eval.v1",
@@ -526,8 +528,8 @@ class SubmissionDocumentationTests(unittest.TestCase):
 
     def test_current_handoff_uses_actual_workspace_path(self):
         self._assert_authoritative_handoff_records_current_live_and_archive_metrics()
-        handoff = (ROOT / "HANDOFF_2026-07-18.md").read_text()
-        self.assertIn("HANDOFF_2026-07-18.md", PRIMARY_REVIEWER_DOC_PATHS)
+        handoff = (ROOT / "HANDOFF_2026-07-20.md").read_text()
+        self.assertIn("HANDOFF_2026-07-20.md", PRIMARY_REVIEWER_DOC_PATHS)
         self.assertNotIn("/home/zhyann/innovation", handoff)
 
     def test_submission_checklist_matches_fixture_count(self):

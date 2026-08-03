@@ -1,0 +1,16 @@
+{
+  "schema": "gateway_capacity_eval.v2",
+  "sessions": 50,
+  "authenticated_sessions": 50,
+  "target_rps": 200.0,
+  "max_in_flight": 50,
+  "warmup_seconds": 120,
+  "duration_seconds": 900,
+  "workload_sha256": "edc5b28ccd8029670d45696f243f842b334d21efe4661c4b66729ebd58cfefc2",
+  "warmup": {"planned": 24001, "submitted": 23587, "completed": 23587, "completed_by_deadline": 23585, "status_errors": 0, "dropped": 414, "max_backlog": 50, "in_flight_at_deadline": 2},
+  "measurement": {"planned": 180001, "submitted": 179909, "completed": 179909, "completed_by_deadline": 179907, "status_errors": 0, "dropped": 92, "max_backlog": 50, "in_flight_at_deadline": 2},
+  "achieved_rps": 199.897,
+  "results": {"count": 179907, "mean_ms": 9.488, "p95_ms": 14.162, "p99_ms": 38.508, "min_ms": 4.648, "max_ms": 553.016, "errors": 94, "error_rate": 0.000522},
+  "resources": {"host_sample": {"cpu_percent": 0.0, "cpu_load_1m": 4.2, "memory_used_mb": 10566.71, "memory_available_mb": 5080.71, "disk_free_mb": 114178.57, "network_rx_bytes": 805602288547, "network_tx_bytes": 488219520849}, "worker_backlog": null, "worker_backlog_status": "not_applicable_no_worker_deployed"},
+  "criteria": {"p95_lt_30ms": true, "p99_lt_75ms": true, "error_rate_lt_0_1pct": true}
+}

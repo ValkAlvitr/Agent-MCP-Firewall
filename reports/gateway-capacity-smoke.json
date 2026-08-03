@@ -1,0 +1,36 @@
+{
+  "schema": "gateway_capacity_eval.v1",
+  "sessions": 50,
+  "target_rps": 20.0,
+  "warmup_seconds": 2,
+  "duration_seconds": 5,
+  "workload_sha256": "edc5b28ccd8029670d45696f243f842b334d21efe4661c4b66729ebd58cfefc2",
+  "results": {
+    "count": 100,
+    "mean_ms": 1781.837,
+    "p95_ms": 4772.52,
+    "p99_ms": 6591.956,
+    "min_ms": 59.746,
+    "max_ms": 6778.668,
+    "errors": 1,
+    "error_rate": 0.01
+  },
+  "resources": {
+    "host_sample": {
+      "cpu_percent": null,
+      "cpu_load_1m": 4.66,
+      "memory_used_mb": 9240.48,
+      "memory_available_mb": 6406.94,
+      "disk_free_mb": 68821.25,
+      "network_rx_bytes": 729110889290,
+      "network_tx_bytes": 412427383888
+    },
+    "worker_backlog": null,
+    "worker_backlog_status": "not_instrumented"
+  },
+  "criteria": {
+    "p95_lt_30ms": false,
+    "p99_lt_75ms": false,
+    "error_rate_lt_0_1pct": false
+  }
+}
