@@ -543,15 +543,16 @@ is still required before production release.
 
 ## Phase 6 Qualification Boundary
 
-Phase 6 provides deterministic harnesses for local capacity measurements,
-offline security cases, redacted customer replay, usability aggregation, and a
-strict release gate. The current status is recorded in
-`reports/phase6-qualification-status.json` and is intentionally `not_run` for
-production capacity and fault injection.
+Phase 6 evidence has passed for the isolated Compose TLS Gateway qualification
+environment: 50 sessions, 200 RPS, 120-second warm-up, and 900-second
+measurement are recorded in `reports/gateway-capacity.json`; dependency fault,
+offline security, recovery, replay, and usability evidence are recorded in
+`reports/phase6-qualification-status.json`.
 
-The project must not claim release readiness until all required groups have
-measured `passed` evidence for the target image, host profile, dependencies, and
-deployment configuration.
+This is a release gate decision for that qualified image/configuration scope,
+not a blanket production certification. The report retains
+`production_claimed=false`; a materially different host, image, dependency, or
+deployment configuration requires a new qualification run.
 
 For presentation flow, see:
 

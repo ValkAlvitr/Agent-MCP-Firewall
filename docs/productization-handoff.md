@@ -62,10 +62,10 @@ files under `deploy/tls/`, and `TRACEGUARD_MCP_BACKEND_ENDPOINT`. The current
 Compose configuration is a production skeleton, not a claim that all service
 handlers are fully deployed.
 
-## Release Blockers
+## Qualification Scope
 
-Phase 6 remains intentionally not release-ready. Before production release,
-run the target image and host profile through 50-session/200-request-per-second
-capacity tests, dependency fault injection, real PostgreSQL backup restoration,
-service replacement/rollback, container/dependency scans, customer replay, and
-the usability pilot. Record each group as `passed`; `not_run` is not acceptable.
+Phase 6 is `passed` and `release_ready=true` for the isolated Compose TLS
+Gateway qualification environment. The committed status explicitly does not
+claim general production certification (`production_claimed=false`). Re-run the
+capacity, fault, recovery, replay, and usability gates before deploying a
+different image, host profile, dependency set, or configuration.

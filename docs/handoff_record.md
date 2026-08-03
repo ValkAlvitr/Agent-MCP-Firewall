@@ -327,10 +327,12 @@
 
 ### Enterprise Gateway Productization Phase 6 Progress
 
-- Added safe qualification report primitives with explicit `not_run` handling
-  and a strict release gate.
-- Added synthetic local capacity harness, offline security matrix, redacted
-  customer replay, and usability aggregation helpers.
-- Current status is intentionally not release-ready; production capacity and
-  fault-injection groups have not been run.
-- Status artifact: `reports/phase6-qualification-status.json`.
+- Phase 6 qualification is `passed` and `release_ready=true` for the isolated
+  Compose TLS Gateway environment. The formal 50-session, 200-RPS, 120-second
+  warm-up and 900-second measurement evidence is
+  `reports/gateway-capacity.json`.
+- Fault, offline security, recovery, replay, and usability groups are recorded
+  as passed in `reports/phase6-qualification-status.json`.
+- This is not a general production claim: the same report records
+  `production_claimed=false`, and changed image/host/dependency/configuration
+  scopes require requalification.
