@@ -383,6 +383,8 @@ class LiveMCPManifestV2Tests(unittest.TestCase):
         self.assertEqual(
             database["args"],
             [
+                "--with",
+                "mcp==1.10.0",
                 "--from",
                 "mcp-server-sqlite==2025.4.25",
                 "mcp-server-sqlite",
@@ -1454,7 +1456,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
             package_name="mcp-server-fetch",
             requested_version="2026.7.10",
             command="uvx",
-            args=["--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"],
+            args=["--with", "mcp==1.2.0", "--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"],
         )
         payload["targets"].extend([required_failed, optional_failed, optional_skipped])
 

@@ -1,102 +1,203 @@
 #!/usr/bin/env python3
-"""Run the synthetic Gateway capacity workload against /api/simulate."""
+"""Run the Phase 6 TLS MCP Gateway capacity qualification workload."""
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
+import ssl
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from traceguard.capacity import build_workload, sample_host_metrics, summarize_latencies, workload_sha256
+
+from traceguard.observability import quantile
 
 
-def request_json(url: str, *, method: str = "GET", payload: dict | None = None, token: str | None = None) -> tuple[int, dict]:
-    data = None if payload is None else json.dumps(payload).encode()
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, data=data, method=method, headers=headers)
+_connections = threading.local()
+
+
+def build_logical_sessions(*, seed: int, count: int) -> list[str]:
+    if count < 1:
+        raise ValueError("count must be positive")
+    return [f"capacity-{seed}-{index:03d}" for index in range(count)]
+
+
+def classify_measurement(*, planned: int, status_errors: int, dropped: int, completed_by_deadline: int) -> dict[str, float | int]:
+    if planned < 0 or status_errors < 0 or dropped < 0 or completed_by_deadline < 0:
+        raise ValueError("measurement counts must be non-negative")
+    missed_deadline = max(0, planned - dropped - completed_by_deadline)
+    errors = dropped + missed_deadline + status_errors
+    return {"errors": errors, "error_rate": errors / planned if planned else 0.0}
+
+
+def planned_request_count(*, rps: float, seconds: int) -> int:
+    total = rps * seconds
+    rounded = round(total)
+    if abs(total - rounded) > 1e-9:
+        raise ValueError("rps multiplied by seconds must be an integer")
+    return rounded
+
+
+def meets_target_rps(*, completed_by_deadline: int, rps: float, seconds: int) -> bool:
+    return completed_by_deadline >= planned_request_count(rps=rps, seconds=seconds) - 1
+
+
+def sample_host_metrics() -> dict[str, float | None]:
+    memory_available_kib = None
     try:
-        with urlopen(request, timeout=10) as response:
-            return response.status, json.loads(response.read())
-    except HTTPError as error:
-        return error.code, {"error": "http_error"}
-    except (URLError, TimeoutError, OSError):
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                memory_available_kib = float(line.split()[1])
+                break
+    except OSError:
+        pass
+    disk = os.statvfs("/")
+    try:
+        load_1m = os.getloadavg()[0]
+    except OSError:
+        load_1m = None
+    return {
+        "cpu_load_1m": round(load_1m, 3) if load_1m is not None else None,
+        "memory_available_mb": round(memory_available_kib / 1024, 3) if memory_available_kib is not None else None,
+        "disk_free_mb": round(disk.f_bavail * disk.f_frsize / (1024 * 1024), 3),
+    }
+
+
+def _request_json(url: str, *, method: str = "GET", payload: dict | None = None, insecure: bool = False) -> tuple[int, dict]:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("capacity load test only supports absolute HTTP URLs")
+    key = (parsed.scheme, parsed.hostname, parsed.port, insecure)
+    body = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    connections = getattr(_connections, "items", {})
+    connection = connections.get(key)
+    try:
+        if connection is None:
+            if parsed.scheme == "https":
+                context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
+                connection = http.client.HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=10.0, context=context)
+            else:
+                connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=10.0)
+            connections[key] = connection
+            _connections.items = connections
+        connection.request(method, target, body=body, headers={"Host": parsed.netloc, "Content-Type": "application/json", "Content-Length": str(len(body))})
+        response = connection.getresponse()
+        raw = response.read()
+        return response.status, json.loads(raw) if raw else {}
+    except (OSError, ValueError, http.client.HTTPException, json.JSONDecodeError):
+        if connection is not None:
+            connection.close()
+        connections.pop(key, None)
         return 0, {"error": "transport_error"}
 
 
-def login(base_url: str, username: str, password: str) -> str:
-    status, body = request_json(f"{base_url}/api/auth/login", method="POST", payload={"username": username, "password": password})
-    if status != 200 or not body.get("token"):
-        raise SystemExit(f"authentication failed with status {status}")
-    return str(body["token"])
+def _latency_summary(latencies: list[float], *, errors: int, total_requests: int) -> dict[str, float | int | None]:
+    return {
+        "count": len(latencies),
+        "mean_ms": round(sum(latencies) / len(latencies), 3) if latencies else None,
+        "p95_ms": round(quantile(latencies, 0.95), 3) if latencies else None,
+        "p99_ms": round(quantile(latencies, 0.99), 3) if latencies else None,
+        "min_ms": round(min(latencies), 3) if latencies else None,
+        "max_ms": round(max(latencies), 3) if latencies else None,
+        "errors": errors,
+        "error_rate": errors / total_requests if total_requests else 0.0,
+    }
+
+
+def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, max_in_flight: int, insecure: bool, measure: bool) -> dict:
+    started_at = time.monotonic()
+    deadline = started_at + seconds
+    interval = 1.0 / rps
+    semaphore = threading.BoundedSemaphore(max_in_flight)
+    lock = threading.Lock()
+    latencies: list[float] = []
+    state = {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "in_flight": 0, "max_in_flight_observed": 0}
+
+    def send(sequence: int, scheduled_at: float) -> None:
+        status = 0
+        completed_at = time.monotonic()
+        try:
+            payload = {
+                "jsonrpc": "2.0",
+                "id": sequence,
+                "method": "tools/call",
+                "params": {"name": "list_allowed_directories", "arguments": {}, "_traceguard_capacity_session": sessions[sequence % len(sessions)]},
+            }
+            status, _body = _request_json(f"{base_url.rstrip('/')}/mcp", method="POST", payload=payload, insecure=insecure)
+            completed_at = time.monotonic()
+        finally:
+            with lock:
+                state["completed"] += 1
+                state["in_flight"] -= 1
+                if completed_at <= deadline:
+                    state["completed_by_deadline"] += 1
+                    if measure:
+                        latencies.append((completed_at - scheduled_at) * 1000)
+                    if not 200 <= status < 300:
+                        state["status_errors"] += 1
+            semaphore.release()
+
+    with ThreadPoolExecutor(max_workers=max_in_flight) as executor:
+        for sequence in range(planned_request_count(rps=rps, seconds=seconds)):
+            scheduled_at = started_at + sequence * interval
+            now = time.monotonic()
+            if now < scheduled_at:
+                time.sleep(scheduled_at - now)
+            state["planned"] += 1
+            if semaphore.acquire(blocking=False):
+                with lock:
+                    state["submitted"] += 1
+                    state["in_flight"] += 1
+                    state["max_in_flight_observed"] = max(state["max_in_flight_observed"], state["in_flight"])
+                executor.submit(send, sequence, scheduled_at)
+            else:
+                state["dropped"] += 1
+        while time.monotonic() < deadline:
+            time.sleep(0.001)
+        with lock:
+            state["in_flight_at_deadline"] = state["in_flight"]
+
+    if measure:
+        outcome = classify_measurement(planned=state["planned"], status_errors=state["status_errors"], dropped=state["dropped"], completed_by_deadline=state["completed_by_deadline"])
+        state["results"] = _latency_summary(latencies, errors=int(outcome["errors"]), total_requests=state["planned"])
+    return state
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base-url", default=os.environ.get("TRACEGUARD_GATEWAY_URL", "http://127.0.0.1:8765"))
-    parser.add_argument("--username", default=os.environ.get("TRACEGUARD_CAPACITY_USERNAME", "capacity-admin"))
-    parser.add_argument("--password", default=os.environ.get("TRACEGUARD_CAPACITY_PASSWORD", "capacity-test-password"))
+    parser.add_argument("--base-url", default=os.environ.get("TRACEGUARD_GATEWAY_URL", "https://127.0.0.1:9443"))
     parser.add_argument("--sessions", type=int, default=50)
     parser.add_argument("--rps", type=float, default=200.0)
     parser.add_argument("--warmup-seconds", type=int, default=120)
     parser.add_argument("--duration-seconds", type=int, default=900)
+    parser.add_argument("--max-in-flight", type=int)
     parser.add_argument("--seed", type=int, default=20260730)
     parser.add_argument("--out", default="reports/gateway-capacity.json")
+    parser.add_argument("--insecure", action="store_true")
     args = parser.parse_args()
-    status, _ = request_json(f"{args.base_url}/api/health")
-    if status != 200:
-        raise SystemExit(f"gateway health check failed with status {status}")
-    token = login(args.base_url, args.username, args.password)
-    workload = build_workload(seed=args.seed, sessions=args.sessions, requests_per_session=1)
-    stop = threading.Event()
-    latencies: list[float] = []
-    errors = 0
-    lock = threading.Lock()
-
-    def send(item: dict) -> None:
-        nonlocal errors
-        started = time.perf_counter()
-        status_code, _ = request_json(f"{args.base_url}/api/simulate", method="POST", payload=item, token=token)
-        elapsed = (time.perf_counter() - started) * 1000
-        with lock:
-            latencies.append(elapsed)
-            if not 200 <= status_code < 300:
-                errors += 1
-
-    def run_phase(seconds: int, measure: bool) -> None:
-        deadline = time.monotonic() + seconds
-        interval = 1.0 / args.rps
-        next_send = time.monotonic()
-        while time.monotonic() < deadline:
-            item = workload[int(time.monotonic() * args.rps) % len(workload)]
-            if measure:
-                send(item)
-            else:
-                request_json(f"{args.base_url}/api/simulate", method="POST", payload=item, token=token)
-            next_send += interval
-            time.sleep(max(0.0, next_send - time.monotonic()))
-
-    with ThreadPoolExecutor(max_workers=args.sessions) as executor:
-        if args.warmup_seconds:
-            run_phase(args.warmup_seconds, False)
-        deadline = time.monotonic() + args.duration_seconds
-        interval = 1.0 / args.rps
-        next_send = time.monotonic()
-        while time.monotonic() < deadline:
-            executor.submit(send, workload[len(latencies) % len(workload)])
-            next_send += interval
-            time.sleep(max(0.0, next_send - time.monotonic()))
-    result = summarize_latencies(latencies, errors=errors)
-    report = {"schema": "gateway_capacity_eval.v1", "sessions": args.sessions, "target_rps": args.rps, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "workload_sha256": workload_sha256(workload), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": None, "worker_backlog_status": "not_instrumented"}, "criteria": {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001}}
+    if args.sessions < 1 or args.rps <= 0 or args.warmup_seconds < 0 or args.duration_seconds < 1:
+        raise SystemExit("sessions and duration must be positive; rps must be greater than zero")
+    health_status, _ = _request_json(f"{args.base_url.rstrip('/')}/api/health", insecure=args.insecure)
+    if health_status != 200:
+        raise SystemExit(f"gateway health check failed with status {health_status}")
+    sessions = build_logical_sessions(seed=args.seed, count=args.sessions)
+    max_in_flight = args.max_in_flight or args.sessions
+    if max_in_flight < 1:
+        raise SystemExit("max-in-flight must be positive")
+    warmup = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.warmup_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=False) if args.warmup_seconds else {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "in_flight": 0, "max_in_flight_observed": 0, "in_flight_at_deadline": 0}
+    measurement = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.duration_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=True)
+    result = measurement.pop("results")
+    report = {"schema": "gateway_capacity_eval.v4", "target": "tls_mcp_gateway", "sessions": args.sessions, "logical_sessions": args.sessions, "target_rps": args.rps, "max_in_flight": max_in_flight, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "warmup": warmup, "measurement": measurement, "achieved_rps": round(measurement["completed_by_deadline"] / args.duration_seconds, 3), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": None, "worker_backlog_status": "not_instrumented"}}
+    report["criteria"] = {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001, "sustains_target_rps": meets_target_rps(completed_by_deadline=measurement["completed_by_deadline"], rps=args.rps, seconds=args.duration_seconds)}
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     return 0 if all(report["criteria"].values()) else 2

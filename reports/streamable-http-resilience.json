@@ -14,7 +14,7 @@
       "version": "0.2.0"
     },
     "protocol": "2025-06-18",
-    "python_version": "3.11.15",
+    "python_version": "3.13.9",
     "scenarios": [
       "normal_session",
       "sse_resume",

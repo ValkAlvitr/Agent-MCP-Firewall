@@ -1,0 +1,9 @@
+{
+  "case_count": 6,
+  "credential_values_recorded": false,
+  "passed_count": 6,
+  "production_claimed": false,
+  "schema_version": "security_matrix.v1",
+  "scope": "offline_matrix",
+  "status": "passed"
+}

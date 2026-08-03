@@ -1,0 +1,25 @@
+{
+  "schema": "gateway_capacity_outbox_drain.v1",
+  "observed_at_utc": "2026-08-02T15:06:39Z",
+  "capacity_report": "reports/gateway-capacity.json",
+  "capacity_report_sha256": "8b319f01e516a759a68d577ff63262e5bca3d021f023b8ce87e1df33b784bc22",
+  "source": {
+    "tool": "docker compose exec psql",
+    "service": "postgres",
+    "database": "traceguard",
+    "query_scope": "worker_jobs where job_type = gateway_trace_expand"
+  },
+  "outbox": {
+    "completed": 524047,
+    "pending": 0,
+    "running": 0,
+    "dead_letter": 0,
+    "drained": true
+  },
+  "audit_evidence": {
+    "service": "audit-postgres",
+    "database": "traceguard_audit",
+    "audit_sessions": 517705,
+    "audit_events": 3623921
+  }
+}

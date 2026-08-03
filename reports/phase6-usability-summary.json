@@ -1,0 +1,7 @@
+{
+  "approval_median_minutes": 2,
+  "connection_median_minutes": 10,
+  "installation_median_minutes": 15,
+  "schema_version": "usability_summary.v1",
+  "task_completion_rate": 0.75
+}

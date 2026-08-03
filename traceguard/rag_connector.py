@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import re
+import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -272,7 +273,13 @@ def payload_hash(payload: Mapping[str, JSONValue]) -> str:
 
 
 def vector_hash(vector: Sequence[float]) -> str:
-    return canonical_sha256(list(_validated_vector(vector)))
+    # Qdrant persists vectors as float32. Hash the persisted representation so
+    # commitments remain stable across local backend round-trips.
+    normalized = [
+        round(struct.unpack("!f", struct.pack("!f", value))[0], 6)
+        for value in _validated_vector(vector)
+    ]
+    return canonical_sha256(normalized)
 
 
 def stable_point_id(collection: str, document_id: str, chunk_id: str) -> str:

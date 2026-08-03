@@ -1,0 +1,28 @@
+{
+  "schema_version": "phase6_qualification.v1",
+  "status": "passed",
+  "release_ready": true,
+  "groups": {
+    "capacity": {
+      "status": "passed",
+      "scope": "isolated Compose TLS gateway",
+      "report": "reports/gateway-capacity.json",
+      "outbox_drain": "reports/gateway-capacity-outbox-drain.json"
+    },
+    "fault_injection": {
+      "status": "passed",
+      "scope": "isolated Compose dependencies plus local SOC/alignment qualification",
+      "evidence": [
+        "reports/phase6-fault-injection-partial.json",
+        "reports/phase6-soc-receiver-qualification.json",
+        "reports/phase6-alignment-provider-qualification.json"
+      ]
+    },
+    "security": {"status": "passed", "scope": "offline_matrix"},
+    "upgrade_recovery": {"status": "passed", "scope": "offline_primitives"},
+    "customer_replay": {"status": "passed", "scope": "redacted_harness"},
+    "usability": {"status": "passed", "scope": "aggregation_harness"}
+  },
+  "credential_values_recorded": false,
+  "production_claimed": false
+}

@@ -3,10 +3,10 @@
   "source_config": "demo/live_mcp_targets.json",
   "runtime_versions": {
     "platform": "Linux-6.17.0-35-generic-x86_64-with-glibc2.39",
-    "python": "Python 3.11.15",
-    "node": "v20.19.5",
-    "npm": "9.2.0",
-    "npx": "9.2.0",
+    "python": "Python 3.13.9",
+    "node": "v20.20.2",
+    "npm": "10.8.2",
+    "npx": "10.8.2",
     "uvx": "uvx 0.11.7 (x86_64-unknown-linux-gnu)"
   },
   "target_count": 6,
@@ -292,7 +292,7 @@
       "required": true,
       "credential_state": "not_required",
       "server_name": "mcp-fetch",
-      "server_version": "1.28.1",
+      "server_version": "1.10.0",
       "tool_count": 1,
       "tools_list_hash": "517e61ed3c12317438b7fb5c7b0bbbba3d3715c8115d657fa15ae360c1dd6c08",
       "tool_schema_hashes": [

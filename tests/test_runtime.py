@@ -76,6 +76,17 @@ class UnavailableAlignmentProvider:
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_explicit_trace_id_is_reused_for_an_evaluation(self) -> None:
+        trace_id = "123e4567-e89b-12d3-a456-426614174000"
+        runtime = TraceGuardRuntime(trace_id=trace_id)
+
+        result = runtime.evaluate(
+            "Read the README.", (), ToolCall(tool="fs.read", arguments={"path": "README.md"})
+        )
+
+        self.assertEqual(result.trace_id, trace_id)
+        self.assertTrue(all(event.trace_id == trace_id for event in runtime.recorder.events))
+
     def test_builtin_scenarios_match_expected_decision(self) -> None:
         runtime = TraceGuardRuntime()
         for scenario in load_scenarios():

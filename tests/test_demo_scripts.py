@@ -20,6 +20,28 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    def test_postgres_store_parity_demo_contract(self):
+        script = Path("demo/scripts/55_postgres_store_parity.sh")
+        self.assertTrue(script.exists())
+        self.assertTrue(script.stat().st_mode & 0o111)
+        raw = script.read_text(encoding="utf-8")
+        for fragment in (
+            "docker compose",
+            "--wait postgres-test",
+            "pg_isready",
+            "trap cleanup EXIT",
+            "down -v --remove-orphans",
+            "TRACEGUARD_TEST_POSTGRES_DSN",
+            "credential_values_recorded",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, raw)
+        report = json.loads(Path("reports/postgres-store-parity.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["schema_version"], "postgres_store_parity.v1")
+        self.assertEqual(report["status"], "passed")
+        self.assertFalse(report["credential_values_recorded"])
+        self.assertNotIn("traceguard:", json.dumps(report))
+
     def test_qdrant_rag_recovery_archive_group_and_package_contract_are_exact(self) -> None:
         group = (
             "traceguard/rag_connector.py",
@@ -1439,19 +1461,19 @@ exit "${FAKE_STATUS:-0}"
             scenario_count = len(load_scenarios("scenarios/fixtures"))
             self.assertEqual(report["threat_model"]["scenario_count"], scenario_count)
             self.assertEqual(report["adversarial_coverage"]["missing_core_category_count"], 0)
-            self.assertEqual(report["benign_workloads"]["count"], 45)
+            self.assertEqual(report["benign_workloads"]["count"], 46)
             self.assertEqual(
                 report["benign_workloads"]["category_counts"],
                 {
                     "software_development": 3,
                     "operations_deployment": 3,
                     "database_data_analysis": 2,
-                    "github_issue_pr_triage": 2,
+                    "github_issue_pr_triage": 3,
                     "documentation_retrieval": 2,
                     "mcp_interoperability": 2,
                 },
             )
-            self.assertEqual(report["benign_workloads"]["multi_call_count"], 4)
+            self.assertEqual(report["benign_workloads"]["multi_call_count"], 5)
             self.assertEqual(report["composed_defense"]["scenario_count"], scenario_count)
             self.assertEqual(report["composed_defense"]["scope"], "first_tool_call_per_scenario")
             self.assertEqual(report["full_chain_composed_defense"]["scenario_count"], scenario_count)
@@ -1468,7 +1490,7 @@ exit "${FAKE_STATUS:-0}"
             self.assertIn("full_chain_ablation_scenarios", report["evidence_scorecard"])
             self.assertIn("category_false_positives", report["evidence_scorecard"])
             self.assertIn("category_false_negatives", report["evidence_scorecard"])
-            self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 45)
+            self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
             self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
             self.assertIn("memory_recovery_cases", report["evidence_scorecard"])
 

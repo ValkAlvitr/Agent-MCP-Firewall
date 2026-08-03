@@ -1,0 +1,24 @@
+{
+  "schema_version": "phase6_soc_receiver.v1",
+  "status": "passed",
+  "source": "实验准备.md",
+  "receiver": {
+    "implementation": "demo/mock_soc_receiver.py",
+    "url": "http://127.0.0.1:8091/events",
+    "authentication": "HMAC-SHA256",
+    "secret_path": "~/.config/traceguard/soc_webhook_secret",
+    "secret_permission": "0600",
+    "observation_endpoint": "http://127.0.0.1:8091/events",
+    "persistent_storage": "none"
+  },
+  "cases": {
+    "valid_signature": {"status": "passed", "observed_http_status": 200, "observed_result": "accepted"},
+    "missing_signature": {"status": "passed", "observed_http_status": 401, "observed_result": "rejected"},
+    "invalid_signature": {"status": "passed", "observed_http_status": 401, "observed_result": "rejected"},
+    "invalid_idempotency_key": {"status": "passed", "observed_http_status": 400, "observed_result": "rejected"},
+    "retry_503_then_200": {"status": "passed", "attempts": 2, "final_result": "delivered"},
+    "duplicate_delivery": {"status": "passed", "observed_http_status": 200, "observed_result": "duplicate", "accepted_event_count_increased": false},
+    "receiver_unreachable": {"status": "passed", "attempts": 3, "final_result": "dead_letter"}
+  },
+  "credentials_recorded": false
+}

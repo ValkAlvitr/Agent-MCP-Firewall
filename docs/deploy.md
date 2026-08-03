@@ -135,9 +135,37 @@ or proof that every permitted version was tested. Canonical evidence was
 verified on `langchain 1.3.13`, `langgraph 1.2.9`, `autogen-core 0.7.5`, and
 `autogen-agentchat 0.7.5`. A fresh install can resolve newer patch versions;
 rerun the native evidence command and full test suite after installation.
-CrewAI remains payload-only and has no SDK-native wrapper.
+CrewAI `1.15.x` has a public `BaseTool` SDK-native wrapper. Its optional signed
+`TRACEGUARD_CORRELATION_CONTEXT` is validated before delegation.
 
-## 4. Run Audit Storage and Web Console
+## 5. PostgreSQL Store Validation
+
+SQLite remains the default backend for local demos and tests. Select PostgreSQL
+only with explicit configuration; do not put a password in the DSN:
+
+```bash
+export TRACEGUARD_STORE_BACKEND=postgres
+export TRACEGUARD_POSTGRES_DSN=postgresql://traceguard@db/traceguard
+export TRACEGUARD_POSTGRES_PASSWORD_FILE=/run/secrets/traceguard-db-password
+```
+
+The store connects with a bounded 10-second timeout and applies immutable,
+versioned migrations before use. Migration mismatches fail closed. Production
+deployments must provide database backups, restore verification, and a mounted
+password file through the deployment secret mechanism. The full Docker Compose
+Gateway/Control Plane/Worker product stack is planned for Phase 2; the current
+Compose file is an isolated PostgreSQL test service only.
+
+Run the reproducible parity check from a clean environment:
+
+```bash
+bash demo/scripts/55_postgres_store_parity.sh
+```
+
+The generated report records only pass/fail state and migration count. It does
+not record DSNs, passwords, endpoint query strings, or policy contents.
+
+## 6. Run Audit Storage and Web Console
 
 Generate an audit database:
 
@@ -463,6 +491,67 @@ registry access. They are intentionally not part of `run_checks.sh` so offline
 judging can still run the core suite.
 
 See `demo/DEMO.md` for expected outcomes.
+
+## Phase 2 Compose Boundary
+
+The repository now contains a production Compose skeleton in
+`docker-compose.yml` with a non-root TraceGuard image, private internal
+services, a TLS reverse proxy, PostgreSQL secrets, and an optional Qdrant
+profile. Copy `.env.example` to deployment configuration and provide a real
+0600 PostgreSQL password file plus TLS files under `deploy/tls/`.
+
+The image build and Compose configuration have been qualified, but the current
+Worker scheduler is only a polling boundary. SOC retry, retention, evidence,
+backup, and Qdrant reconciliation jobs require the next implementation step.
+Capacity, fault injection, backup restoration, and customer replay are not
+claimed by this skeleton.
+
+## Phase 3 Worker Boundary
+
+The Worker now has a PostgreSQL/SQLite durable job contract with idempotency
+keys, atomic claims, leases, retry backoff, dead-letter state, and expired-lease
+recovery. SOC and Qdrant handlers use runtime credentials and sealed Store
+records; retention, evidence, and backup handlers use bounded injected adapters.
+
+The qualification report is `reports/phase3-worker-qualification.json`. It does
+not claim production capacity, full backup restoration, or independent fault
+injection. Those gates require deployment-specific backup commands, real SOC
+and Qdrant endpoints, and the later observability/capacity qualification work.
+
+## Phase 4 Observability Boundary
+
+The application includes bounded metrics, JSON log redaction, correlation
+hashes, a private Prometheus-compatible `/metrics` endpoint, and deterministic
+SLO alert evaluation. The qualification report is
+`reports/phase4-observability-qualification.json`.
+
+OpenTelemetry export remains optional and is not required for decisions. The
+report does not claim 50-session/200-request-per-second capacity, production
+P95/P99 performance, or fault-injection coverage.
+
+## Phase 5 Recovery Boundary
+
+Backup primitives now create content-addressed artifacts with schema-versioned
+manifests and SHA-256 verification. Restore validates before atomic replacement
+and retains a rollback snapshot. Upgrade orchestration rejects schema downgrade,
+backs up before migration, and rolls back service configuration after failed
+health checks without silently downgrading the database.
+
+The qualification report is `reports/phase5-recovery-qualification.json`. A
+deployment-specific PostgreSQL backup/restore and service replacement exercise
+is still required before production release.
+
+## Phase 6 Qualification Boundary
+
+Phase 6 provides deterministic harnesses for local capacity measurements,
+offline security cases, redacted customer replay, usability aggregation, and a
+strict release gate. The current status is recorded in
+`reports/phase6-qualification-status.json` and is intentionally `not_run` for
+production capacity and fault injection.
+
+The project must not claim release readiness until all required groups have
+measured `passed` evidence for the target image, host profile, dependencies, and
+deployment configuration.
 
 For presentation flow, see:
 

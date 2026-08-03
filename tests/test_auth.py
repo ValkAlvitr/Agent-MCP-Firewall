@@ -37,9 +37,9 @@ class AuthPrimitiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db = sqlite3.connect(Path(tmpdir) / "auth.db")
             try:
-                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
                 db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
-                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.execute("INSERT INTO auth_users VALUES ('u1', 'dev', 'developer', 1)")
                 db.execute("INSERT INTO auth_sessions VALUES ('s1', 'u1', ?, 110.0, NULL, 100.0)", (hash_session_token("token"),))
                 db.commit()
                 valid = validate_session(db, "token", now=105.0)
@@ -50,7 +50,7 @@ class AuthPrimitiveTests(unittest.TestCase):
                 db.commit()
                 self.assertIsNone(validate_session(db, "token", now=105.0))
                 db.execute("UPDATE auth_sessions SET revoked_at = NULL")
-                db.execute("UPDATE users SET enabled = 0")
+                db.execute("UPDATE auth_users SET enabled = 0")
                 db.commit()
                 self.assertIsNone(validate_session(db, "token", now=105.0))
             finally:
@@ -60,9 +60,9 @@ class AuthPrimitiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db = sqlite3.connect(Path(tmpdir) / "auth.db")
             try:
-                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
                 db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
-                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.execute("INSERT INTO auth_users VALUES ('u1', 'dev', 'developer', 1)")
                 db.executemany(
                     "INSERT INTO auth_sessions VALUES (?, 'u1', ?, 110.0, NULL, 100.0)",
                     [("s1", hash_session_token("token-1")), ("s2", hash_session_token("token-2"))],
@@ -81,9 +81,9 @@ class AuthPrimitiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             db = sqlite3.connect(Path(tmpdir) / "auth.db")
             try:
-                db.execute("CREATE TABLE users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
+                db.execute("CREATE TABLE auth_users (id TEXT, username TEXT, role TEXT, enabled INTEGER)")
                 db.execute("CREATE TABLE auth_sessions (id TEXT, user_id TEXT, token_hash TEXT, expires_at REAL, revoked_at REAL, last_seen_at REAL)")
-                db.execute("INSERT INTO users VALUES ('u1', 'dev', 'developer', 1)")
+                db.execute("INSERT INTO auth_users VALUES ('u1', 'dev', 'developer', 1)")
                 db.execute("INSERT INTO auth_sessions VALUES ('s1', 'u1', ?, 110.0, NULL, 100.0)", (hash_session_token("token"),))
                 db.commit()
                 seen = []

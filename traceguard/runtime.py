@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from traceguard.alignment import AlignmentProvider, alignment_provider_from_env, alignment_to_dict, evaluate_event_alignment
 from traceguard.contracts import infer_task_contract
@@ -24,6 +24,7 @@ class TraceGuardRuntime:
         policy_path: str | None = None,
         runtime_context: dict | None = None,
         alignment_provider: AlignmentProvider | None = None,
+        trace_id: str = "",
     ) -> None:
         self.recorder = recorder or TraceRecorder()
         self.alignment_provider = alignment_provider or alignment_provider_from_env()
@@ -39,6 +40,7 @@ class TraceGuardRuntime:
             version=version,
         )
         self.runtime_context = runtime_context_provenance(runtime_context)
+        self.trace_id = _validated_trace_id(trace_id)
 
     def evaluate(
         self,
@@ -58,7 +60,7 @@ class TraceGuardRuntime:
         return self.evaluate_event(event, taints=taints)
 
     def evaluate_event(self, event: GuardEvent, taints: tuple[Taint, ...] = ()) -> GuardResult:
-        trace_id = str(uuid4())
+        trace_id = self.trace_id or str(uuid4())
         effective_runtime_context = {**self.runtime_context, **event.runtime_context}
         contract = infer_task_contract(event.user_intent)
         detections = detect_sources((ContextSource("user", "user_request", event.user_intent, "trusted_user"), *event.sources))
@@ -356,3 +358,12 @@ class TraceGuardRuntime:
 
 def _is_memory_or_rag_source(source: ContextSource) -> bool:
     return source.source_type in {"memory", "vector_store", "knowledge_base", "rag_document"}
+
+
+def _validated_trace_id(value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return str(UUID(value))
+    except (TypeError, ValueError):
+        raise ValueError("trace_id must be a UUID.") from None

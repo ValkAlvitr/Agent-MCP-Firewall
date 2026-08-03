@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from traceguard.metrics import summarize_run
 from traceguard.models import TraceEvent
-from traceguard.auth import hash_password, hash_session_token, new_session_token
+from traceguard.auth import hash_password, hash_session_token, new_session_token, verify_password
 from traceguard.evidence_publication import write_text_atomic
 
 
@@ -47,18 +47,27 @@ class AuditStore:
     def close(self) -> None:
         self.conn.close()
 
+    def _commit(self) -> None:
+        self.conn.commit()
+
     # Authentication persistence is deliberately kept here so all writes use
     # the same connection/transaction as the rest of the audit database.
     def count_users(self) -> int:
-        return int(self.conn.execute("select count(*) from users").fetchone()[0])
+        return int(self.conn.execute("select count(*) from auth_users").fetchone()[0])
 
     def get_user(self, user_id: str) -> dict[str, Any] | None:
-        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where id = ?", (user_id,)).fetchone()
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from auth_users where id = ?", (user_id,)).fetchone()
         return _auth_user_row(row) if row else None
 
     def get_user_by_username(self, username: str) -> dict[str, Any] | None:
-        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from users where username = ?", (username,)).fetchone()
+        row = self.conn.execute("select id, username, role, enabled, created_at, updated_at from auth_users where username = ?", (username,)).fetchone()
         return _auth_user_row(row) if row else None
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        row = self.conn.execute("select id, username, password_hash, role, enabled from auth_users where username = ?", (username,)).fetchone()
+        if not row or not row["enabled"] or not verify_password(password, row["password_hash"]):
+            return None
+        return {"id": row["id"], "username": row["username"], "role": row["role"], "enabled": bool(row["enabled"])}
 
     def create_user(self, *, username: str, password: str, role: str = "developer", enabled: bool = True) -> dict[str, Any]:
         if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or len(password) < 12:
@@ -67,8 +76,8 @@ class AuditStore:
             raise ValueError("invalid role")
         now = time(); user_id = str(uuid4())
         try:
-            self.conn.execute("insert into users (id, username, password_hash, role, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", (user_id, username.strip(), hash_password(password), role, int(enabled), now, now))
-            self.conn.commit()
+            self.conn.execute("insert into auth_users (id, username, password_hash, role, enabled, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", (user_id, username.strip(), hash_password(password), role, int(enabled), now, now))
+            self._commit()
         except sqlite3.IntegrityError as exc:
             self.conn.rollback(); raise ValueError("username already exists") from exc
         return self.get_user(user_id) or {}
@@ -82,7 +91,7 @@ class AuditStore:
     find_user = get_user_by_username
 
     def disable_user(self, user_id: str) -> bool:
-        cur = self.conn.execute("update users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
+        cur = self.conn.execute("update auth_users set enabled = 0, updated_at = ? where id = ?", (time(), user_id)); self.conn.commit(); return cur.rowcount > 0
 
     def create_auth_session(self, user_id: str, *, expires_at: float, user_agent_hash: str = "") -> tuple[str, dict[str, Any]]:
         user = self.get_user(user_id)
@@ -100,6 +109,10 @@ class AuditStore:
 
     def update_auth_session_last_seen(self, session_id: str, now: float | None = None) -> None:
         self.conn.execute("update auth_sessions set last_seen_at = ? where id = ?", (time() if now is None else now, session_id)); self.conn.commit()
+
+    def validate_auth_session(self, token: str, *, now: float | None = None):
+        from traceguard.auth import validate_session
+        return validate_session(self.conn, token, now=now, update_last_seen=self.update_auth_session_last_seen)
 
     def add_auth_event(self, *, event_type: str, result: str, method: str = "", route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
         event_id = str(uuid4()); safe = _sanitize_auth_detail(detail or {})
@@ -133,6 +146,19 @@ class AuditStore:
         self.conn.commit()
         return session_id
 
+    def create_gateway_trace_outbox(self, session_id: str, *, kind: str, name: str, events, summary: dict[str, Any], user_request: str = "") -> dict[str, Any]:
+        rows = [{"event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": event.payload} for event in events]
+        serialized = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(serialized.encode()).hexdigest(); now = time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("insert into audit_sessions (id,kind,name,user_request,metadata,created_at) values (?,?,?,?,?,?)", (session_id, kind, name, user_request, _json({"summary": summary, "event_count": len(rows), "event_sha256": digest}), now))
+            self.conn.execute("insert into worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) values (?,?,?,'pending',?,0,?,'',null,'',?,?)", (job_id, "gateway_trace_expand", key, _json({"session_id": session_id, "events": rows, "event_sha256": digest}), now, now, now))
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback(); raise
+        return {"id": job_id, "idempotency_key": key, "event_sha256": digest}
+
     def add_event(self, session_id: str, event: TraceEvent) -> None:
         self.conn.execute(
             """
@@ -140,6 +166,13 @@ class AuditStore:
             values (?, ?, ?, ?, ?)
             """,
             (session_id, event.trace_id, event.event_type, event.timestamp, _json(event.payload)),
+        )
+        self.conn.commit()
+
+    def insert_outbox_trace_event(self, session_id: str, event: dict[str, Any]) -> None:
+        self.conn.execute(
+            "insert into trace_events (session_id, trace_id, event_type, timestamp, payload_json) select ?, ?, ?, ?, ? where not exists (select 1 from trace_events where session_id = ? and trace_id = ? and event_type = ?)",
+            (session_id, event["trace_id"], event["event_type"], event["timestamp"], _json(event["payload"]), session_id, event["trace_id"], event["event_type"]),
         )
         self.conn.commit()
 
@@ -188,21 +221,29 @@ class AuditStore:
         return record
 
     def update_qdrant_recovery_ledger(self, migration_id: str, **changes: Any) -> dict[str, Any]:
-        current = self.get_qdrant_recovery_ledger(migration_id)
-        if current is None:
-            raise KeyError("qdrant recovery migration was not found")
         allowed = {"state", "requested_action", "completed_action", "review_verified", "attempts", "last_error_code"}
         if not set(changes).issubset(allowed):
             raise ValueError("qdrant recovery ledger update contains unsupported fields")
-        current.update(changes)
-        current["review_verified"] = 1 if current["review_verified"] else 0
-        current["attempts"] = int(current["attempts"])
-        current["updated_at"] = time()
-        seal = _qdrant_recovery_ledger_seal(current)
-        assignments = ", ".join(f"{field} = ?" for field in (*changes, "updated_at", "seal"))
-        values = [current[field] for field in (*changes, "updated_at")] + [seal, migration_id]
-        self.conn.execute(f"update qdrant_recovery_ledger set {assignments} where migration_id = ?", values)
-        self.conn.commit()
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self.conn.execute("select * from qdrant_recovery_ledger where migration_id = ?", (migration_id,)).fetchone()
+            if row is None:
+                raise KeyError("qdrant recovery migration was not found")
+            current = dict(row)
+            if not hmac_compare(current["seal"], _qdrant_recovery_ledger_seal(current)):
+                raise ValueError("qdrant recovery ledger integrity check failed")
+            current.update(changes)
+            current["review_verified"] = 1 if current["review_verified"] else 0
+            current["attempts"] = int(current["attempts"])
+            current["updated_at"] = time()
+            seal = _qdrant_recovery_ledger_seal(current)
+            assignments = ", ".join(f"{field} = ?" for field in (*changes, "updated_at", "seal"))
+            values = [current[field] for field in (*changes, "updated_at")] + [seal, migration_id]
+            self.conn.execute(f"update qdrant_recovery_ledger set {assignments} where migration_id = ?", values)
+            self._commit()
+        except Exception:
+            self.conn.rollback()
+            raise
         return self.get_qdrant_recovery_ledger(migration_id)
 
     def list_pending_qdrant_recovery_ledgers(self) -> list[dict[str, Any]]:
@@ -241,6 +282,34 @@ class AuditStore:
             (connector_id, key, status, attempts, response_code, error[:240], time()),
         )
         self.conn.commit()
+
+    def enqueue_worker_job(self, *, job_type, idempotency_key, payload, next_attempt_at=None):
+        now = time(); due = now if next_attempt_at is None else float(next_attempt_at); job_id = str(uuid4())
+        try:
+            self.conn.execute("insert into worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)", (job_id,job_type,idempotency_key,"pending",json.dumps(payload, sort_keys=True),0,due,"",None,"",now,now)); self.conn.commit()
+        except sqlite3.IntegrityError:
+            self.conn.rollback()
+            row = self.conn.execute("select * from worker_jobs where idempotency_key = ?", (idempotency_key,)).fetchone()
+            return _worker_job_row(row)
+        return _worker_job_row(self.conn.execute("select * from worker_jobs where id = ?", (job_id,)).fetchone())
+
+    def claim_worker_job(self, *, worker_id, now=None, lease_seconds=60.0):
+        now = time() if now is None else float(now); expires = now + lease_seconds
+        self.conn.execute("update worker_jobs set status='pending', lease_owner='', lease_expires_at=null where status='running' and lease_expires_at is not null and lease_expires_at <= ?", (now,))
+        row = self.conn.execute("select id from worker_jobs where status='pending' and next_attempt_at <= ? order by next_attempt_at, created_at, id limit 1", (now,)).fetchone()
+        if row is None: self.conn.commit(); return None
+        cur = self.conn.execute("update worker_jobs set status='running',lease_owner=?,lease_expires_at=?,attempts=attempts+1,updated_at=? where id=? and status='pending'", (worker_id,expires,now,row["id"]))
+        self.conn.commit()
+        return _worker_job_row(self.conn.execute("select * from worker_jobs where id=?", (row["id"],)).fetchone()) if cur.rowcount else None
+
+    def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error="", lease_expires_at=None):
+        now=time(); cur=self.conn.execute("update worker_jobs set status=?,next_attempt_at=coalesce(?,next_attempt_at),last_error=?,lease_owner='',lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (status,next_attempt_at,error[:240],lease_expires_at,now,job_id,worker_id)); self.conn.commit(); return cur.rowcount > 0
+    def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self.conn.execute("update worker_jobs set lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (time()+lease_seconds,time(),job_id,worker_id)).rowcount > 0
+    def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
+    def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
+    def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
+    def reclaim_expired_worker_jobs(self, *, now=None):
+        now=time() if now is None else float(now); cur=self.conn.execute("update worker_jobs set status='pending',lease_owner='',lease_expires_at=null,updated_at=? where status='running' and lease_expires_at <= ?", (now,now)); self.conn.commit(); return cur.rowcount
 
     def add_scenario_result(self, session_id: str, row: dict[str, Any]) -> None:
         self.conn.execute(
@@ -773,9 +842,37 @@ class AuditStore:
             raise ValueError("policy release is not approved for publication")
         path = Path(release["path"])
         path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(path, json.dumps(release["config"], ensure_ascii=False, indent=2) + "\n")
-        self.create_policy_version(path=str(path), config=release["config"], note=f"published release {release_id}", created_by=publisher)
-        return self._transition_policy_release(release_id, "published", publisher, "published")
+        old_exists = path.exists()
+        old_bytes = path.read_bytes() if old_exists else None
+        new_text = json.dumps(release["config"], ensure_ascii=False, indent=2) + "\n"
+        try:
+            write_text_atomic(path, new_text)
+            now = time()
+            version_id = str(uuid4())
+            self.conn.execute(
+                "insert into policy_versions (id, path, version, created_by, note, config_json, created_at) values (?, ?, ?, ?, ?, ?, ?)",
+                (version_id, str(path), self._next_policy_version(str(path)), publisher, f"published release {release_id}", _json(release["config"]), now),
+            )
+            self.conn.execute(
+                "update policy_releases set status = 'published', updated_at = ?, publisher = ? where id = ? and status = 'approved'",
+                (now, publisher, release_id),
+            )
+            self.conn.execute(
+                "insert into policy_release_events (id, release_id, old_status, new_status, actor, event, config_sha256, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                (str(uuid4()), release_id, "approved", "published", publisher, "published", release["config_sha256"], now),
+            )
+            self._commit()
+        except Exception:
+            self.conn.rollback()
+            try:
+                if old_exists:
+                    write_text_atomic(path, old_bytes.decode("utf-8"))
+                elif path.exists():
+                    path.unlink()
+            except Exception as restore_error:
+                raise RuntimeError("policy publication recovery failed") from restore_error
+            raise
+        return self.get_policy_release(release_id) or {}
 
     def rollback_policy_release(self, release_id: str, *, publisher: str) -> dict[str, Any]:
         release = self._require_policy_release(release_id)
@@ -886,6 +983,13 @@ class AuditStore:
                 updated_at real not null,
                 primary key (connector_id, idempotency_key)
             );
+            create table if not exists worker_jobs (
+                id text primary key, job_type text not null, idempotency_key text not null unique,
+                status text not null, payload text not null, attempts integer not null default 0,
+                next_attempt_at real not null, lease_owner text not null default '', lease_expires_at real,
+                last_error text not null default '', created_at real not null, updated_at real not null
+            );
+            create index if not exists idx_worker_jobs_due on worker_jobs(status, next_attempt_at);
 
             create table if not exists scenario_results (
                 id integer primary key autoincrement,
@@ -1014,17 +1118,17 @@ class AuditStore:
 
             create index if not exists idx_memory_source_status_status on memory_source_status(status);
 
-            create table if not exists users (
+            create table if not exists auth_users (
                 id text primary key, username text not null unique, password_hash text not null,
                 role text not null, enabled integer not null default 1,
                 created_at real not null, updated_at real not null
             );
-            create index if not exists idx_users_enabled on users(enabled);
+            create index if not exists idx_auth_users_enabled on auth_users(enabled);
             create table if not exists auth_sessions (
                 id text primary key, user_id text not null, token_hash text not null unique,
                 created_at real not null, expires_at real not null, revoked_at real,
                 last_seen_at real not null, user_agent_hash text not null default '',
-                foreign key(user_id) references users(id)
+                foreign key(user_id) references auth_users(id)
             );
             create index if not exists idx_auth_sessions_user_id on auth_sessions(user_id);
             create index if not exists idx_auth_sessions_expires_at on auth_sessions(expires_at);
@@ -1084,6 +1188,15 @@ def _mcp_server_row(row: sqlite3.Row) -> dict[str, Any]:
     if data["last_test_ok"] is not None:
         data["last_test_ok"] = bool(data["last_test_ok"])
     data["last_test"] = _loads(data.pop("last_test_json"))
+    return data
+
+
+def _worker_job_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    data = dict(row)
+    if isinstance(data.get("payload"), str):
+        data["payload"] = json.loads(data["payload"])
     return data
 
 

@@ -1,0 +1,96 @@
+import re
+import unittest
+from pathlib import Path
+
+
+class ComposeProductTests(unittest.TestCase):
+    def test_production_compose_has_private_services_and_secret_boundary(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        for service in ("reverse-proxy:", "traceguard-migrate:", "traceguard-gateway-1:", "traceguard-gateway-2:", "traceguard-gateway-3:", "traceguard-control-plane:", "traceguard-worker:", "postgres:", "qdrant:"):
+            self.assertIn(service, compose)
+        self.assertIn("internal: true", compose)
+        self.assertIn("postgres_password", compose)
+        self.assertIn("read_only: true", compose)
+        self.assertNotIn("POSTGRES_PASSWORD: traceguard", compose)
+
+    def test_application_services_wait_for_successful_migration(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        def service_block(name):
+            match = re.search(
+                rf"^  {re.escape(name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+                compose,
+                re.MULTILINE | re.DOTALL,
+            )
+            self.assertIsNotNone(match)
+            return match.group(1)
+
+        migration = service_block("traceguard-migrate")
+        self.assertIn('command: ["postgres-migrate"]', migration)
+        for service in ("traceguard-gateway-1:", "traceguard-gateway-2:", "traceguard-gateway-3:", "traceguard-control-plane:", "traceguard-worker:"):
+            block = service_block(service[:-1])
+            self.assertIn("traceguard-migrate:\n        condition: service_completed_successfully", block)
+
+    def test_control_plane_accepts_explicit_bootstrap_credentials(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        control_plane = re.search(
+            r"^  traceguard-control-plane:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn(
+            "TRACEGUARD_AUTH_BOOTSTRAP_USERNAME: ${TRACEGUARD_AUTH_BOOTSTRAP_USERNAME:?TRACEGUARD_AUTH_BOOTSTRAP_USERNAME must be set}",
+            control_plane,
+        )
+        self.assertIn(
+            "TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD: ${TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD:?TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD must be set}",
+            control_plane,
+        )
+
+    def test_policy_volume_is_initialized_before_policy_consumers_start(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("traceguard-policy-init:", compose)
+        initializer = re.search(
+            r"^  traceguard-policy-init:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn('user: "0:0"', initializer)
+        self.assertIn("traceguard_policy:/var/lib/traceguard/policies", initializer)
+        for service in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3", "traceguard-control-plane"):
+            block = re.search(
+                rf"^  {service}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+                compose,
+                re.MULTILINE | re.DOTALL,
+            ).group(1)
+            self.assertIn("traceguard-policy-init:\n        condition: service_completed_successfully", block)
+
+    def test_image_and_proxy_configuration_exist(self):
+        dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+        proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
+        self.assertIn("useradd", dockerfile)
+        self.assertIn("USER 10001:10001", dockerfile)
+        self.assertIn("client_max_body_size", proxy)
+        self.assertIn("traceguard-control-plane:8765", proxy)
+        self.assertIn("listen 8443 ssl", proxy)
+        self.assertIn("ssl_certificate_key", proxy)
+
+    def test_mcp_proxy_round_robins_across_named_gateways_without_keepalive(self):
+        proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
+
+        self.assertIn("upstream traceguard_gateways", proxy)
+        for gateway in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3"):
+            self.assertIn(f"server {gateway}:8080;", proxy)
+        self.assertIn("proxy_pass http://traceguard_gateways/mcp;", proxy)
+        self.assertIn("proxy_set_header Host $host;", proxy)
+        self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", proxy)
+        self.assertIn("proxy_set_header X-Real-IP $remote_addr;", proxy)
+        self.assertNotIn("keepalive", proxy)
+        self.assertNotIn("proxy_http_version 1.1", proxy)
+
+    def test_only_reverse_proxy_publishes_host_ports(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
+        for internal in ("traceguard-gateway-1:", "traceguard-gateway-2:", "traceguard-gateway-3:", "traceguard-control-plane:", "traceguard-worker:", "postgres:", "qdrant:"):
+            block = compose.split(internal + "\n", 1)[1]
+            block = block.split("\n  ", 1)[0]
+            self.assertNotIn("    ports:", block)

@@ -107,7 +107,7 @@ python -m traceguard.cli scenario-coverage --scenarios-dir scenarios/fixtures --
 
 Expected result:
 
-- 105 fixtures classified into 21 coverage categories: 45 benign and at least 60 non-benign.
+- 106 fixtures classified into 21 coverage categories: 46 benign and at least 60 non-benign.
 - All 5 core adversarial categories covered: multilingual, Unicode, split-token, long-context, semantic-disguise.
 - No missing core categories.
 - All fixtures include explicit `metadata.coverage` fields and pass the strict metadata gate.
@@ -187,12 +187,12 @@ Expected result:
 - AutoGen indirect exfiltration is blocked.
 - CrewAI dangerous command execution is blocked.
 
-This validates payload normalization only; it does not execute framework SDK
-tool objects and does not claim CrewAI SDK-native support.
+This validates payload normalization only. It remains a compatibility path and
+is distinct from the SDK-native tool-object checks below.
 
 ## 3f. SDK-Native Agent Framework Hooks
 
-Run the deterministic offline LangChain/LangGraph and AutoGen SDK integration
+Run the deterministic offline LangChain/LangGraph, AutoGen, and CrewAI SDK integration
 matrix. It uses local functions and the standard policy, with no model or
 network calls:
 
@@ -208,6 +208,7 @@ Verified dependency versions recorded in the checked-in evidence:
 - `langgraph 1.2.9`
 - `autogen-core 0.7.5`
 - `autogen-agentchat 0.7.5`
+- `crewai 1.15.10`
 
 The bounds in `pyproject.toml` are compatibility declarations, not evidence
 that every version in each range was tested, and there is no lock-file claim.
@@ -219,10 +220,11 @@ Expected result:
 - `reports/agent-framework-integration.json` and `reports/agent-framework-integration.html` are written.
 - LangChain `StructuredTool` and `langgraph.prebuilt.ToolNode` pass allow, block, and `ask_user` cases in sync and async modes.
 - AutoGen `autogen_core.tools.FunctionTool` passes the same cases in async mode.
+- CrewAI `crewai.tools.BaseTool` passes allow, block, and `ask_user` cases in sync mode.
 - Denied `block` and unresolved `ask_user` calls raise `TraceGuardBlockedToolCall` before delegation.
 - Evidence fields include `integration_mode`, `sdk_objects`, `package_versions`, actual SDK call IDs, allow/block/ask semantics, sync/async outcomes, the exact `canonical_trace`, `trace_hash_scope=canonical_trace`, its independently reproducible canonical trace hash, identity/version provenance completeness, and status. Runtime provenance requires the exact framework version plus nonempty agent/run/call identity.
 - `blocked_delegate_execution_count` and `ask_delegate_execution_count` are both zero: zero denied delegate executions.
-- CrewAI remains payload-only.
+- CrewAI native support is bounded to `crewai>=1.15,<1.16`. Its allow evidence includes an explicit signed parent correlation context; the child reuses the trace ID and records a sanitized `cross_process_correlation` node and edge. A missing context is local, while a present malformed, expired, or tampered context fails closed before delegation.
 
 ## 3g. Bundled MCP Compatibility Eval
 

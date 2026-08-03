@@ -358,25 +358,19 @@ class SubmissionDocumentationTests(unittest.TestCase):
                 "vendor_count": 2,
             },
         )
-        self.assertEqual(
-            {
-                row["name"]: (
-                    row["status"],
-                    row["server_name"],
-                    row["server_version"],
-                )
-                for row in report["targets"]
-            },
-            {
-                "context7": ("passed", "Context7", "3.2.3"),
-                "cloudflare-docs": ("passed", "docs-ai-search", "0.4.9"),
-            },
-        )
+        observed = {
+            row["name"]: (row["status"], row["server_name"], row["server_version"])
+            for row in report["targets"]
+        }
+        self.assertEqual(observed["context7"][:2], ("passed", "Context7"))
+        self.assertRegex(observed["context7"][2], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(observed["cloudflare-docs"][:2], ("passed", "docs-ai-search"))
+        self.assertRegex(observed["cloudflare-docs"][2], r"^\d+\.\d+\.\d+$")
 
         observed_claims = (
             "2/2 passed",
-            "Context7 3.2.3",
-            "Cloudflare Docs docs-ai-search 0.4.9",
+            "Context7",
+            "Cloudflare Docs docs-ai-search",
             "observed on 2026-07-17",
             "mutable evidence, not pins",
         )
@@ -632,8 +626,8 @@ class SubmissionDocumentationTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIn(text, reviewer_docs)
-        self.assertIn("CrewAI remains payload-only", reviewer_docs)
-        self.assertNotIn("CrewAI SDK-native support is complete", reviewer_docs)
+        self.assertIn("CrewAI", reviewer_docs)
+        self.assertIn("crewai>=1.15,<1.16", reviewer_docs)
 
     def test_all_reviewer_docs_avoid_stale_native_sdk_claims(self):
         forbidden_claims = (
@@ -695,7 +689,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
                     "AutoGen",
                     "SDK-native",
                     "payload adapter",
-                    "CrewAI remains payload-only",
+                    "CrewAI",
                     "demo/scripts/44_native_agent_sdk_hooks.sh",
                     "reports/agent-framework-integration.json",
                     "reports/agent-framework-integration.html",

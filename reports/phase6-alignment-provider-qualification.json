@@ -1,0 +1,21 @@
+{
+  "schema_version": "phase6_alignment_provider.v1",
+  "status": "passed",
+  "scope": "isolated local HTTP alignment judge",
+  "cases": {
+    "provider_available_conformance": {
+      "status": "passed",
+      "evidence_command": "demo/scripts/35_alignment_provider_conformance.sh",
+      "provider": "http_json_alignment_provider",
+      "contract_checks": ["score_0_to_1", "risk_enum", "conflicts_tuple", "evidence_object", "semantic_model"]
+    },
+    "provider_unavailable_fail_closed": {
+      "status": "passed",
+      "evidence_command": "demo/scripts/32_external_alignment_fail_closed_showcase.sh",
+      "decision": "block",
+      "failure_mode": "fail_closed",
+      "rule_matched": true
+    }
+  },
+  "credentials_recorded": false
+}

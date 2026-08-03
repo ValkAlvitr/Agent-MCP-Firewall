@@ -1,0 +1,232 @@
+services:
+  reverse-proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "${TRACEGUARD_HTTP_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/nginx/traceguard.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/tls:/etc/nginx/tls:ro
+    depends_on:
+      traceguard-control-plane:
+        condition: service_healthy
+      traceguard-gateway-1:
+        condition: service_healthy
+      traceguard-gateway-2:
+        condition: service_healthy
+      traceguard-gateway-3:
+        condition: service_healthy
+    networks: [edge, private]
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run]
+
+  traceguard-migrate:
+    build: .
+    command: ["postgres-migrate"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [private]
+    read_only: true
+
+  traceguard-policy-init:
+    image: alpine:3.20
+    user: "0:0"
+    command: ["sh", "-ec", "mkdir -p /var/lib/traceguard/policies && chown 10001:10001 /var/lib/traceguard/policies && chmod 0750 /var/lib/traceguard/policies"]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies
+    networks: [private]
+    read_only: true
+
+  traceguard-gateway-1:
+    build: .
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies:ro
+      - traceguard_gateway_state:/var/lib/traceguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traceguard-migrate:
+        condition: service_completed_successfully
+      traceguard-policy-init:
+        condition: service_completed_successfully
+    networks: [edge, private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+
+  traceguard-gateway-2:
+    build: .
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies:ro
+      - traceguard_gateway_state:/var/lib/traceguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traceguard-migrate:
+        condition: service_completed_successfully
+      traceguard-policy-init:
+        condition: service_completed_successfully
+    networks: [edge, private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+
+  traceguard-gateway-3:
+    build: .
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies:ro
+      - traceguard_gateway_state:/var/lib/traceguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traceguard-migrate:
+        condition: service_completed_successfully
+      traceguard-policy-init:
+        condition: service_completed_successfully
+    networks: [edge, private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+
+  traceguard-control-plane:
+    build: .
+    command: ["console", "--host", "0.0.0.0", "--port", "8765", "--audit-db", "/var/lib/traceguard/traceguard.db"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TRACEGUARD_AUTH_BOOTSTRAP_USERNAME: ${TRACEGUARD_AUTH_BOOTSTRAP_USERNAME:?TRACEGUARD_AUTH_BOOTSTRAP_USERNAME must be set}
+      TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD: ${TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD:?TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD must be set}
+    secrets: [postgres_password]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies
+      - traceguard_control_state:/var/lib/traceguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traceguard-migrate:
+        condition: service_completed_successfully
+      traceguard-policy-init:
+        condition: service_completed_successfully
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    read_only: true
+
+  traceguard-worker:
+    build: .
+    command: ["worker", "--interval", "0.1"]
+    environment:
+      TRACEGUARD_STORE_BACKEND: postgres
+      TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
+      TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TRACEGUARD_AUDIT_POSTGRES_DSN: postgresql://traceguard@audit-postgres/traceguard_audit
+      TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE: /run/secrets/audit_postgres_password
+    secrets: [postgres_password, audit_postgres_password]
+    volumes:
+      - traceguard_policy:/var/lib/traceguard/policies
+      - traceguard_worker_state:/var/lib/traceguard
+    depends_on:
+      postgres:
+        condition: service_healthy
+      traceguard-migrate:
+        condition: service_completed_successfully
+    networks: [private]
+    read_only: true
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: traceguard
+      POSTGRES_USER: traceguard
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [traceguard_postgres:/var/lib/postgresql/data]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traceguard -d traceguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  audit-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: traceguard_audit
+      POSTGRES_USER: traceguard
+      POSTGRES_PASSWORD_FILE: /run/secrets/audit_postgres_password
+    secrets: [audit_postgres_password]
+    volumes: [traceguard_audit_postgres:/var/lib/postgresql/data]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traceguard -d traceguard_audit"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    profiles: [qdrant]
+    volumes: [traceguard_qdrant:/qdrant/storage]
+    networks: [private]
+
+networks:
+  edge: {}
+  private:
+    internal: true
+
+volumes:
+  traceguard_postgres:
+  traceguard_audit_postgres:
+  traceguard_policy:
+  traceguard_gateway_state:
+  traceguard_control_state:
+  traceguard_worker_state:
+  traceguard_qdrant:
+
+secrets:
+  postgres_password:
+    file: ${TRACEGUARD_POSTGRES_PASSWORD_FILE:?TRACEGUARD_POSTGRES_PASSWORD_FILE must point to a 0600 secret file}
+  audit_postgres_password:
+    file: ${TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE:?TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE must point to a 0600 secret file}

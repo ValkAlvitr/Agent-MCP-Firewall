@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shlex
 import sys
 import tempfile
+import threading
+import signal
+from uuid import uuid4
 from time import perf_counter
 
 from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
@@ -44,6 +48,7 @@ from traceguard.metrics import summarize_run
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
 from traceguard.live_mcp import build_live_mcp_eval
 from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.gateway_http import BoundedResourcePool, run_gateway_http
 from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
@@ -73,7 +78,9 @@ from traceguard.rag_recovery_evidence import (
 from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
+from traceguard.service import DurableWorkerScheduler, run_worker
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
+from traceguard.store_factory import StoreConfig, create_store, parse_store_config
 from traceguard.submission_archive import audit_submission_archive
 from traceguard.tracing import TraceRecorder
 
@@ -490,6 +497,45 @@ def main() -> None:
     console_parser.add_argument("--host", default="127.0.0.1", help="Host to bind")
     console_parser.add_argument("--port", type=int, default=8765, help="Port to bind")
     console_parser.set_defaults(func=_console)
+
+    gateway_parser = subparsers.add_parser("gateway", help="Run the production Gateway ingress")
+    gateway_parser.add_argument("mode", choices=("stdio", "http"), help="MCP ingress transport")
+    gateway_parser.add_argument("endpoint", nargs="?", default="", help="Streamable HTTP backend endpoint")
+    gateway_parser.add_argument("--policy", default="policies/default.yaml")
+    gateway_parser.add_argument("--user-request", default="Proxy session")
+    gateway_parser.add_argument("--mcp-server", default="gateway-backend")
+    gateway_parser.add_argument("--backend-cmd", default="")
+    gateway_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_parser.add_argument("--audit-db", default="")
+    gateway_parser.set_defaults(func=_gateway)
+
+    gateway_http_parser = subparsers.add_parser("gateway-http-listener", help="Run the protected HTTP MCP Gateway")
+    gateway_http_parser.add_argument("endpoint", help="Streamable HTTP backend endpoint")
+    gateway_http_parser.add_argument("--policy", default="policies/default.yaml")
+    gateway_http_parser.add_argument("--host", default="0.0.0.0")
+    gateway_http_parser.add_argument("--port", type=int, default=8080)
+    gateway_http_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_http_parser.add_argument("--audit-db", default="")
+    gateway_http_parser.set_defaults(func=_gateway_http_listener)
+
+    gateway_supervisor_parser = subparsers.add_parser("gateway-http-supervisor", help="Run multiple protected HTTP Gateway workers")
+    gateway_supervisor_parser.add_argument("endpoint", help="Streamable HTTP backend endpoint")
+    gateway_supervisor_parser.add_argument("--policy", default="policies/default.yaml")
+    gateway_supervisor_parser.add_argument("--host", default="0.0.0.0")
+    gateway_supervisor_parser.add_argument("--port", type=int, default=8080)
+    gateway_supervisor_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_supervisor_parser.add_argument("--audit-db", default="")
+    gateway_supervisor_parser.add_argument("--workers", type=int, default=4)
+    gateway_supervisor_parser.set_defaults(func=_gateway_http_supervisor)
+
+    worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
+    worker_parser.add_argument("--interval", type=float, default=5.0)
+    worker_parser.set_defaults(func=_worker)
+
+    postgres_migrate_parser = subparsers.add_parser(
+        "postgres-migrate", help="Apply immutable PostgreSQL schema migrations"
+    )
+    postgres_migrate_parser.set_defaults(func=_postgres_migrate)
 
     args = parser.parse_args()
     args.func(args)
@@ -1147,7 +1193,7 @@ def _submission_archive_audit(args: argparse.Namespace) -> None:
 
 
 def _mcp_stdio_config(args: argparse.Namespace) -> None:
-    store = AuditStore(args.audit_db)
+    store = create_store(_cli_store_config(args.audit_db))
     server = store.get_mcp_server(args.server_id)
     if server is None:
         store.close()
@@ -1201,7 +1247,7 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
 def _mcp_import_config(args: argparse.Namespace) -> None:
     document = load_mcp_config_file(args.path)
     parsed = parse_mcp_config_document(document, source=args.path)
-    store = AuditStore(args.audit_db)
+    store = create_store(_cli_store_config(args.audit_db))
     try:
         result = import_mcp_server_configs(store, parsed["servers"])
     finally:
@@ -1225,7 +1271,7 @@ def _mcp_import_config(args: argparse.Namespace) -> None:
 
 def _mcp_protect_config(args: argparse.Namespace) -> None:
     document = load_mcp_config_file(args.path)
-    store = AuditStore(args.audit_db)
+    store = create_store(_cli_store_config(args.audit_db))
     try:
         result = protect_mcp_config_document(
             store,
@@ -1275,7 +1321,7 @@ def _mcp_install_config(args: argparse.Namespace) -> None:
             raise SystemExit("No MCP client config found. Provide a path or use --home with a test directory.")
         source_path = discovered[0]["path"]
 
-    store = AuditStore(args.audit_db)
+    store = create_store(_cli_store_config(args.audit_db))
     try:
         result = install_protected_mcp_config(
             store,
@@ -1303,7 +1349,7 @@ def _mcp_restore_config(args: argparse.Namespace) -> None:
 
 
 def _setup_report_cli(args: argparse.Namespace) -> None:
-    store = AuditStore(args.audit_db)
+    store = create_store(_cli_store_config(args.audit_db))
     try:
         report = _setup_report(
             store,
@@ -1341,6 +1387,83 @@ def _console(args: argparse.Namespace) -> None:
     run_console(args.audit_db, args.host, args.port)
 
 
+def _gateway(args: argparse.Namespace) -> None:
+    if args.mode == "stdio":
+        if args.endpoint:
+            raise SystemExit("stdio gateway does not accept an endpoint")
+        _mcp_stdio(args)
+        return
+    if not args.endpoint:
+        raise SystemExit("http gateway requires an endpoint")
+    _mcp_http(args)
+
+
+def _gateway_http_listener(args: argparse.Namespace) -> None:
+    stores = BoundedResourcePool(lambda: create_store(_cli_store_config(args.audit_db)), size=8)
+    backends = BoundedResourcePool(lambda: StreamableHTTPBackend(args.endpoint, timeout=args.timeout), size=8)
+
+    def audit_session():
+        return stores.borrow(), str(uuid4()), False, True, stores.release
+
+    def backend_factory(endpoint: str, *, timeout: float):
+        return backends.borrow(), False, backends.release
+
+    run_gateway_http(
+        host=args.host,
+        port=args.port,
+        endpoint=args.endpoint,
+        policy_path=args.policy,
+        timeout=args.timeout,
+        audit_session=audit_session,
+        backend_factory=backend_factory,
+    )
+
+
+def _gateway_http_supervisor(args: argparse.Namespace) -> None:
+    if args.workers < 1:
+        raise SystemExit("workers must be positive")
+    children = [multiprocessing.Process(target=_gateway_http_listener, args=(args,)) for _ in range(args.workers)]
+    for child in children:
+        child.start()
+    def stop(_signum, _frame):
+        for child in children:
+            if child.is_alive(): child.terminate()
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    for child in children:
+        child.join()
+
+
+def _worker(args: argparse.Namespace) -> None:
+    config = parse_store_config()
+    store = create_store(config)
+    audit_dsn = os.environ.get("TRACEGUARD_AUDIT_POSTGRES_DSN", "")
+    audit_password_file = os.environ.get("TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE", "")
+    audit_store = create_store(StoreConfig(backend="postgres", postgres_dsn=audit_dsn, postgres_password_file=audit_password_file)) if audit_dsn else store
+    if audit_store is not store:
+        audit_store.apply_migrations()
+    def expand_gateway_trace(job):
+        payload = job["payload"]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        audit_store.write_outbox_trace(
+            payload["session_id"], kind="gateway_http", name="gateway-backend", events=payload["events"],
+        )
+    scheduler = DurableWorkerScheduler(store, "traceguard-worker", {"gateway_trace_expand": expand_gateway_trace})
+    run_worker(interval=args.interval, scheduler=scheduler)
+
+
+def _postgres_migrate(_args: argparse.Namespace) -> None:
+    config = parse_store_config()
+    if config.backend != "postgres":
+        raise SystemExit("postgres store backend is required")
+    store = create_store(config)
+    try:
+        store.apply_migrations()
+    finally:
+        store.close()
+
+
 def _audit_session(
     audit_db: str,
     *,
@@ -1349,11 +1472,20 @@ def _audit_session(
     user_request: str = "",
     metadata: dict | None = None,
 ) -> tuple[AuditStore | None, str | None]:
-    if not audit_db:
+    if not audit_db and not (
+        "TRACEGUARD_STORE_BACKEND" in os.environ or "TRACEGUARD_SQLITE_PATH" in os.environ
+    ):
         return None, None
-    store = AuditStore(audit_db)
+    store = create_store(_cli_store_config(audit_db))
     session_id = store.create_session(kind=kind, name=name, user_request=user_request, metadata=metadata)
     return store, session_id
+
+
+def _cli_store_config(audit_db: str = "") -> StoreConfig:
+    config = parse_store_config()
+    if config.backend == "sqlite" and audit_db:
+        return StoreConfig(backend="sqlite", sqlite_path=audit_db)
+    return config
 
 
 if __name__ == "__main__":

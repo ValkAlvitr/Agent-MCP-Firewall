@@ -2,7 +2,7 @@
 
 日期：2026-06-30
 
-> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-20.md` 为准；`HANDOFF_2026-07-14.md` 与 `HANDOFF_2026-07-18.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
+> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-18.md` 与 `HANDOFF_2026-07-20.md` 为准；`HANDOFF_2026-07-14.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
 
 ## 项目定位
 
@@ -269,28 +269,68 @@
   collection 可能产生 performance/memory amplification。production 需要
   bounded backend query 与明确 tie policy，本提交不作 scale/SLA claim。
 
-## 2026-07-20 Task 4 RAG Second Backend Contract
+### Enterprise Gateway Productization Phase 1
 
-- 新增 deterministic in-memory RAG backend（仅 test support），并将共享
-  `RAGConnector` contract 与 local Qdrant backend 做协议覆盖和确定性结果对比。
-- focused RAG verification：`179 tests/9 skipped`，结果为 `OK`；9 个 skipped
-  来自未参数化的抽象 contract fixture，具体 in-memory 与 local Qdrant contract
-  均已执行通过。
-- 上述段落是 deterministic in-memory evidence；remote Qdrant 结果见下方独立的 opt-in contract evidence。
-- 本 feature 不改变 runtime policy、recovery behavior 或 archive/checksum 产物。
+- Store boundary、factory、PostgreSQL schema、connection primitives 和 domain
+  parity 已完成；SQLite 仍是默认 backend，PostgreSQL 必须显式配置。
+- Task 6 真实 PostgreSQL 并发与重启测试连续三轮通过；完整 PostgreSQL
+  Store contract 5/5 通过。
+- Task 7 parity demo 已通过 Docker Compose isolated PostgreSQL service 验证，
+  报告为 `reports/postgres-store-parity.json`。报告不记录 DSN、密码、endpoint
+  query 或 policy 内容。
+- Phase 1 不代表完整 Gateway/Control Plane/Worker Compose 产品栈；该栈属于
+  Phase 2。生产 PostgreSQL 仍需独立备份、恢复验证、secret mount 和升级回滚
+  流程。
 
-## Remote Qdrant Contract Evidence
+### Enterprise Gateway Productization Phase 2 Progress
 
-- 在显式提供的本地 Qdrant endpoint `http://localhost:6333` 和 collection
-  `traceguard-rag-contract` 上运行 opt-in remote contract suite；14 个 concrete
-  remote contract/cleanup cases 通过，9 个抽象 cases skipped。
-- schema 为 vector size `8`、distance `cosine`；未配置或记录 API key。
-- 默认 offline tests 仍不会连接 Qdrant；本证据不代表其他 remote deployment、scale
-  或 availability 已验证。
+- Added service entrypoints: `gateway`, `console` as Control Plane, and
+  signal-safe `worker` scheduler boundary.
+- Added non-root Docker image, private Compose network, PostgreSQL secret mount,
+  optional Qdrant profile, named volumes, and TLS reverse proxy.
+- Compose image build and static security boundary tests passed; evidence is in
+  `reports/phase2-compose-build.json`.
+- Remaining product work: real Worker job handlers, TLS certificate provisioning
+  automation, backup/restore workflow, end-to-end service restart tests, and
+  capacity/fault-injection qualification.
 
-## Full Offline Regression and Archive Refresh
+### Enterprise Gateway Productization Phase 3 Progress
 
-- `python -m unittest discover -s tests`：`1080 tests`，`32 skipped`；唯一失败为
-  `test_clean_copy_reproduces_committed_archive_and_audit_bytes`。
-- 该失败表示 committed archive 落后于当前 source/docs，功能测试并未失败；下一步
-  执行 package、archive audit、checksum refresh 和 clean-copy reproducibility。
+- Added durable Worker jobs with idempotency, atomic claim, lease, heartbeat,
+  retry, dead-letter, and expired-lease recovery on SQLite and PostgreSQL.
+- Added SOC delivery, Qdrant reconciliation, retention, evidence, and backup
+  handler boundaries with runtime secret injection and bounded errors.
+- SQLite fault/restart tests and real PostgreSQL contract/restart tests passed;
+  evidence is in `reports/phase3-worker-qualification.json`.
+- Production backup restore, real endpoint fault injection, capacity/SLO testing,
+  and customer replay remain qualification work and are not claimed here.
+
+### Enterprise Gateway Productization Phase 4 Progress
+
+- Added bounded metrics, structured JSON log redaction, correlation hashes,
+  private Prometheus output, and deterministic SLO/alert evaluation.
+- Observability qualification tests passed; evidence is in
+  `reports/phase4-observability-qualification.json`.
+- No capacity, production latency, OpenTelemetry collector, or fault-injection
+  claim is made until deployment-specific qualification is executed.
+
+### Enterprise Gateway Productization Phase 5 Progress
+
+- Added verified backup manifests, SHA-256 integrity checks, atomic restore, and
+  rollback snapshots.
+- Added migration downgrade rejection and backup/migrate/replace/health/rollback
+  orchestration.
+- Recovery qualification tests passed; evidence is in
+  `reports/phase5-recovery-qualification.json`.
+- Real deployment backup restoration, service replacement, and disaster-recovery
+  timing remain environment-specific release gates.
+
+### Enterprise Gateway Productization Phase 6 Progress
+
+- Added safe qualification report primitives with explicit `not_run` handling
+  and a strict release gate.
+- Added synthetic local capacity harness, offline security matrix, redacted
+  customer replay, and usability aggregation helpers.
+- Current status is intentionally not release-ready; production capacity and
+  fault-injection groups have not been run.
+- Status artifact: `reports/phase6-qualification-status.json`.

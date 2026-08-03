@@ -28,6 +28,10 @@ _EXACT_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:[-+][0-9A-Za-z.-]+)?$")
 _OCI_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 _GITHUB_MCP_IMAGE = "ghcr.io/github/github-mcp-server"
 _GITHUB_MCP_VERSION = "v1.6.0"
+_PYPI_MCP_OVERRIDES = {
+    "mcp-server-fetch": frozenset({"1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.10.0"}),
+    "mcp-server-sqlite": frozenset({"1.10.0"}),
+}
 _LIVE_PROCESS_ENV_ALLOWLIST = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME")
 _DOCKER_RUN_FLAGS = {
     "--detach",
@@ -128,11 +132,20 @@ def validate_live_manifest(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 if ecosystem == "npm"
                 else f"{package_name}=={version}"
             )
+            pypi_prefix = args[:3]
+            if ecosystem == "pypi" and args[:1] == ["--with"]:
+                override = args[1] if len(args) > 1 else ""
+                override_version = override.removeprefix("mcp==")
+                if (
+                    override.startswith("mcp==")
+                    and override_version in _PYPI_MCP_OVERRIDES.get(package_name, ())
+                ):
+                    pypi_prefix = args[2:5]
             valid_launcher = (
                 command == "npx" and args[:2] == ["-y", version_pin]
                 if ecosystem == "npm"
                 else command == "uvx"
-                and args[:3] == ["--from", version_pin, package_name]
+                and pypi_prefix == ["--from", version_pin, package_name]
             )
             if not valid_launcher:
                 raise ValueError(

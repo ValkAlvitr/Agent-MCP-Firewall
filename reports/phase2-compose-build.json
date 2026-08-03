@@ -1,0 +1,9 @@
+{
+  "schema_version": "phase2_compose_build.v1",
+  "status": "passed",
+  "image": "traceguard-phase2:test",
+  "dockerfile_non_root_user": true,
+  "compose_config_with_secret": "passed",
+  "internal_services_host_ports": false,
+  "credential_values_recorded": false
+}
