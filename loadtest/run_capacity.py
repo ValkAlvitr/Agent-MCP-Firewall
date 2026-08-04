@@ -8,7 +8,9 @@ import http.client
 import json
 import math
 import os
+import shlex
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -131,6 +133,10 @@ _WORKER_BACKLOG_METRICS = {
     "worker_retrying_jobs": ("retrying_count", int),
 }
 
+_WORKER_BACKLOG_SNAPSHOT_KEYS = {
+    "pending", "running", "completed", "dead_letter", "queue_depth", "retrying_count", "oldest_pending_age_seconds",
+}
+
 
 def collect_worker_backlog(metrics_url: str, *, insecure: bool = False) -> tuple[dict[str, float | int] | None, str]:
     if not metrics_url:
@@ -161,6 +167,40 @@ def collect_worker_backlog(metrics_url: str, *, insecure: bool = False) -> tuple
     if missing:
         return None, f"unavailable_missing_{missing[0]}"
     return values, "instrumented"
+
+
+def collect_worker_backlog_command(command: str) -> tuple[dict[str, float | int] | None, str]:
+    if not command:
+        return None, "not_configured"
+    try:
+        completed = subprocess.run(shlex.split(command), shell=False, capture_output=True, text=True, timeout=15)
+    except (OSError, ValueError):
+        return None, "unavailable_command_start"
+    except subprocess.TimeoutExpired:
+        return None, "unavailable_command_timeout"
+    if completed.returncode != 0:
+        return None, f"unavailable_command_exit_{completed.returncode}"
+    try:
+        snapshot = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        return None, "unavailable_command_malformed_json"
+    if not isinstance(snapshot, dict) or set(snapshot) != _WORKER_BACKLOG_SNAPSHOT_KEYS:
+        return None, "unavailable_command_incomplete_snapshot"
+    normalized: dict[str, float | int] = {}
+    for key in _WORKER_BACKLOG_SNAPSHOT_KEYS:
+        try:
+            value = float(snapshot[key])
+        except (TypeError, ValueError):
+            return None, "unavailable_command_malformed_snapshot"
+        if not math.isfinite(value) or value < 0:
+            return None, "unavailable_command_malformed_snapshot"
+        if key == "oldest_pending_age_seconds":
+            normalized[key] = value
+        elif value.is_integer():
+            normalized[key] = int(value)
+        else:
+            return None, "unavailable_command_malformed_snapshot"
+    return normalized, "instrumented"
 
 
 def _latency_summary(latencies: list[float], *, errors: int, total_requests: int) -> dict[str, float | int | None]:
@@ -245,6 +285,7 @@ def main() -> int:
     parser.add_argument("--max-in-flight", type=int)
     parser.add_argument("--seed", type=int, default=20260730)
     parser.add_argument("--out", default="reports/gateway-capacity.json")
+    parser.add_argument("--worker-backlog-command", default=os.environ.get("TRACEGUARD_WORKER_BACKLOG_COMMAND", ""))
     parser.add_argument("--worker-metrics-url", default=os.environ.get("TRACEGUARD_WORKER_METRICS_URL", ""))
     parser.add_argument("--insecure", action="store_true")
     args = parser.parse_args()
@@ -260,7 +301,7 @@ def main() -> int:
     warmup = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.warmup_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=False) if args.warmup_seconds else {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "in_flight": 0, "max_in_flight_observed": 0, "in_flight_at_deadline": 0}
     measurement = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.duration_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=True)
     result = measurement.pop("results")
-    worker_backlog, worker_backlog_status = collect_worker_backlog(args.worker_metrics_url, insecure=args.insecure)
+    worker_backlog, worker_backlog_status = collect_worker_backlog_command(args.worker_backlog_command) if args.worker_backlog_command else collect_worker_backlog(args.worker_metrics_url, insecure=args.insecure)
     report = {"schema": "gateway_capacity_eval.v4", "target": "tls_mcp_gateway", "sessions": args.sessions, "logical_sessions": args.sessions, "target_rps": args.rps, "max_in_flight": max_in_flight, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "warmup": warmup, "measurement": measurement, "achieved_rps": round(measurement["completed_by_deadline"] / args.duration_seconds, 3), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": worker_backlog, "worker_backlog_status": worker_backlog_status}}
     report["criteria"] = {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001, "sustains_target_rps": meets_target_rps(completed_by_deadline=measurement["completed_by_deadline"], rps=args.rps, seconds=args.duration_seconds)}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

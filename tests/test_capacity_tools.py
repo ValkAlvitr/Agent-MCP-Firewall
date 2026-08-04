@@ -1,7 +1,8 @@
 import unittest
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from loadtest.run_capacity import build_logical_sessions, classify_measurement, collect_worker_backlog, meets_target_rps, planned_request_count, sample_host_metrics
+from loadtest.run_capacity import build_logical_sessions, classify_measurement, collect_worker_backlog, collect_worker_backlog_command, meets_target_rps, planned_request_count, sample_host_metrics
 
 
 class CapacityToolTests(unittest.TestCase):
@@ -64,3 +65,19 @@ worker_retrying_jobs{service=\"worker\"} 1.0
 
         self.assertIsNone(snapshot)
         self.assertEqual(status, "unavailable_http_503")
+
+    def test_collect_worker_backlog_command_reads_aggregate_json(self):
+        payload = '{"completed":3,"dead_letter":0,"oldest_pending_age_seconds":4.5,"pending":2,"queue_depth":3,"retrying_count":1,"running":1}'
+        with patch("loadtest.run_capacity.subprocess.run", return_value=CompletedProcess(["snapshot"], 0, payload, "")) as run:
+            snapshot, status = collect_worker_backlog_command("docker compose exec -T traceguard-worker traceguard worker-backlog-snapshot")
+
+        self.assertEqual(status, "instrumented")
+        self.assertEqual(snapshot["completed"], 3)
+        self.assertFalse(run.call_args.kwargs["shell"])
+
+    def test_collect_worker_backlog_command_reports_failure_without_snapshot(self):
+        with patch("loadtest.run_capacity.subprocess.run", return_value=CompletedProcess(["snapshot"], 1, "", "database unavailable")):
+            snapshot, status = collect_worker_backlog_command("docker compose exec -T traceguard-worker traceguard worker-backlog-snapshot")
+
+        self.assertIsNone(snapshot)
+        self.assertEqual(status, "unavailable_command_exit_1")

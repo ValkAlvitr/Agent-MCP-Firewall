@@ -36,8 +36,8 @@ python loadtest/run_capacity.py \
   --out reports/gateway-capacity.json
 ```
 
-When a durable Worker is deployed, run the capacity process in a container on
-the Compose `private` network and provide its private metrics endpoint:
+For a single Worker diagnostic, run the capacity process in the Compose
+`private` network and provide its private metrics endpoint:
 
 ```bash
 python loadtest/run_capacity.py \
@@ -51,6 +51,20 @@ age only when the scrape succeeds (`worker_backlog_status: instrumented`). A
 failed or missing scrape leaves `worker_backlog` null with an explicit status;
 it is never treated as zero backlog. Queue evidence does not change the
 Gateway P95, P99, error-rate, or target-RPS acceptance gates.
+
+For a scaled Worker deployment, use the global read-only snapshot command
+instead of one replica's local metrics endpoint:
+
+```bash
+TRACEGUARD_WORKER_BACKLOG_COMMAND='docker compose -p traceguard-requal-scaled-clean exec -T traceguard-worker traceguard worker-backlog-snapshot' \
+python loadtest/run_capacity.py --worker-backlog-command "$TRACEGUARD_WORKER_BACKLOG_COMMAND" \
+  --max-in-flight 200 --out reports/gateway-capacity.json
+```
+
+The command runs inside a private Worker container and returns only aggregate
+queue counts and age. It is split into argv and executed without a shell; a
+nonzero exit, timeout, malformed JSON, or incomplete snapshot records an
+explicit unavailable status rather than a zero backlog.
 
 ## Acceptance
 
