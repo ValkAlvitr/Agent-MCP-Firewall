@@ -133,3 +133,39 @@ class StoreContractMixin:
             })
         finally:
             self.close_store(store)
+
+    def test_worker_backlog_snapshot_aggregates_mixed_statuses(self):
+        store = self.make_store()
+        try:
+            retrying = store.enqueue_worker_job(job_type="contract", idempotency_key="retrying", payload={}, next_attempt_at=1)
+            store.claim_worker_job(worker_id="contract", now=1)
+            store.retry_worker_job(retrying["id"], worker_id="contract", next_attempt_at=100)
+
+            running = store.enqueue_worker_job(job_type="contract", idempotency_key="running", payload={}, next_attempt_at=2)
+            self.assertEqual(store.claim_worker_job(worker_id="contract", now=2)["id"], running["id"])
+
+            completed = store.enqueue_worker_job(job_type="contract", idempotency_key="completed", payload={}, next_attempt_at=3)
+            self.assertEqual(store.claim_worker_job(worker_id="contract", now=3)["id"], completed["id"])
+            store.complete_worker_job(completed["id"], worker_id="contract")
+
+            dead_letter = store.enqueue_worker_job(job_type="contract", idempotency_key="dead-letter", payload={}, next_attempt_at=4)
+            self.assertEqual(store.claim_worker_job(worker_id="contract", now=4)["id"], dead_letter["id"])
+            store.dead_letter_worker_job(dead_letter["id"], worker_id="contract")
+
+            store.enqueue_worker_job(job_type="contract", idempotency_key="pending", payload={}, next_attempt_at=5)
+            snapshot = store.worker_backlog_snapshot(now=retrying["created_at"] + 12.3456)
+            self.assertEqual(snapshot, {
+                "pending": 2,
+                "running": 1,
+                "completed": 1,
+                "dead_letter": 1,
+                "queue_depth": 3,
+                "retrying_count": 2,
+                "oldest_pending_age_seconds": 12.346,
+            })
+            self.assertEqual(
+                store.worker_backlog_snapshot(now=retrying["created_at"] - 1)["oldest_pending_age_seconds"],
+                0.0,
+            )
+        finally:
+            self.close_store(store)
