@@ -461,6 +461,34 @@ class PostgresAuditStore:
     def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
     def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
     def reclaim_expired_worker_jobs(self, *, now=None): return self._execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_expires_at <= %s",(time.time() if now is None else now,time.time() if now is None else now))
+    def worker_backlog_snapshot(self, *, now: float | None = None) -> dict[str, float | int]:
+        now = time.time() if now is None else float(now)
+        row = self._execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+                COUNT(*) FILTER (WHERE status = 'running') AS running,
+                COUNT(*) FILTER (WHERE status = 'completed') AS completed,
+                COUNT(*) FILTER (WHERE status = 'dead_letter') AS dead_letter,
+                COUNT(*) FILTER (WHERE status IN ('pending', 'running') AND attempts > 0) AS retrying_count,
+                MIN(created_at) FILTER (WHERE status = 'pending') AS oldest_pending_created_at
+            FROM worker_jobs
+            """,
+            fetch="one",
+        ) or {}
+        pending = int(row.get("pending") or 0)
+        running = int(row.get("running") or 0)
+        oldest_pending_created_at = row.get("oldest_pending_created_at")
+        oldest_pending_age_seconds = 0.0 if oldest_pending_created_at is None else round(max(0.0, now - float(oldest_pending_created_at)), 3)
+        return {
+            "pending": pending,
+            "running": running,
+            "completed": int(row.get("completed") or 0),
+            "dead_letter": int(row.get("dead_letter") or 0),
+            "queue_depth": pending + running,
+            "retrying_count": int(row.get("retrying_count") or 0),
+            "oldest_pending_age_seconds": oldest_pending_age_seconds,
+        }
     def create_qdrant_recovery_ledger(self, record):
         required = _QDRANT_FIELDS[:-2]
         if not isinstance(record, dict) or any(k not in record for k in required):

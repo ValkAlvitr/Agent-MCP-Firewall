@@ -105,3 +105,31 @@ class StoreContractMixin:
             self.assertEqual(store.update_qdrant_recovery_ledger("migration", state="quarantined")["state"], "quarantined")
         finally:
             self.close_store(store)
+
+    def test_worker_backlog_snapshot_shape(self):
+        store = self.make_store()
+        try:
+            snapshot = store.worker_backlog_snapshot(now=100.0)
+            self.assertEqual(
+                set(snapshot),
+                {
+                    "pending",
+                    "running",
+                    "completed",
+                    "dead_letter",
+                    "queue_depth",
+                    "retrying_count",
+                    "oldest_pending_age_seconds",
+                },
+            )
+            self.assertEqual(snapshot, {
+                "pending": 0,
+                "running": 0,
+                "completed": 0,
+                "dead_letter": 0,
+                "queue_depth": 0,
+                "retrying_count": 0,
+                "oldest_pending_age_seconds": 0.0,
+            })
+        finally:
+            self.close_store(store)

@@ -6,6 +6,49 @@ from traceguard.store import AuditStore
 
 
 class WorkerJobStoreTests(unittest.TestCase):
+    def test_worker_backlog_snapshot_aggregates_queue_statuses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            jobs = [
+                store.enqueue_worker_job(job_type="snapshot", idempotency_key=f"snapshot-{index}", payload={"index": index})
+                for index in range(5)
+            ]
+            rows = [
+                ("pending", 0, 80.0, jobs[0]["id"]),
+                ("pending", 1, 90.0, jobs[1]["id"]),
+                ("running", 1, 70.0, jobs[2]["id"]),
+                ("completed", 1, 60.0, jobs[3]["id"]),
+                ("dead_letter", 2, 110.0, jobs[4]["id"]),
+            ]
+            store.conn.executemany(
+                "update worker_jobs set status = ?, attempts = ?, created_at = ? where id = ?",
+                rows,
+            )
+            store.conn.commit()
+
+            self.assertEqual(
+                store.worker_backlog_snapshot(now=100.0),
+                {
+                    "pending": 2,
+                    "running": 1,
+                    "completed": 1,
+                    "dead_letter": 1,
+                    "queue_depth": 3,
+                    "retrying_count": 2,
+                    "oldest_pending_age_seconds": 20.0,
+                },
+            )
+            store.conn.execute(
+                "update worker_jobs set status = 'completed' where status = 'pending' and created_at < 100"
+            )
+            store.conn.execute(
+                "update worker_jobs set status = 'pending' where id = ?",
+                (jobs[4]["id"],),
+            )
+            store.conn.commit()
+            self.assertEqual(store.worker_backlog_snapshot(now=100.0)["oldest_pending_age_seconds"], 0.0)
+            store.close()
+
     def test_idempotent_enqueue_claim_lease_and_completion(self):
         with tempfile.TemporaryDirectory() as directory:
             store = AuditStore(Path(directory) / "worker.db")

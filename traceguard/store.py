@@ -311,6 +311,34 @@ class AuditStore:
     def reclaim_expired_worker_jobs(self, *, now=None):
         now=time() if now is None else float(now); cur=self.conn.execute("update worker_jobs set status='pending',lease_owner='',lease_expires_at=null,updated_at=? where status='running' and lease_expires_at <= ?", (now,now)); self.conn.commit(); return cur.rowcount
 
+    def worker_backlog_snapshot(self, *, now: float | None = None) -> dict[str, float | int]:
+        now = time() if now is None else float(now)
+        row = self.conn.execute(
+            """
+            select
+                coalesce(sum(case when status = 'pending' then 1 else 0 end), 0) as pending,
+                coalesce(sum(case when status = 'running' then 1 else 0 end), 0) as running,
+                coalesce(sum(case when status = 'completed' then 1 else 0 end), 0) as completed,
+                coalesce(sum(case when status = 'dead_letter' then 1 else 0 end), 0) as dead_letter,
+                coalesce(sum(case when status in ('pending', 'running') and attempts > 0 then 1 else 0 end), 0) as retrying_count,
+                min(case when status = 'pending' then created_at end) as oldest_pending_created_at
+            from worker_jobs
+            """
+        ).fetchone()
+        pending = int(row["pending"] or 0)
+        running = int(row["running"] or 0)
+        oldest_pending_created_at = row["oldest_pending_created_at"]
+        oldest_pending_age_seconds = 0.0 if oldest_pending_created_at is None else round(max(0.0, now - float(oldest_pending_created_at)), 3)
+        return {
+            "pending": pending,
+            "running": running,
+            "completed": int(row["completed"] or 0),
+            "dead_letter": int(row["dead_letter"] or 0),
+            "queue_depth": pending + running,
+            "retrying_count": int(row["retrying_count"] or 0),
+            "oldest_pending_age_seconds": oldest_pending_age_seconds,
+        }
+
     def add_scenario_result(self, session_id: str, row: dict[str, Any]) -> None:
         self.conn.execute(
             """
