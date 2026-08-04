@@ -19,6 +19,21 @@ services:
     read_only: true
     tmpfs: [/var/cache/nginx, /var/run]
 
+  mcp-backend-proxy:
+    image: nginx:1.27-alpine
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/nginx/mcp-backend.conf:/etc/nginx/nginx.conf:ro
+    networks: [private]
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8089/health | grep -q '\"ok\":true'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   traceguard-migrate:
     build: .
     command: ["postgres-migrate"]
@@ -63,6 +78,8 @@ services:
         condition: service_completed_successfully
       traceguard-policy-init:
         condition: service_completed_successfully
+      mcp-backend-proxy:
+        condition: service_healthy
     networks: [edge, private]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
@@ -91,6 +108,8 @@ services:
         condition: service_completed_successfully
       traceguard-policy-init:
         condition: service_completed_successfully
+      mcp-backend-proxy:
+        condition: service_healthy
     networks: [edge, private]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
@@ -119,6 +138,8 @@ services:
         condition: service_completed_successfully
       traceguard-policy-init:
         condition: service_completed_successfully
+      mcp-backend-proxy:
+        condition: service_healthy
     networks: [edge, private]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]

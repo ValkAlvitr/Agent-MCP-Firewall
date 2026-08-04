@@ -99,6 +99,25 @@ class ComposeProductTests(unittest.TestCase):
         health = re.search(r"location = /health \{(.*?)\n    \}", proxy, re.DOTALL).group(1)
         self.assertIn("return 200 '{\"ok\":true}';", health)
 
+    def test_private_backend_proxy_is_unpublished_and_required_by_gateways(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        block = re.search(
+            r"^  mcp-backend-proxy:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn("nginx:1.27-alpine", block)
+        self.assertIn("networks: [private]", block)
+        self.assertIn("host.docker.internal:host-gateway", block)
+        self.assertNotIn("ports:", block)
+        for gateway in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3"):
+            gateway_block = re.search(
+                rf"^  {gateway}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+                compose,
+                re.MULTILINE | re.DOTALL,
+            ).group(1)
+            self.assertIn("mcp-backend-proxy:\n        condition: service_healthy", gateway_block)
+
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
