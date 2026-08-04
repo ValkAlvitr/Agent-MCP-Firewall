@@ -96,8 +96,8 @@ class ComposeProductTests(unittest.TestCase):
             self.assertIn(f"server host.docker.internal:{backend};", proxy)
         self.assertIn("location = /mcp", proxy)
         self.assertIn("proxy_pass http://test_mcp_backends/mcp;", proxy)
-        self.assertIn("location = /health", proxy)
-        self.assertIn("return 200 '{\"ok\":true}';", proxy)
+        health = re.search(r"location = /health \{(.*?)\n    \}", proxy, re.DOTALL).group(1)
+        self.assertIn("return 200 '{\"ok\":true}';", health)
 
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
