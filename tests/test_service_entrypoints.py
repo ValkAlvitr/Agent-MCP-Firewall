@@ -24,7 +24,7 @@ class ServiceEntrypointTests(unittest.TestCase):
             cli._gateway(args)
 
     def test_worker_builds_gateway_trace_durable_scheduler(self):
-        args = argparse.Namespace(interval=2.5, metrics_host="127.0.0.1", metrics_port=9100)
+        args = argparse.Namespace(interval=2.5, worker_id="explicit-worker", metrics_host="127.0.0.1", metrics_port=9100)
         with patch.object(cli, "run_worker") as worker:
             cli._worker(args)
         self.assertEqual(worker.call_args.kwargs["interval"], 2.5)
@@ -32,9 +32,28 @@ class ServiceEntrypointTests(unittest.TestCase):
         self.assertEqual(worker.call_args.kwargs["metrics_host"], "127.0.0.1")
         self.assertEqual(worker.call_args.kwargs["metrics_port"], 9100)
         scheduler = worker.call_args.kwargs["scheduler"]
-        self.assertEqual(scheduler.worker_id, "traceguard-worker")
+        self.assertEqual(scheduler.worker_id, "explicit-worker")
         self.assertIn("gateway_trace_expand", scheduler.handlers)
         scheduler.store.close()
+
+    def test_worker_uses_environment_identity_before_hostname(self):
+        args = argparse.Namespace(interval=1.0, worker_id="", metrics_host="", metrics_port=0)
+        with patch.dict(os.environ, {"TRACEGUARD_WORKER_ID": "replica-a"}), \
+             patch.object(cli, "run_worker") as worker:
+            cli._worker(args)
+
+        self.assertEqual(worker.call_args.kwargs["scheduler"].worker_id, "replica-a")
+        worker.call_args.kwargs["scheduler"].store.close()
+
+    def test_worker_uses_hostname_when_no_identity_is_configured(self):
+        args = argparse.Namespace(interval=1.0, worker_id="", metrics_host="", metrics_port=0)
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(cli.socket, "gethostname", return_value="worker-hostname"), \
+             patch.object(cli, "run_worker") as worker:
+            cli._worker(args)
+
+        self.assertEqual(worker.call_args.kwargs["scheduler"].worker_id, "worker-hostname")
+        worker.call_args.kwargs["scheduler"].store.close()
 
     def test_worker_expands_gateway_trace_with_single_atomic_audit_call(self):
         primary_store = MagicMock()

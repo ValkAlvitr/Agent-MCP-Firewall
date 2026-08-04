@@ -4,6 +4,7 @@ import argparse
 import json
 import multiprocessing
 import os
+import socket
 from pathlib import Path
 import shlex
 import sys
@@ -531,6 +532,7 @@ def main() -> None:
 
     worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
     worker_parser.add_argument("--interval", type=float, default=5.0)
+    worker_parser.add_argument("--worker-id", default=os.environ.get("TRACEGUARD_WORKER_ID", ""))
     worker_parser.add_argument("--metrics-host", default=os.environ.get("TRACEGUARD_WORKER_METRICS_HOST", "127.0.0.1"))
     worker_parser.add_argument("--metrics-port", type=int, default=int(os.environ.get("TRACEGUARD_WORKER_METRICS_PORT", "9100")))
     worker_parser.set_defaults(func=_worker)
@@ -1453,13 +1455,17 @@ def _worker(args: argparse.Namespace) -> None:
             payload["session_id"], kind="gateway_http", name="gateway-backend", events=payload["events"],
         )
     metrics = MetricRegistry()
-    scheduler = DurableWorkerScheduler(store, "traceguard-worker", {"gateway_trace_expand": expand_gateway_trace}, metrics=metrics)
+    worker_id = getattr(args, "worker_id", "") or os.environ.get("TRACEGUARD_WORKER_ID", "") or socket.gethostname()
+    metrics_host = getattr(args, "metrics_host", "127.0.0.1")
+    metrics_port = getattr(args, "metrics_port", 9100)
+    metrics_enabled = bool(metrics_host) and metrics_port > 0
+    scheduler = DurableWorkerScheduler(store, worker_id, {"gateway_trace_expand": expand_gateway_trace}, metrics=metrics)
     run_worker(
         interval=args.interval,
         scheduler=scheduler,
-        metrics=metrics,
-        metrics_host=getattr(args, "metrics_host", "127.0.0.1"),
-        metrics_port=getattr(args, "metrics_port", 9100),
+        metrics=metrics if metrics_enabled else None,
+        metrics_host=metrics_host,
+        metrics_port=metrics_port,
     )
 
 

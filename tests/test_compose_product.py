@@ -142,7 +142,7 @@ class ComposeProductTests(unittest.TestCase):
             compose,
             re.MULTILINE | re.DOTALL,
         ).group(1)
-        self.assertIn("TRACEGUARD_WORKER_METRICS_HOST: 0.0.0.0", worker)
-        self.assertIn("TRACEGUARD_WORKER_METRICS_PORT: 9100", worker)
+        self.assertIn('TRACEGUARD_WORKER_METRICS_HOST: ""', worker)
+        self.assertIn("TRACEGUARD_WORKER_METRICS_PORT: 0", worker)
         self.assertIn("networks: [private]", worker)
         self.assertNotIn("ports:", worker)
