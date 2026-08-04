@@ -56,6 +56,8 @@ class ComposeProductTests(unittest.TestCase):
         ).group(1)
         self.assertIn('user: "0:0"', initializer)
         self.assertIn("traceguard_policy:/var/lib/traceguard/policies", initializer)
+        self.assertIn("./policies/default.yaml:/source/default.yaml:ro", initializer)
+        self.assertIn("cp /source/default.yaml /var/lib/traceguard/policies/published.yaml", initializer)
         for service in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3", "traceguard-control-plane"):
             block = re.search(
                 rf"^  {service}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",

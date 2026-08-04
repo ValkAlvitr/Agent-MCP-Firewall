@@ -36,9 +36,10 @@ services:
   traceguard-policy-init:
     image: alpine:3.20
     user: "0:0"
-    command: ["sh", "-ec", "mkdir -p /var/lib/traceguard/policies && chown 10001:10001 /var/lib/traceguard/policies && chmod 0750 /var/lib/traceguard/policies"]
+    command: ["sh", "-ec", "mkdir -p /var/lib/traceguard/policies && cp /source/default.yaml /var/lib/traceguard/policies/published.yaml && chown 10001:10001 /var/lib/traceguard/policies /var/lib/traceguard/policies/published.yaml && chmod 0750 /var/lib/traceguard/policies && chmod 0640 /var/lib/traceguard/policies/published.yaml"]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies
+      - ./policies/default.yaml:/source/default.yaml:ro
     networks: [private]
     read_only: true
 
