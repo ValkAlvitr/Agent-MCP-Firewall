@@ -79,6 +79,7 @@ from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
 from traceguard.service import DurableWorkerScheduler, run_worker
+from traceguard.observability import MetricRegistry
 from traceguard.store import AuditStore, DEFAULT_DB_PATH
 from traceguard.store_factory import StoreConfig, create_store, parse_store_config
 from traceguard.submission_archive import audit_submission_archive
@@ -530,6 +531,8 @@ def main() -> None:
 
     worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
     worker_parser.add_argument("--interval", type=float, default=5.0)
+    worker_parser.add_argument("--metrics-host", default=os.environ.get("TRACEGUARD_WORKER_METRICS_HOST", "127.0.0.1"))
+    worker_parser.add_argument("--metrics-port", type=int, default=int(os.environ.get("TRACEGUARD_WORKER_METRICS_PORT", "9100")))
     worker_parser.set_defaults(func=_worker)
 
     postgres_migrate_parser = subparsers.add_parser(
@@ -1449,8 +1452,15 @@ def _worker(args: argparse.Namespace) -> None:
         audit_store.write_outbox_trace(
             payload["session_id"], kind="gateway_http", name="gateway-backend", events=payload["events"],
         )
-    scheduler = DurableWorkerScheduler(store, "traceguard-worker", {"gateway_trace_expand": expand_gateway_trace})
-    run_worker(interval=args.interval, scheduler=scheduler)
+    metrics = MetricRegistry()
+    scheduler = DurableWorkerScheduler(store, "traceguard-worker", {"gateway_trace_expand": expand_gateway_trace}, metrics=metrics)
+    run_worker(
+        interval=args.interval,
+        scheduler=scheduler,
+        metrics=metrics,
+        metrics_host=getattr(args, "metrics_host", "127.0.0.1"),
+        metrics_port=getattr(args, "metrics_port", 9100),
+    )
 
 
 def _postgres_migrate(_args: argparse.Namespace) -> None:

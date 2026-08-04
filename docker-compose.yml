@@ -185,6 +185,8 @@ services:
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       TRACEGUARD_AUDIT_POSTGRES_DSN: postgresql://traceguard@audit-postgres/traceguard_audit
       TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE: /run/secrets/audit_postgres_password
+      TRACEGUARD_WORKER_METRICS_HOST: 0.0.0.0
+      TRACEGUARD_WORKER_METRICS_PORT: 9100
     secrets: [postgres_password, audit_postgres_password]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies

@@ -134,3 +134,15 @@ class ComposeProductTests(unittest.TestCase):
             block = compose.split(internal + "\n", 1)[1]
             block = block.split("\n  ", 1)[0]
             self.assertNotIn("    ports:", block)
+
+    def test_worker_metrics_listener_is_private_and_unpublished(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        worker = re.search(
+            r"^  traceguard-worker:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn("TRACEGUARD_WORKER_METRICS_HOST: 0.0.0.0", worker)
+        self.assertIn("TRACEGUARD_WORKER_METRICS_PORT: 9100", worker)
+        self.assertIn("networks: [private]", worker)
+        self.assertNotIn("ports:", worker)

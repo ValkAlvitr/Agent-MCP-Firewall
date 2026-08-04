@@ -24,10 +24,13 @@ class ServiceEntrypointTests(unittest.TestCase):
             cli._gateway(args)
 
     def test_worker_builds_gateway_trace_durable_scheduler(self):
-        args = argparse.Namespace(interval=2.5)
+        args = argparse.Namespace(interval=2.5, metrics_host="127.0.0.1", metrics_port=9100)
         with patch.object(cli, "run_worker") as worker:
             cli._worker(args)
         self.assertEqual(worker.call_args.kwargs["interval"], 2.5)
+        self.assertEqual(worker.call_args.kwargs["metrics"], worker.call_args.kwargs["scheduler"].metrics)
+        self.assertEqual(worker.call_args.kwargs["metrics_host"], "127.0.0.1")
+        self.assertEqual(worker.call_args.kwargs["metrics_port"], 9100)
         scheduler = worker.call_args.kwargs["scheduler"]
         self.assertEqual(scheduler.worker_id, "traceguard-worker")
         self.assertIn("gateway_trace_expand", scheduler.handlers)
@@ -101,3 +104,28 @@ class ServiceEntrypointTests(unittest.TestCase):
             self.assertIn("worker_jobs_completed", str(snapshot))
             self.assertIn("worker_handler_duration_ms", str(snapshot))
             store.close()
+
+    def test_durable_scheduler_refreshes_fixed_label_backlog_gauges_after_idle_tick(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            store.enqueue_worker_job(job_type="soc", idempotency_key="pending", payload={}, next_attempt_at=999)
+            metrics = MetricRegistry()
+            DurableWorkerScheduler(store, "worker-a", {"soc": lambda _job: None}, metrics=metrics).run_once(now=100)
+            gauges = metrics.gauges
+            labels = (("service", "worker"),)
+            self.assertEqual(gauges[("worker_queue_depth", labels)], 1.0)
+            self.assertEqual(gauges[("worker_jobs_pending", labels)], 1.0)
+            self.assertEqual(gauges[("worker_oldest_pending_age_seconds", labels)], 0.0)
+            store.close()
+
+    def test_durable_scheduler_records_snapshot_failure_without_stopping_tick(self):
+        store = MagicMock()
+        store.claim_worker_job.return_value = None
+        store.worker_backlog_snapshot.side_effect = RuntimeError("database unavailable")
+        metrics = MetricRegistry()
+
+        self.assertIsNone(DurableWorkerScheduler(store, "worker-a", {}, metrics=metrics).run_once(now=100))
+        self.assertEqual(
+            metrics.counters[("worker_backlog_snapshot_failures", (("service", "worker"),))],
+            1,
+        )

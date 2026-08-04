@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from time import perf_counter, time
 
+from traceguard.metrics_http import serve_metrics
 from traceguard.observability import MetricRegistry
 
 
@@ -43,32 +44,52 @@ class DurableWorkerScheduler:
 
     def run_once(self, *, now: float | None = None) -> dict | None:
         current = time() if now is None else float(now)
-        job = self.store.claim_worker_job(worker_id=self.worker_id, now=current, lease_seconds=self.lease_seconds)
-        if job is None:
-            return None
-        if self.metrics:
-            self.metrics.inc("worker_jobs_claimed", labels={"job_type": job["job_type"]})
-        started = perf_counter()
-        handler = self.handlers.get(job["job_type"])
-        if handler is None:
-            self.store.dead_letter_worker_job(job["id"], worker_id=self.worker_id, error="unsupported_job_type")
-            if self.metrics:
-                self.metrics.inc("worker_jobs_dead_letter", labels={"job_type": job["job_type"]})
-            return {"id": job["id"], "status": "dead_letter"}
         try:
-            handler(job)
-        except Exception:
-            delay = min(self.max_backoff_seconds, 2 ** min(int(job["attempts"]), 8))
-            self.store.retry_worker_job(job["id"], worker_id=self.worker_id, next_attempt_at=current + delay, error="operation_failed")
+            job = self.store.claim_worker_job(worker_id=self.worker_id, now=current, lease_seconds=self.lease_seconds)
+            if job is None:
+                return None
             if self.metrics:
-                self.metrics.inc("worker_jobs_retried", labels={"job_type": job["job_type"]})
+                self.metrics.inc("worker_jobs_claimed", labels={"job_type": job["job_type"]})
+            started = perf_counter()
+            handler = self.handlers.get(job["job_type"])
+            if handler is None:
+                self.store.dead_letter_worker_job(job["id"], worker_id=self.worker_id, error="unsupported_job_type")
+                if self.metrics:
+                    self.metrics.inc("worker_jobs_dead_letter", labels={"job_type": job["job_type"]})
+                return {"id": job["id"], "status": "dead_letter"}
+            try:
+                handler(job)
+            except Exception:
+                delay = min(self.max_backoff_seconds, 2 ** min(int(job["attempts"]), 8))
+                self.store.retry_worker_job(job["id"], worker_id=self.worker_id, next_attempt_at=current + delay, error="operation_failed")
+                if self.metrics:
+                    self.metrics.inc("worker_jobs_retried", labels={"job_type": job["job_type"]})
+                    self.metrics.observe("worker_handler_duration_ms", (perf_counter() - started) * 1000, labels={"job_type": job["job_type"]})
+                return {"id": job["id"], "status": "retry", "delay_seconds": delay}
+            self.store.complete_worker_job(job["id"], worker_id=self.worker_id)
+            if self.metrics:
+                self.metrics.inc("worker_jobs_completed", labels={"job_type": job["job_type"]})
                 self.metrics.observe("worker_handler_duration_ms", (perf_counter() - started) * 1000, labels={"job_type": job["job_type"]})
-            return {"id": job["id"], "status": "retry", "delay_seconds": delay}
-        self.store.complete_worker_job(job["id"], worker_id=self.worker_id)
-        if self.metrics:
-            self.metrics.inc("worker_jobs_completed", labels={"job_type": job["job_type"]})
-            self.metrics.observe("worker_handler_duration_ms", (perf_counter() - started) * 1000, labels={"job_type": job["job_type"]})
-        return {"id": job["id"], "status": "completed"}
+            return {"id": job["id"], "status": "completed"}
+        finally:
+            self._refresh_backlog_metrics(now=current)
+
+    def _refresh_backlog_metrics(self, *, now: float) -> None:
+        if self.metrics is None:
+            return
+        try:
+            snapshot = self.store.worker_backlog_snapshot(now=now)
+            for name, value in {
+                "worker_queue_depth": snapshot["queue_depth"],
+                "worker_jobs_pending": snapshot["pending"],
+                "worker_jobs_running": snapshot["running"],
+                "worker_jobs_dead_letter": snapshot["dead_letter"],
+                "worker_oldest_pending_age_seconds": snapshot["oldest_pending_age_seconds"],
+                "worker_retrying_jobs": snapshot["retrying_count"],
+            }.items():
+                self.metrics.set_gauge(name, value, labels={"service": "worker"})
+        except Exception:
+            self.metrics.inc("worker_backlog_snapshot_failures", labels={"service": "worker"})
 
     def run_until_idle(self, *, now: float | None = None, max_jobs: int = 100) -> int:
         if max_jobs < 1:
@@ -81,7 +102,14 @@ class DurableWorkerScheduler:
         return completed
 
 
-def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | DurableWorkerScheduler | None = None) -> None:
+def run_worker(
+    *,
+    interval: float = 5.0,
+    scheduler: WorkerScheduler | DurableWorkerScheduler | None = None,
+    metrics: MetricRegistry | None = None,
+    metrics_host: str = "127.0.0.1",
+    metrics_port: int = 9100,
+) -> None:
     """Run the durable worker process boundary until it receives SIGTERM."""
     scheduler = scheduler or WorkerScheduler()
     stopped = threading.Event()
@@ -91,6 +119,12 @@ def run_worker(*, interval: float = 5.0, scheduler: WorkerScheduler | DurableWor
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    if metrics is not None:
+        threading.Thread(
+            target=serve_metrics,
+            kwargs={"metrics": metrics, "host": metrics_host, "port": metrics_port, "stop": stopped.is_set},
+            daemon=True,
+        ).start()
     while not stopped.wait(max(0.1, interval)):
         if isinstance(scheduler, DurableWorkerScheduler):
             scheduler.run_until_idle(max_jobs=100)
