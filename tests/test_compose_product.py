@@ -122,6 +122,7 @@ class ComposeProductTests(unittest.TestCase):
         script = Path("deploy/start-test-mcp-backend-replicas.sh").read_text(encoding="utf-8")
         self.assertIn("sudo -iu mcp-fs-user", script)
         self.assertIn("mcp-server-filesystem", script)
+        self.assertIn("mcp-server-filesystem -- --host", script)
         self.assertIn("for port in 8090 8091", script)
         self.assertIn("--port ${port}", script)
         self.assertIn("--allowed-directories /srv/mcp-allowed-files", script)
