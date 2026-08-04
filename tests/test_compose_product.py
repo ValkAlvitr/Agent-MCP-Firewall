@@ -89,6 +89,43 @@ class ComposeProductTests(unittest.TestCase):
         self.assertNotIn("keepalive", proxy)
         self.assertNotIn("proxy_http_version 1.1", proxy)
 
+    def test_private_backend_proxy_scales_real_host_mcp_replicas(self):
+        proxy = Path("deploy/nginx/mcp-backend.conf").read_text(encoding="utf-8")
+
+        for backend in ("8089", "8090", "8091"):
+            self.assertIn(f"server host.docker.internal:{backend};", proxy)
+        self.assertIn("location = /mcp", proxy)
+        self.assertIn("proxy_pass http://test_mcp_backends/mcp;", proxy)
+        health = re.search(r"location = /health \{(.*?)\n    \}", proxy, re.DOTALL).group(1)
+        self.assertIn("return 200 '{\"ok\":true}';", health)
+
+    def test_private_backend_proxy_is_unpublished_and_required_by_gateways(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        block = re.search(
+            r"^  mcp-backend-proxy:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn("nginx:1.27-alpine", block)
+        self.assertIn("networks: [private]", block)
+        self.assertIn("host.docker.internal:host-gateway", block)
+        self.assertNotIn("ports:", block)
+        for gateway in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3"):
+            gateway_block = re.search(
+                rf"^  {gateway}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+                compose,
+                re.MULTILINE | re.DOTALL,
+            ).group(1)
+            self.assertIn("mcp-backend-proxy:\n        condition: service_healthy", gateway_block)
+
+    def test_test_backend_replica_script_uses_unprivileged_owner_and_fixed_ports(self):
+        script = Path("deploy/start-test-mcp-backend-replicas.sh").read_text(encoding="utf-8")
+        self.assertIn("sudo -iu mcp-fs-user", script)
+        self.assertIn("mcp-server-filesystem", script)
+        self.assertIn("for port in 8090 8091", script)
+        self.assertIn("--port ${port}", script)
+        self.assertIn("--allowed-directories /srv/mcp-allowed-files", script)
+
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
