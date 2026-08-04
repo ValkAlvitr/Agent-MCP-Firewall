@@ -537,6 +537,9 @@ def main() -> None:
     worker_parser.add_argument("--metrics-port", type=int, default=int(os.environ.get("TRACEGUARD_WORKER_METRICS_PORT", "9100")))
     worker_parser.set_defaults(func=_worker)
 
+    worker_backlog_snapshot_parser = subparsers.add_parser("worker-backlog-snapshot", help="Print aggregate durable Worker queue state")
+    worker_backlog_snapshot_parser.set_defaults(func=_worker_backlog_snapshot)
+
     postgres_migrate_parser = subparsers.add_parser(
         "postgres-migrate", help="Apply immutable PostgreSQL schema migrations"
     )
@@ -1467,6 +1470,18 @@ def _worker(args: argparse.Namespace) -> None:
         metrics_host=metrics_host,
         metrics_port=metrics_port,
     )
+
+
+def _worker_backlog_snapshot(_args: argparse.Namespace) -> None:
+    store = create_store(parse_store_config())
+    try:
+        snapshot = store.worker_backlog_snapshot()
+        required = {"pending", "running", "completed", "dead_letter", "queue_depth", "retrying_count", "oldest_pending_age_seconds"}
+        if set(snapshot) != required:
+            raise SystemExit("worker backlog snapshot is incomplete")
+        print(json.dumps(snapshot, sort_keys=True, separators=(",", ":")))
+    finally:
+        store.close()
 
 
 def _postgres_migrate(_args: argparse.Namespace) -> None:

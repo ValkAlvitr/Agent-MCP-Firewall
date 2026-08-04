@@ -55,6 +55,28 @@ class ServiceEntrypointTests(unittest.TestCase):
         self.assertEqual(worker.call_args.kwargs["scheduler"].worker_id, "worker-hostname")
         worker.call_args.kwargs["scheduler"].store.close()
 
+    def test_worker_backlog_snapshot_command_emits_only_aggregate_json(self):
+        store = MagicMock()
+        store.worker_backlog_snapshot.return_value = {
+            "pending": 2,
+            "running": 1,
+            "completed": 3,
+            "dead_letter": 0,
+            "queue_depth": 3,
+            "retrying_count": 1,
+            "oldest_pending_age_seconds": 4.5,
+        }
+        with patch.object(cli, "create_store", return_value=store), \
+             patch.object(cli, "parse_store_config"), \
+             patch("builtins.print") as output:
+            cli._worker_backlog_snapshot(argparse.Namespace())
+
+        payload = output.call_args.args[0]
+        self.assertEqual(__import__("json").loads(payload)["queue_depth"], 3)
+        self.assertNotIn("dsn", payload)
+        self.assertNotIn("password", payload)
+        store.close.assert_called_once()
+
     def test_worker_expands_gateway_trace_with_single_atomic_audit_call(self):
         primary_store = MagicMock()
         audit_store = MagicMock()
