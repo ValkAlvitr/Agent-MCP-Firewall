@@ -89,6 +89,15 @@ class ComposeProductTests(unittest.TestCase):
         self.assertNotIn("keepalive", proxy)
         self.assertNotIn("proxy_http_version 1.1", proxy)
 
+    def test_private_backend_proxy_scales_real_host_mcp_replicas(self):
+        proxy = Path("deploy/nginx/mcp-backend.conf").read_text(encoding="utf-8")
+
+        for backend in ("8089", "8090", "8091"):
+            self.assertIn(f"server host.docker.internal:{backend};", proxy)
+        self.assertIn("location = /mcp", proxy)
+        self.assertIn("proxy_pass http://test_mcp_backends/mcp;", proxy)
+        self.assertIn("location = /health", proxy)
+
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
