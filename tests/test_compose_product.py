@@ -118,6 +118,14 @@ class ComposeProductTests(unittest.TestCase):
             ).group(1)
             self.assertIn("mcp-backend-proxy:\n        condition: service_healthy", gateway_block)
 
+    def test_test_backend_replica_script_uses_unprivileged_owner_and_fixed_ports(self):
+        script = Path("deploy/start-test-mcp-backend-replicas.sh").read_text(encoding="utf-8")
+        self.assertIn("sudo -iu mcp-fs-user", script)
+        self.assertIn("mcp-server-filesystem", script)
+        self.assertIn("--port 8090", script)
+        self.assertIn("--port 8091", script)
+        self.assertIn("--allowed-directories /srv/mcp-allowed-files", script)
+
     def test_only_reverse_proxy_publishes_host_ports(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         self.assertEqual(compose.count("      - \"${TRACEGUARD_HTTP_PORT:-8443}:8443\""), 1)
