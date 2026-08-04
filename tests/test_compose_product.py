@@ -13,6 +13,15 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("read_only: true", compose)
         self.assertNotIn("POSTGRES_PASSWORD: traceguard", compose)
 
+    def test_postgres_reserves_connection_budget_for_scaled_workers(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        postgres = re.search(
+            r"^  postgres:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose,
+            re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn('command: ["postgres", "-c", "max_connections=160"]', postgres)
+
     def test_application_services_wait_for_successful_migration(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         def service_block(name):
