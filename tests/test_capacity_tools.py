@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from loadtest.run_capacity import build_logical_sessions, classify_measurement, meets_target_rps, planned_request_count, sample_host_metrics
+from loadtest.run_capacity import build_logical_sessions, classify_measurement, collect_worker_backlog, meets_target_rps, planned_request_count, sample_host_metrics
 
 
 class CapacityToolTests(unittest.TestCase):
@@ -35,3 +36,31 @@ class CapacityToolTests(unittest.TestCase):
     def test_target_rps_allows_one_scheduled_request_of_timing_jitter(self):
         self.assertTrue(meets_target_rps(completed_by_deadline=23999, rps=200, seconds=120))
         self.assertFalse(meets_target_rps(completed_by_deadline=23998, rps=200, seconds=120))
+
+    def test_collect_worker_backlog_parses_private_worker_gauges(self):
+        body = """worker_queue_depth{service=\"worker\"} 4
+worker_jobs_pending{service=\"worker\"} 3
+worker_jobs_running{service=\"worker\"} 1
+worker_jobs_dead_letter{service=\"worker\"} 2
+worker_oldest_pending_age_seconds{service=\"worker\"} 61
+worker_retrying_jobs{service=\"worker\"} 1
+"""
+        with patch("loadtest.run_capacity._request_text", return_value=(200, body)):
+            snapshot, status = collect_worker_backlog("http://traceguard-worker:9100/metrics")
+
+        self.assertEqual(status, "instrumented")
+        self.assertEqual(snapshot, {
+            "queue_depth": 4,
+            "pending": 3,
+            "running": 1,
+            "dead_letter": 2,
+            "oldest_pending_age_seconds": 61.0,
+            "retrying_count": 1,
+        })
+
+    def test_collect_worker_backlog_reports_http_failure_without_zero_snapshot(self):
+        with patch("loadtest.run_capacity._request_text", return_value=(503, "")):
+            snapshot, status = collect_worker_backlog("http://traceguard-worker:9100/metrics")
+
+        self.assertIsNone(snapshot)
+        self.assertEqual(status, "unavailable_http_503")

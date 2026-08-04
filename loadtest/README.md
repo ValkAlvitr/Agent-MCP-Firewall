@@ -36,10 +36,21 @@ python loadtest/run_capacity.py \
   --out reports/gateway-capacity.json
 ```
 
-The report records workload hash, request count, actual latency percentiles,
-error rate, host samples, and the fact that worker backlog is not instrumented
-by the current synchronous console. Do not claim backlog compliance until a
-real queue-depth metric is exposed by the deployed Gateway.
+When a durable Worker is deployed, run the capacity process in a container on
+the Compose `private` network and provide its private metrics endpoint:
+
+```bash
+python loadtest/run_capacity.py \
+  --worker-metrics-url http://traceguard-worker:9100/metrics \
+  --out reports/gateway-capacity.json
+```
+
+The endpoint is not published to the host. The report records aggregate queue
+depth, pending/running/dead-letter counts, retrying jobs, and oldest pending
+age only when the scrape succeeds (`worker_backlog_status: instrumented`). A
+failed or missing scrape leaves `worker_backlog` null with an explicit status;
+it is never treated as zero backlog. Queue evidence does not change the
+Gateway P95, P99, error-rate, or target-RPS acceptance gates.
 
 ## Acceptance
 
@@ -50,4 +61,3 @@ real queue-depth metric is exposed by the deployed Gateway.
 - 200 requests/s
 - 120-second warm-up excluded from measurements
 - 900-second measurement window
-

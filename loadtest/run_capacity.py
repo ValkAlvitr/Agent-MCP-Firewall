@@ -99,6 +99,64 @@ def _request_json(url: str, *, method: str = "GET", payload: dict | None = None,
         return 0, {"error": "transport_error"}
 
 
+def _request_text(url: str, *, insecure: bool = False) -> tuple[int, str]:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("capacity load test only supports absolute HTTP URLs")
+    connection = None
+    target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    try:
+        if parsed.scheme == "https":
+            context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
+            connection = http.client.HTTPSConnection(parsed.hostname, parsed.port or 443, timeout=10.0, context=context)
+        else:
+            connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=10.0)
+        connection.request("GET", target, headers={"Host": parsed.netloc})
+        response = connection.getresponse()
+        return response.status, response.read().decode("utf-8")
+    except (OSError, UnicodeDecodeError, ValueError, http.client.HTTPException):
+        return 0, ""
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+_WORKER_BACKLOG_METRICS = {
+    "worker_queue_depth": ("queue_depth", int),
+    "worker_jobs_pending": ("pending", int),
+    "worker_jobs_running": ("running", int),
+    "worker_jobs_dead_letter": ("dead_letter", int),
+    "worker_oldest_pending_age_seconds": ("oldest_pending_age_seconds", float),
+    "worker_retrying_jobs": ("retrying_count", int),
+}
+
+
+def collect_worker_backlog(metrics_url: str, *, insecure: bool = False) -> tuple[dict[str, float | int] | None, str]:
+    if not metrics_url:
+        return None, "not_configured"
+    status, body = _request_text(metrics_url, insecure=insecure)
+    if status != 200:
+        return None, f"unavailable_http_{status}"
+    values: dict[str, float | int] = {}
+    for line in body.splitlines():
+        metric, _, raw_value = line.partition(" ")
+        name, labels = metric.split("{", 1) if "{" in metric else (metric, "")
+        if name not in _WORKER_BACKLOG_METRICS or 'service="worker"' not in labels:
+            continue
+        output_name, converter = _WORKER_BACKLOG_METRICS[name]
+        try:
+            value = converter(raw_value)
+        except ValueError:
+            return None, f"unavailable_malformed_{name}"
+        if value < 0:
+            return None, f"unavailable_malformed_{name}"
+        values[output_name] = value
+    missing = [name for name, (output_name, _) in _WORKER_BACKLOG_METRICS.items() if output_name not in values]
+    if missing:
+        return None, f"unavailable_missing_{missing[0]}"
+    return values, "instrumented"
+
+
 def _latency_summary(latencies: list[float], *, errors: int, total_requests: int) -> dict[str, float | int | None]:
     return {
         "count": len(latencies),
@@ -181,6 +239,7 @@ def main() -> int:
     parser.add_argument("--max-in-flight", type=int)
     parser.add_argument("--seed", type=int, default=20260730)
     parser.add_argument("--out", default="reports/gateway-capacity.json")
+    parser.add_argument("--worker-metrics-url", default=os.environ.get("TRACEGUARD_WORKER_METRICS_URL", ""))
     parser.add_argument("--insecure", action="store_true")
     args = parser.parse_args()
     if args.sessions < 1 or args.rps <= 0 or args.warmup_seconds < 0 or args.duration_seconds < 1:
@@ -195,7 +254,8 @@ def main() -> int:
     warmup = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.warmup_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=False) if args.warmup_seconds else {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "in_flight": 0, "max_in_flight_observed": 0, "in_flight_at_deadline": 0}
     measurement = _run_phase(base_url=args.base_url, sessions=sessions, rps=args.rps, seconds=args.duration_seconds, max_in_flight=max_in_flight, insecure=args.insecure, measure=True)
     result = measurement.pop("results")
-    report = {"schema": "gateway_capacity_eval.v4", "target": "tls_mcp_gateway", "sessions": args.sessions, "logical_sessions": args.sessions, "target_rps": args.rps, "max_in_flight": max_in_flight, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "warmup": warmup, "measurement": measurement, "achieved_rps": round(measurement["completed_by_deadline"] / args.duration_seconds, 3), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": None, "worker_backlog_status": "not_instrumented"}}
+    worker_backlog, worker_backlog_status = collect_worker_backlog(args.worker_metrics_url, insecure=args.insecure)
+    report = {"schema": "gateway_capacity_eval.v4", "target": "tls_mcp_gateway", "sessions": args.sessions, "logical_sessions": args.sessions, "target_rps": args.rps, "max_in_flight": max_in_flight, "warmup_seconds": args.warmup_seconds, "duration_seconds": args.duration_seconds, "warmup": warmup, "measurement": measurement, "achieved_rps": round(measurement["completed_by_deadline"] / args.duration_seconds, 3), "results": result, "resources": {"host_sample": sample_host_metrics(), "worker_backlog": worker_backlog, "worker_backlog_status": worker_backlog_status}}
     report["criteria"] = {"p95_lt_30ms": result["p95_ms"] is not None and result["p95_ms"] < 30, "p99_lt_75ms": result["p99_ms"] is not None and result["p99_ms"] < 75, "error_rate_lt_0_1pct": result["error_rate"] < 0.001, "sustains_target_rps": meets_target_rps(completed_by_deadline=measurement["completed_by_deadline"], rps=args.rps, seconds=args.duration_seconds)}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
