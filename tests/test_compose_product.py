@@ -107,7 +107,7 @@ class ComposeProductTests(unittest.TestCase):
             re.MULTILINE | re.DOTALL,
         ).group(1)
         self.assertIn("nginx:1.27-alpine", block)
-        self.assertIn("networks: [private]", block)
+        self.assertIn("networks: [edge, private]", block)
         self.assertIn("host.docker.internal:host-gateway", block)
         self.assertNotIn("ports:", block)
         for gateway in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3"):
