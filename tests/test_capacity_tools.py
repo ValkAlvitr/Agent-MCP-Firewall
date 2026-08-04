@@ -38,12 +38,12 @@ class CapacityToolTests(unittest.TestCase):
         self.assertFalse(meets_target_rps(completed_by_deadline=23998, rps=200, seconds=120))
 
     def test_collect_worker_backlog_parses_private_worker_gauges(self):
-        body = """worker_queue_depth{service=\"worker\"} 4
-worker_jobs_pending{service=\"worker\"} 3
-worker_jobs_running{service=\"worker\"} 1
-worker_jobs_dead_letter{service=\"worker\"} 2
+        body = """worker_queue_depth{service=\"worker\"} 4.0
+worker_jobs_pending{service=\"worker\"} 3.0
+worker_jobs_running{service=\"worker\"} 1.0
+worker_jobs_dead_letter{service=\"worker\"} 2.0
 worker_oldest_pending_age_seconds{service=\"worker\"} 61
-worker_retrying_jobs{service=\"worker\"} 1
+worker_retrying_jobs{service=\"worker\"} 1.0
 """
         with patch("loadtest.run_capacity._request_text", return_value=(200, body)):
             snapshot, status = collect_worker_backlog("http://traceguard-worker:9100/metrics")

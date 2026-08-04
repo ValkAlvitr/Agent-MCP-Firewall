@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import math
 import os
 import ssl
 import sys
@@ -145,12 +146,17 @@ def collect_worker_backlog(metrics_url: str, *, insecure: bool = False) -> tuple
             continue
         output_name, converter = _WORKER_BACKLOG_METRICS[name]
         try:
-            value = converter(raw_value)
+            numeric_value = float(raw_value)
         except ValueError:
             return None, f"unavailable_malformed_{name}"
-        if value < 0:
+        if not math.isfinite(numeric_value) or numeric_value < 0:
             return None, f"unavailable_malformed_{name}"
-        values[output_name] = value
+        if converter is int:
+            if not numeric_value.is_integer():
+                return None, f"unavailable_malformed_{name}"
+            values[output_name] = int(numeric_value)
+        else:
+            values[output_name] = numeric_value
     missing = [name for name, (output_name, _) in _WORKER_BACKLOG_METRICS.items() if output_name not in values]
     if missing:
         return None, f"unavailable_missing_{missing[0]}"
