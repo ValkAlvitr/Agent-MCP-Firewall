@@ -7,7 +7,15 @@
       "status": "passed",
       "scope": "isolated Compose TLS gateway",
       "report": "reports/gateway-capacity.json",
-      "outbox_drain": "reports/gateway-capacity-outbox-drain.json"
+      "outbox_drain": "reports/gateway-capacity-outbox-drain.json",
+      "requalification": {
+        "status": "passed",
+        "scope": "isolated Compose TLS gateway with scaled real test MCP backend",
+        "compose_project": "traceguard-requal-scaled-clean",
+        "preflight": "reports/gateway-capacity-requalification-scaled-clean-preflight.json",
+        "report": "reports/gateway-capacity-requalification-scaled.json",
+        "outbox_drain": "reports/gateway-capacity-requalification-scaled-outbox-drain.json"
+      }
     },
     "fault_injection": {
       "status": "passed",

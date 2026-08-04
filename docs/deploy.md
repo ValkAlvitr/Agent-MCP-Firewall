@@ -549,6 +549,10 @@ measurement are recorded in `reports/gateway-capacity.json`; dependency fault,
 offline security, recovery, replay, and usability evidence are recorded in
 `reports/phase6-qualification-status.json`.
 
+The scaled real-test-MCP-backend requalification is recorded separately in
+`reports/gateway-capacity-requalification-scaled.json`, with its clean preflight
+and outbox drain evidence referenced by `reports/phase6-qualification-status.json`.
+
 This is a release gate decision for that qualified image/configuration scope,
 not a blanket production certification. The report retains
 `production_claimed=false`; a materially different host, image, dependency, or

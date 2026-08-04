@@ -331,6 +331,10 @@
   Compose TLS Gateway environment. The formal 50-session, 200-RPS, 120-second
   warm-up and 900-second measurement evidence is
   `reports/gateway-capacity.json`.
+- A later isolated requalification with a scaled real test MCP backend is
+  recorded separately in `reports/gateway-capacity-requalification-scaled.json`;
+  its clean 120-second preflight and post-run outbox drain evidence are retained
+  beside it. This does not change `production_claimed=false`.
 - Fault, offline security, recovery, replay, and usability groups are recorded
   as passed in `reports/phase6-qualification-status.json`.
 - This is not a general production claim: the same report records
