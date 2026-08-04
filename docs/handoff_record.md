@@ -334,7 +334,9 @@
 - A later isolated requalification with a scaled real test MCP backend is
   recorded separately in `reports/gateway-capacity-requalification-scaled.json`;
   its clean 120-second preflight and post-run outbox drain evidence are retained
-  beside it. This does not change `production_claimed=false`.
+  beside it. The new private proxy stop/start path is covered by
+  `reports/phase6-scaled-mcp-backend-proxy-fault-injection.json`. This does not
+  change `production_claimed=false`.
 - Fault, offline security, recovery, replay, and usability groups are recorded
   as passed in `reports/phase6-qualification-status.json`.
 - This is not a general production claim: the same report records

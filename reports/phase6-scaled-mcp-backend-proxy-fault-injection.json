@@ -1,0 +1,16 @@
+{
+  "schema_version": "phase6_fault_injection.v1",
+  "observed_at_utc": "2026-08-04T10:39:37Z",
+  "scope": "traceguard-requal-scaled-clean isolated Compose stack",
+  "status": "passed",
+  "cases": [
+    {
+      "component": "mcp-backend-proxy",
+      "operation": "stop/start",
+      "status": "passed",
+      "observed": "Public TLS MCP request returned HTTP 502 while the private proxy was stopped, then returned HTTP 200 after the proxy restarted healthy."
+    }
+  ],
+  "release_gate": "passed_for_scaled_test_mcp_backend_requalification_scope",
+  "production_claimed": false
+}

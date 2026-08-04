@@ -14,7 +14,8 @@
         "compose_project": "traceguard-requal-scaled-clean",
         "preflight": "reports/gateway-capacity-requalification-scaled-clean-preflight.json",
         "report": "reports/gateway-capacity-requalification-scaled.json",
-        "outbox_drain": "reports/gateway-capacity-requalification-scaled-outbox-drain.json"
+        "outbox_drain": "reports/gateway-capacity-requalification-scaled-outbox-drain.json",
+        "fault_injection_addendum": "reports/phase6-scaled-mcp-backend-proxy-fault-injection.json"
       }
     },
     "fault_injection": {
