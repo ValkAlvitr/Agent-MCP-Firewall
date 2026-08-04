@@ -1,0 +1,18 @@
+{
+  "schema": "gateway_capacity_outbox_drain.v1",
+  "observed_at_utc": "2026-08-04T10:03:16Z",
+  "capacity_report": "reports/gateway-capacity-requalification-scaled.json",
+  "capacity_report_sha256": "c7d8f17e242690b0d05094ad4698f8d2340d11f6e307393ac7e2ecbe1221bf64",
+  "source": {
+    "tool": "docker compose exec psql",
+    "compose_project": "traceguard-requal-scaled-clean",
+    "service": "postgres",
+    "query": "select status, count(*) from worker_jobs group by status order by status;"
+  },
+  "worker_jobs": {
+    "completed": 234000,
+    "pending": 0,
+    "running": 0,
+    "dead_letter": 0
+  }
+}
