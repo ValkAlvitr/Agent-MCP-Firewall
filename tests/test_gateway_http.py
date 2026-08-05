@@ -3,6 +3,7 @@ import queue
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
@@ -65,3 +66,39 @@ class GatewayHTTPTests(unittest.TestCase):
 
         self.assertEqual(payload["id"], 1)
         self.assertEqual(payload["result"]["tools"], [])
+
+    def test_releases_audit_resource_when_backend_acquisition_fails(self):
+        from traceguard.gateway_http import build_gateway_handler
+
+        released = []
+        store = object()
+
+        def audit_session():
+            return store, "session-1", False, True, released.append
+
+        def unavailable_backend(*_args, **_kwargs):
+            raise queue.Empty()
+
+        handler = build_gateway_handler(
+            endpoint="http://backend.invalid/mcp",
+            policy_path="policies/default.yaml",
+            audit_session=audit_session,
+            backend_factory=unavailable_backend,
+        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = Request(
+                f"http://127.0.0.1:{server.server_address[1]}/mcp",
+                data=b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises((URLError, ConnectionError)):
+                urlopen(request, timeout=2)
+            self.assertEqual(released, [store])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)

@@ -85,27 +85,31 @@ def build_gateway_handler(
 
             audit = audit_session() if audit_session else (None, None, False)
             store, session_id, close_store, deferred_audit, release_store = (*audit, None, None)[:5]
-            backend_result = backend_factory(endpoint, timeout=timeout)
-            if isinstance(backend_result, tuple):
-                backend, close_backend, release_backend = (*backend_result, None)[:3]
-            else:
-                backend, close_backend, release_backend = backend_result, True, None
-            recorder = TraceRecorder(session_id=session_id)
-            proxy = MCPStdioProxy(
-                guard=MCPGuardProxy(
-                    runtime=TraceGuardRuntime(
-                        recorder=recorder,
-                        policy_path=policy_path,
-                        policy_config=current_policy(),
-                        runtime_context={"entrypoint": "gateway_http", "mcp_server": "gateway-backend"},
-                    )
-                ),
-                backend=backend,
-                audit_store=store,
-                session_id=session_id,
-                mcp_server="gateway-backend",
-            )
+            backend = None
+            close_backend = False
+            release_backend = None
+            proxy = None
             try:
+                backend_result = backend_factory(endpoint, timeout=timeout)
+                if isinstance(backend_result, tuple):
+                    backend, close_backend, release_backend = (*backend_result, None)[:3]
+                else:
+                    backend, close_backend = backend_result, True
+                recorder = TraceRecorder(session_id=session_id)
+                proxy = MCPStdioProxy(
+                    guard=MCPGuardProxy(
+                        runtime=TraceGuardRuntime(
+                            recorder=recorder,
+                            policy_path=policy_path,
+                            policy_config=current_policy(),
+                            runtime_context={"entrypoint": "gateway_http", "mcp_server": "gateway-backend"},
+                        )
+                    ),
+                    backend=backend,
+                    audit_store=store,
+                    session_id=session_id,
+                    mcp_server="gateway-backend",
+                )
                 response = proxy.handle_request(payload)
                 if deferred_audit and store is not None:
                     store.create_gateway_trace_outbox(
@@ -121,7 +125,7 @@ def build_gateway_handler(
                 self._send_json({"jsonrpc": "2.0", "id": payload.get("id"), "error": {"code": -32000, "message": "TraceGuard gateway error"}}, status=502)
                 return
             finally:
-                if close_backend:
+                if close_backend and proxy is not None:
                     proxy.close()
                 if close_store and store is not None:
                     store.close()
