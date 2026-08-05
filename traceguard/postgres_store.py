@@ -290,6 +290,13 @@ class PostgresAuditStore:
             cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,"",self._json({}),time.time()))
             for event in events:
                 cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+    def write_outbox_traces_batch(self, rows):
+        with self.transaction() as cursor:
+            for row in rows:
+                session_id = row["session_id"]
+                cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,row["kind"],row["name"],"",self._json({}),time.time()))
+                for event in row["events"]:
+                    cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
     def create_session_with_events(self, session_id, *, kind, name, events, user_request="", metadata=None):
         with self.transaction() as cursor:
             cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,user_request,self._json(metadata or {}),time.time()))

@@ -98,6 +98,46 @@ class PostgresStoreUnitTests(unittest.TestCase):
             "ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING" in sql
             for sql, _params in connection.cursor_obj.executed[1:]
         ))
+
+    def test_write_outbox_traces_batch_commits_all_mirrors_and_events_once(self):
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        store.write_outbox_traces_batch([
+            {
+                "session_id": "session-1",
+                "kind": "gateway_http",
+                "name": "gateway-backend",
+                "events": [
+                    {"id": "event-1", "trace_id": "trace-1", "event_type": "decision", "timestamp": 1.0, "payload": {}},
+                    {"id": "event-2", "trace_id": "trace-1", "event_type": "result", "timestamp": 2.0, "payload": {}},
+                ],
+            },
+            {
+                "session_id": "session-2",
+                "kind": "gateway_http",
+                "name": "gateway-backend",
+                "events": [
+                    {"id": "event-3", "trace_id": "trace-2", "event_type": "decision", "timestamp": 3.0, "payload": {}},
+                ],
+            },
+        ])
+
+        executed = connection.cursor_obj.executed
+        session_inserts = [(sql, params) for sql, params in executed if "INSERT INTO audit_sessions" in sql]
+        event_inserts = [(sql, params) for sql, params in executed if "INSERT INTO audit_events" in sql]
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(len(session_inserts), 2)
+        self.assertEqual(len(event_inserts), 3)
+        self.assertTrue(all(
+            "ON CONFLICT (id) DO NOTHING" in sql
+            for sql, _params in session_inserts
+        ))
+        self.assertTrue(all(
+            "ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING" in sql
+            for sql, _params in event_inserts
+        ))
+
     def test_password_file_is_passed_to_connector_without_modifying_dsn(self):
         connection = FakeConnection()
         calls = []
