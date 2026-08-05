@@ -56,7 +56,7 @@ class FakeConnection:
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
-    def test_gateway_trace_outbox_commits_session_and_job_together(self):
+    def test_gateway_trace_outbox_commits_only_durable_job(self):
         connection = FakeConnection()
         store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
 
@@ -65,9 +65,9 @@ class PostgresStoreUnitTests(unittest.TestCase):
         )
 
         self.assertEqual(connection.commit_count, 1)
-        self.assertEqual(len(connection.cursor_obj.executed), 2)
-        self.assertIn("audit_sessions", connection.cursor_obj.executed[0][0])
-        self.assertIn("worker_jobs", connection.cursor_obj.executed[1][0])
+        self.assertEqual(len(connection.cursor_obj.executed), 1)
+        self.assertIn("worker_jobs", connection.cursor_obj.executed[0][0])
+        self.assertNotIn("audit_sessions", connection.cursor_obj.executed[0][0])
 
     def test_outbox_event_insert_uses_conflict_safe_event_id(self):
         connection = FakeConnection()
