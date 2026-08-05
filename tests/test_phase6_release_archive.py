@@ -37,7 +37,7 @@ def write_passing_reports(directory):
 
 
 class Phase6ReleaseArchiveTests(unittest.TestCase):
-    def run_generator(self, status_path, capacity_path, output_path):
+    def run_generator(self, status_path, capacity_path, output_path, output_option="--output"):
         return subprocess.run(
             [
                 sys.executable,
@@ -52,7 +52,7 @@ class Phase6ReleaseArchiveTests(unittest.TestCase):
                 str(status_path),
                 "--capacity-report",
                 str(capacity_path),
-                "--output",
+                output_option,
                 str(output_path),
             ],
             cwd=ROOT,
@@ -81,6 +81,52 @@ class Phase6ReleaseArchiveTests(unittest.TestCase):
                 )
             readme = (output_path / "README.md").read_text(encoding="utf-8").lower()
             self.assertIn("no secrets or personal contacts are included", readme)
+
+    def test_generator_accepts_out_as_output_alias(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            status_path, capacity_path = write_passing_reports(directory)
+            output_path = directory / "release-archive"
+
+            result = self.run_generator(
+                status_path, capacity_path, output_path, output_option="--out"
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((output_path / "MANIFEST.json").is_file())
+            help_result = subprocess.run(
+                [sys.executable, str(GENERATOR), "--help"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("--out OUTPUT", help_result.stdout)
+
+    def test_generator_rejects_status_that_is_not_passed(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            status_path, capacity_path = write_passing_reports(directory)
+            status_path.write_text(
+                json.dumps({"status": "failed", "release_ready": True}), encoding="utf-8"
+            )
+
+            result = self.run_generator(status_path, capacity_path, directory / "release-archive")
+
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("status report must have status 'passed'", result.stderr)
+
+    def test_generator_rejects_status_without_release_ready_true(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            status_path, capacity_path = write_passing_reports(directory)
+            status_path.write_text(
+                json.dumps({"status": "passed", "release_ready": False}), encoding="utf-8"
+            )
+
+            result = self.run_generator(status_path, capacity_path, directory / "release-archive")
+
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("status report must have status 'passed'", result.stderr)
 
     def test_generator_rejects_nonpassing_capacity_criteria(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

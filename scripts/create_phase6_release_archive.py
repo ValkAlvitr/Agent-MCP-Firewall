@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import json
 import re
-import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,31 +35,31 @@ def parse_arguments():
     parser.add_argument("--compose-sha256", required=True)
     parser.add_argument("--status-report", required=True, type=Path)
     parser.add_argument("--capacity-report", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", "--out", required=True, type=Path)
     return parser.parse_args()
 
 
-def sha256_file(path):
+def sha256_bytes(content):
     digest = hashlib.sha256()
-    with path.open("rb") as evidence_file:
-        for chunk in iter(lambda: evidence_file.read(1024 * 1024), b""):
-            digest.update(chunk)
+    for offset in range(0, len(content), 1024 * 1024):
+        digest.update(content[offset : offset + 1024 * 1024])
     return digest.hexdigest()
 
 
-def read_json_report(path, description):
+def read_frozen_report(path, description):
     try:
-        with path.open(encoding="utf-8") as report_file:
-            report = json.load(report_file)
+        content = path.read_bytes()
     except FileNotFoundError as error:
         raise ArchiveError(f"{description} does not exist: {path}") from error
     except OSError as error:
         raise ArchiveError(f"could not read {description}: {path}: {error}") from error
+    try:
+        report = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ArchiveError(f"{description} is not valid UTF-8 JSON: {path}") from error
     if not isinstance(report, dict):
         raise ArchiveError(f"{description} must contain a JSON object: {path}")
-    return report
+    return content, report
 
 
 def validate_inputs(args):
@@ -73,11 +72,13 @@ def validate_inputs(args):
     if args.output.exists():
         raise ArchiveError(f"output directory already exists: {args.output}")
 
-    status_report = read_json_report(args.status_report, "status report")
+    status_content, status_report = read_frozen_report(args.status_report, "status report")
     if status_report.get("status") != "passed" or status_report.get("release_ready") is not True:
         raise ArchiveError("status report must have status 'passed' and release_ready true")
 
-    capacity_report = read_json_report(args.capacity_report, "capacity report")
+    capacity_content, capacity_report = read_frozen_report(
+        args.capacity_report, "capacity report"
+    )
     criteria = capacity_report.get("criteria")
     if not isinstance(criteria, dict):
         raise ArchiveError("capacity report must contain a criteria object")
@@ -86,7 +87,10 @@ def validate_inputs(args):
         raise ArchiveError(
             "capacity report requires true criteria: " + ", ".join(missing)
         )
-    return status_report, capacity_report
+    return (
+        (STATUS_EVIDENCE_NAME, args.status_report, status_content),
+        (CAPACITY_EVIDENCE_NAME, args.capacity_report, capacity_content),
+    )
 
 
 def write_json(path, value):
@@ -94,23 +98,19 @@ def write_json(path, value):
 
 
 def create_archive(args):
-    validate_inputs(args)
+    evidence_sources = validate_inputs(args)
     output = args.output
     evidence_directory = output / "evidence"
     try:
         evidence_directory.mkdir(parents=True)
-        evidence_sources = (
-            (STATUS_EVIDENCE_NAME, args.status_report),
-            (CAPACITY_EVIDENCE_NAME, args.capacity_report),
-        )
         evidence_manifest = {}
-        for archive_name, source_path in evidence_sources:
+        for archive_name, source_path, content in evidence_sources:
             copied_path = evidence_directory / archive_name
-            shutil.copyfile(source_path, copied_path)
+            copied_path.write_bytes(content)
             evidence_manifest[archive_name] = {
                 "source_basename": source_path.name,
                 "source_path": str(source_path),
-                "sha256": sha256_file(copied_path),
+                "sha256": sha256_bytes(content),
             }
         manifest = {
             "compose_sha256": args.compose_sha256,
