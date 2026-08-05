@@ -62,7 +62,7 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "2"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
@@ -94,7 +94,7 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "2"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
@@ -126,7 +126,7 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "2"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
