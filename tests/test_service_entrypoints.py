@@ -45,6 +45,15 @@ class ServiceEntrypointTests(unittest.TestCase):
         self.assertEqual(worker.call_args.kwargs["scheduler"].worker_id, "replica-a")
         worker.call_args.kwargs["scheduler"].store.close()
 
+    def test_worker_reads_backlog_refresh_interval_from_environment(self):
+        args = argparse.Namespace(interval=1.0, worker_id="", metrics_host="", metrics_port=0)
+        with patch.dict(os.environ, {"TRACEGUARD_WORKER_BACKLOG_REFRESH_SECONDS": "60"}), \
+             patch.object(cli, "run_worker") as worker:
+            cli._worker(args)
+
+        self.assertEqual(worker.call_args.kwargs["scheduler"].backlog_refresh_seconds, 60.0)
+        worker.call_args.kwargs["scheduler"].store.close()
+
     def test_worker_uses_hostname_when_no_identity_is_configured(self):
         args = argparse.Namespace(interval=1.0, worker_id="", metrics_host="", metrics_port=0)
         with patch.dict(os.environ, {}, clear=True), \

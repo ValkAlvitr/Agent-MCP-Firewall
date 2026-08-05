@@ -1475,6 +1475,9 @@ def _worker(args: argparse.Namespace) -> None:
     metrics_host = getattr(args, "metrics_host", "127.0.0.1")
     metrics_port = getattr(args, "metrics_port", 9100)
     metrics_enabled = bool(metrics_host) and metrics_port > 0
+    backlog_refresh_seconds = float(os.environ.get("TRACEGUARD_WORKER_BACKLOG_REFRESH_SECONDS", "5"))
+    if backlog_refresh_seconds <= 0:
+        raise SystemExit("TRACEGUARD_WORKER_BACKLOG_REFRESH_SECONDS must be positive")
     batch_handlers = {}
     if callable(getattr(audit_store, "write_outbox_traces_batch", None)):
         batch_handlers["gateway_trace_expand"] = expand_gateway_traces
@@ -1484,6 +1487,7 @@ def _worker(args: argparse.Namespace) -> None:
         {"gateway_trace_expand": expand_gateway_trace},
         metrics=metrics,
         batch_handlers=batch_handlers,
+        backlog_refresh_seconds=backlog_refresh_seconds,
     )
     run_worker(
         interval=args.interval,

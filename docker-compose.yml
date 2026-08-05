@@ -187,6 +187,7 @@ services:
       TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE: /run/secrets/audit_postgres_password
       TRACEGUARD_WORKER_METRICS_HOST: ""
       TRACEGUARD_WORKER_METRICS_PORT: 0
+      TRACEGUARD_WORKER_BACKLOG_REFRESH_SECONDS: 60
     secrets: [postgres_password, audit_postgres_password]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies
