@@ -97,6 +97,19 @@ class ServiceEntrypointTests(unittest.TestCase):
         audit_store.create_audit_session_mirror.assert_not_called()
         audit_store.insert_outbox_trace_event.assert_not_called()
 
+    def test_worker_uses_individual_gateway_trace_handler_for_sqlite_audit_store(self):
+        primary_store = MagicMock(spec=AuditStore)
+        args = argparse.Namespace(interval=2.5)
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(cli, "parse_store_config"), \
+             patch.object(cli, "create_store", return_value=primary_store), \
+             patch.object(cli, "run_worker") as worker:
+            cli._worker(args)
+
+        scheduler = worker.call_args.kwargs["scheduler"]
+        self.assertIn("gateway_trace_expand", scheduler.handlers)
+        self.assertNotIn("gateway_trace_expand", scheduler.batch_handlers)
+
     def test_worker_expands_gateway_traces_with_one_batch_audit_call(self):
         primary_store = MagicMock()
         audit_store = MagicMock()
