@@ -67,6 +67,8 @@ services:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
+      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
     secrets: [postgres_password]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro
@@ -97,6 +99,8 @@ services:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
+      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
     secrets: [postgres_password]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro
@@ -127,6 +131,8 @@ services:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
+      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
     secrets: [postgres_password]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro

@@ -1407,8 +1407,15 @@ def _gateway(args: argparse.Namespace) -> None:
 
 
 def _gateway_http_listener(args: argparse.Namespace) -> None:
-    stores = BoundedResourcePool(lambda: create_store(_cli_store_config(args.audit_db)), size=8)
-    backends = BoundedResourcePool(lambda: StreamableHTTPBackend(args.endpoint, timeout=args.timeout), size=8)
+    try:
+        audit_pool_size = int(os.environ.get("TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE", "12"))
+        backend_pool_size = int(os.environ.get("TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE", "32"))
+    except ValueError as error:
+        raise SystemExit("gateway pool sizes must be integers") from error
+    if audit_pool_size < 1 or backend_pool_size < 1:
+        raise SystemExit("gateway pool sizes must be positive")
+    stores = BoundedResourcePool(lambda: create_store(_cli_store_config(args.audit_db)), size=audit_pool_size)
+    backends = BoundedResourcePool(lambda: StreamableHTTPBackend(args.endpoint, timeout=args.timeout), size=backend_pool_size)
 
     def audit_session():
         return stores.borrow(), str(uuid4()), False, True, stores.release
