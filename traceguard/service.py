@@ -43,6 +43,8 @@ class DurableWorkerScheduler:
     metrics: MetricRegistry | None = None
     batch_handlers: dict[str, Callable[[list[dict]], None]] = field(default_factory=dict)
     batch_size: int = 32
+    backlog_refresh_seconds: float = 5.0
+    _last_backlog_refresh_at: float | None = field(default=None, init=False, repr=False)
 
     def run_once(self, *, now: float | None = None) -> dict | None:
         current = time() if now is None else float(now)
@@ -83,6 +85,9 @@ class DurableWorkerScheduler:
     def _refresh_backlog_metrics(self, *, now: float) -> None:
         if self.metrics is None:
             return
+        if self._last_backlog_refresh_at is not None and now - self._last_backlog_refresh_at < self.backlog_refresh_seconds:
+            return
+        self._last_backlog_refresh_at = now
         try:
             snapshot = self.store.worker_backlog_snapshot(now=now)
             for name, value in {

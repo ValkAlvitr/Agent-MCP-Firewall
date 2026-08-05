@@ -26,6 +26,18 @@ from traceguard.observability import quantile
 _connections = threading.local()
 
 
+def classify_transport_error(error: Exception) -> str:
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, http.client.RemoteDisconnected):
+        return "remote_disconnected"
+    if isinstance(error, ConnectionResetError):
+        return "connection_reset"
+    if isinstance(error, ConnectionRefusedError):
+        return "connection_refused"
+    return "other"
+
+
 def build_logical_sessions(*, seed: int, count: int) -> list[str]:
     if count < 1:
         raise ValueError("count must be positive")
@@ -95,11 +107,11 @@ def _request_json(url: str, *, method: str = "GET", payload: dict | None = None,
         response = connection.getresponse()
         raw = response.read()
         return response.status, json.loads(raw) if raw else {}
-    except (OSError, ValueError, http.client.HTTPException, json.JSONDecodeError):
+    except (OSError, ValueError, http.client.HTTPException, json.JSONDecodeError) as error:
         if connection is not None:
             connection.close()
         connections.pop(key, None)
-        return 0, {"error": "transport_error"}
+        return 0, {"error": "transport_error", "transport_error_kind": classify_transport_error(error)}
 
 
 def _request_text(url: str, *, insecure: bool = False) -> tuple[int, str]:
@@ -223,7 +235,7 @@ def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, 
     semaphore = threading.BoundedSemaphore(max_in_flight)
     lock = threading.Lock()
     latencies: list[float] = []
-    state = {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "in_flight": 0, "max_in_flight_observed": 0}
+    state = {"planned": 0, "submitted": 0, "dropped": 0, "completed": 0, "completed_by_deadline": 0, "status_errors": 0, "transport_errors": {}, "in_flight": 0, "max_in_flight_observed": 0}
 
     def send(sequence: int, scheduled_at: float) -> None:
         status = 0
@@ -235,7 +247,7 @@ def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, 
                 "method": "tools/call",
                 "params": {"name": "list_allowed_directories", "arguments": {}, "_traceguard_capacity_session": sessions[sequence % len(sessions)]},
             }
-            status, _body = _request_json(f"{base_url.rstrip('/')}/mcp", method="POST", payload=payload, insecure=insecure)
+            status, body = _request_json(f"{base_url.rstrip('/')}/mcp", method="POST", payload=payload, insecure=insecure)
             completed_at = time.monotonic()
         finally:
             with lock:
@@ -247,6 +259,9 @@ def _run_phase(*, base_url: str, sessions: list[str], rps: float, seconds: int, 
                         latencies.append((completed_at - scheduled_at) * 1000)
                     if not 200 <= status < 300:
                         state["status_errors"] += 1
+                        if body.get("error") == "transport_error":
+                            kind = body["transport_error_kind"]
+                            state["transport_errors"][kind] = state["transport_errors"].get(kind, 0) + 1
             semaphore.release()
 
     with ThreadPoolExecutor(max_workers=max_in_flight) as executor:

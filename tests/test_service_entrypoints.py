@@ -251,6 +251,21 @@ class ServiceEntrypointTests(unittest.TestCase):
             self.assertEqual(gauges[("worker_oldest_pending_age_seconds", labels)], 0.0)
             store.close()
 
+    def test_durable_scheduler_rate_limits_backlog_snapshot_collection(self):
+        store = MagicMock()
+        store.claim_worker_job.return_value = None
+        store.worker_backlog_snapshot.return_value = {
+            "queue_depth": 0, "pending": 0, "running": 0, "dead_letter": 0,
+            "oldest_pending_age_seconds": 0.0, "retrying_count": 0,
+        }
+        scheduler = DurableWorkerScheduler(store, "worker-a", {}, metrics=MetricRegistry())
+
+        scheduler.run_once(now=100)
+        scheduler.run_once(now=104)
+        scheduler.run_once(now=105)
+
+        self.assertEqual(store.worker_backlog_snapshot.call_count, 2)
+
     def test_durable_scheduler_records_snapshot_failure_without_stopping_tick(self):
         store = MagicMock()
         store.claim_worker_job.return_value = None

@@ -1,11 +1,19 @@
+import http.client
+import socket
 import unittest
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from loadtest.run_capacity import build_logical_sessions, classify_measurement, collect_worker_backlog, collect_worker_backlog_command, meets_target_rps, planned_request_count, sample_host_metrics
+from loadtest.run_capacity import build_logical_sessions, classify_measurement, classify_transport_error, collect_worker_backlog, collect_worker_backlog_command, meets_target_rps, planned_request_count, sample_host_metrics
 
 
 class CapacityToolTests(unittest.TestCase):
+    def test_transport_errors_use_safe_stable_categories(self):
+        self.assertEqual(classify_transport_error(socket.timeout()), "timeout")
+        self.assertEqual(classify_transport_error(ConnectionResetError()), "connection_reset")
+        self.assertEqual(classify_transport_error(http.client.RemoteDisconnected("details")), "remote_disconnected")
+        self.assertEqual(classify_transport_error(RuntimeError("secret endpoint")), "other")
+
     def test_logical_sessions_are_stable_and_evenly_selected(self):
         sessions = build_logical_sessions(seed=20260730, count=50)
 
