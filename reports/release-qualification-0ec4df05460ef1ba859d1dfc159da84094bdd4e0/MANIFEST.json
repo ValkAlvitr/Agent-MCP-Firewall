@@ -1,0 +1,20 @@
+{
+  "compose_sha256": "34b69d0416568423e2dd65366358d57c3e0f4906ff7f07ce164bbc12ad804e7f",
+  "evidence": {
+    "gateway-capacity.json": {
+      "sha256": "4bdf5f4b294d25863fccc6d7845d3491657296ec4208af4980e2506c3d821a87",
+      "source_basename": "gateway-capacity.json",
+      "source_path": "reports/gateway-capacity.json"
+    },
+    "phase6-qualification-status.json": {
+      "sha256": "df2ce4613870911e857c75d662f23fb07a7eb7e321678dc43f50542093e5969b",
+      "source_basename": "phase6-qualification-status.json",
+      "source_path": "reports/phase6-qualification-status.json"
+    }
+  },
+  "generated_at": "2026-08-05T13:39:36Z",
+  "image_digest": "sha256:11e4dd3cb85239a255ac0d4b62806086d95b9c67d8e1d153779471863e04d6b5",
+  "schema": "phase6-release-approval-archive/v1",
+  "scope": "This archive records qualification-host Phase 6 evidence only and is not deployment authority.",
+  "source_commit": "0ec4df05460ef1ba859d1dfc159da84094bdd4e0"
+}
