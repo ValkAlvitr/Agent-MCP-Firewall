@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "scripts" / "create_phase6_release_archive.py"
+VERIFIER = ROOT / "scripts" / "verify_phase6_release_archive.py"
 SOURCE_COMMIT = "a" * 40
 IMAGE_DIGEST = "sha256:" + "b" * 64
 COMPOSE_SHA256 = "c" * 64
@@ -154,6 +155,34 @@ class Phase6ReleaseArchiveTests(unittest.TestCase):
 
             self.assertEqual(result.returncode, 2)
             self.assertIn("output directory already exists", result.stderr)
+
+    def test_verifier_rejects_altered_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            status_path, capacity_path = write_passing_reports(directory)
+            output_path = directory / "release-archive"
+            generated = self.run_generator(status_path, capacity_path, output_path)
+            self.assertEqual(generated.returncode, 0, generated.stderr)
+
+            valid = subprocess.run(
+                [sys.executable, str(VERIFIER), str(output_path)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+
+            (output_path / "evidence" / "gateway-capacity.json").write_text(
+                "{}\n", encoding="utf-8"
+            )
+            altered = subprocess.run(
+                [sys.executable, str(VERIFIER), str(output_path)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(altered.returncode, 0)
+            self.assertIn("sha256 mismatch", altered.stderr)
 
 
 if __name__ == "__main__":
