@@ -1,4 +1,5 @@
 import http.client
+import json
 import socket
 import unittest
 from subprocess import CompletedProcess
@@ -12,6 +13,8 @@ class CapacityToolTests(unittest.TestCase):
         self.assertEqual(classify_transport_error(socket.timeout()), "timeout")
         self.assertEqual(classify_transport_error(ConnectionResetError()), "connection_reset")
         self.assertEqual(classify_transport_error(http.client.RemoteDisconnected("details")), "remote_disconnected")
+        self.assertEqual(classify_transport_error(json.JSONDecodeError("bad", "", 0)), "invalid_json_response")
+        self.assertEqual(classify_transport_error(http.client.CannotSendRequest()), "http_client_state")
         self.assertEqual(classify_transport_error(RuntimeError("secret endpoint")), "other")
 
     def test_logical_sessions_are_stable_and_evenly_selected(self):

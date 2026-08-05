@@ -27,10 +27,14 @@ _connections = threading.local()
 
 
 def classify_transport_error(error: Exception) -> str:
+    if isinstance(error, json.JSONDecodeError):
+        return "invalid_json_response"
     if isinstance(error, TimeoutError):
         return "timeout"
     if isinstance(error, http.client.RemoteDisconnected):
         return "remote_disconnected"
+    if isinstance(error, (http.client.CannotSendRequest, http.client.ResponseNotReady)):
+        return "http_client_state"
     if isinstance(error, ConnectionResetError):
         return "connection_reset"
     if isinstance(error, ConnectionRefusedError):

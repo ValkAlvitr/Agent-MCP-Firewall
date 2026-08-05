@@ -6,55 +6,55 @@
   "target_rps": 200.0,
   "max_in_flight": 200,
   "warmup_seconds": 2,
-  "duration_seconds": 10,
+  "duration_seconds": 20,
   "warmup": {
     "planned": 400,
     "submitted": 400,
     "dropped": 0,
     "completed": 400,
-    "completed_by_deadline": 396,
+    "completed_by_deadline": 399,
     "status_errors": 0,
     "transport_errors": {},
     "in_flight": 0,
-    "max_in_flight_observed": 18,
-    "in_flight_at_deadline": 4
+    "max_in_flight_observed": 3,
+    "in_flight_at_deadline": 1
   },
   "measurement": {
-    "planned": 2000,
-    "submitted": 2000,
+    "planned": 4000,
+    "submitted": 4000,
     "dropped": 0,
-    "completed": 2000,
-    "completed_by_deadline": 1996,
+    "completed": 4000,
+    "completed_by_deadline": 3999,
     "status_errors": 0,
     "transport_errors": {},
     "in_flight": 0,
-    "max_in_flight_observed": 29,
-    "in_flight_at_deadline": 4
+    "max_in_flight_observed": 6,
+    "in_flight_at_deadline": 1
   },
-  "achieved_rps": 199.6,
+  "achieved_rps": 199.95,
   "results": {
-    "count": 1996,
-    "mean_ms": 37.067,
-    "p95_ms": 102.341,
-    "p99_ms": 161.36,
-    "min_ms": 8.954,
-    "max_ms": 343.861,
-    "errors": 4,
-    "error_rate": 0.002
+    "count": 3999,
+    "mean_ms": 6.101,
+    "p95_ms": 7.633,
+    "p99_ms": 10.241,
+    "min_ms": 4.981,
+    "max_ms": 30.201,
+    "errors": 1,
+    "error_rate": 0.00025
   },
   "resources": {
     "host_sample": {
-      "cpu_load_1m": 17.562,
-      "memory_available_mb": 3552.77,
-      "disk_free_mb": 71268.551
+      "cpu_load_1m": 1.555,
+      "memory_available_mb": 3261.883,
+      "disk_free_mb": 67747.805
     },
     "worker_backlog": null,
     "worker_backlog_status": "not_configured"
   },
   "criteria": {
-    "p95_lt_30ms": false,
-    "p99_lt_75ms": false,
-    "error_rate_lt_0_1pct": false,
-    "sustains_target_rps": false
+    "p95_lt_30ms": true,
+    "p99_lt_75ms": true,
+    "error_rate_lt_0_1pct": true,
+    "sustains_target_rps": true
   }
 }
