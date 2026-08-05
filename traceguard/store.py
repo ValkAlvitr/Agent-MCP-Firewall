@@ -152,7 +152,6 @@ class AuditStore:
         digest = hashlib.sha256(serialized.encode()).hexdigest(); now = time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
         self.conn.execute("BEGIN IMMEDIATE")
         try:
-            self.conn.execute("insert into audit_sessions (id,kind,name,user_request,metadata,created_at) values (?,?,?,?,?,?)", (session_id, kind, name, user_request, _json({"summary": summary, "event_count": len(rows), "event_sha256": digest}), now))
             self.conn.execute("insert into worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) values (?,?,?,'pending',?,0,?,'',null,'',?,?)", (job_id, "gateway_trace_expand", key, _json({"session_id": session_id, "events": rows, "event_sha256": digest}), now, now, now))
             self.conn.commit()
         except Exception:

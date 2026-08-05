@@ -6,6 +6,17 @@ from traceguard.store import AuditStore
 
 
 class WorkerJobStoreTests(unittest.TestCase):
+    def test_gateway_trace_outbox_defers_session_creation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            job = store.create_gateway_trace_outbox(
+                "session-1", kind="gateway_http", name="backend", events=[], summary={"decision": "allow"},
+            )
+
+            self.assertEqual(store.conn.execute("select count(*) from sessions where id = ?", ("session-1",)).fetchone()[0], 0)
+            self.assertEqual(store.conn.execute("select job_type from worker_jobs where id = ?", (job["id"],)).fetchone()[0], "gateway_trace_expand")
+            store.close()
+
     def test_batch_claim_and_completion_require_matching_owner(self):
         with tempfile.TemporaryDirectory() as directory:
             store = AuditStore(Path(directory) / "worker.db")

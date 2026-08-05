@@ -277,10 +277,8 @@ class PostgresAuditStore:
         serialized = json.dumps(event_rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         digest = hashlib.sha256(serialized.encode()).hexdigest()
         now = time.time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
-        metadata = {"summary": dict(summary), "event_count": len(event_rows), "event_sha256": digest}
         payload = {"session_id": session_id, "events": event_rows, "event_sha256": digest}
         with self.transaction() as cursor:
-            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,user_request,self._json(metadata),now))
             cursor.execute("INSERT INTO worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) VALUES (%s,%s,%s,'pending',%s,0,%s,'',NULL,'',%s,%s)",(job_id,"gateway_trace_expand",key,self._json(payload),now,now,now))
         return {"id": job_id, "idempotency_key": key, "event_sha256": digest}
     def insert_outbox_trace_event(self, session_id, event):
