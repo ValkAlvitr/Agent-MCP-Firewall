@@ -27,7 +27,7 @@ class GatewayHTTPTests(unittest.TestCase):
         pool = BoundedResourcePool(lambda: created.append(object()) or created[-1], size=1)
         first = pool.borrow()
         with self.assertRaises(queue.Empty):
-            pool.borrow()
+            pool.borrow(timeout=0)
         pool.release(first)
         self.assertIs(pool.borrow(), first)
     def test_gateway_server_enables_reuse_port_for_multiprocess_workers(self):

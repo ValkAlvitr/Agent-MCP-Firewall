@@ -30,8 +30,10 @@ class BoundedResourcePool:
         for _ in range(size):
             self._items.put(factory())
 
-    def borrow(self) -> Any:
-        return self._items.get_nowait()
+    def borrow(self, *, timeout: float | None = 5.0) -> Any:
+        if timeout is None:
+            return self._items.get()
+        return self._items.get(timeout=timeout)
 
     def release(self, item: Any) -> None:
         self._items.put_nowait(item)
