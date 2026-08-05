@@ -302,10 +302,25 @@ class AuditStore:
         self.conn.commit()
         return _worker_job_row(self.conn.execute("select * from worker_jobs where id=?", (row["id"],)).fetchone()) if cur.rowcount else None
 
+    def claim_worker_jobs(self, *, worker_id, limit, now=None, lease_seconds=60.0):
+        if limit < 1: raise ValueError("limit must be positive")
+        now = time() if now is None else float(now); expires = now + lease_seconds
+        self.conn.execute("update worker_jobs set status='pending',lease_owner='',lease_expires_at=null where status='running' and lease_expires_at is not null and lease_expires_at <= ?", (now,))
+        rows = self.conn.execute("select id from worker_jobs where status='pending' and next_attempt_at <= ? order by next_attempt_at, created_at, id limit ?", (now, limit)).fetchall()
+        ids = [row["id"] for row in rows]
+        if not ids: self.conn.commit(); return []
+        marks = ",".join("?" for _ in ids)
+        self.conn.execute(f"update worker_jobs set status='running',lease_owner=?,lease_expires_at=?,attempts=attempts+1,updated_at=? where status='pending' and id in ({marks})", (worker_id, expires, now, *ids))
+        self.conn.commit()
+        return [_worker_job_row(row) for row in self.conn.execute(f"select * from worker_jobs where id in ({marks}) and status='running' and lease_owner=? order by next_attempt_at,created_at,id", (*ids, worker_id)).fetchall()]
+
     def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error="", lease_expires_at=None):
         now=time(); cur=self.conn.execute("update worker_jobs set status=?,next_attempt_at=coalesce(?,next_attempt_at),last_error=?,lease_owner='',lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (status,next_attempt_at,error[:240],lease_expires_at,now,job_id,worker_id)); self.conn.commit(); return cur.rowcount > 0
     def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self.conn.execute("update worker_jobs set lease_expires_at=?,updated_at=? where id=? and status='running' and lease_owner=?", (time()+lease_seconds,time(),job_id,worker_id)).rowcount > 0
     def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
+    def complete_worker_jobs(self, job_ids, *, worker_id):
+        if not job_ids: return 0
+        marks=",".join("?" for _ in job_ids); cur=self.conn.execute(f"update worker_jobs set status='completed',lease_owner='',lease_expires_at=null,updated_at=? where status='running' and lease_owner=? and id in ({marks})", (time(),worker_id,*job_ids)); self.conn.commit(); return cur.rowcount
     def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
     def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
     def reclaim_expired_worker_jobs(self, *, now=None):

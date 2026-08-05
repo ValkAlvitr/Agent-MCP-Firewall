@@ -454,10 +454,22 @@ class PostgresAuditStore:
             if row is None:return None
             cursor.execute("UPDATE worker_jobs SET status='running',lease_owner=%s,lease_expires_at=%s,attempts=attempts+1,updated_at=%s WHERE id=%s AND status='pending'",(worker_id,expires,now,row[0]))
             cursor.execute("SELECT * FROM worker_jobs WHERE id=%s",(row[0],)); result=cursor.fetchone(); return dict(zip([d.name for d in cursor.description],result))
+    def claim_worker_jobs(self, *, worker_id, limit, now=None, lease_seconds=60.0):
+        if limit < 1: raise ValueError("limit must be positive")
+        now=time.time() if now is None else float(now); expires=now+lease_seconds
+        with self.transaction() as cursor:
+            cursor.execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at <= %s",(now,))
+            cursor.execute("SELECT id FROM worker_jobs WHERE status='pending' AND next_attempt_at <= %s ORDER BY next_attempt_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT %s",(now,limit)); ids=[row[0] for row in cursor.fetchall()]
+            if not ids: return []
+            cursor.execute("UPDATE worker_jobs SET status='running',lease_owner=%s,lease_expires_at=%s,attempts=attempts+1,updated_at=%s WHERE status='pending' AND id = ANY(%s)",(worker_id,expires,now,ids))
+            cursor.execute("SELECT * FROM worker_jobs WHERE id = ANY(%s) AND status='running' AND lease_owner=%s ORDER BY next_attempt_at,created_at,id",(ids,worker_id)); return [dict(zip([d.name for d in cursor.description],row)) for row in cursor.fetchall()]
     def heartbeat_worker_job(self, job_id, *, worker_id, lease_seconds=60.0): return self._execute("UPDATE worker_jobs SET lease_expires_at=%s,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(time.time()+lease_seconds,time.time(),job_id,worker_id)) > 0
     def _worker_transition(self, job_id, worker_id, status, *, next_attempt_at=None, error=""):
         return self._execute("UPDATE worker_jobs SET status=%s,next_attempt_at=coalesce(%s,next_attempt_at),last_error=%s,lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE id=%s AND status='running' AND lease_owner=%s",(status,next_attempt_at,error[:240],time.time(),job_id,worker_id)) > 0
     def complete_worker_job(self, job_id, *, worker_id): return self._worker_transition(job_id,worker_id,"completed")
+    def complete_worker_jobs(self, job_ids, *, worker_id):
+        if not job_ids: return 0
+        return self._execute("UPDATE worker_jobs SET status='completed',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_owner=%s AND id = ANY(%s)",(time.time(),worker_id,job_ids))
     def retry_worker_job(self, job_id, *, worker_id, next_attempt_at, error=""): return self._worker_transition(job_id,worker_id,"pending",next_attempt_at=next_attempt_at,error=error)
     def dead_letter_worker_job(self, job_id, *, worker_id, error=""): return self._worker_transition(job_id,worker_id,"dead_letter",error=error)
     def reclaim_expired_worker_jobs(self, *, now=None): return self._execute("UPDATE worker_jobs SET status='pending',lease_owner='',lease_expires_at=NULL,updated_at=%s WHERE status='running' AND lease_expires_at <= %s",(time.time() if now is None else now,time.time() if now is None else now))

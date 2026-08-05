@@ -6,6 +6,23 @@ from traceguard.store import AuditStore
 
 
 class WorkerJobStoreTests(unittest.TestCase):
+    def test_batch_claim_and_completion_require_matching_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = AuditStore(Path(directory) / "worker.db")
+            for index in range(3):
+                store.enqueue_worker_job(job_type="batch", idempotency_key=f"batch-{index}", payload={}, next_attempt_at=1)
+
+            claimed = store.claim_worker_jobs(worker_id="worker-a", limit=2, now=1)
+
+            self.assertEqual(len(claimed), 2)
+            self.assertEqual(len({job["id"] for job in claimed}), 2)
+            self.assertTrue(all(job["status"] == "running" for job in claimed))
+            ids = [job["id"] for job in claimed]
+            self.assertEqual(store.complete_worker_jobs(ids, worker_id="worker-b"), 0)
+            self.assertEqual(store.complete_worker_jobs(ids, worker_id="worker-a"), 2)
+            self.assertEqual(store.worker_backlog_snapshot(now=1)["pending"], 1)
+            store.close()
+
     def test_worker_backlog_snapshot_aggregates_queue_statuses(self):
         with tempfile.TemporaryDirectory() as directory:
             store = AuditStore(Path(directory) / "worker.db")
