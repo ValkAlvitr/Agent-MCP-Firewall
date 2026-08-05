@@ -1457,12 +1457,31 @@ def _worker(args: argparse.Namespace) -> None:
         audit_store.write_outbox_trace(
             payload["session_id"], kind="gateway_http", name="gateway-backend", events=payload["events"],
         )
+    def expand_gateway_traces(jobs):
+        rows = []
+        for job in jobs:
+            payload = job["payload"]
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            rows.append({
+                "session_id": payload["session_id"],
+                "kind": "gateway_http",
+                "name": "gateway-backend",
+                "events": payload["events"],
+            })
+        audit_store.write_outbox_traces_batch(rows)
     metrics = MetricRegistry()
     worker_id = getattr(args, "worker_id", "") or os.environ.get("TRACEGUARD_WORKER_ID", "") or socket.gethostname()
     metrics_host = getattr(args, "metrics_host", "127.0.0.1")
     metrics_port = getattr(args, "metrics_port", 9100)
     metrics_enabled = bool(metrics_host) and metrics_port > 0
-    scheduler = DurableWorkerScheduler(store, worker_id, {"gateway_trace_expand": expand_gateway_trace}, metrics=metrics)
+    scheduler = DurableWorkerScheduler(
+        store,
+        worker_id,
+        {"gateway_trace_expand": expand_gateway_trace},
+        metrics=metrics,
+        batch_handlers={"gateway_trace_expand": expand_gateway_traces},
+    )
     run_worker(
         interval=args.interval,
         scheduler=scheduler,

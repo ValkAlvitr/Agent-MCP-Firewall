@@ -97,6 +97,28 @@ class ServiceEntrypointTests(unittest.TestCase):
         audit_store.create_audit_session_mirror.assert_not_called()
         audit_store.insert_outbox_trace_event.assert_not_called()
 
+    def test_worker_expands_gateway_traces_with_one_batch_audit_call(self):
+        primary_store = MagicMock()
+        audit_store = MagicMock()
+        args = argparse.Namespace(interval=2.5)
+        with patch.dict(os.environ, {"TRACEGUARD_AUDIT_POSTGRES_DSN": "postgresql://audit", "TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE": "/tmp/audit-password"}), \
+             patch.object(cli, "parse_store_config"), \
+             patch.object(cli, "create_store", side_effect=[primary_store, audit_store]), \
+             patch.object(cli, "run_worker") as worker:
+            cli._worker(args)
+
+        handler = worker.call_args.kwargs["scheduler"].batch_handlers["gateway_trace_expand"]
+        events = [{"id": "event-1", "trace_id": "trace", "event_type": "decision", "timestamp": 1.0, "payload": {}}]
+        handler([
+            {"payload": {"session_id": "session-1", "events": events}},
+            {"payload": {"session_id": "session-2", "events": events}},
+        ])
+
+        audit_store.write_outbox_traces_batch.assert_called_once_with([
+            {"session_id": "session-1", "kind": "gateway_http", "name": "gateway-backend", "events": events},
+            {"session_id": "session-2", "kind": "gateway_http", "name": "gateway-backend", "events": events},
+        ])
+
     def test_worker_scheduler_runs_each_idempotent_handler_once_per_tick(self):
         calls = []
         scheduler = WorkerScheduler(handlers=(lambda: calls.append("soc"), lambda: calls.append("qdrant")))
@@ -123,6 +145,63 @@ class ServiceEntrypointTests(unittest.TestCase):
             self.assertEqual(scheduler.run_until_idle(now=1, max_jobs=100), 3)
             self.assertIsNone(store.claim_worker_job(worker_id="worker-b", now=1))
             store.close()
+
+    def test_durable_scheduler_completes_a_claimed_batch_after_handler_succeeds(self):
+        store = MagicMock()
+        jobs = [
+            {"id": "one", "job_type": "gateway_trace_expand", "attempts": 0},
+            {"id": "two", "job_type": "gateway_trace_expand", "attempts": 0},
+        ]
+        store.claim_worker_jobs.side_effect = [jobs, []]
+        seen = []
+        scheduler = DurableWorkerScheduler(
+            store,
+            "worker-a",
+            {},
+            batch_handlers={"gateway_trace_expand": lambda rows: seen.append(rows)},
+        )
+
+        self.assertEqual(scheduler.run_until_idle(now=1, max_jobs=10), 2)
+
+        self.assertEqual(seen, [jobs])
+        store.complete_worker_jobs.assert_called_once_with(["one", "two"], worker_id="worker-a")
+
+    def test_durable_scheduler_leaves_claimed_batch_running_when_handler_fails(self):
+        store = MagicMock()
+        jobs = [
+            {"id": "one", "job_type": "gateway_trace_expand", "attempts": 0},
+            {"id": "two", "job_type": "gateway_trace_expand", "attempts": 0},
+        ]
+        store.claim_worker_jobs.side_effect = [jobs, []]
+        scheduler = DurableWorkerScheduler(
+            store,
+            "worker-a",
+            {},
+            batch_handlers={"gateway_trace_expand": lambda _rows: (_ for _ in ()).throw(RuntimeError("audit unavailable"))},
+        )
+
+        self.assertEqual(scheduler.run_until_idle(now=1, max_jobs=10), 2)
+
+        store.complete_worker_jobs.assert_not_called()
+        store.retry_worker_job.assert_not_called()
+
+    def test_durable_scheduler_dead_letters_unsupported_jobs_claimed_with_batch(self):
+        store = MagicMock()
+        store.claim_worker_jobs.side_effect = [[
+            {"id": "unknown", "job_type": "unsupported", "attempts": 0},
+        ], []]
+        scheduler = DurableWorkerScheduler(
+            store,
+            "worker-a",
+            {},
+            batch_handlers={"gateway_trace_expand": lambda _rows: None},
+        )
+
+        self.assertEqual(scheduler.run_until_idle(now=1, max_jobs=10), 1)
+
+        store.dead_letter_worker_job.assert_called_once_with(
+            "unknown", worker_id="worker-a", error="unsupported_job_type",
+        )
 
     def test_durable_scheduler_retries_handler_failure_without_raw_error(self):
         with tempfile.TemporaryDirectory() as directory:
