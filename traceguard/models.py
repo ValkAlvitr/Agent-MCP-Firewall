@@ -41,6 +41,61 @@ class ContextSource:
     content: str
     trust_level: str = "untrusted"
     metadata: dict[str, Any] = field(default_factory=dict)
+    storage_mode: str = "redacted"
+
+    def __post_init__(self) -> None:
+        if self.storage_mode not in {"synthetic_full", "redacted", "hash_only"}:
+            raise ValueError(
+                "storage_mode must be synthetic_full, redacted, or hash_only"
+            )
+
+
+@dataclass(frozen=True)
+class SourceRange:
+    normalized_char_start: int | None
+    normalized_char_end: int | None
+    raw_char_start: int | None
+    raw_char_end: int | None
+    raw_byte_start: int | None
+    raw_byte_end: int | None
+
+
+@dataclass(frozen=True)
+class NormalizationMap:
+    normalized_text: str
+    ranges: tuple[SourceRange, ...]
+    transforms: tuple[str, ...]
+    tokenizer: str = "traceguard_unicode_words_v1"
+
+
+@dataclass(frozen=True)
+class EvidenceSpan:
+    source_id: str
+    raw_byte_start: int | None
+    raw_byte_end: int | None
+    raw_char_start: int | None
+    raw_char_end: int | None
+    normalized_char_start: int | None
+    normalized_char_end: int | None
+    token_start: int | None
+    token_end: int | None
+    tokenizer: str
+    evidence_sha256: str
+    match_type: str
+    confidence: float
+    span_status: str = "available"
+    transforms: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SourceArtifact:
+    source_id: str
+    source_type: str
+    trust_level: str
+    content_sha256: str
+    utf8_byte_length: int
+    character_length: int
+    storage_mode: str
 
 
 @dataclass(frozen=True)
@@ -50,6 +105,7 @@ class Detection:
     source_id: str
     evidence: str
     reason: str
+    span: EvidenceSpan | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +151,7 @@ class Taint:
     source: str
     detail: str
     risk: Risk
+    span: EvidenceSpan | None = None
 
 
 @dataclass(frozen=True)
