@@ -3056,6 +3056,7 @@ def _console_html() -> str:
       if (node.type === 'user_intent') return `user_intent: ${{payload.task_type || ''}}`;
       if (node.type === 'context_source') return `context_source: ${{payload.source_type || ''}} / ${{payload.source_id || ''}}`;
       if (node.type === 'detection') return `detection: ${{payload.attack_type || ''}} (${{payload.risk || ''}})`;
+      if (node.type === 'attribution_transform') return `attribution_transform: ${{payload.source_id || ''}} / ${{payload.match_type || ''}}`;
       if (node.type === 'tool_call') return `tool_call: ${{payload.tool || ''}}`;
       if (node.type === 'active_taint') return `active_taint: ${{payload.kind || ''}} ${{payload.detail || ''}}`;
       if (node.type === 'policy_match') return `policy_match: ${{payload.rule_id || ''}} -> ${{payload.decision || ''}}`;
@@ -3072,6 +3073,52 @@ def _console_html() -> str:
         <div class="event">
           <div class="event-title"><strong>${{escapeHtml(event.event_type)}}</strong><span>${{escapeHtml(event.trace_id)}}</span></div>
           <pre>${{escapeHtml(JSON.stringify(event.payload, null, 2))}}</pre>
+        </div>
+      `;
+    }}
+
+    function renderSourceAttribution(items) {{
+      const rows = [];
+      (items || []).forEach(item => {{
+        const mode = item.storage_mode || 'redacted';
+        const content = item.content || '';
+        (item.spans || []).forEach(span => {{
+          const start = span.raw_char_start;
+          const end = span.raw_char_end;
+          let evidence = mode === 'hash_only' ? '[hash only]' : '[redacted]';
+          if (
+            mode === 'synthetic_full' &&
+            Number.isInteger(start) &&
+            Number.isInteger(end) &&
+            start >= 0 &&
+            start <= end &&
+            end <= content.length
+          ) {{
+            evidence = `${{escapeHtml(content.slice(0, start))}}<mark>${{escapeHtml(content.slice(start, end))}}</mark>${{escapeHtml(content.slice(end))}}`;
+          }} else if (span.span_status === 'unavailable') {{
+            evidence = '[unavailable]';
+          }}
+          rows.push(`
+            <tr>
+              <td>${{escapeHtml(item.source_id || '')}}</td>
+              <td>${{escapeHtml(mode)}}</td>
+              <td>${{escapeHtml(span.span_status || 'unavailable')}}</td>
+              <td>${{escapeHtml(span.match_type || '')}}</td>
+              <td>raw bytes ${{escapeHtml(span.raw_byte_start)}}-${{escapeHtml(span.raw_byte_end)}}<br>raw chars ${{escapeHtml(start)}}-${{escapeHtml(end)}}<br>tokens ${{escapeHtml(span.token_start)}}-${{escapeHtml(span.token_end)}}</td>
+              <td>${{escapeHtml((span.transforms || []).join(', ') || '-')}}</td>
+              <td>${{evidence}}</td>
+            </tr>
+          `);
+        }});
+      }});
+      if (!rows.length) return '';
+      return `
+        <div class="event">
+          <div class="event-title"><strong>Source Attribution</strong><span>${{rows.length}} spans</span></div>
+          <table>
+            <thead><tr><th>Source</th><th>Storage</th><th>Status</th><th>Match</th><th>Ranges</th><th>Transforms</th><th>Evidence</th></tr></thead>
+            <tbody>${{rows.join('')}}</tbody>
+          </table>
         </div>
       `;
     }}
@@ -3095,6 +3142,7 @@ def _console_html() -> str:
             <div class="explain-card"><strong>Detections / Taints</strong><span>${{inputs.detection_count || 0}} / ${{inputs.active_taint_count || 0}}</span></div>
           </div>
           <div>${{factors.length ? factors.map(factor => `<span class="factor">${{escapeHtml(factor)}}</span>`).join('') : '<span class="muted">No key factors.</span>'}}</div>
+          ${{renderSourceAttribution(explain.source_attribution || [])}}
           <table>
             <thead><tr><th>Rule</th><th>Decision</th><th>Risk</th></tr></thead>
             <tbody>
