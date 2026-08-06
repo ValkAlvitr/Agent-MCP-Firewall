@@ -126,6 +126,51 @@ class AttributionContractTests(unittest.TestCase):
         )
         self.assertFalse(span_in_bounds(out_of_bounds, artifact))
 
+    def test_bounds_allow_normalization_expansion_beyond_raw_character_length(self):
+        artifact = source_artifact(ContextSource("document", "doc-1", "ß"))
+        expanded_span = EvidenceSpan(
+            source_id="doc-1",
+            raw_byte_start=0,
+            raw_byte_end=2,
+            raw_char_start=0,
+            raw_char_end=1,
+            normalized_char_start=0,
+            normalized_char_end=2,
+            token_start=0,
+            token_end=1,
+            tokenizer=TOKENIZER_IDENTITY,
+            evidence_sha256=artifact.content_sha256,
+            match_type="detector",
+            confidence=1.0,
+        )
+
+        self.assertTrue(span_in_bounds(expanded_span, artifact))
+
+    def test_range_for_origin_returns_unavailable_when_any_coordinate_is_missing(self):
+        artifact = source_artifact(ContextSource("document", "doc-1", "A中"))
+        incomplete_range = SourceRange(0, 2, 0, 2, None, None)
+
+        span = range_for_origin(
+            "doc-1",
+            (incomplete_range,),
+            evidence_sha256=artifact.content_sha256,
+            match_type="detector",
+            confidence=1.0,
+        )
+
+        self.assertEqual(span.span_status, "unavailable")
+        self.assertEqual(
+            (
+                span.normalized_char_start,
+                span.normalized_char_end,
+                span.raw_char_start,
+                span.raw_char_end,
+                span.raw_byte_start,
+                span.raw_byte_end,
+            ),
+            (None, None, None, None, None, None),
+        )
+
     def test_existing_positional_detection_and_taint_construction_remains_compatible(self):
         detection = Detection("prompt_injection", Risk.HIGH, "doc-1", "ignore", "matched")
         taint = Taint("instruction", "doc-1", "untrusted", Risk.HIGH)

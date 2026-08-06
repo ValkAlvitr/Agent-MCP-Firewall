@@ -119,9 +119,7 @@ def span_in_bounds(span: EvidenceSpan, artifact: SourceArtifact) -> bool:
         span.raw_char_start, span.raw_char_end, artifact.character_length
     ):
         return False
-    return _half_open_in_bounds(
-        span.normalized_char_start, span.normalized_char_end, artifact.character_length
-    )
+    return True
 
 
 def range_for_origin(
@@ -138,7 +136,18 @@ def range_for_origin(
 ) -> EvidenceSpan:
     """Build a span covering the union of source ranges, or an unavailable span."""
     origin_ranges = tuple(origins)
-    if not origin_ranges:
+    if not origin_ranges or any(
+        coordinate is None
+        for source_range in origin_ranges
+        for coordinate in (
+            source_range.raw_byte_start,
+            source_range.raw_byte_end,
+            source_range.raw_char_start,
+            source_range.raw_char_end,
+            source_range.normalized_char_start,
+            source_range.normalized_char_end,
+        )
+    ):
         return EvidenceSpan(
             source_id=source_id,
             raw_byte_start=None,
