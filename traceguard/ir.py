@@ -4,7 +4,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from traceguard.attribution import redact_evidence, serialize_source_artifact, source_artifact
+from traceguard.attribution import (
+    redact_evidence,
+    redact_metadata,
+    serialize_source_artifact,
+    source_artifact,
+)
 from traceguard.models import ContextSource, SourceArtifact, ToolCall
 
 GUARD_EVENT_SCHEMA_VERSION = "guard_event.v1"
@@ -28,7 +33,7 @@ class SourceProvenance:
             "trust_level": self.trust_level,
             "content_preview": redact_evidence(self.content_preview, self.storage_mode),
             "origin": self.origin,
-            "metadata": self.metadata,
+            "metadata": redact_metadata(self.metadata, self.storage_mode),
             "storage_mode": self.storage_mode,
         }
         if self.artifact is not None:
@@ -72,7 +77,7 @@ class GuardEvent:
                     "content_preview": redact_evidence(source.content[:200], source.storage_mode),
                     "artifact": serialize_source_artifact(source_artifact(source)),
                     "storage_mode": source.storage_mode,
-                    "metadata": source.metadata,
+                    "metadata": redact_metadata(source.metadata, source.storage_mode),
                 }
                 for source in self.sources
             ],

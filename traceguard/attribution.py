@@ -5,7 +5,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 from traceguard.models import (
     ContextSource,
@@ -429,6 +429,16 @@ def redact_evidence(content: str, storage_mode: str) -> str:
     if storage_mode == "redacted":
         return "[REDACTED]"
     return ""
+
+
+def redact_metadata(metadata: dict[str, Any], storage_mode: str) -> dict[str, Any]:
+    if storage_mode not in _STORAGE_MODES:
+        raise ValueError("unknown storage mode: " + storage_mode)
+    if storage_mode == "synthetic_full":
+        return dict(metadata)
+    if storage_mode == "hash_only":
+        return {}
+    return {str(key): "[REDACTED]" for key in metadata}
 
 
 def _half_open_in_bounds(start: int | None, end: int | None, limit: int) -> bool:

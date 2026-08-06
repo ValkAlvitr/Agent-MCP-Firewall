@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from traceguard.alignment import AlignmentProvider, alignment_provider_from_env, alignment_to_dict, evaluate_event_alignment
 from traceguard.attribution import (
     redact_evidence,
+    redact_metadata,
     serialize_evidence_span,
     serialize_source_artifact,
     source_artifact,
@@ -265,7 +266,7 @@ class TraceGuardRuntime:
                     ),
                     "artifact": serialize_source_artifact(source_artifact(source)),
                     "storage_mode": source.storage_mode,
-                    "metadata": source.metadata,
+                    "metadata": redact_metadata(source.metadata, source.storage_mode),
                 },
                 event_key=f"{result.trace_id}:source:{source.source_id}",
             )
@@ -294,7 +295,10 @@ class TraceGuardRuntime:
                         provenance.storage_mode,
                     ),
                     "origin": provenance.origin,
-                    "metadata": provenance.metadata,
+                    "metadata": redact_metadata(
+                        provenance.metadata,
+                        provenance.storage_mode,
+                    ),
                     "storage_mode": provenance.storage_mode,
                     "artifact": serialize_source_artifact(provenance.artifact)
                     if provenance.artifact is not None
