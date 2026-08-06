@@ -23,7 +23,7 @@ _BASE64_CANDIDATE_RE = re.compile(
     r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"
 )
 _COMMENT_MARKER_RE = re.compile(r"(/\*|\*/|<!--|-->|#|//)")
-_COMPACT_PUNCT_RE = re.compile(r"[\s\-_.,;:|/\\*#`'\"()[\]{}<>]")
+_COMPACT_PUNCT = frozenset("-_. ,;:|/\\*#`'\"()[]{}<>")
 
 
 @dataclass(frozen=True)
@@ -132,6 +132,16 @@ def _reindex(
 
 def _raw_union(origins: Iterable[SourceRange]) -> SourceRange:
     selected = tuple(origins)
+    if len(selected) == 1:
+        origin = selected[0]
+        return SourceRange(
+            0,
+            1,
+            origin.raw_char_start,
+            origin.raw_char_end,
+            origin.raw_byte_start,
+            origin.raw_byte_end,
+        )
     coordinates = [
         coordinate
         for origin in selected
@@ -163,6 +173,9 @@ def _normalize_view(view: MappedView, *, decode_url: bool) -> MappedView:
 
 
 def _nfkc_view(view: MappedView) -> MappedView:
+    whole_text = unicodedata.normalize("NFKC", view.normalized_text)
+    if whole_text == view.normalized_text:
+        return view
     text_parts: list[str] = []
     origins: list[SourceRange] = []
     index = 0
@@ -182,6 +195,8 @@ def _nfkc_view(view: MappedView) -> MappedView:
 
 
 def _remove_zero_width(view: MappedView) -> MappedView:
+    if _ZERO_WIDTH_RE.search(view.normalized_text) is None:
+        return view
     kept = [
         (character, origin)
         for character, origin in zip(view.normalized_text, view.origins)
@@ -193,6 +208,8 @@ def _remove_zero_width(view: MappedView) -> MappedView:
 
 
 def _url_decode_view(view: MappedView) -> MappedView:
+    if "%" not in view.normalized_text:
+        return view
     text_parts: list[str] = []
     origins: list[SourceRange] = []
     index = 0
@@ -228,6 +245,13 @@ def _url_decode_view(view: MappedView) -> MappedView:
 
 
 def _collapse_whitespace(view: MappedView) -> MappedView:
+    text = view.normalized_text
+    if (
+        text == text.strip()
+        and re.search(r"\s{2,}", text) is None
+        and all(character == " " or not character.isspace() for character in text)
+    ):
+        return view
     text_parts: list[str] = []
     origins: list[SourceRange] = []
     index = 0
@@ -274,42 +298,39 @@ def _base64_views(source: ContextSource) -> list[MappedView]:
 
 
 def _compact_view(view: MappedView) -> MappedView:
-    lower_parts: list[str] = []
-    lower_origins: list[SourceRange] = []
-    for character, origin in zip(view.normalized_text, view.origins):
-        lowered = character.lower()
-        lower_parts.append(lowered)
-        lower_origins.extend(origin for _ in lowered)
-    lowered_text = "".join(lower_parts)
-    lowered = _reindex(
-        lowered_text,
-        lower_origins,
-        view.transforms + (("lowercase",) if lowered_text != view.normalized_text else ()),
-    )
-    marker_matches = tuple(_COMMENT_MARKER_RE.finditer(lowered.normalized_text))
+    lowered_text = view.normalized_text.lower()
+    if len(lowered_text) == len(view.normalized_text):
+        lowered_origins = view.origins
+    else:
+        lower_parts: list[str] = []
+        expanded_origins: list[SourceRange] = []
+        for character, origin in zip(view.normalized_text, view.origins):
+            lowered = character.lower()
+            lower_parts.append(lowered)
+            expanded_origins.extend(origin for _ in lowered)
+        lowered_text = "".join(lower_parts)
+        lowered_origins = tuple(expanded_origins)
+    marker_matches = tuple(_COMMENT_MARKER_RE.finditer(lowered_text))
     marker_positions = {
         position
         for match in marker_matches
         for position in range(match.start(), match.end())
     }
-    marker_text = "".join(
-        " " if index in marker_positions else character
-        for index, character in enumerate(lowered.normalized_text)
-    )
-    marked = _reindex(
-        marker_text,
-        lowered.origins,
-        lowered.transforms + (("comment_marker_remove",) if marker_matches else ()),
-    )
-    kept = [
-        (character, origin)
-        for character, origin in zip(marked.normalized_text, marked.origins)
-        if not _COMPACT_PUNCT_RE.fullmatch(character)
-    ]
+    kept: list[tuple[str, SourceRange]] = []
+    for index, (character, origin) in enumerate(zip(lowered_text, lowered_origins)):
+        candidate = " " if index in marker_positions else character
+        if candidate.isspace() or candidate in _COMPACT_PUNCT:
+            continue
+        kept.append((candidate, origin))
+    transforms = view.transforms
+    if lowered_text != view.normalized_text:
+        transforms += ("lowercase",)
+    if marker_matches:
+        transforms += ("comment_marker_remove",)
     return _reindex(
         "".join(character for character, _ in kept),
         (origin for _, origin in kept),
-        marked.transforms + ("compact",),
+        transforms + ("compact",),
     )
 
 
