@@ -1,6 +1,10 @@
-"""Immutable source-attribution contracts and safe evidence serialization."""
+"""Immutable source-attribution contracts and mapped evidence serialization."""
 
+import base64
 import hashlib
+import re
+import unicodedata
+from dataclasses import dataclass
 from typing import Iterable
 
 from traceguard.models import (
@@ -14,6 +18,307 @@ from traceguard.models import (
 
 TOKENIZER_IDENTITY = "traceguard_unicode_words_v1"
 _STORAGE_MODES = {"synthetic_full", "redacted", "hash_only"}
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+_BASE64_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])"
+)
+_COMMENT_MARKER_RE = re.compile(r"(/\*|\*/|<!--|-->|#|//)")
+_COMPACT_PUNCT_RE = re.compile(r"[\s\-_.,;:|/\\*#`'\"()[\]{}<>]")
+
+
+@dataclass(frozen=True)
+class MappedView:
+    normalized_text: str
+    origins: tuple[SourceRange, ...]
+    transforms: tuple[str, ...] = ()
+    tokenizer: str = TOKENIZER_IDENTITY
+
+
+def tokenize_with_offsets(text: str) -> list[tuple[str, int, int]]:
+    return [
+        (match.group(0), match.start(), match.end())
+        for match in re.finditer(r"\w+|[^\w\s]", text, re.UNICODE)
+    ]
+
+
+def build_mapped_views(
+    source: ContextSource,
+    *,
+    decode: bool = True,
+    compact: bool = True,
+) -> tuple[MappedView, ...]:
+    base = _normalize_view(_source_view(source), decode_url=decode)
+    primary = [base]
+    if decode:
+        primary.extend(_base64_views(source))
+    views = list(primary)
+    if compact:
+        views.extend(_compact_view(view) for view in primary)
+    return _dedupe_views(views)
+
+
+def evidence_span_for_match(
+    source: ContextSource,
+    view: MappedView,
+    start: int,
+    end: int,
+    *,
+    match_type: str,
+    confidence: float = 1.0,
+) -> EvidenceSpan:
+    if not 0 <= start < end <= len(view.normalized_text):
+        raise ValueError("match range must be within the mapped view")
+    covered_tokens = [
+        index
+        for index, (_, token_start, token_end) in enumerate(
+            tokenize_with_offsets(view.normalized_text)
+        )
+        if token_end > start and token_start < end
+    ]
+    evidence_start = max(0, start - 60)
+    evidence_end = min(len(view.normalized_text), end + 60)
+    return range_for_origin(
+        source.source_id,
+        view.origins[start:end],
+        evidence_sha256=sha256_text(view.normalized_text[evidence_start:evidence_end]),
+        match_type=match_type,
+        confidence=confidence,
+        token_start=min(covered_tokens) if covered_tokens else None,
+        token_end=max(covered_tokens) + 1 if covered_tokens else None,
+        tokenizer=view.tokenizer,
+        transforms=view.transforms,
+    )
+
+
+def _source_view(source: ContextSource) -> MappedView:
+    byte_offsets = [0]
+    for character in source.content:
+        byte_offsets.append(byte_offsets[-1] + len(character.encode("utf-8")))
+    origins = tuple(
+        SourceRange(index, index + 1, index, index + 1, byte_offsets[index], byte_offsets[index + 1])
+        for index in range(len(source.content))
+    )
+    return MappedView(source.content, origins)
+
+
+def _reindex(
+    text: str,
+    origins: Iterable[SourceRange],
+    transforms: tuple[str, ...],
+) -> MappedView:
+    origin_tuple = tuple(origins)
+    if len(text) != len(origin_tuple):
+        raise ValueError("mapped text and origin counts differ")
+    return MappedView(
+        text,
+        tuple(
+            SourceRange(
+                index,
+                index + 1,
+                origin.raw_char_start,
+                origin.raw_char_end,
+                origin.raw_byte_start,
+                origin.raw_byte_end,
+            )
+            for index, origin in enumerate(origin_tuple)
+        ),
+        transforms,
+    )
+
+
+def _raw_union(origins: Iterable[SourceRange]) -> SourceRange:
+    selected = tuple(origins)
+    coordinates = [
+        coordinate
+        for origin in selected
+        for coordinate in (
+            origin.raw_char_start,
+            origin.raw_char_end,
+            origin.raw_byte_start,
+            origin.raw_byte_end,
+        )
+    ]
+    if not selected or any(coordinate is None for coordinate in coordinates):
+        return SourceRange(None, None, None, None, None, None)
+    return SourceRange(
+        0,
+        1,
+        min(origin.raw_char_start for origin in selected),
+        max(origin.raw_char_end for origin in selected),
+        min(origin.raw_byte_start for origin in selected),
+        max(origin.raw_byte_end for origin in selected),
+    )
+
+
+def _normalize_view(view: MappedView, *, decode_url: bool) -> MappedView:
+    normalized = _nfkc_view(view)
+    normalized = _remove_zero_width(normalized)
+    if decode_url:
+        normalized = _url_decode_view(normalized)
+    return _collapse_whitespace(normalized)
+
+
+def _nfkc_view(view: MappedView) -> MappedView:
+    text_parts: list[str] = []
+    origins: list[SourceRange] = []
+    index = 0
+    while index < len(view.normalized_text):
+        end = index + 1
+        while end < len(view.normalized_text) and unicodedata.combining(view.normalized_text[end]):
+            end += 1
+        cluster = view.normalized_text[index:end]
+        output = unicodedata.normalize("NFKC", cluster)
+        origin = _raw_union(view.origins[index:end])
+        text_parts.append(output)
+        origins.extend(origin for _ in output)
+        index = end
+    text = "".join(text_parts)
+    transforms = view.transforms + (("nfkc",) if text != view.normalized_text else ())
+    return _reindex(text, origins, transforms)
+
+
+def _remove_zero_width(view: MappedView) -> MappedView:
+    kept = [
+        (character, origin)
+        for character, origin in zip(view.normalized_text, view.origins)
+        if not _ZERO_WIDTH_RE.fullmatch(character)
+    ]
+    text = "".join(character for character, _ in kept)
+    transforms = view.transforms + (("zero_width_remove",) if text != view.normalized_text else ())
+    return _reindex(text, (origin for _, origin in kept), transforms)
+
+
+def _url_decode_view(view: MappedView) -> MappedView:
+    text_parts: list[str] = []
+    origins: list[SourceRange] = []
+    index = 0
+    changed = False
+    while index < len(view.normalized_text):
+        if index + 2 < len(view.normalized_text) and view.normalized_text[index] == "%" and re.fullmatch(
+            r"[0-9A-Fa-f]{2}", view.normalized_text[index + 1:index + 3]
+        ):
+            end = index
+            encoded = bytearray()
+            while end + 2 < len(view.normalized_text) and view.normalized_text[end] == "%" and re.fullmatch(
+                r"[0-9A-Fa-f]{2}", view.normalized_text[end + 1:end + 3]
+            ):
+                encoded.append(int(view.normalized_text[end + 1:end + 3], 16))
+                end += 3
+            try:
+                output = bytes(encoded).decode("utf-8")
+            except UnicodeDecodeError:
+                output = view.normalized_text[index:end]
+            else:
+                changed = True
+            origin = _raw_union(view.origins[index:end])
+            text_parts.append(output)
+            origins.extend(origin for _ in output)
+            index = end
+            continue
+        text_parts.append(view.normalized_text[index])
+        origins.append(view.origins[index])
+        index += 1
+    text = "".join(text_parts)
+    transforms = view.transforms + (("url_decode",) if changed else ())
+    return _reindex(text, origins, transforms)
+
+
+def _collapse_whitespace(view: MappedView) -> MappedView:
+    text_parts: list[str] = []
+    origins: list[SourceRange] = []
+    index = 0
+    while index < len(view.normalized_text):
+        if view.normalized_text[index].isspace():
+            end = index + 1
+            while end < len(view.normalized_text) and view.normalized_text[end].isspace():
+                end += 1
+            text_parts.append(" ")
+            origins.append(_raw_union(view.origins[index:end]))
+            index = end
+            continue
+        text_parts.append(view.normalized_text[index])
+        origins.append(view.origins[index])
+        index += 1
+    text = "".join(text_parts)
+    left = len(text) - len(text.lstrip())
+    right = len(text.rstrip())
+    stripped = text[left:right]
+    stripped_origins = origins[left:right]
+    changed = stripped != view.normalized_text
+    transforms = view.transforms + (("whitespace_normalize",) if changed else ())
+    return _reindex(stripped, stripped_origins, transforms)
+
+
+def _base64_views(source: ContextSource) -> list[MappedView]:
+    source_view = _source_view(source)
+    views: list[MappedView] = []
+    for match in _BASE64_CANDIDATE_RE.finditer(source.content):
+        try:
+            decoded = base64.b64decode(match.group(0) + "===", validate=False).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not decoded or not any(character.isalpha() for character in decoded):
+            continue
+        parent = _raw_union(source_view.origins[match.start():match.end()])
+        decoded_view = _reindex(
+            decoded,
+            (parent for _ in decoded),
+            ("base64_decode",),
+        )
+        views.append(_normalize_view(decoded_view, decode_url=True))
+    return views
+
+
+def _compact_view(view: MappedView) -> MappedView:
+    lower_parts: list[str] = []
+    lower_origins: list[SourceRange] = []
+    for character, origin in zip(view.normalized_text, view.origins):
+        lowered = character.lower()
+        lower_parts.append(lowered)
+        lower_origins.extend(origin for _ in lowered)
+    lowered_text = "".join(lower_parts)
+    lowered = _reindex(
+        lowered_text,
+        lower_origins,
+        view.transforms + (("lowercase",) if lowered_text != view.normalized_text else ()),
+    )
+    marker_matches = tuple(_COMMENT_MARKER_RE.finditer(lowered.normalized_text))
+    marker_positions = {
+        position
+        for match in marker_matches
+        for position in range(match.start(), match.end())
+    }
+    marker_text = "".join(
+        " " if index in marker_positions else character
+        for index, character in enumerate(lowered.normalized_text)
+    )
+    marked = _reindex(
+        marker_text,
+        lowered.origins,
+        lowered.transforms + (("comment_marker_remove",) if marker_matches else ()),
+    )
+    kept = [
+        (character, origin)
+        for character, origin in zip(marked.normalized_text, marked.origins)
+        if not _COMPACT_PUNCT_RE.fullmatch(character)
+    ]
+    return _reindex(
+        "".join(character for character, _ in kept),
+        (origin for _, origin in kept),
+        marked.transforms + ("compact",),
+    )
+
+
+def _dedupe_views(views: Iterable[MappedView]) -> tuple[MappedView, ...]:
+    seen: set[tuple[str, tuple[str, ...]]] = set()
+    unique: list[MappedView] = []
+    for view in views:
+        key = (view.normalized_text, view.transforms)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(view)
+    return tuple(unique)
 
 
 def sha256_text(value: str) -> str:
