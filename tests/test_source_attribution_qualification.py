@@ -1,5 +1,6 @@
 import json
 import unittest
+from pathlib import Path
 
 from traceguard.models import ContextSource, Decision, Scenario, ToolCall
 from traceguard.source_attribution_qualification import (
@@ -78,6 +79,25 @@ class SourceAttributionQualificationTests(unittest.TestCase):
         }
 
         self.assertFalse(qualification_passed(report))
+
+    def test_documentation_names_current_artifacts(self):
+        documents = (
+            Path("docs/source-attribution.md").read_text(encoding="utf-8")
+            + Path("实验准备.md").read_text(encoding="utf-8")
+        )
+        for value in (
+            "source_attribution_qualification.v1",
+            "synthetic_full",
+            "redacted",
+            "hash_only",
+            "gateway-capacity-source-attribution-smoke.json",
+            "P95 < 30 ms",
+            "P99 < 75 ms",
+            "error_rate < 0.001",
+        ):
+            self.assertIn(value, documents)
+        self.assertNotIn("token attribution is missing", documents.lower())
+        self.assertNotIn("token attribution is unimplemented", documents.lower())
 
 
 if __name__ == "__main__":
