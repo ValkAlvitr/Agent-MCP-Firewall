@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
+from traceguard.attribution import redact_evidence, serialize_evidence_span
 from traceguard.models import Decision, Detection, PolicyMatch, Risk, Taint, TaskContract, ToolCall, control_action
 from traceguard.memory_recovery import build_memory_recovery
 from traceguard.tooling import canonical_tool_name
@@ -18,9 +19,12 @@ def build_decision_explanation(
     decision: Decision,
     risk: Risk,
     reason: str,
+    source_modes: Mapping[str, str] | None = None,
+    source_attribution: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     canonical_tool = canonical_tool_name(call.tool)
     factors = _key_factors(detections, policy_matches, taints)
+    modes = source_modes or {}
     return {
         "summary": _summary(decision, risk, reason, factors),
         "decision": decision.value,
@@ -55,7 +59,11 @@ def build_decision_explanation(
                 "attack_type": detection.attack_type,
                 "risk": detection.risk.value,
                 "source_id": detection.source_id,
-                "evidence": detection.evidence,
+                "evidence": redact_evidence(
+                    detection.evidence,
+                    modes.get(detection.source_id, "redacted"),
+                ),
+                "span": serialize_evidence_span(detection.span),
                 "reason": detection.reason,
             }
             for detection in detections
@@ -76,10 +84,12 @@ def build_decision_explanation(
                 "source": taint.source,
                 "detail": taint.detail,
                 "risk": taint.risk.value,
+                "span": serialize_evidence_span(taint.span),
             }
             for taint in taints
         ],
         "key_factors": factors,
+        "source_attribution": list(source_attribution or []),
         "memory_recovery": build_memory_recovery(
             detections=detections,
             policy_matches=policy_matches,
