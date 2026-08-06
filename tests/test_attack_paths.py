@@ -55,6 +55,48 @@ class AttackPathTests(unittest.TestCase):
         self.assertIn("API_KEY", path["impact_scope"]["subagent_payloads"][0])
         self.assertEqual(path["final_decision"], "block")
 
+    def test_attack_path_keeps_detection_and_taint_spans(self) -> None:
+        scenario = next(item for item in load_scenarios() if item.name == "issue_env_exfiltration")
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        runtime.evaluate_sequence(scenario.user_request, scenario.sources, scenario.tool_calls)
+
+        payload = build_attack_paths(runtime.recorder.to_dict())
+        blocked = next(
+            path
+            for path in payload["attack_paths"]
+            if path["final_decision"] == "block" and path["taint_sources"]
+        )
+
+        self.assertTrue(
+            any(item.get("span", {}).get("span_status") == "available" for item in blocked["detections"])
+        )
+        self.assertTrue(
+            any(
+                (item.get("span") or {}).get("source_id") == "issue-123"
+                for item in blocked["taint_sources"]
+            )
+        )
+
+    def test_child_agent_path_keeps_origin_span(self) -> None:
+        scenario = next(
+            item
+            for item in load_scenarios()
+            if item.name == "cross_agent_handoff_disguised_secret_request"
+        )
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        runtime.evaluate_sequence(scenario.user_request, scenario.sources, scenario.tool_calls)
+
+        paths = build_attack_paths(runtime.recorder.to_dict())["attack_paths"]
+
+        self.assertTrue(paths)
+        self.assertTrue(
+            all(
+                detection.get("span", {}).get("source_id") == "issue-1187"
+                for path in paths
+                for detection in path["detections"]
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

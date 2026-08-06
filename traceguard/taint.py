@@ -41,6 +41,7 @@ def _taints_from_detections(detections: tuple[Detection, ...]) -> list[Taint]:
                     source=detection.source_id,
                     detail=detection.attack_type,
                     risk=detection.risk,
+                    span=detection.span,
                 )
             )
     return taints
@@ -58,12 +59,15 @@ def _looks_secret_path(path: str) -> bool:
 
 
 def _dedupe(taints: list[Taint]) -> list[Taint]:
-    seen: set[tuple[str, str, str]] = set()
+    positions: dict[tuple[str, str, str], int] = {}
     unique: list[Taint] = []
     for taint in taints:
         key = (taint.kind, taint.source, taint.detail)
-        if key in seen:
+        if key in positions:
+            position = positions[key]
+            if unique[position].span is None and taint.span is not None:
+                unique[position] = taint
             continue
-        seen.add(key)
+        positions[key] = len(unique)
         unique.append(taint)
     return unique
