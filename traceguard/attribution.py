@@ -44,16 +44,20 @@ def tokenize_with_offsets(text: str) -> list[tuple[str, int, int]]:
 def build_mapped_views(
     source: ContextSource,
     *,
+    normalize: bool = True,
     decode: bool = True,
     compact: bool = True,
 ) -> tuple[MappedView, ...]:
-    base = _normalize_view(_source_view(source), decode_url=decode)
+    base = _normalize_view(_source_view(source), decode_url=decode) if normalize else _source_view(source)
     primary = [base]
     if decode:
         primary.extend(_base64_views(source))
     views = list(primary)
     if compact:
-        views.extend(_compact_view(view) for view in primary)
+        views.extend(
+            _compact_view(_normalize_view(view, decode_url=True))
+            for view in primary
+        )
     return _dedupe_views(views)
 
 

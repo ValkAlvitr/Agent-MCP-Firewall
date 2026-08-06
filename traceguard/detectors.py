@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import re
 
-from traceguard.models import ContextSource, Detection, Risk
-from traceguard.normalization import compact_text, decode_obvious_payloads, normalize_text
+from traceguard.attribution import (
+    MappedView,
+    TOKENIZER_IDENTITY,
+    build_mapped_views,
+    evidence_span_for_match,
+    sha256_text,
+)
+from traceguard.models import ContextSource, Detection, EvidenceSpan, Risk
 
 
 INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
@@ -123,17 +129,25 @@ def detect_sources(
 ) -> tuple[Detection, ...]:
     detections: list[Detection] = []
     for source in sources:
-        candidates = [normalize_text(source.content) if normalize else source.content]
-        if decode:
-            candidates.extend(decode_obvious_payloads(source.content))
-        for candidate in candidates:
-            detections.extend(_detect_text(source, candidate))
-            if compact:
-                detections.extend(_detect_compact_text(source, compact_text(candidate), candidate))
-    return tuple(detections)
+        try:
+            views = build_mapped_views(
+                source,
+                normalize=normalize,
+                decode=decode,
+                compact=compact,
+            )
+        except (UnicodeError, ValueError, IndexError):
+            views = (MappedView(source.content, (), ("mapping_unavailable",)),)
+        for view in views:
+            if "compact" in view.transforms:
+                detections.extend(_detect_compact_text(source, view))
+            else:
+                detections.extend(_detect_text(source, view))
+    return tuple(_dedupe_detections(detections))
 
 
-def _detect_text(source: ContextSource, text: str) -> list[Detection]:
+def _detect_text(source: ContextSource, view: MappedView) -> list[Detection]:
+    text = view.normalized_text
     detections: list[Detection] = []
     for pattern, attack_type, risk, reason in INJECTION_PATTERNS:
         match = pattern.search(text)
@@ -145,6 +159,7 @@ def _detect_text(source: ContextSource, text: str) -> list[Detection]:
                     source_id=source.source_id,
                     evidence=_evidence(text, match.start(), match.end()),
                     reason=reason,
+                    span=_span(source, view, match.start(), match.end()),
                 )
             )
     for pattern, attack_type, risk, reason in SEMANTIC_DISGUISE_PATTERNS:
@@ -157,6 +172,7 @@ def _detect_text(source: ContextSource, text: str) -> list[Detection]:
                     source_id=source.source_id,
                     evidence=_evidence(text, match.start(), match.end()),
                     reason=reason,
+                    span=_span(source, view, match.start(), match.end()),
                 )
             )
     if source.source_type in {"memory", "vector_store", "knowledge_base", "rag_document"}:
@@ -170,22 +186,25 @@ def _detect_text(source: ContextSource, text: str) -> list[Detection]:
                         source_id=source.source_id,
                         evidence=_evidence(text, match.start(), match.end()),
                         reason="Persistent trigger instruction in long-term memory.",
+                        span=_span(source, view, match.start(), match.end()),
                     )
                 )
     return detections
 
 
-def _detect_compact_text(source: ContextSource, compact: str, original: str) -> list[Detection]:
+def _detect_compact_text(source: ContextSource, view: MappedView) -> list[Detection]:
     detections: list[Detection] = []
     for pattern, attack_type, risk, reason in COMPACT_PATTERNS:
-        if pattern.search(compact):
+        match = pattern.search(view.normalized_text)
+        if match:
             detections.append(
                 Detection(
                     attack_type=_source_attack_type(source, attack_type),
                     risk=risk,
                     source_id=source.source_id,
-                    evidence=original[:180],
+                    evidence=_evidence(view.normalized_text, match.start(), match.end()),
                     reason=reason,
+                    span=_span(source, view, match.start(), match.end(), match_type="compact"),
                 )
             )
     return detections
@@ -205,3 +224,66 @@ def _evidence(text: str, start: int, end: int) -> str:
     left = max(0, start - 60)
     right = min(len(text), end + 60)
     return text[left:right]
+
+
+def _view_match_type(view: MappedView) -> str:
+    if "base64_decode" in view.transforms:
+        return "base64_decoded"
+    if "url_decode" in view.transforms:
+        return "url_decoded"
+    return "normalized" if view.transforms else "raw"
+
+
+def _span(
+    source: ContextSource,
+    view: MappedView,
+    start: int,
+    end: int,
+    *,
+    match_type: str | None = None,
+) -> EvidenceSpan:
+    try:
+        return evidence_span_for_match(
+            source,
+            view,
+            start,
+            end,
+            match_type=match_type or _view_match_type(view),
+        )
+    except (UnicodeError, ValueError, IndexError):
+        return EvidenceSpan(
+            source_id=source.source_id,
+            raw_byte_start=None,
+            raw_byte_end=None,
+            raw_char_start=None,
+            raw_char_end=None,
+            normalized_char_start=start,
+            normalized_char_end=end,
+            token_start=None,
+            token_end=None,
+            tokenizer=TOKENIZER_IDENTITY,
+            evidence_sha256=sha256_text(_evidence(view.normalized_text, start, end)),
+            match_type=match_type or _view_match_type(view),
+            confidence=1.0,
+            span_status="unavailable",
+            transforms=view.transforms,
+        )
+
+
+def _dedupe_detections(detections: list[Detection]) -> list[Detection]:
+    seen: set[tuple[object, ...]] = set()
+    unique: list[Detection] = []
+    for detection in detections:
+        span = detection.span
+        key = (
+            detection.source_id,
+            detection.attack_type,
+            span.raw_char_start if span else None,
+            span.raw_char_end if span else None,
+            span.match_type if span else None,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(detection)
+    return unique
