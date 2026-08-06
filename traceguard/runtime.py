@@ -90,6 +90,7 @@ class TraceGuardRuntime:
             PolicyEvaluationContext(event=event, alignment=alignment),
         )
         decision, risk, reason = strongest_decision(matches, detections)
+        alignment_payload = _redact_user_intent_fields(alignment_to_dict(alignment))
         explain = build_decision_explanation(
             user_request=event.user_intent,
             contract=contract,
@@ -104,7 +105,7 @@ class TraceGuardRuntime:
             source_attribution=_source_attribution_records(source_map, detections),
         )
         explain["policy_provenance"] = self.policy_provenance
-        explain["semantic_alignment"] = alignment_to_dict(alignment)
+        explain["semantic_alignment"] = alignment_payload
         if effective_runtime_context:
             explain["runtime_context"] = effective_runtime_context
         explain["entrypoint"] = event.entrypoint
@@ -127,7 +128,7 @@ class TraceGuardRuntime:
             contract.task_type,
             result,
             taints,
-            alignment_to_dict(alignment),
+            alignment_payload,
             effective_runtime_context,
             source_map,
         )
@@ -194,7 +195,7 @@ class TraceGuardRuntime:
         trace_nodes["guard_event"] = self.recorder.add(
             "guard_event",
             result.trace_id,
-            event.to_dict(),
+            event.to_dict(storage_safe=True),
             event_key=f"{result.trace_id}:guard_event:{event.event_id}",
         )
         trace_nodes["user_intent"] = self.recorder.add(
@@ -467,6 +468,19 @@ def _source_attribution_records(
             }
         )
     return records
+
+
+def _redact_user_intent_fields(value):
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]"
+            if key in {"user_intent", "user_intent_preview"}
+            else _redact_user_intent_fields(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_user_intent_fields(item) for item in value]
+    return value
 
 
 def _validated_trace_id(value: str) -> str:

@@ -49,7 +49,10 @@ def build_decision_explanation(
             "plan_step": call.plan_step,
         },
         "inputs": {
-            "user_request_preview": user_request[:160],
+            "user_request_preview": redact_evidence(
+                user_request[:160],
+                modes.get("user_request", "redacted"),
+            ),
             "detection_count": len(detections),
             "policy_match_count": len(policy_matches),
             "active_taint_count": len(taints),
