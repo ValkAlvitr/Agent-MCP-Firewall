@@ -84,6 +84,9 @@ class AttributionContractTests(unittest.TestCase):
         ])
         self.assertEqual(serialized_map["transforms"], ["casefold"])
 
+    def test_optional_span_serializes_as_null(self):
+        self.assertIsNone(serialize_evidence_span(None))
+
     def test_bounds_and_range_union_require_an_available_valid_span(self):
         artifact = source_artifact(ContextSource("document", "doc-1", "A中"))
         first = SourceRange(0, 1, 0, 1, 0, 1)

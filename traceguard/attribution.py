@@ -47,7 +47,9 @@ def serialize_source_artifact(artifact: SourceArtifact) -> dict[str, object]:
     }
 
 
-def serialize_evidence_span(span: EvidenceSpan) -> dict[str, object]:
+def serialize_evidence_span(span: EvidenceSpan | None) -> dict[str, object] | None:
+    if span is None:
+        return None
     return {
         "schema_version": "evidence_span.v1",
         "source_id": span.source_id,

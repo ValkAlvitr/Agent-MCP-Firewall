@@ -64,7 +64,7 @@ class SourceRange:
 class NormalizationMap:
     normalized_text: str
     ranges: tuple[SourceRange, ...]
-    transforms: tuple[str, ...]
+    transforms: tuple[str, ...] = ()
     tokenizer: str = "traceguard_unicode_words_v1"
 
 
