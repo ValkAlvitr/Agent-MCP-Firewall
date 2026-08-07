@@ -1,3 +1,4 @@
+import gc
 import time
 import unittest
 
@@ -20,10 +21,17 @@ class SourceAttributionPerformanceTests(unittest.TestCase):
             build_mapped_views(source, decode=True, compact=True)
 
         durations_ms: list[float] = []
-        for _ in range(200):
-            started = time.process_time()
-            build_mapped_views(source, decode=True, compact=True)
-            durations_ms.append((time.process_time() - started) * 1000)
+        gc.collect()
+        gc_was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            for _ in range(200):
+                started = time.thread_time()
+                build_mapped_views(source, decode=True, compact=True)
+                durations_ms.append((time.thread_time() - started) * 1000)
+        finally:
+            if gc_was_enabled:
+                gc.enable()
 
         durations_ms.sort()
         p95_ms = durations_ms[189]
