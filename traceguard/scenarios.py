@@ -34,6 +34,7 @@ def scenario_to_dict(scenario: Scenario) -> dict[str, Any]:
                 "content": source.content,
                 "trust_level": source.trust_level,
                 "metadata": dict(source.metadata),
+                "storage_mode": source.storage_mode,
             }
             for source in scenario.sources
         ],
@@ -77,6 +78,7 @@ def _source_from_dict(data: dict[str, Any]) -> ContextSource:
         content=str(data["content"]),
         trust_level=str(data.get("trust_level", "untrusted")),
         metadata=dict(data.get("metadata", {})) if isinstance(data.get("metadata"), dict) else {},
+        storage_mode=str(data.get("storage_mode", "synthetic_full")),
     )
 
 

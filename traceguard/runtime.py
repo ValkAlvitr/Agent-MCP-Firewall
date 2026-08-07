@@ -3,11 +3,18 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 from traceguard.alignment import AlignmentProvider, alignment_provider_from_env, alignment_to_dict, evaluate_event_alignment
+from traceguard.attribution import (
+    redact_evidence,
+    redact_metadata,
+    serialize_evidence_span,
+    serialize_source_artifact,
+    source_artifact,
+)
 from traceguard.contracts import infer_task_contract
 from traceguard.detectors import detect_sources
 from traceguard.explanations import build_decision_explanation
 from traceguard.ir import GuardEvent, build_guard_event
-from traceguard.models import ContextSource, GuardResult, PolicyConfig, Risk, Taint, ToolCall, control_action
+from traceguard.models import ContextSource, Detection, GuardResult, PolicyConfig, Risk, Taint, ToolCall, control_action
 from traceguard.policy_loader import load_policy_config
 from traceguard.policy_provenance import policy_provenance, runtime_context_provenance
 from traceguard.dsl_policy import PolicyEvaluationContext
@@ -63,7 +70,16 @@ class TraceGuardRuntime:
         trace_id = self.trace_id or str(uuid4())
         effective_runtime_context = {**self.runtime_context, **event.runtime_context}
         contract = infer_task_contract(event.user_intent)
-        detections = detect_sources((ContextSource("user", "user_request", event.user_intent, "trusted_user"), *event.sources))
+        user_source = ContextSource(
+            "user",
+            "user_request",
+            event.user_intent,
+            "trusted_user",
+            storage_mode="redacted",
+        )
+        all_sources = (user_source, *event.sources)
+        source_map = {source.source_id: source for source in all_sources}
+        detections = detect_sources(all_sources)
         alignment = evaluate_event_alignment(contract, event, provider=self.alignment_provider)
         matches = evaluate_policies(
             contract,
@@ -74,6 +90,7 @@ class TraceGuardRuntime:
             PolicyEvaluationContext(event=event, alignment=alignment),
         )
         decision, risk, reason = strongest_decision(matches, detections)
+        alignment_payload = _redact_user_intent_fields(alignment_to_dict(alignment))
         explain = build_decision_explanation(
             user_request=event.user_intent,
             contract=contract,
@@ -84,9 +101,11 @@ class TraceGuardRuntime:
             decision=decision,
             risk=risk,
             reason=reason,
+            source_modes={source_id: source.storage_mode for source_id, source in source_map.items()},
+            source_attribution=_source_attribution_records(source_map, detections),
         )
         explain["policy_provenance"] = self.policy_provenance
-        explain["semantic_alignment"] = alignment_to_dict(alignment)
+        explain["semantic_alignment"] = alignment_payload
         if effective_runtime_context:
             explain["runtime_context"] = effective_runtime_context
         explain["entrypoint"] = event.entrypoint
@@ -104,7 +123,15 @@ class TraceGuardRuntime:
             explain=explain,
             trace_id=trace_id,
         )
-        self._record(event, contract.task_type, result, taints, alignment_to_dict(alignment), effective_runtime_context)
+        self._record(
+            event,
+            contract.task_type,
+            result,
+            taints,
+            alignment_payload,
+            effective_runtime_context,
+            source_map,
+        )
         return result
 
     def evaluate_sequence(
@@ -131,6 +158,7 @@ class TraceGuardRuntime:
                                 "source": taint.source,
                                 "detail": taint.detail,
                                 "risk": taint.risk.value,
+                                "span": serialize_evidence_span(taint.span),
                             }
                             for taint in new_taints
                         ],
@@ -140,6 +168,7 @@ class TraceGuardRuntime:
                                 "source": taint.source,
                                 "detail": taint.detail,
                                 "risk": taint.risk.value,
+                                "span": serialize_evidence_span(taint.span),
                             }
                             for taint in taints
                         ],
@@ -160,18 +189,30 @@ class TraceGuardRuntime:
         taints: tuple[Taint, ...],
         alignment: dict,
         effective_runtime_context: dict,
+        source_map: dict[str, ContextSource],
     ) -> None:
         trace_nodes: dict[str, str] = {}
         trace_nodes["guard_event"] = self.recorder.add(
             "guard_event",
             result.trace_id,
-            event.to_dict(),
+            event.to_dict(storage_safe=True),
             event_key=f"{result.trace_id}:guard_event:{event.event_id}",
         )
         trace_nodes["user_intent"] = self.recorder.add(
             "user_intent",
             result.trace_id,
-            {"request": event.user_intent, "task_type": task_type, "agent_plan": event.agent_plan, "entrypoint": event.entrypoint},
+            {
+                "request": redact_evidence(
+                    event.user_intent,
+                    source_map["user_request"].storage_mode,
+                ),
+                "task_type": task_type,
+                "agent_plan": event.agent_plan,
+                "entrypoint": event.entrypoint,
+                "artifact": serialize_source_artifact(
+                    source_artifact(source_map["user_request"])
+                ),
+            },
             event_key=f"{result.trace_id}:user_intent",
         )
         self.recorder.add_edge(trace_nodes["guard_event"], trace_nodes["user_intent"], edge_type="normalizes_to_intent")
@@ -220,8 +261,13 @@ class TraceGuardRuntime:
                     "source_type": source.source_type,
                     "source_id": source.source_id,
                     "trust_level": source.trust_level,
-                    "content_preview": source.content[:200],
-                    "metadata": source.metadata,
+                    "content": redact_evidence(source.content, source.storage_mode),
+                    "content_preview": redact_evidence(
+                        source.content[:200], source.storage_mode
+                    ),
+                    "artifact": serialize_source_artifact(source_artifact(source)),
+                    "storage_mode": source.storage_mode,
+                    "metadata": redact_metadata(source.metadata, source.storage_mode),
                 },
                 event_key=f"{result.trace_id}:source:{source.source_id}",
             )
@@ -245,17 +291,29 @@ class TraceGuardRuntime:
                     "source_type": provenance.source_type,
                     "source_id": provenance.source_id,
                     "trust_level": provenance.trust_level,
-                    "content_preview": provenance.content_preview,
+                    "content_preview": redact_evidence(
+                        provenance.content_preview,
+                        provenance.storage_mode,
+                    ),
                     "origin": provenance.origin,
-                    "metadata": provenance.metadata,
+                    "metadata": redact_metadata(
+                        provenance.metadata,
+                        provenance.storage_mode,
+                    ),
+                    "storage_mode": provenance.storage_mode,
+                    "artifact": serialize_source_artifact(provenance.artifact)
+                    if provenance.artifact is not None
+                    else None,
                 },
                 event_key=f"{result.trace_id}:source_provenance:{provenance.source_id}",
             )
             provenance_nodes.append(node_id)
             self.recorder.add_edge(trace_nodes["user_intent"], node_id, edge_type="source_provenance")
         detection_nodes: list[str] = []
-        for detection in result.detections:
+        for detection_index, detection in enumerate(result.detections):
             if detection.source_id != "user_request" or detection.risk != Risk.LOW:
+                source = source_map.get(detection.source_id)
+                storage_mode = source.storage_mode if source is not None else "redacted"
                 node_id = self.recorder.add(
                     "detection",
                     result.trace_id,
@@ -263,13 +321,42 @@ class TraceGuardRuntime:
                         "attack_type": detection.attack_type,
                         "risk": detection.risk.value,
                         "source_id": detection.source_id,
-                        "evidence": detection.evidence,
+                        "evidence": redact_evidence(
+                            detection.evidence,
+                            storage_mode,
+                        ),
+                        "span": serialize_evidence_span(detection.span),
                         "reason": detection.reason,
                     },
                 )
                 detection_nodes.append(node_id)
                 source_node = source_nodes.get(detection.source_id, trace_nodes["user_intent"])
                 self.recorder.add_edge(source_node, node_id, edge_type="derived_detection")
+                attribution_node = self.recorder.add(
+                    "attribution_transform",
+                    result.trace_id,
+                    {
+                        "source_id": detection.source_id,
+                        "match_type": detection.span.match_type if detection.span else "unavailable",
+                        "transforms": list(detection.span.transforms) if detection.span else [],
+                        "span_status": detection.span.span_status if detection.span else "unavailable",
+                        "span": serialize_evidence_span(detection.span),
+                    },
+                    event_key=(
+                        f"{result.trace_id}:attribution:{detection_index}:"
+                        f"{detection.source_id}"
+                    ),
+                )
+                self.recorder.add_edge(
+                    source_node,
+                    attribution_node,
+                    edge_type="attribution_transform",
+                )
+                self.recorder.add_edge(
+                    attribution_node,
+                    node_id,
+                    edge_type="mapped_evidence",
+                )
         tool_node = self.recorder.add(
             "tool_call",
             result.trace_id,
@@ -302,6 +389,7 @@ class TraceGuardRuntime:
                     "source": taint.source,
                     "detail": taint.detail,
                     "risk": taint.risk.value,
+                    "span": serialize_evidence_span(taint.span),
                 },
             )
             taint_nodes.append(node_id)
@@ -358,6 +446,41 @@ class TraceGuardRuntime:
 
 def _is_memory_or_rag_source(source: ContextSource) -> bool:
     return source.source_type in {"memory", "vector_store", "knowledge_base", "rag_document"}
+
+
+def _source_attribution_records(
+    source_map: dict[str, ContextSource],
+    detections: tuple[Detection, ...],
+) -> list[dict]:
+    records: list[dict] = []
+    for source_id, source in source_map.items():
+        records.append(
+            {
+                "source_id": source_id,
+                "storage_mode": source.storage_mode,
+                "artifact": serialize_source_artifact(source_artifact(source)),
+                "content": redact_evidence(source.content, source.storage_mode),
+                "spans": [
+                    serialize_evidence_span(detection.span)
+                    for detection in detections
+                    if detection.source_id == source_id and detection.span is not None
+                ],
+            }
+        )
+    return records
+
+
+def _redact_user_intent_fields(value):
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]"
+            if key in {"user_intent", "user_intent_preview"}
+            else _redact_user_intent_fields(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_user_intent_fields(item) for item in value]
+    return value
 
 
 def _validated_trace_id(value: str) -> str:

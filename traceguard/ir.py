@@ -4,7 +4,13 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from traceguard.models import ContextSource, ToolCall
+from traceguard.attribution import (
+    redact_evidence,
+    redact_metadata,
+    serialize_source_artifact,
+    source_artifact,
+)
+from traceguard.models import ContextSource, SourceArtifact, ToolCall
 
 GUARD_EVENT_SCHEMA_VERSION = "guard_event.v1"
 
@@ -17,16 +23,26 @@ class SourceProvenance:
     content_preview: str
     origin: str = "input"
     metadata: dict[str, Any] = field(default_factory=dict)
+    artifact: SourceArtifact | None = None
+    storage_mode: str = "redacted"
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self, *, storage_safe: bool = False) -> dict[str, Any]:
+        payload = {
             "source_type": self.source_type,
             "source_id": self.source_id,
             "trust_level": self.trust_level,
-            "content_preview": self.content_preview,
+            "content_preview": redact_evidence(self.content_preview, self.storage_mode)
+            if storage_safe
+            else self.content_preview,
             "origin": self.origin,
-            "metadata": self.metadata,
+            "metadata": redact_metadata(self.metadata, self.storage_mode)
+            if storage_safe
+            else dict(self.metadata),
+            "storage_mode": self.storage_mode,
         }
+        if self.artifact is not None:
+            payload["artifact"] = serialize_source_artifact(self.artifact)
+        return payload
 
 
 @dataclass(frozen=True)
@@ -41,12 +57,12 @@ class GuardEvent:
     runtime_context: dict[str, Any] = field(default_factory=dict)
     schema_version: str = GUARD_EVENT_SCHEMA_VERSION
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, *, storage_safe: bool = False) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
             "event_id": self.event_id,
             "entrypoint": self.entrypoint,
-            "user_intent": self.user_intent,
+            "user_intent": "[REDACTED]" if storage_safe else self.user_intent,
             "agent_plan": self.agent_plan,
             "tool_call": {
                 "tool": self.tool_call.tool,
@@ -61,12 +77,24 @@ class GuardEvent:
                     "source_type": source.source_type,
                     "source_id": source.source_id,
                     "trust_level": source.trust_level,
-                    "content_preview": source.content[:200],
-                    "metadata": source.metadata,
+                    "content": redact_evidence(source.content, source.storage_mode)
+                    if storage_safe
+                    else source.content,
+                    "content_preview": redact_evidence(source.content[:200], source.storage_mode)
+                    if storage_safe
+                    else source.content[:200],
+                    "artifact": serialize_source_artifact(source_artifact(source)),
+                    "storage_mode": source.storage_mode,
+                    "metadata": redact_metadata(source.metadata, source.storage_mode)
+                    if storage_safe
+                    else dict(source.metadata),
                 }
                 for source in self.sources
             ],
-            "source_provenance": [provenance.to_dict() for provenance in self.source_provenance],
+            "source_provenance": [
+                provenance.to_dict(storage_safe=storage_safe)
+                for provenance in self.source_provenance
+            ],
             "runtime_context": self.runtime_context,
         }
 
@@ -103,6 +131,8 @@ def _provenance_from_sources(sources: tuple[ContextSource, ...]) -> list[SourceP
             trust_level=source.trust_level,
             content_preview=source.content[:200],
             metadata=dict(source.metadata),
+            artifact=source_artifact(source),
+            storage_mode=source.storage_mode,
         )
         for source in sources
     ]

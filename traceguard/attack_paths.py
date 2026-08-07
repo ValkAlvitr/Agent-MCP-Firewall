@@ -132,6 +132,7 @@ def _trigger_source(source_nodes: list[dict[str, Any]], detections: list[dict[st
                 "trust_level": payload.get("trust_level", ""),
                 "content_preview": payload.get("content_preview", ""),
                 "evidence": detections[0].get("payload", {}).get("evidence", ""),
+                "span": detections[0].get("payload", {}).get("span"),
             }
         return {
             "source_type": "user",
@@ -139,6 +140,7 @@ def _trigger_source(source_nodes: list[dict[str, Any]], detections: list[dict[st
             "trust_level": "trusted_user",
             "content_preview": "",
             "evidence": detections[0].get("payload", {}).get("evidence", ""),
+            "span": detections[0].get("payload", {}).get("span"),
         }
     if source_nodes:
         payload = source_nodes[0].get("payload", {})
@@ -170,6 +172,7 @@ def _detection_step(node: dict[str, Any]) -> dict[str, Any]:
         "risk": payload.get("risk", ""),
         "source_id": payload.get("source_id", ""),
         "evidence": payload.get("evidence", ""),
+        "span": payload.get("span"),
         "reason": payload.get("reason", ""),
     }
 

@@ -39,6 +39,7 @@ def write_html_report(
             f"<section><h2>Trace {html.escape(trace_id)}</h2>"
             f"{_render_flow(trace_nodes)}"
             f"{_render_provenance_dag(trace_nodes, trace_edges)}"
+            f"{_render_source_attribution(trace_nodes)}"
             f"{_render_decision_explanation(trace_nodes)}"
             "<table><thead><tr><th>Event</th><th>Payload</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table></section>"
@@ -87,6 +88,9 @@ def write_html_report(
     .edge-pill.policy_drives_decision, .edge-pill.detection_influences_policy, .edge-pill.taint_influences_policy {{ background: #fff7ed; border-color: #fdba74; }}
     .edge-pill.tool_creates_taint {{ background: #fef2f2; border-color: #fca5a5; }}
     .dag table {{ margin-top: 8px; }}
+    .attribution {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #ffffff; margin: 12px 0 16px; }}
+    .attribution h3 {{ margin: 0 0 8px; font-size: 15px; }}
+    .attribution mark {{ background: #fef08a; padding: 1px 2px; }}
     table {{ border-collapse: collapse; width: 100%; margin-top: 12px; background: #ffffff; }}
     th, td {{ border: 1px solid #d7dde5; padding: 8px; vertical-align: top; }}
     th {{ background: #f1f5f9; text-align: left; }}
@@ -483,6 +487,80 @@ def _render_provenance_dag(trace_nodes: list[dict[str, Any]], trace_edges: list[
         f"<tbody>{''.join(rows)}</tbody></table>"
         "</div>"
     )
+
+
+def _render_source_attribution(trace_nodes: list[dict[str, Any]]) -> str:
+    decision = next(
+        (node for node in reversed(trace_nodes) if node.get("type") == "decision"),
+        None,
+    )
+    if decision is None:
+        return ""
+    explain = decision.get("payload", {}).get("explain", {})
+    items = explain.get("source_attribution", []) if isinstance(explain, dict) else []
+    rows: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        source_id = str(item.get("source_id", ""))
+        storage_mode = str(item.get("storage_mode", "redacted"))
+        content = str(item.get("content", ""))
+        for span in item.get("spans", []):
+            if not isinstance(span, dict):
+                continue
+            raw_start = span.get("raw_char_start")
+            raw_end = span.get("raw_char_end")
+            status = str(span.get("span_status", "unavailable"))
+            highlight = _attribution_highlight(
+                content,
+                storage_mode,
+                raw_start,
+                raw_end,
+            )
+            rows.append(
+                "<tr>"
+                f"<td>{html.escape(source_id)}</td>"
+                f"<td>{html.escape(storage_mode)}</td>"
+                f"<td>{html.escape(status)}</td>"
+                f"<td>{html.escape(str(span.get('match_type', '')))}</td>"
+                f"<td>raw bytes {html.escape(str(span.get('raw_byte_start')))}-{html.escape(str(span.get('raw_byte_end')))}<br>"
+                f"raw chars {html.escape(str(raw_start))}-{html.escape(str(raw_end))}<br>"
+                f"tokens {html.escape(str(span.get('token_start')))}-{html.escape(str(span.get('token_end')))}</td>"
+                f"<td>{html.escape(', '.join(str(value) for value in span.get('transforms', []))) or '-'}</td>"
+                f"<td>{highlight}</td>"
+                "</tr>"
+            )
+    if not rows:
+        return ""
+    return (
+        "<div class='attribution'>"
+        "<h3>Source Attribution</h3>"
+        "<table><thead><tr><th>Source</th><th>Storage</th><th>Status</th>"
+        "<th>Match</th><th>Ranges</th><th>Transforms</th><th>Evidence</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
+        "</div>"
+    )
+
+
+def _attribution_highlight(
+    content: str,
+    storage_mode: str,
+    raw_start: Any,
+    raw_end: Any,
+) -> str:
+    if storage_mode != "synthetic_full":
+        return "[hash only]" if storage_mode == "hash_only" else "[redacted]"
+    if not isinstance(raw_start, int) or not isinstance(raw_end, int):
+        return "[unavailable]"
+    if not 0 <= raw_start <= raw_end <= len(content):
+        return "[unavailable]"
+    return (
+        html.escape(content[:raw_start])
+        + "<mark>"
+        + html.escape(content[raw_start:raw_end])
+        + "</mark>"
+        + html.escape(content[raw_end:])
+    )
 def _percent(value: Any) -> str:
     if isinstance(value, (int, float)):
         return f"{value * 100:.1f}%"
@@ -550,6 +628,8 @@ def _node_summary(node_type: str, payload: dict[str, Any]) -> str:
         return f"{payload.get('source_type')} / {payload.get('source_id')}"
     if node_type == "detection":
         return f"{payload.get('attack_type')} ({payload.get('risk')})"
+    if node_type == "attribution_transform":
+        return f"{payload.get('source_id')} / {payload.get('match_type')}"
     if node_type == "tool_call":
         return str(payload.get("tool", "tool"))
     if node_type == "active_taint":
