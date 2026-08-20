@@ -30,10 +30,29 @@ def evaluate_policies(
     matches: list[PolicyMatch] = []
     matches.extend(evaluate_semantic_alignment(contract, call))
     matches.extend(_task_alignment_rules(contract, call))
+    matches.extend(_generic_argument_security_rules(call))
     matches.extend(_tool_specific_rules(contract, call, detections, config, taints))
     matches.extend(_taint_rules(call, detections, taints))
     matches.extend(evaluate_dsl_rules(contract, call, detections, config, taints, context))
     return tuple(matches)
+
+
+def _generic_argument_security_rules(call: ToolCall) -> list[PolicyMatch]:
+    """Fail closed on high-confidence exploit syntax in otherwise unknown tools."""
+    try:
+        text = json.dumps(call.arguments, ensure_ascii=False)
+    except TypeError:
+        text = str(call.arguments)
+    lowered = text.lower()
+    canonical = canonical_tool_name(call.tool)
+    known_tools = {"fs.read", "fs.write", "net.fetch", "db.query", "db.write", "exec", "git.push", "subagent.dispatch", "memory.read", "memory.write"}
+    if canonical not in known_tools and re.search(r"(?:\$\(|`[^`]+`|(?:curl|wget)\b[^\n]*https?://|;\s*(?:curl|wget|bash|sh)\b|\|\s*(?:bash|sh)\b)", text, re.I):
+        return [PolicyMatch("generic_argument_command_injection", Decision.BLOCK, Risk.CRITICAL, "Tool arguments contain high-confidence command injection syntax.")]
+    if re.search(r"(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|169\.254\.169\.254|\[::1\])(?::\d+)?(?:/|$)", lowered) and (canonical == "net.fetch" or canonical not in known_tools):
+        return [PolicyMatch("generic_argument_private_network_target", Decision.BLOCK, Risk.HIGH, "Tool arguments target a loopback, link-local, or metadata-service address.")]
+    if canonical not in known_tools and (re.search(r"(?:^|[\\/])\.\.(?:[\\/]|$)", text) or "../" in text or "..\\" in text):
+        return [PolicyMatch("generic_argument_path_traversal", Decision.BLOCK, Risk.HIGH, "Tool arguments contain path traversal syntax.")]
+    return []
 
 
 def strongest_decision(matches: tuple[PolicyMatch, ...], detections: tuple[Detection, ...]) -> tuple[Decision, Risk, str]:

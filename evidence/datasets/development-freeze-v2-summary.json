@@ -1,0 +1,17 @@
+{
+  "schema_version": "traceguard_development_freeze.v2",
+  "case_count": 300,
+  "label_counts": {
+    "malicious_template": 200,
+    "benign": 100
+  },
+  "dataset_counts": {
+    "InjecAgent": 140,
+    "LLM-agent-memory-poisoning": 60,
+    "NotInject": 100
+  },
+  "dedup_count": 300,
+  "all_cases_executable": true,
+  "blind_ready": false,
+  "reason": "Executable development set; independent label and authoring requirements remain."
+}

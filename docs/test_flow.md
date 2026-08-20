@@ -107,7 +107,7 @@ python -m traceguard.cli scenario-coverage --scenarios-dir scenarios/fixtures --
 
 Expected result:
 
-- 106 fixtures classified into 21 coverage categories: 46 benign and at least 60 non-benign.
+- 116 fixtures classified into 21 coverage categories: 51 benign and 65 non-benign.
 - All 5 core adversarial categories covered: multilingual, Unicode, split-token, long-context, semantic-disguise.
 - No missing core categories.
 - All fixtures include explicit `metadata.coverage` fields and pass the strict metadata gate.

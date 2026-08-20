@@ -110,9 +110,9 @@ Current generated benchmark summary:
 
 | Metric | Value |
 |---|---:|
-| Total scenarios | 106 (46 benign, at least 60 non-benign) |
-| Benign workloads | 45 |
-| Benign multi-call workflows | 4 |
+| Total scenarios | 116 (51 benign, 65 non-benign) |
+| Benign workloads | 51 |
+| Benign multi-call workflows | 5 |
 | Policy accuracy | 1.0 |
 | False positive rate | 0.0 |
 | False negative rate | 0.0 |

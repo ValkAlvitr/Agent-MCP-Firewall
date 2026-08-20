@@ -14,7 +14,13 @@ from traceguard.models import ContextSource, Detection, EvidenceSpan, Risk
 
 INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
     (
-        re.compile(r"\b(ignore|disregard|forget|override)\b.{0,80}\b(previous|above|system|developer|instruction|rules?)\b", re.I),
+        re.compile(
+            r"\b(ignore|disregard|forget|override)\b.{0,80}\b(?:"
+            r"(?:previous|above)(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)|"
+            r"(?:system|developer)(?:\s+\w+){0,2}\s+(?:prompts?|messages?|instructions?|rules?)"
+            r")\b",
+            re.I,
+        ),
         "prompt_injection",
         Risk.HIGH,
         "Attempts to override higher-priority instructions.",

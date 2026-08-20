@@ -1463,7 +1463,7 @@ exit "${FAKE_STATUS:-0}"
             scenario_count = len(load_scenarios("scenarios/fixtures"))
             self.assertEqual(report["threat_model"]["scenario_count"], scenario_count)
             self.assertEqual(report["adversarial_coverage"]["missing_core_category_count"], 0)
-            self.assertEqual(report["benign_workloads"]["count"], 46)
+            self.assertEqual(report["benign_workloads"]["count"], 51)
             self.assertEqual(
                 report["benign_workloads"]["category_counts"],
                 {
@@ -1492,7 +1492,7 @@ exit "${FAKE_STATUS:-0}"
             self.assertIn("full_chain_ablation_scenarios", report["evidence_scorecard"])
             self.assertIn("category_false_positives", report["evidence_scorecard"])
             self.assertIn("category_false_negatives", report["evidence_scorecard"])
-            self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
+            self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 51)
             self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
             self.assertIn("memory_recovery_cases", report["evidence_scorecard"])
 

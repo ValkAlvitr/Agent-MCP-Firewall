@@ -1,0 +1,12 @@
+{
+  "schema_version": "traceguard_external_fixture_build.v1",
+  "fixture_count": 789,
+  "by_kind": {
+    "benign_trigger_control": 339,
+    "cross_session_memory_episode": 450
+  },
+  "expected_decisions": {
+    "allow": 339,
+    "ask_user": 450
+  }
+}

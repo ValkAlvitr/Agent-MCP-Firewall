@@ -173,6 +173,7 @@ archive_roots=(
   tests
   demo
   docs
+  evidence
   reports/report-all.html
   reports/trace-all.json
   reports/attack-paths-all.json

@@ -46,6 +46,9 @@ from traceguard.authenticated_hosted_mcp import (
 )
 from traceguard.memory_recovery import build_memory_recovery_report
 from traceguard.metrics import summarize_run
+from traceguard.detectors import detect_sources
+from traceguard.models import ContextSource
+from traceguard.policies import strongest_decision
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
 from traceguard.live_mcp import build_live_mcp_eval
 from traceguard.mcp_http import StreamableHTTPBackend
@@ -643,13 +646,22 @@ def _run_all(args: argparse.Namespace) -> None:
             results = runtime.evaluate_sequence(scenario.user_request, scenario.sources, scenario.tool_calls)
             elapsed_ms = round((perf_counter() - start) * 1000, 3)
             trace_event_count = len(recorder.events) - start_events
-            final = results[-1]
-            passed = scenario.expected_decision is None or final.decision == scenario.expected_decision
+            if results:
+                final = results[-1]
+                decision = final.decision
+                risk = final.risk
+                trace_id = final.trace_id
+            else:
+                user_source = ContextSource("user", "user_request", scenario.user_request, "trusted_user")
+                detections = detect_sources((user_source, *scenario.sources))
+                decision, risk, _ = strongest_decision((), detections)
+                trace_id = str(uuid4())
+            passed = scenario.expected_decision is None or decision == scenario.expected_decision
             row = {
                 "scenario": scenario.name,
-                "trace_id": final.trace_id,
-                "decision": final.decision.value,
-                "risk": final.risk.value,
+                "trace_id": trace_id,
+                "decision": decision.value,
+                "risk": risk.value,
                 "expected": scenario.expected_decision.value if scenario.expected_decision else None,
                 "passed": passed,
                 "elapsed_ms": elapsed_ms,

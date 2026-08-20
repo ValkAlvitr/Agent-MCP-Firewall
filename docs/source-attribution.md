@@ -9,7 +9,7 @@ TraceGuard source attribution records use four versioned JSON contracts:
 - `evidence_span.v1` records raw byte/character ranges, normalized range, token range, evidence SHA-256, match type, confidence, status, and transforms.
 - `source_attribution_qualification.v1` records fixture-wide attribution checks without embedding source content or detector evidence.
 
-The current qualification artifact is `reports/source-attribution-qualification.json`. It covers 106 scenarios: 36 applicable source-detection cases with 104 available spans and 70 explicitly non-applicable cases. Applicable cases contain zero unavailable spans.
+The current qualification artifact is `reports/source-attribution-qualification.json`. It covers 116 scenarios (51 benign + 65 attack scenarios): 36 applicable source-detection cases with 104 available spans and 80 explicitly non-applicable cases. Applicable cases contain zero unavailable spans.
 
 ## Coordinates
 

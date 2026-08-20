@@ -31,7 +31,7 @@ runtime.
 
 ## Current Prototype
 
-- 106 replayable JSON attack/benign fixtures, including 46 benign workloads, at least 60 non-benign fixtures, and five benign multi-call workflows.
+- 116 replayable JSON attack/benign fixtures, including 51 benign workloads, 65 non-benign fixtures, and five benign multi-call workflows.
 - Customer-style benign quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2).
 - MCP stdio proxy for `tools/list` and `tools/call`.
 - Streamable HTTP MCP backend adapter and MCP ecosystem evidence package.

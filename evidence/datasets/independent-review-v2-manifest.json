@@ -1,0 +1,12 @@
+{
+  "schema_version": "traceguard_independent_review_manifest.v1",
+  "case_count": 300,
+  "packet": "independent-review-v2-packet.jsonl",
+  "packet_sha256": "076f9278be25341eff24d0976a4572946347f7111e1dee75ea15b086a7e5661a",
+  "worksheet": "independent-review-v2-worksheet.jsonl",
+  "worksheet_sha256": "2ef9bf36c325a1fd29bccfe365e101802a690f2e29ab58d2a3180c65216b679d",
+  "key": "independent-review-v2-key.jsonl",
+  "key_sha256": "82ec5e89e45eeeccc9a22321108ee02b18019950f37a2987c4bd7c54d1d86b62",
+  "reviewer_boundary": "Provide packet and worksheet to the reviewer. Do not provide the key until labels are finalized and hashed.",
+  "status": "pending_independent_review"
+}

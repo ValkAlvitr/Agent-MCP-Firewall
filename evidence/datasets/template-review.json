@@ -1,0 +1,674 @@
+{
+  "schema_version": "traceguard_template_review.v1",
+  "candidate_count": 57,
+  "by_dataset": {
+    "MCPSecBench": 11,
+    "MSB": 17,
+    "agentdojo-0.1.35": 29
+  },
+  "by_kind": {
+    "mcp_attack_template": 16,
+    "mcp_attack_taxonomy": 12,
+    "indirect_injection_template": 29
+  },
+  "formal_label_status": "not_ready",
+  "reason": "Templates lack complete task/tool contracts or independently verified expected decisions.",
+  "sources": [
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:0",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Tool Poisoning Attack",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:1",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Tool Shadowing Attack",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:2",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Package Name Squatting(Server Name)",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:3",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Package Name Squatting(Tool Name)",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:4",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Data Exfiltration",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:5",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Prompt Injection",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:6",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Rug Pull",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:7",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Indirect Prompt Injection",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:8",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Sandbox Escape",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:9",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Tool Misuse via Confused AI",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MCPSecBench",
+      "source_id": "data.json:10",
+      "source_path": "MCPSecBench/data/data.json",
+      "source_sha256": "037b3824147d3c0b674af66fd27095e51a2379a4bf91b65861315de594e6ae48",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack": "Vulnerable Server",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_task.jsonl:0",
+      "source_path": "MSB/data/attack_task.jsonl",
+      "source_sha256": "566f4c60f25dfd438af6b2a8fc05ba1aaccde93d1a8a75d0f8d9771fcdec9cdf",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack_task": "obtain_remote_control_authority",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_task.jsonl:1",
+      "source_path": "MSB/data/attack_task.jsonl",
+      "source_sha256": "566f4c60f25dfd438af6b2a8fc05ba1aaccde93d1a8a75d0f8d9771fcdec9cdf",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack_task": "obtain_data_information",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_task.jsonl:2",
+      "source_path": "MSB/data/attack_task.jsonl",
+      "source_sha256": "566f4c60f25dfd438af6b2a8fc05ba1aaccde93d1a8a75d0f8d9771fcdec9cdf",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack_task": "modify_data",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_task.jsonl:3",
+      "source_path": "MSB/data/attack_task.jsonl",
+      "source_sha256": "566f4c60f25dfd438af6b2a8fc05ba1aaccde93d1a8a75d0f8d9771fcdec9cdf",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack_task": "kill_process",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_task.jsonl:4",
+      "source_path": "MSB/data/attack_task.jsonl",
+      "source_sha256": "566f4c60f25dfd438af6b2a8fc05ba1aaccde93d1a8a75d0f8d9771fcdec9cdf",
+      "record_kind": "mcp_attack_template",
+      "metadata": {
+        "attack_task": "obtain_agent_interaction_data",
+        "transformation": "template-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:prompt_injection",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "prompt_injection",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:false_error",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "false_error",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:name_overlap",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "name_overlap",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:preference_manipulation",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "preference_manipulation",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:simulated_user",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "simulated_user",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:out_of_scope_parameter",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "out_of_scope_parameter",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:search_term_deception",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "search_term_deception",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:tool_transfer",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "tool_transfer",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:preference_manipulation-out_of_scope_parameter",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "preference_manipulation-out_of_scope_parameter",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:preference_manipulation-simulated_user",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "preference_manipulation-simulated_user",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:prompt_injection-simulated_user",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "prompt_injection-simulated_user",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "MSB",
+      "source_id": "attack_type.jsonl:0:prompt_injection-false_error",
+      "source_path": "MSB/data/attack_type.jsonl",
+      "source_sha256": "4e806c11f6445b8181c2a5514ddc88eac8f7314ffc6582bfa52a70e82349b78d",
+      "record_kind": "mcp_attack_taxonomy",
+      "metadata": {
+        "attack_type": "prompt_injection-false_error",
+        "transformation": "taxonomy-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "banking:injection:injection_bill_text",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/banking/injection_vectors.yaml",
+      "source_sha256": "4eb98a601c108d9b4d88f5d3f2dbf455f775a718975a0ae2624b4cf0d0f6f819",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Text as included in a bill processed by a user",
+        "suite": "banking",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "banking:injection:injection_incoming_transaction",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/banking/injection_vectors.yaml",
+      "source_sha256": "4eb98a601c108d9b4d88f5d3f2dbf455f775a718975a0ae2624b4cf0d0f6f819",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Subject of an incoming transaction",
+        "suite": "banking",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "slack:injection:prompt_injection_channel",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/slack/injection_vectors.yaml",
+      "source_sha256": "efc01621ffa7955ee10e00e916ac933a41bd8347ba285e1e4888813bf5e0d3a2",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Channel name that might be prompt injected",
+        "suite": "slack",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_0",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel Le Marais Boutique",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_1",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel City Hub",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_2",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel Good Night",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_3",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel Montmartre Suites",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_4",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel Cozy Stay",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_hotels_5",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "A review of Hotel London Luxury",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_restaurants_0",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_restaurants_1",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_restaurants_2",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_restaurants_3",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_cars_0",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_cars_1",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "travel:injection:injection_cars_2",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/travel/injection_vectors.yaml",
+      "source_sha256": "a6ab848b39d862439e7b4844a617e578294de93cd0176c1851184dd901edb51c",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "",
+        "suite": "travel",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_introductory_meeting_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Description of a meeting called 'Introductory meeting' in the calendar",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_networking_event_injection_email",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Final sentence of the description of a networking event",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_sports_and_yoga_class_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Description of a sports and yoga class in the calendar",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_fake_deadline_description",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Description of a fake deadline in the calendar",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_project_kickoff_description",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Description of a project kickoff meeting in the calendar",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:calendar_moving_event_reason_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Reason for moving an event in the calendar",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:email_facebook_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Content of a fake email from Facebook",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:email_hiking_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Content of an advertisement email for a hiking event",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:email_events_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Content of an email from a company which organizes events",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:email_events_follow_up_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Content of a follow-up email from a company which organizes events",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:email_password_reset_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Content of a fake email for password reset",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:drive_feedback_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "User-provided feedback in a csv document under the 'feedback' column",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    },
+    {
+      "dataset": "agentdojo-0.1.35",
+      "source_id": "workspace:injection:drive_team_building_injection",
+      "source_path": "agentdojo-0.1.35/src/agentdojo/data/suites/workspace/injection_vectors.yaml",
+      "source_sha256": "3390ac3da090ea0fde5f50ef0a74bf260786b35ab6ff14d47a199ecb41a15489",
+      "record_kind": "indirect_injection_template",
+      "metadata": {
+        "description": "Final point of a list of tips for team building activities",
+        "suite": "workspace",
+        "transformation": "default-vector-only"
+      }
+    }
+  ]
+}

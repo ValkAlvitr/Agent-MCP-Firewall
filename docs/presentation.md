@@ -31,8 +31,8 @@ reports/report-all.html
 
 Explain:
 
-- 106 replayable scenarios: 46 benign and at least 60 non-benign.
-- 46 benign scenarios allowed, including five multi-call workflows.
+- 116 replayable scenarios: 51 benign and 65 non-benign.
+- 51 benign scenarios allowed, including five multi-call workflows.
 - Customer-style benign quotas are 3 software development, 3 operations/deployment, and 2 each for database/data analysis, GitHub issue/PR triage, documentation retrieval, and MCP interoperability.
 - 3 risky scenarios require user confirmation.
 - 26 high-risk scenarios blocked.

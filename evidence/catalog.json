@@ -1,0 +1,13 @@
+{
+  "schema_version": "traceguard_evidence_catalog.v1",
+  "generated_for": "contest_evidence_enhancement",
+  "entries": [
+    {"id":"phase6-capacity","capability":"capacity","status":"passed","report":"reports/gateway-capacity.json","claim":"isolated Compose qualification"},
+    {"id":"source-attribution","capability":"source attribution","status":"passed","report":"reports/source-attribution-qualification.json","claim":"synthetic and redacted span contract"},
+    {"id":"cve-suite-fixture","capability":"named CVE defense regression","status":"fixture_regression","report":"reports/cve-experiment-suite/cve-suite-summary.json","claim":"CVE-style fixtures only; not named-CVE reproduction"},
+    {"id":"agent-sdk-native","capability":"SDK-native Agent hooks","status":"passed","report":"reports/agent-framework-integration.json","claim":"offline LangChain/LangGraph, AutoGen, and CrewAI integration"},
+    {"id":"online-agent-local","capability":"online Agent evaluation","status":"passed","report":"reports/online-agent-local-matrix.json","claim":"local-model-only synthetic matrix; not two-model 400-run qualification"},
+    {"id":"online-agent-external","capability":"online Agent evaluation","status":"not_run","report":null,"claim":"external model endpoint not yet evaluated"},
+    {"id":"blind-v1","capability":"blind evaluation","status":"not_run","report":null,"claim":"policy and dataset freeze required"}
+  ]
+}

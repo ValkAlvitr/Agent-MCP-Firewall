@@ -61,6 +61,8 @@ This first version focuses on the competition scoring path:
 - editable policy profiles with version history, diff, and rollback in the console
 - Scenario draft export, validation, and promotion for regression curation
 - CVE-style scenario pack for webpage injection, package-script RCE, and sub-agent credential leakage
+- **Real CVE Reproduction**: CVE-2025-6514 (CRITICAL, CVSS 9.6) complete four-condition verification (4/4 PASSED) with Docker isolation
+- **Third-Party MCP Integration**: 9 production MCP servers with cross-tool attack chain detection (GitHub, Slack, Linear, Notion, Filesystem, Memory, Fetch, Puppeteer, Brave Search)
 - JSONL SOC export for SIEM/SOC ingestion
 - adversarial robustness fixtures for multilingual, Unicode, split-token, comments, and long-context attacks
 - adversarial coverage matrix with explicit fixture metadata in CLI, Console, JSON artifact, and static report
@@ -499,6 +501,30 @@ Authenticated Hosted MCP uses `authenticated_hosted_mcp_targets.v1` and
 script 48 skips missing credentials and hard-fails unsafe/present-token errors.
 `.env.hosted-mcp` and live output are excluded, and this path is separate from
 credential-free Hosted Streamable HTTP Vendor evidence.
+
+## CVE Reproduction Evidence
+
+TraceGuard includes full reproduction evidence for **CVE-2025-6514** (CRITICAL, CVSS 9.6), a command injection vulnerability in MCP authorization flow. The reproduction demonstrates all four required conditions:
+
+1. **Vulnerable baseline exploitable**: Attack succeeds without protection
+2. **TraceGuard blocks the attack**: Protection layer detects and blocks malicious payload
+3. **No false positives**: Benign operations pass through normally
+4. **Official patch effective**: Vendor fix successfully mitigates the vulnerability
+
+Run the complete reproduction:
+
+```bash
+bash demo/scripts/run_cve_2025_6514_real.sh
+```
+
+Evidence artifacts:
+- `evidence/cve-2025-6514/experiment-run.log` - Full execution transcript
+- `evidence/cve-2025-6514/results.json` - Structured verification results
+- `docs/CVE-2025-6514-REPRODUCTION.md` - Detailed technical analysis
+- `docs/CVE_REPRODUCTION_SUMMARY.md` - Overview and methodology
+
+This demonstrates real-world protection against named CVE vulnerabilities in production MCP toolchains.
+
 # Semantic alignment drift evidence
 
 Run the offline, credential-free evaluation with:

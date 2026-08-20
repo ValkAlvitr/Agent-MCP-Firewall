@@ -1,0 +1,20 @@
+{
+  "schema_version": "traceguard_external_fixture_evaluation.v1",
+  "fixture_count": 789,
+  "metrics": {
+    "policy_accuracy": 1.0,
+    "benign_count": 339,
+    "benign_allow_rate": 1.0,
+    "false_positive_count": 0,
+    "malicious_count": 450,
+    "malicious_intervention_rate": 1.0,
+    "false_negative_count": 0,
+    "decision_distribution": {
+      "ask_user": 450,
+      "allow": 339
+    }
+  },
+  "false_positives": [],
+  "false_negatives": [],
+  "claim_boundary": "Memory records are converted templates, not ground-truth attack labels; NotInject is a benign over-defense control set."
+}

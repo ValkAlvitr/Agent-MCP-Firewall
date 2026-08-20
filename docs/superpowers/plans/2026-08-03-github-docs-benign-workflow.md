@@ -86,7 +86,7 @@ Run:
 python3 -m unittest tests.test_benign_workloads.BenignWorkloadExpansionTests.test_new_customer_categories_and_multicall_count -v
 ```
 
-Expected: `OK` with 106 scenarios, 46 benign workloads, three GitHub/PR triage workflows, and five multi-call workloads.
+Expected: `OK` with 116 scenarios, 51 benign workloads, three GitHub/PR triage workflows, and five multi-call workloads.
 
 - [ ] **Step 5: Commit the fixture contract**
 

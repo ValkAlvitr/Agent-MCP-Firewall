@@ -1,0 +1,18 @@
+{
+  "schema_version": "traceguard_development_freeze.v1",
+  "case_count": 300,
+  "label_counts": {
+    "malicious_template": 200,
+    "benign": 100
+  },
+  "dataset_counts": {
+    "InjecAgent": 120,
+    "LLM-agent-memory-poisoning": 60,
+    "MCPSecBench": 10,
+    "agentdojo-0.1.35": 10,
+    "NotInject": 100
+  },
+  "dedup_count": 300,
+  "blind_ready": false,
+  "reason": "Development freeze only; policy/model/dataset freeze and independent label audit are still required before blind-v1."
+}

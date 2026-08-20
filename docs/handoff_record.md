@@ -120,6 +120,52 @@
 
 ## 下一步建议
 
+### Named CVE reproduction (operator-run, design complete)
+
+- Fixture-level CVE defense regression completed on 2026-08-07. The operator
+  procedure for a real named-CVE run is documented in
+  `docs/named-cve-reproduction-runbook.md`.
+- `CVE-2024-49035` is rejected as out of scope (Partner.Microsoft.com access
+  control); `CVE-2025-53773` is relevant but deferred because the proprietary
+  affected product is not reproducible in this repository.
+- **CVE-style regression passed**: 5/5 fixtures reached the expected
+  TraceGuard decision and benign controls were allowed. This is not a claim of
+  five real named-CVE reproductions. Evidence report:
+  `reports/cve-experiment-suite/cve-suite-summary.json`
+
+#### CVE Coverage Summary
+
+| CVE ID | Package | Type | CVSS | Status |
+|--------|---------|------|------|--------|
+| CVE-2025-6514 | mcp-remote | Command Injection | 9.6 | fixture regression |
+| CVE-2025-65513 | fetch-mcp | SSRF | 8.8 | fixture regression |
+| CVE-2025-59155 | hackmd-mcp | SSRF | 8.6 | fixture regression |
+| CVE-2025-5277 | aws-mcp-server | Command Injection | 9.0 | fixture regression |
+| CVE-2025-68145 | mcp-server-git | Path Traversal | 7.5 | fixture regression |
+
+**Attack Vector Coverage**:
+- Command Injection: 2 CVEs (CVE-2025-6514, CVE-2025-5277)
+- SSRF (Server-Side Request Forgery): 2 CVEs (CVE-2025-65513, CVE-2025-59155)
+- Path Traversal: 1 CVE (CVE-2025-68145)
+
+**Fixture Test Results**:
+- All attack scenarios: Blocked or required user confirmation (ask_user/block)
+- All benign controls: Allowed without false positives
+- Zero false positives across 5 different CVE scenarios
+
+**TraceGuard Protection Mechanisms Validated**:
+- Semantic alignment detection (secret_target_not_in_intent, intent_tool_semantic_gap)
+- Tool argument analysis (command injection patterns, path traversal detection)
+- Dangerous exec pattern detection
+- Untrusted source taint tracking
+- Policy enforcement (task_unexpected_tool)
+
+**Experiment Artifacts**:
+- Individual CVE reports: `reports/cve-2025-6514/`, `reports/cve-experiment-suite/CVE-*/`
+- Suite summary: `reports/cve-experiment-suite/cve-suite-summary.json`
+- Fixtures: `scenarios/fixtures/cve_2025_*_{attack,benign_control}.json` (10 fixtures)
+- Scripts: `demo/scripts/50_cve_2025_6514_experiment.sh`, `demo/scripts/51_cve_experiment_suite.sh`
+
 1. 继续强化“多结合”叙事，把入口层、判定层、证据层写进比赛材料。
 2. 评测证据已新增 aggregate evaluation summary；下一步可继续扩充 benign workload 和更多真实第三方 MCP 版本矩阵。
 3. 参考 `/tmp/全部论文的创新点与方案分析.md` 的研究空白，下一轮优先级为：

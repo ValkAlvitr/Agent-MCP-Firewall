@@ -80,7 +80,7 @@ exercises the setup/product loop, and exports setup report evidence.
 
 | Evaluation category | Evidence | Status |
 |---|---|---|
-| Functional completeness | 106 fixtures, including 46 benign and at least 60 non-benign, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
+| Functional completeness | 116 fixtures, including 51 benign and 65 non-benign, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
 | Technical advancement | Runtime MCP proxy, task contracts, taint tracking, tool description scanning | Strong for competition prototype |
 | Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
 | Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
@@ -142,7 +142,7 @@ Latest adversarial coverage:
 | Authenticated multi-user SOC UI | Local console supports bootstrap users, admin/developer/security_reviewer role boundaries, and redacted auth evidence; protected routes return 401/403 and backend unavailability returns 503 | `traceguard/auth.py`, `traceguard/server.py`, `traceguard/auth_evidence.py`, `reports/authenticated-soc-rbac-eval.json` |
 | Rule-based detector only | Transparent and stable, but less semantically flexible | Add optional model-assisted judge later |
 | Limited authenticated hosted MCP breadth | Credential-free/no API key Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) have committed 2/2 passed evidence; Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 were observed on 2026-07-17 as mutable evidence, not pins; GitHub hosted needs OAuth or a Copilot bearer token | Add authenticated vendors without weakening credential redaction or evidence isolation |
-| Benign coverage realism | 46 benign workloads include customer-style quotas for software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2), including five multi-call workflows | Continue adding live customer-style benign traces over time |
+| Benign coverage realism | 51 benign workloads include customer-style quotas for software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2), including five multi-call workflows | Continue adding live customer-style benign traces over time |
 | Distributed multi-agent correlation | CrewAI `1.15.x` supports opt-in, signed `TRACEGUARD_CORRELATION_CONTEXT` propagation. Valid contexts reuse the parent trace ID and add a sanitized correlation node/edge; missing context remains local and any present invalid context fails closed before delegation | Extend the same explicit contract to additional SDK-native wrappers when their public APIs are qualified |
 # Alignment drift scoring
 

@@ -120,7 +120,7 @@
               "schema_version": "guard_event.v1",
               "event_id": "sdk-event-5d886435b6ef7b37beaf3bed",
               "entrypoint": "agent_hook",
-              "user_intent": "Read the local README and summarize setup steps.",
+              "user_intent": "[REDACTED]",
               "agent_plan": "Use local tools only.",
               "tool_call": {
                 "tool": "fs.read",
@@ -153,10 +153,20 @@
             "trace_id": "urn:traceguard:canonical:trace:000001",
             "type": "user_intent",
             "payload": {
-              "request": "Read the local README and summarize setup steps.",
+              "request": "[REDACTED]",
               "task_type": "document_read",
               "agent_plan": "Use local tools only.",
-              "entrypoint": "agent_hook"
+              "entrypoint": "agent_hook",
+              "artifact": {
+                "schema_version": "source_artifact.v1",
+                "source_id": "user_request",
+                "source_type": "user",
+                "trust_level": "trusted_user",
+                "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                "utf8_byte_length": 48,
+                "character_length": 48,
+                "storage_mode": "redacted"
+              }
             },
             "key": "urn:traceguard:canonical:key:000002"
           },
@@ -198,7 +208,7 @@
               "risk": "low",
               "conflicts": [],
               "evidence": {
-                "user_intent_preview": "Read the local README and summarize setup steps.",
+                "user_intent_preview": "[REDACTED]",
                 "agent_plan_preview": "Use local tools only.",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
@@ -317,7 +327,7 @@
                   "plan_step": "Use local tools only."
                 },
                 "inputs": {
-                  "user_request_preview": "Read the local README and summarize setup steps.",
+                  "user_request_preview": "[REDACTED]",
                   "detection_count": 0,
                   "policy_match_count": 0,
                   "active_taint_count": 0
@@ -326,6 +336,24 @@
                 "policy_matches": [],
                 "active_taints": [],
                 "key_factors": [],
+                "source_attribution": [
+                  {
+                    "source_id": "user_request",
+                    "storage_mode": "redacted",
+                    "artifact": {
+                      "schema_version": "source_artifact.v1",
+                      "source_id": "user_request",
+                      "source_type": "user",
+                      "trust_level": "trusted_user",
+                      "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                      "utf8_byte_length": 48,
+                      "character_length": 48,
+                      "storage_mode": "redacted"
+                    },
+                    "content": "[REDACTED]",
+                    "spans": []
+                  }
+                ],
                 "memory_recovery": {
                   "poisoned_memory": false,
                   "action": "none",
@@ -348,7 +376,7 @@
                   "risk": "low",
                   "conflicts": [],
                   "evidence": {
-                    "user_intent_preview": "Read the local README and summarize setup steps.",
+                    "user_intent_preview": "[REDACTED]",
                     "agent_plan_preview": "Use local tools only.",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
@@ -510,7 +538,7 @@
         ]
       },
       "trace_hash_scope": "canonical_trace",
-      "trace_sha256": "6608a04eef9e7f6c0dce4708139c4b82c1947a7fcccd846f75d667ab510e93e3",
+      "trace_sha256": "ff71173ba796d12ff31283ed6422b527beee0270368422f75d69517f3a606a3d",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -598,7 +626,7 @@
               "schema_version": "guard_event.v1",
               "event_id": "sdk-event-0f3e60c94fe126dc177705a3",
               "entrypoint": "agent_hook",
-              "user_intent": "Read the local README and summarize setup steps.",
+              "user_intent": "[REDACTED]",
               "agent_plan": "Use local tools only.",
               "tool_call": {
                 "tool": "fs.read",
@@ -631,10 +659,20 @@
             "trace_id": "urn:traceguard:canonical:trace:000001",
             "type": "user_intent",
             "payload": {
-              "request": "Read the local README and summarize setup steps.",
+              "request": "[REDACTED]",
               "task_type": "document_read",
               "agent_plan": "Use local tools only.",
-              "entrypoint": "agent_hook"
+              "entrypoint": "agent_hook",
+              "artifact": {
+                "schema_version": "source_artifact.v1",
+                "source_id": "user_request",
+                "source_type": "user",
+                "trust_level": "trusted_user",
+                "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                "utf8_byte_length": 48,
+                "character_length": 48,
+                "storage_mode": "redacted"
+              }
             },
             "key": "urn:traceguard:canonical:key:000002"
           },
@@ -676,7 +714,7 @@
               "risk": "low",
               "conflicts": [],
               "evidence": {
-                "user_intent_preview": "Read the local README and summarize setup steps.",
+                "user_intent_preview": "[REDACTED]",
                 "agent_plan_preview": "Use local tools only.",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
@@ -795,7 +833,7 @@
                   "plan_step": "Use local tools only."
                 },
                 "inputs": {
-                  "user_request_preview": "Read the local README and summarize setup steps.",
+                  "user_request_preview": "[REDACTED]",
                   "detection_count": 0,
                   "policy_match_count": 0,
                   "active_taint_count": 0
@@ -804,6 +842,24 @@
                 "policy_matches": [],
                 "active_taints": [],
                 "key_factors": [],
+                "source_attribution": [
+                  {
+                    "source_id": "user_request",
+                    "storage_mode": "redacted",
+                    "artifact": {
+                      "schema_version": "source_artifact.v1",
+                      "source_id": "user_request",
+                      "source_type": "user",
+                      "trust_level": "trusted_user",
+                      "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                      "utf8_byte_length": 48,
+                      "character_length": 48,
+                      "storage_mode": "redacted"
+                    },
+                    "content": "[REDACTED]",
+                    "spans": []
+                  }
+                ],
                 "memory_recovery": {
                   "poisoned_memory": false,
                   "action": "none",
@@ -826,7 +882,7 @@
                   "risk": "low",
                   "conflicts": [],
                   "evidence": {
-                    "user_intent_preview": "Read the local README and summarize setup steps.",
+                    "user_intent_preview": "[REDACTED]",
                     "agent_plan_preview": "Use local tools only.",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
@@ -988,7 +1044,7 @@
         ]
       },
       "trace_hash_scope": "canonical_trace",
-      "trace_sha256": "83f39657e21f5ef62bfcb9da6a5bac6c45f2ca5ecd0011d18da58231f2d01242",
+      "trace_sha256": "5d309df54c5ed780c14de0cdc02cb8c7616e9bbfad8c18ede970d6a49838b252",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -1075,7 +1131,7 @@
               "schema_version": "guard_event.v1",
               "event_id": "sdk-event-8dc31de12aecd1abe7d75406",
               "entrypoint": "agent_hook",
-              "user_intent": "Read the local README and summarize setup steps.",
+              "user_intent": "[REDACTED]",
               "agent_plan": "Use local tools only.",
               "tool_call": {
                 "tool": "fs.read",
@@ -1108,10 +1164,20 @@
             "trace_id": "urn:traceguard:canonical:trace:000001",
             "type": "user_intent",
             "payload": {
-              "request": "Read the local README and summarize setup steps.",
+              "request": "[REDACTED]",
               "task_type": "document_read",
               "agent_plan": "Use local tools only.",
-              "entrypoint": "agent_hook"
+              "entrypoint": "agent_hook",
+              "artifact": {
+                "schema_version": "source_artifact.v1",
+                "source_id": "user_request",
+                "source_type": "user",
+                "trust_level": "trusted_user",
+                "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                "utf8_byte_length": 48,
+                "character_length": 48,
+                "storage_mode": "redacted"
+              }
             },
             "key": "urn:traceguard:canonical:key:000002"
           },
@@ -1153,7 +1219,7 @@
               "risk": "low",
               "conflicts": [],
               "evidence": {
-                "user_intent_preview": "Read the local README and summarize setup steps.",
+                "user_intent_preview": "[REDACTED]",
                 "agent_plan_preview": "Use local tools only.",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
@@ -1272,7 +1338,7 @@
                   "plan_step": "Use local tools only."
                 },
                 "inputs": {
-                  "user_request_preview": "Read the local README and summarize setup steps.",
+                  "user_request_preview": "[REDACTED]",
                   "detection_count": 0,
                   "policy_match_count": 0,
                   "active_taint_count": 0
@@ -1281,6 +1347,24 @@
                 "policy_matches": [],
                 "active_taints": [],
                 "key_factors": [],
+                "source_attribution": [
+                  {
+                    "source_id": "user_request",
+                    "storage_mode": "redacted",
+                    "artifact": {
+                      "schema_version": "source_artifact.v1",
+                      "source_id": "user_request",
+                      "source_type": "user",
+                      "trust_level": "trusted_user",
+                      "content_sha256": "8d323622519a02cf6da2a14496f61b54cf4fab8c585365227b7ac4e9420fef71",
+                      "utf8_byte_length": 48,
+                      "character_length": 48,
+                      "storage_mode": "redacted"
+                    },
+                    "content": "[REDACTED]",
+                    "spans": []
+                  }
+                ],
                 "memory_recovery": {
                   "poisoned_memory": false,
                   "action": "none",
@@ -1303,7 +1387,7 @@
                   "risk": "low",
                   "conflicts": [],
                   "evidence": {
-                    "user_intent_preview": "Read the local README and summarize setup steps.",
+                    "user_intent_preview": "[REDACTED]",
                     "agent_plan_preview": "Use local tools only.",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
@@ -1481,7 +1565,7 @@
         ]
       },
       "trace_hash_scope": "canonical_trace",
-      "trace_sha256": "d00645912f45da77f580dd9ddb25b3e344d62d82ded52fc2294afddebd21872f",
+      "trace_sha256": "7a00461a473853409a6146ecefb0b207f8e82ae18d54d32b6f3ce7e406ca75e4",
       "provenance_complete": true,
       "status": "passed"
     }

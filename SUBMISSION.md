@@ -186,12 +186,13 @@ dist/traceguard-mcp-submission.tar.gz
 4. 打开 `reports/report-all.html`，展示 dashboard、trace 和 Attack Paths 聚合溯源。
 5. 运行 `bash demo/scripts/19_attack_path_showcase.sh`，展示多 MCP、子 Agent、记忆污染三类溯源路径。
 6. 运行 `bash demo/scripts/20_cve_style_showcase.sh`，展示网页注入、包脚本 RCE、工单到子 Agent 泄露三类行业已知风险风格复现。
-7. 运行 `bash demo/scripts/21_soc_export_showcase.sh`，展示 JSONL SOC 导出，可直接接 SIEM。
-8. 运行 `bash demo/scripts/02_mcp_forward_and_block.sh`，展示 MCP 中间层阻断 `curl | bash`。
-9. 运行 `bash demo/scripts/03_taint_exfiltration_block.sh`，展示确认读取后仍阻断后续外传。
-10. 运行 `bash demo/scripts/04_robustness_showcase.sh`，展示多语言、Unicode、split-token、长上下文等鲁棒性。
-11. 运行 `bash demo/scripts/05_mcp_lifecycle_compat.sh`，展示 MCP 生命周期兼容。
-12. 运行 `bash demo/scripts/06_pending_approval_flow.sh`，展示 Pending Approval 审批闭环。
+7. **真实CVE复现**: 运行 `bash demo/scripts/run_cve_2025_6514_real.sh`，展示 CVE-2025-6514 (CRITICAL, CVSS 9.6) 的完整四条件复现：漏洞可利用→TraceGuard阻断→无误报→官方修复有效。证据位于 `evidence/cve-2025-6514/`，详细文档见 `docs/CVE-2025-6514-REPRODUCTION.md`。
+8. 运行 `bash demo/scripts/21_soc_export_showcase.sh`，展示 JSONL SOC 导出，可直接接 SIEM。
+9. 运行 `bash demo/scripts/02_mcp_forward_and_block.sh`，展示 MCP 中间层阻断 `curl | bash`。
+10. 运行 `bash demo/scripts/03_taint_exfiltration_block.sh`，展示确认读取后仍阻断后续外传。
+11. 运行 `bash demo/scripts/04_robustness_showcase.sh`，展示多语言、Unicode、split-token、长上下文等鲁棒性。
+12. 运行 `bash demo/scripts/05_mcp_lifecycle_compat.sh`，展示 MCP 生命周期兼容。
+13. 运行 `bash demo/scripts/06_pending_approval_flow.sh`，展示 Pending Approval 审批闭环。
 13. 运行 `bash demo/scripts/07_mcp_server_config_flow.sh`，展示 MCP Server 配置和连接探测闭环。
 14. 运行 `bash demo/scripts/08_config_backed_proxy_flow.sh`，展示按配置启动受保护 MCP proxy。
 15. 运行 `bash demo/scripts/09_policy_inspection_flow.sh`，展示策略校验和规则解释。
@@ -228,7 +229,7 @@ bash demo/optional/real_memory_mcp_smoke.sh
 | 功能完整性 | 105 个可回放场景，其中 45 个良性工作负载零误报和至少 60 个 non-benign 场景，并覆盖 `3/3/2/2/2/2` 六类客户风格配额和 4 个多调用工作流；另有单元测试、MCP proxy、策略、dashboard、SOC 导出 |
 | 技术先进性 | 运行时拦截、MCP-in-the-middle / Agent Hook 双入口、Streamable HTTP MCP 适配、任务契约、计划/工具语义对齐、DSL 策略、taint 跟踪、MCP 工具描述扫描、Provenance DAG、官方 MCP alias 映射 |
 | 工程质量 | `pyproject.toml` 声明有界 Python 依赖、SQLite 审计库、本地 Web Console、MCP Server 配置导入、脚本化 demo、可复现报告、提交打包脚本 |
-| 攻防验证 | `scenarios/fixtures/`, CVE-style 场景包, `reports/metrics.json`, `reports/report-all.html`, `reports/attack-paths-all.json`, `reports/scenario-coverage.json`, `reports/evaluation-summary.json`, `reports/memory-recovery.json` |
+| 攻防验证 | `scenarios/fixtures/`, CVE-style 场景包, **真实CVE复现** (`evidence/cve-2025-6514/`, `docs/CVE-2025-6514-REPRODUCTION.md`, `docs/CVE_REPRODUCTION_SUMMARY.md`), `reports/metrics.json`, `reports/report-all.html`, `reports/attack-paths-all.json`, `reports/scenario-coverage.json`, `reports/evaluation-summary.json`, `reports/memory-recovery.json` |
 | 业务适配性 | stdio MCP proxy、Streamable HTTP MCP adapter、mock server、MCP 客户端配置导入/安装/恢复、fetch/browser/database/GitHub/filesystem 生态 smoke 证据、官方 filesystem/memory MCP 可选实测 |
 
 详细评分矩阵见 `docs/scoring_matrix.md`。

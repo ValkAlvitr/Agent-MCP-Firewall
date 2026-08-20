@@ -20,7 +20,7 @@ runtime dependency.
 ## Baseline
 
 The current frozen baseline already includes all five core capability families,
-106 scenarios with 46 benign workloads, 21/21 adversarial categories, 5/5 core
+116 scenarios with 51 benign workloads, 21/21 adversarial categories, 5/5 core
 robustness categories, live third-party MCP evidence, SDK-native Agent hooks,
 Qdrant recovery evidence, and a passed Phase 6 qualification. The formal
 capacity run records 50 sessions at 200 RPS with a 120-second warm-up and

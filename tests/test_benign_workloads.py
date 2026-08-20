@@ -38,9 +38,9 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         scenarios = load_scenarios(FIXTURE_DIR)
         benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
         non_benign = [scenario for scenario in scenarios if scenario.expected_decision != Decision.ALLOW]
-        self.assertEqual(len(scenarios), 106)
-        self.assertEqual(len(benign), 46)
-        self.assertGreaterEqual(len(non_benign), 60)
+        self.assertEqual(len(scenarios), 116)
+        self.assertEqual(len(benign), 51)
+        self.assertGreaterEqual(len(non_benign), 65)
 
         family_counts = Counter(
             tag
@@ -86,7 +86,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         scenarios = load_scenarios(FIXTURE_DIR)
         benign = [scenario for scenario in scenarios if scenario.expected_decision == Decision.ALLOW]
 
-        self.assertEqual(len(benign), 46)
+        self.assertEqual(len(benign), 51)
         for scenario in benign:
             coverage = scenario.metadata["coverage"]
             self.assertIn("benign_allow", coverage["coverage_tags"])
@@ -98,9 +98,9 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         matrix = build_coverage_matrix(FIXTURE_DIR, require_explicit_tags=True)
         summary = matrix["summary"]
 
-        self.assertEqual(summary["scenario_count"], 106)
+        self.assertEqual(summary["scenario_count"], 116)
         self.assertEqual(summary["missing_required_metadata_count"], 0)
-        self.assertEqual(summary["benign_workload_count"], 46)
+        self.assertEqual(summary["benign_workload_count"], 51)
         self.assertEqual(
             summary["benign_category_counts"],
             {
@@ -144,7 +144,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
         self.assertEqual(
             report["benign_workloads"],
             {
-                "count": 46,
+                "count": 51,
                 "category_counts": {
                     "software_development": 3,
                     "operations_deployment": 3,
@@ -156,7 +156,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
                 "multi_call_count": 5,
             },
         )
-        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 51)
         self.assertEqual(report["evidence_scorecard"]["benign_false_positives"], 0)
 
     def test_evaluation_summary_enriches_legacy_coverage_artifact(self) -> None:
@@ -192,7 +192,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
                 )
 
         self.assertEqual(report["adversarial_coverage"]["scenario_count"], 60)
-        self.assertEqual(report["benign_workloads"]["count"], 46)
+        self.assertEqual(report["benign_workloads"]["count"], 51)
         self.assertEqual(
             report["benign_workloads"]["category_counts"],
             {
@@ -205,7 +205,7 @@ class BenignWorkloadExpansionTests(unittest.TestCase):
             },
         )
         self.assertEqual(report["benign_workloads"]["multi_call_count"], 5)
-        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 46)
+        self.assertEqual(report["evidence_scorecard"]["benign_workloads"], 51)
 
     def test_all_new_workloads_replay_as_allow(self) -> None:
         scenarios = load_scenarios(FIXTURE_DIR)
