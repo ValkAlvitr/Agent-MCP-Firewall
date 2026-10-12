@@ -1,0 +1,24 @@
+{
+  "schema_version": "upload_guard_compose_offline.v1",
+  "compose_version": "2.40.3+ds1-0ubuntu1~24.04.1",
+  "actual_compose_parse_passed": true,
+  "only_guard_publishes": true,
+  "project_build_path_correct": true,
+  "space_in_mount_path_preserved": true,
+  "missing_inputs_rejected": {
+    "TRACEGUARD_UPLOAD_IMAGE": true,
+    "TRACEGUARD_UPLOAD_MEMORY_LIMIT": true,
+    "TRACEGUARD_UPLOAD_TLS_BUNDLE": true,
+    "TRACEGUARD_UPLOAD_UPSTREAM_CA": true,
+    "TRACEGUARD_UPLOAD_UPSTREAM_NAME": true
+  },
+  "synthetic_inputs_only": true,
+  "container_started": false,
+  "memory_limit_qualified": false,
+  "note": "512m and zero image digest are parser fixtures only, not deployable or recommended values",
+  "source_sha256": {
+    "deploy/upload-guard/render.py": "c9bf322d262ebd4f0f1eb8aa800200c7dff9f599609e77cc1c156c310a85e0f6",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0",
+    "docker-compose.yml": "76ad0072a867079826340642c70d278b189423be58caadbd882b218b19690624"
+  }
+}

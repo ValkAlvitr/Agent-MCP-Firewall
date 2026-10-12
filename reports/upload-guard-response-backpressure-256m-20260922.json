@@ -1,0 +1,325 @@
+{
+  "scope": "uploads-only 128 incomplete uploads; 256m HAProxy cgroup v1 limit",
+  "production_limit_qualified": false,
+  "memory_before": {
+    "limit_bytes": 268435456,
+    "usage_bytes": 15982592,
+    "peak_bytes": 19644416,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "open_clients": 100,
+  "connection_rejections": 28,
+  "memory_during": {
+    "limit_bytes": 268435456,
+    "usage_bytes": 18100224,
+    "peak_bytes": 21725184,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "memory_after": {
+    "limit_bytes": 268435456,
+    "usage_bytes": 17969152,
+    "peak_bytes": 21725184,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "restart_count": 1,
+  "state": {
+    "Status": "running",
+    "OOMKilled": false,
+    "ExitCode": 0
+  },
+  "proxy_logs": "[NOTICE]   (1) : New worker (8) forked\n[NOTICE]   (1) : Loading success.\n[NOTICE]   (1) : haproxy version is 2.8.28-d4b135c\n[ALERT]    (1) : Current worker (8) exited with code 137 (Killed)\n[ALERT]    (1) : exit-on-failure: killing every processes with SIGTERM\n[WARNING]  (1) : All workers exited. Exiting... (137)\n[NOTICE]   (1) : New worker (8) forked\n[NOTICE]   (1) : Loading success.",
+  "lifecycle_events": [
+    {
+      "Type": "container",
+      "Action": "create",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063046,
+      "timeNano": 1790063046555623523
+    },
+    {
+      "Type": "container",
+      "Action": "start",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063047,
+      "timeNano": 1790063047402227378
+    },
+    {
+      "Type": "container",
+      "Action": "exec_create: sh -c for f in memory.limit_in_bytes memory.usage_in_bytes memory.max_usage_in_bytes memory.failcnt; do cat /sys/fs/cgroup/memory/$f; done; cat /sys/fs/cgroup/memory/memory.oom_control",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "9725a142b1262ef25ea0e91aa4a49fa1c283ffec46e7981af900fc860992f7af",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063047,
+      "timeNano": 1790063047494038838
+    },
+    {
+      "Type": "container",
+      "Action": "exec_start: sh -c for f in memory.limit_in_bytes memory.usage_in_bytes memory.max_usage_in_bytes memory.failcnt; do cat /sys/fs/cgroup/memory/$f; done; cat /sys/fs/cgroup/memory/memory.oom_control",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "9725a142b1262ef25ea0e91aa4a49fa1c283ffec46e7981af900fc860992f7af",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063047,
+      "timeNano": 1790063047494368877
+    },
+    {
+      "Type": "container",
+      "Action": "exec_die",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "9725a142b1262ef25ea0e91aa4a49fa1c283ffec46e7981af900fc860992f7af",
+          "exitCode": "0",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063047,
+      "timeNano": 1790063047513118486
+    },
+    {
+      "Type": "container",
+      "Action": "oom",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063049,
+      "timeNano": 1790063049169555888
+    },
+    {
+      "Type": "container",
+      "Action": "die",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execDuration": "2",
+          "exitCode": "137",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063050,
+      "timeNano": 1790063050831294789
+    },
+    {
+      "Type": "container",
+      "Action": "start",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063051,
+      "timeNano": 1790063051145490701
+    },
+    {
+      "Type": "container",
+      "Action": "exec_create: sh -c for f in memory.limit_in_bytes memory.usage_in_bytes memory.max_usage_in_bytes memory.failcnt; do cat /sys/fs/cgroup/memory/$f; done; cat /sys/fs/cgroup/memory/memory.oom_control",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "72c189174d644a53af3a26ca75f0551bd3b0510921c4c8b9335af92dc3472d42",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063052,
+      "timeNano": 1790063052195237517
+    },
+    {
+      "Type": "container",
+      "Action": "exec_start: sh -c for f in memory.limit_in_bytes memory.usage_in_bytes memory.max_usage_in_bytes memory.failcnt; do cat /sys/fs/cgroup/memory/$f; done; cat /sys/fs/cgroup/memory/memory.oom_control",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "72c189174d644a53af3a26ca75f0551bd3b0510921c4c8b9335af92dc3472d42",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063052,
+      "timeNano": 1790063052195516511
+    },
+    {
+      "Type": "container",
+      "Action": "exec_die",
+      "Actor": {
+        "ID": "eb413b359bf78514643d68576cd55facb9f893579745ad7fe69ec1c746db40c2",
+        "Attributes": {
+          "com.docker.compose.config-hash": "906a13506a445bfe31bb0ed7d1b7b08a0455a04640448fd3a59449501dd43eea",
+          "com.docker.compose.container-number": "1",
+          "com.docker.compose.depends_on": "reverse-proxy:service_started:false",
+          "com.docker.compose.image": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "com.docker.compose.oneoff": "False",
+          "com.docker.compose.project": "tg-response-69o7b1j8",
+          "com.docker.compose.project.config_files": "<redacted-temp>/compose.yaml",
+          "com.docker.compose.project.working_dir": "<redacted-temp>",
+          "com.docker.compose.service": "upload-guard",
+          "com.docker.compose.version": "2.40.3",
+          "execID": "72c189174d644a53af3a26ca75f0551bd3b0510921c4c8b9335af92dc3472d42",
+          "exitCode": "0",
+          "image": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+          "name": "tg-response-69o7b1j8-upload-guard-1"
+        }
+      },
+      "scope": "local",
+      "time": 1790063052,
+      "timeNano": 1790063052213708372
+    }
+  ],
+  "passed": false,
+  "error_type": "AssertionError",
+  "cleaned_up": true
+}

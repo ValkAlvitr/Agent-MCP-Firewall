@@ -1,0 +1,9 @@
+{
+  "node_count": 2135,
+  "edge_count": 7771,
+  "external_reference_count": 9,
+  "external_reference_type": "memory_write_to_retrieval",
+  "external_reference_prefix": "memory_write",
+  "matches_historical_structure": true,
+  "note": "External memory-write nodes are referenced but not included in this replay artifact; the provenance completeness metric checks required node types, not graph closure."
+}

@@ -10,6 +10,7 @@ from traceguard.attribution import (
     serialize_source_artifact,
     source_artifact,
 )
+from traceguard.audit_redaction import redact_audit
 from traceguard.models import ContextSource, SourceArtifact, ToolCall
 
 GUARD_EVENT_SCHEMA_VERSION = "guard_event.v1"
@@ -42,7 +43,7 @@ class SourceProvenance:
         }
         if self.artifact is not None:
             payload["artifact"] = serialize_source_artifact(self.artifact)
-        return payload
+        return redact_audit(payload) if storage_safe else payload
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,7 @@ class GuardEvent:
     schema_version: str = GUARD_EVENT_SCHEMA_VERSION
 
     def to_dict(self, *, storage_safe: bool = False) -> dict[str, Any]:
-        return {
+        payload = {
             "schema_version": self.schema_version,
             "event_id": self.event_id,
             "entrypoint": self.entrypoint,
@@ -97,6 +98,7 @@ class GuardEvent:
             ],
             "runtime_context": self.runtime_context,
         }
+        return redact_audit(payload) if storage_safe else payload
 
 
 def build_guard_event(

@@ -24,12 +24,12 @@ echo "=== Policy and Config Provenance Showcase ==="
 echo "Goal: attach policy hash/version and runtime config context to every decision explain + DAG."
 echo
 
-python -m traceguard.cli agent-hook "${payload}" \
+python3 -m traceguard.cli agent-hook "${payload}" \
   --policy policies/default.yaml \
   --trace-out "${trace}" >"${tmpdir}/hook-result.json"
 
 echo "=== agent hook decision provenance ==="
-python - "${tmpdir}/hook-result.json" <<'PY'
+python3 - "${tmpdir}/hook-result.json" <<'PY'
 import json
 import sys
 
@@ -45,7 +45,7 @@ print(json.dumps(
 PY
 
 server_id="$(
-python - "${db_path}" <<'PY'
+python3 - "${db_path}" <<'PY'
 import sys
 from traceguard.store import AuditStore
 
@@ -53,7 +53,7 @@ store = AuditStore(sys.argv[1])
 try:
     print(store.create_mcp_server(
         name="mock-config-provenance",
-        command="python",
+        command="python3",
         args=["demo/mock_mcp_server.py"],
     ))
 finally:
@@ -64,14 +64,14 @@ PY
 {
   printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
   printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fs.read","arguments":{"path":"./README.md"}}}'
-} | python -m traceguard.cli mcp-stdio-config "${server_id}" \
+} | python3 -m traceguard.cli mcp-stdio-config "${server_id}" \
       --audit-db "${db_path}" \
       --policy policies/default.yaml \
       --user-request "Read configured docs" >"${tmpdir}/mcp-output.jsonl"
 
 echo
 echo "=== config-backed MCP decision provenance ==="
-python - "${tmpdir}/mcp-output.jsonl" <<'PY'
+python3 - "${tmpdir}/mcp-output.jsonl" <<'PY'
 import json
 import sys
 

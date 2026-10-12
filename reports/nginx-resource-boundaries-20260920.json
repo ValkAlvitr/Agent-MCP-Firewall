@@ -1,0 +1,21 @@
+{
+  "schema_version": "nginx_resource_boundary_probe.v1",
+  "scope": "real loopback Nginx TLS, synthetic upstream; diagnostic client timeouts=1s and limit_conn=1; not Compose qualification",
+  "production_changed": false,
+  "complete_request_while_three_headers_incomplete_status": 200,
+  "incomplete_header_timeout_statuses": [
+    null,
+    null,
+    null
+  ],
+  "upstream_requests_before_body_complete": 0,
+  "slow_body_status": 200,
+  "slow_body_total_seconds": 1.7512505839695223,
+  "upstream_requests_after_body_complete": 1,
+  "second_body_request_at_limit_status": 503,
+  "source_config_sha256": "81b9ebcc576b318e2c9bcbd5c860ee4d78362889aadc4d3af47e3080378cc49e",
+  "cleanup": {
+    "nginx_stopped": true,
+    "upstream_thread_stopped": true
+  }
+}

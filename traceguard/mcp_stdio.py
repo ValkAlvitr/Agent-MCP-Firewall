@@ -10,13 +10,15 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import IO, Any
 from urllib.parse import urlsplit
 
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.models import ContextSource, Decision, Taint
 from traceguard.taint import derive_taints, merge_taints
-from traceguard.tooling import canonical_tool_name
+from traceguard.tooling import canonical_tool_name, extract_tool_paths
+from traceguard.policy_provenance import sha256_json
 
 
 _HOST_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -193,10 +195,8 @@ class MCPStdioProxy:
                 taints=self.state.active_taints,
             )
             guard_response = self._attach_tool_provenance(guard_response, guard_result.trace_id, guarded_call)
-            user_confirmed = _is_user_confirmed(request)
-            approval_status = self._approval_status(_approval_id(request))
-            if approval_status == "approved":
-                user_confirmed = True
+            approval_status = self._approval_status(_approval_id(request), request)
+            user_confirmed = False
             if approval_status == "denied" and guard_response["decision"] == Decision.ASK.value:
                 self.state.denied_calls += 1
                 denied = {**guard_response, "decision": Decision.BLOCK.value, "action": "deny", "reason": "Pending approval was denied."}
@@ -204,6 +204,10 @@ class MCPStdioProxy:
             if guard_response["decision"] == Decision.BLOCK.value:
                 self.state.denied_calls += 1
                 return self._blocked_response(request, guard_response)
+            if guard_response["decision"] == Decision.ASK.value and approval_status == "approved":
+                user_confirmed = self.audit_store.consume_pending_approval(
+                    _approval_id(request), session_id=self.session_id,
+                )
             if guard_response["decision"] == Decision.ASK.value and not user_confirmed:
                 self.state.paused_calls += 1
                 approval_id = _approval_id(request)
@@ -213,10 +217,11 @@ class MCPStdioProxy:
                     guard_response = {**guard_response, "approval_id": approval_id}
                 return self._paused_response(request, guard_response)
             self.state.forwarded_calls += 1
-            response = self.backend.request(_strip_traceguard_params(request))
             new_taints = derive_taints(guarded_call, guard_result)
             if new_taints:
                 self.state.active_taints = merge_taints(self.state.active_taints, new_taints)
+            # Preserve conservative taint even when the backend executes but its reply is lost.
+            response = self.backend.request(_strip_traceguard_params(request))
             return self._annotate_forwarded_response(response, guard_response)
 
         if _is_notification(request):
@@ -336,23 +341,35 @@ class MCPStdioProxy:
             trace_id=str(guard_response.get("trace_id", "")),
             tool=tool,
             request=request,
-            guard_response=guard_response,
+            guard_response={**guard_response, "approval_binding": self._approval_binding(request)},
         )
 
-    def _approval_status(self, approval_id: str | None) -> str | None:
+    def _approval_binding(self, request: dict[str, Any]) -> str:
+        clean = _strip_traceguard_params(request)
+        clean.pop("id", None)  # JSON-RPC retry IDs may change; the operation may not.
+        params = clean.get("params", {})
+        resolved_paths = []
+        if canonical_tool_name(str(params.get("name", params.get("tool", "")))) in {"fs.read", "fs.write"}:
+            for path in extract_tool_paths(params.get("arguments", params.get("args", {}))):
+                resolved_paths.append(str((self.guard.runtime.workspace_root / Path(path.replace("\\", "/")).expanduser()).resolve()))
+        return sha256_json({
+            "request": clean, "session_id": self.session_id,
+            "user_request": self.user_request, "mcp_server": self.mcp_server,
+            "policy": self.guard.runtime.policy_provenance,
+            "workspace_root": str(self.guard.runtime.workspace_root),
+            "resolved_paths": resolved_paths,
+            "tool_provenance": self.state.tool_provenance,
+        })
+
+    def _approval_status(self, approval_id: str | None, request: dict[str, Any]) -> str | None:
         if not approval_id or self.audit_store is None:
             return None
         approval = self.audit_store.get_pending_approval(approval_id)
-        if approval is None:
+        if approval is None or approval.get("session_id") != self.session_id:
+            return None
+        if approval.get("guard_response", {}).get("approval_binding") != self._approval_binding(request):
             return None
         return str(approval.get("status"))
-
-
-def _is_user_confirmed(request: dict[str, Any]) -> bool:
-    params = request.get("params", {})
-    if not isinstance(params, dict):
-        return False
-    return params.get("_traceguard_confirm") is True
 
 
 def _approval_id(request: dict[str, Any]) -> str | None:

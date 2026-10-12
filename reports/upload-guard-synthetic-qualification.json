@@ -1,0 +1,95 @@
+{
+  "schema_version": "upload_guard_synthetic_qualification.v1",
+  "qualification_type": "synthetic_envelope",
+  "production_qualification": false,
+  "assumptions": [
+    "Profiles are deterministic workload models, not production traffic.",
+    "Results apply only to recorded images, host, Compose model and parameters.",
+    "A passed envelope does not establish a production SLA or capacity limit."
+  ],
+  "runs": [
+    {
+      "profile": "single-principal",
+      "trial": 1,
+      "passed": false,
+      "exit_code": 1,
+      "report_path": "reports/upload-guard-full-app-combined-load-qualification-single-principal-1-20260922.json",
+      "p95_ms": null,
+      "memory_failcnt": null,
+      "error": "missing_report"
+    },
+    {
+      "profile": "balanced-multiprincipal",
+      "trial": 1,
+      "passed": false,
+      "exit_code": 1,
+      "report_path": "reports/upload-guard-full-app-combined-load-qualification-balanced-multiprincipal-1-20260922.json",
+      "p95_ms": null,
+      "memory_failcnt": null,
+      "error": "missing_report"
+    },
+    {
+      "profile": "burst-16-principal",
+      "trial": 1,
+      "passed": false,
+      "exit_code": 1,
+      "report_path": "reports/upload-guard-full-app-combined-load-qualification-burst-16-principal-1-20260922.json",
+      "p95_ms": null,
+      "memory_failcnt": null,
+      "error": "missing_report"
+    },
+    {
+      "profile": "response-backpressure",
+      "trial": 1,
+      "passed": false,
+      "exit_code": 1,
+      "report_path": "reports/upload-guard-combined-pressure-512m-20260922.json",
+      "p95_ms": null,
+      "memory_failcnt": 0,
+      "error": null
+    },
+    {
+      "profile": "memory-screen-256m",
+      "trial": 1,
+      "passed": false,
+      "exit_code": 1,
+      "report_path": "reports/upload-guard-full-app-load-100-qualification-memory-screen-256m-1-20260922.json",
+      "p95_ms": null,
+      "memory_failcnt": null,
+      "error": "missing_report"
+    }
+  ],
+  "summary": {
+    "single-principal": {
+      "trials": 1,
+      "passed": false,
+      "max_p95_ms": null,
+      "max_memory_failcnt": null
+    },
+    "balanced-multiprincipal": {
+      "trials": 1,
+      "passed": false,
+      "max_p95_ms": null,
+      "max_memory_failcnt": null
+    },
+    "burst-16-principal": {
+      "trials": 1,
+      "passed": false,
+      "max_p95_ms": null,
+      "max_memory_failcnt": null
+    },
+    "response-backpressure": {
+      "trials": 1,
+      "passed": false,
+      "max_p95_ms": null,
+      "max_memory_failcnt": 0
+    },
+    "memory-screen-256m": {
+      "trials": 1,
+      "passed": false,
+      "max_p95_ms": null,
+      "max_memory_failcnt": null
+    }
+  },
+  "synthetic_envelope_passed": false
+}

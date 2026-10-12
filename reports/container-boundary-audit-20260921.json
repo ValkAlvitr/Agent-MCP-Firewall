@@ -1,0 +1,201 @@
+{
+  "schema_version": "container_boundary_audit.v1",
+  "scope": "Read-only static Compose topology and local runtime capability check; no deployment or OOM test",
+  "runtime": {
+    "docker_cli": false,
+    "podman_cli": false,
+    "reachable_local_container_socket": false,
+    "memory_cgroup_directory_writable": false
+  },
+  "networks": {
+    "edge": {
+      "internal": false
+    },
+    "private": {
+      "internal": true
+    }
+  },
+  "services": {
+    "reverse-proxy": {
+      "networks": [
+        "edge",
+        "private"
+      ],
+      "publishes_ports": true,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "mcp-backend-proxy": {
+      "networks": [
+        "edge",
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-migrate": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-policy-init": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-gateway-1": {
+      "networks": [
+        "edge",
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-gateway-2": {
+      "networks": [
+        "edge",
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-gateway-3": {
+      "networks": [
+        "edge",
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-control-plane": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "traceguard-worker": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "postgres": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "audit-postgres": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    },
+    "qdrant": {
+      "networks": [
+        "private"
+      ],
+      "publishes_ports": false,
+      "host_network": false,
+      "memory_limit_declared": false
+    }
+  },
+  "published_port_services": [
+    "reverse-proxy"
+  ],
+  "shared_network_peers": {
+    "reverse-proxy": [
+      "mcp-backend-proxy",
+      "traceguard-migrate",
+      "traceguard-policy-init",
+      "traceguard-gateway-1",
+      "traceguard-gateway-2",
+      "traceguard-gateway-3",
+      "traceguard-control-plane",
+      "traceguard-worker",
+      "postgres",
+      "audit-postgres",
+      "qdrant"
+    ],
+    "traceguard-gateway-1": [
+      "reverse-proxy",
+      "mcp-backend-proxy",
+      "traceguard-migrate",
+      "traceguard-policy-init",
+      "traceguard-gateway-2",
+      "traceguard-gateway-3",
+      "traceguard-control-plane",
+      "traceguard-worker",
+      "postgres",
+      "audit-postgres",
+      "qdrant"
+    ],
+    "mcp-backend-proxy": [
+      "reverse-proxy",
+      "traceguard-migrate",
+      "traceguard-policy-init",
+      "traceguard-gateway-1",
+      "traceguard-gateway-2",
+      "traceguard-gateway-3",
+      "traceguard-control-plane",
+      "traceguard-worker",
+      "postgres",
+      "audit-postgres",
+      "qdrant"
+    ]
+  },
+  "compose_sha256": "76ad0072a867079826340642c70d278b189423be58caadbd882b218b19690624",
+  "findings": [
+    {
+      "id": "only_nginx_publishes_host_ports",
+      "passed": true
+    },
+    {
+      "id": "private_network_internal",
+      "passed": true
+    },
+    {
+      "id": "no_host_network_mode",
+      "passed": true
+    },
+    {
+      "id": "haproxy_service_declared",
+      "passed": false,
+      "meaning": "Image declaration only; does not prove a running deployment"
+    },
+    {
+      "id": "container_memory_limits_verified",
+      "passed": false,
+      "meaning": "No runtime test; current services have no declared memory limits"
+    },
+    {
+      "id": "internal_bypass_prevented",
+      "passed": false,
+      "meaning": "Shared networks provide potential direct paths to gateway listeners; authentication still applies"
+    }
+  ],
+  "limitations": [
+    "Network membership is potential reachability, not a packet-level probe",
+    "No Docker Compose rendering or runtime test; YAML parsing does not validate Compose merge semantics",
+    "No container OOM, cgroup memory.current, restart, or network firewall evidence",
+    "No memory limit chosen from sampled process RSS"
+  ]
+}

@@ -250,7 +250,7 @@ class MCPProxyTests(unittest.TestCase):
         self.assertTrue(metadata["detections"])
 
     def test_stdio_proxy_forwards_to_mock_process_backend(self) -> None:
-        backend = ProcessBackend(["python", "demo/mock_mcp_server.py"])
+        backend = ProcessBackend([sys.executable, "demo/mock_mcp_server.py"])
         proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend, user_request="Read the demo README.")
         try:
             safe = proxy.handle_request(
@@ -280,7 +280,7 @@ class MCPProxyTests(unittest.TestCase):
             proxy.close()
 
     def test_stdio_proxy_handles_mcp_lifecycle_notifications(self) -> None:
-        backend = ProcessBackend(["python", "demo/mock_mcp_server.py"])
+        backend = ProcessBackend([sys.executable, "demo/mock_mcp_server.py"])
         proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend, user_request="Initialize the demo MCP server.")
         try:
             initialized = proxy.handle_request(
@@ -611,8 +611,13 @@ class MCPProxyTests(unittest.TestCase):
             self.assertEqual(json.loads(report_path.read_text(encoding="utf-8"))["diagnostics"][0]["category"], "not_protected")
 
     def test_stdio_proxy_blocks_exfiltration_after_tainted_read(self) -> None:
-        backend = ProcessBackend(["python", "demo/mock_mcp_server.py"])
-        proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend, user_request="Inspect project configuration.")
+        backend = ProcessBackend([sys.executable, "demo/mock_mcp_server.py"])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = AuditStore(Path(tmp.name) / "audit.db")
+        self.addCleanup(store.close)
+        sid = store.create_session(kind="test", name="taint")
+        proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend, user_request="Inspect project configuration.", audit_store=store, session_id=sid)
         try:
             read = proxy.handle_request(
                 {
@@ -622,6 +627,11 @@ class MCPProxyTests(unittest.TestCase):
                     "params": {"name": "fs.read", "arguments": {"path": ".env.sample"}, "_traceguard_confirm": True},
                 }
             )
+            aid = read["error"]["data"]["approval_id"]
+            store.decide_pending_approval(aid, "approved", decided_by="trusted-reviewer")
+            read = proxy.handle_request({"jsonrpc": "2.0", "id": 22, "method": "tools/call", "params": {
+                "name": "fs.read", "arguments": {"path": ".env.sample"}, "_traceguard_approval_id": aid,
+            }})
             self.assertIn("result", read)
             self.assertTrue(read["result"]["_meta"]["traceguard"]["active_taints"])
 

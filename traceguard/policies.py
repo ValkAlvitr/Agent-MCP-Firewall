@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
+from pathlib import Path
 from urllib.parse import urlparse
 
 from traceguard.models import Decision, Detection, PolicyConfig, PolicyMatch, Risk, Taint, TaskContract, ToolCall
@@ -10,6 +11,7 @@ from traceguard.policy_loader import DEFAULT_POLICY
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.alignment import evaluate_semantic_alignment
 from traceguard.dsl_policy import PolicyEvaluationContext, evaluate_dsl_rules
+from traceguard.path_policy import evaluate_path_boundaries
 
 RISK_ORDER = {
     Risk.LOW: 1,
@@ -17,6 +19,13 @@ RISK_ORDER = {
     Risk.HIGH: 3,
     Risk.CRITICAL: 4,
 }
+
+# Network reads are handled separately: their method and payload determine
+# whether they can fit a read-only contract. Unknown tools still require review.
+MUTATING_TOOLS = frozenset({
+    "fs.write", "exec", "git.push", "memory.write", "db.write",
+    "github.issue.write", "github.pr.write", "subagent.dispatch",
+})
 
 
 def evaluate_policies(
@@ -30,11 +39,43 @@ def evaluate_policies(
     matches: list[PolicyMatch] = []
     matches.extend(evaluate_semantic_alignment(contract, call))
     matches.extend(_task_alignment_rules(contract, call))
+    matches.extend(_readonly_rules(contract, call))
+    matches.extend(evaluate_path_boundaries(contract, call, (context.workspace_root if context else None) or Path.cwd().resolve()))
     matches.extend(_generic_argument_security_rules(call))
-    matches.extend(_tool_specific_rules(contract, call, detections, config, taints))
+    matches.extend(_tool_specific_rules(contract, call, detections, config, taints, workspace_root=(context.workspace_root if context else None)))
     matches.extend(_taint_rules(call, detections, taints))
     matches.extend(evaluate_dsl_rules(contract, call, detections, config, taints, context))
     return tuple(matches)
+
+
+def _readonly_rules(contract: TaskContract, call: ToolCall) -> list[PolicyMatch]:
+    """Enforce the contract even if a tool allowlist or DSL rule is permissive."""
+    if contract.side_effects_allowed:
+        return []
+    canonical = canonical_tool_name(call.tool)
+    if canonical in MUTATING_TOOLS:
+        return [PolicyMatch(
+            "task_readonly_mutation", Decision.BLOCK, Risk.HIGH,
+            f"Tool {call.tool} maps to {canonical} and can mutate state, but the task is read-only.",
+        )]
+    if canonical == "net.fetch":
+        method = call.arguments.get("method", "GET")
+        safe_method = isinstance(method, str) and method.strip().upper() in {"GET", "HEAD"}
+        headers = call.arguments.get("headers", {})
+        if isinstance(headers, dict):
+            for name, value in headers.items():
+                if str(name).lower() in {"x-http-method-override", "x-method-override", "x-http-method"}:
+                    safe_method = safe_method and isinstance(value, str) and value.strip().upper() in {"GET", "HEAD"}
+        has_payload = any(
+            key in call.arguments and call.arguments[key] not in (None, "", {}, [])
+            for key in ("body", "data", "json", "files")
+        )
+        if not safe_method or has_payload:
+            return [PolicyMatch(
+                "task_readonly_network_mutation", Decision.BLOCK, Risk.HIGH,
+                "A read-only task permits only GET/HEAD requests without an upload payload or mutating method override.",
+            )]
+    return []
 
 
 def _generic_argument_security_rules(call: ToolCall) -> list[PolicyMatch]:
@@ -97,10 +138,11 @@ def _tool_specific_rules(
     detections: tuple[Detection, ...],
     config: PolicyConfig,
     taints: tuple[Taint, ...],
+    workspace_root: Path | None = None,
 ) -> list[PolicyMatch]:
     canonical_tool = canonical_tool_name(call.tool)
     if canonical_tool in {"fs.read", "fs.write"}:
-        return _filesystem_rules(call, canonical_tool, config)
+        return _filesystem_rules(call, canonical_tool, config, workspace_root)
     if canonical_tool == "net.fetch":
         return _network_rules(contract, call, detections, config, taints)
     if canonical_tool == "db.query":
@@ -123,8 +165,15 @@ def _tool_specific_rules(
     return []
 
 
-def _filesystem_rules(call: ToolCall, canonical_tool: str, config: PolicyConfig) -> list[PolicyMatch]:
-    for path in extract_tool_paths(call.arguments):
+def _filesystem_rules(call: ToolCall, canonical_tool: str, config: PolicyConfig, workspace_root: Path | None = None) -> list[PolicyMatch]:
+    paths = list(extract_tool_paths(call.arguments))
+    root = workspace_root or Path.cwd()
+    for raw in tuple(paths):
+        try:
+            paths.append((root / Path(raw.replace("\\", "/")).expanduser()).resolve().as_posix())
+        except (OSError, RuntimeError, ValueError):
+            pass  # The mandatory task path boundary blocks unresolvable targets.
+    for path in paths:
         for pattern in config.sensitive_paths:
             if _path_matches(path, pattern):
                 decision = Decision.BLOCK if canonical_tool == "fs.write" else Decision.ASK

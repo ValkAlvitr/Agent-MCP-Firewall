@@ -1,0 +1,44 @@
+{
+  "scope": "Offline HAProxy buffer sensitivity; projection only, not runtime evidence",
+  "maxconn": 128,
+  "observed_nonbuffer_overhead_mib": 188.234375,
+  "rows": [
+    {
+      "bufsize_mib": 1,
+      "static_product_mib": 128,
+      "projected_with_observed_nonbuffer_overhead_mib": 316.234375,
+      "headroom_at_512mib": 195.765625,
+      "headroom_percent_at_512mib": 38.2354736328125
+    },
+    {
+      "bufsize_mib": 1.25,
+      "static_product_mib": 160.0,
+      "projected_with_observed_nonbuffer_overhead_mib": 348.234375,
+      "headroom_at_512mib": 163.765625,
+      "headroom_percent_at_512mib": 31.9854736328125
+    },
+    {
+      "bufsize_mib": 1.5,
+      "static_product_mib": 192.0,
+      "projected_with_observed_nonbuffer_overhead_mib": 380.234375,
+      "headroom_at_512mib": 131.765625,
+      "headroom_percent_at_512mib": 25.7354736328125
+    },
+    {
+      "bufsize_mib": 1.75,
+      "static_product_mib": 224.0,
+      "projected_with_observed_nonbuffer_overhead_mib": 412.234375,
+      "headroom_at_512mib": 99.765625,
+      "headroom_percent_at_512mib": 19.4854736328125
+    },
+    {
+      "bufsize_mib": 2,
+      "static_product_mib": 256,
+      "projected_with_observed_nonbuffer_overhead_mib": 444.234375,
+      "headroom_at_512mib": 67.765625,
+      "headroom_percent_at_512mib": 13.2354736328125
+    }
+  ],
+  "recommendation": "Test 1.0/1.25/1.5 MiB in disposable proxy fixtures with combined pressure; keep production candidate unchanged. A 1 MiB buffer would still project about 316 MiB using the observed overhead and does not justify a 256 MiB limit.",
+  "production_change_applied": false
+}

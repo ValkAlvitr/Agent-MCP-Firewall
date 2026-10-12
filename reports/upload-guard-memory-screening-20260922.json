@@ -1,0 +1,117 @@
+{
+  "scope": "HAProxy cgroup v1 limit screening under full-app 100 same-source incomplete uploads and proxy-only 128 accepted two-source uploads",
+  "full_app_100": {
+    "192m": {
+      "peaks_mib": [
+        122.83984375,
+        125.1953125,
+        126.8828125
+      ],
+      "after_mib": [
+        18.48828125,
+        20.2890625,
+        18.10546875
+      ],
+      "failcnt": [
+        0,
+        0,
+        0
+      ],
+      "restarts": [
+        0,
+        0,
+        0
+      ]
+    },
+    "256m": {
+      "peaks_mib": [
+        124.99609375,
+        126.2421875,
+        123.26171875
+      ],
+      "after_mib": [
+        17.8671875,
+        19.7421875,
+        19.9765625
+      ],
+      "failcnt": [
+        0,
+        0,
+        0
+      ],
+      "restarts": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "proxy_128": {
+    "192m": {
+      "peaks_mib": [
+        153.8125,
+        155.69921875,
+        155.69921875
+      ],
+      "max_peak_mib": 155.69921875,
+      "headroom_mib": 36.30078125,
+      "headroom_percent": 18.906656901041664,
+      "failcnt": [
+        0,
+        0,
+        0
+      ],
+      "oom_kill": []
+    },
+    "256m": {
+      "peaks_mib": [
+        153.3515625,
+        153.55859375,
+        154.25
+      ],
+      "max_peak_mib": 154.25,
+      "headroom_mib": 101.75,
+      "headroom_percent": 39.74609375,
+      "failcnt": [
+        0,
+        0,
+        0
+      ],
+      "oom_kill": []
+    }
+  },
+  "recommended_next_qualification_fixture": "256m",
+  "production_limit_selected": false,
+  "reason": "192m passed but retained only ~36 MiB / 19% at the observed 128-upload peak; 256m retained ~102 MiB / 40%. Neither establishes worst-case production headroom.",
+  "normal_response_probe_256m": {
+    "variant": "guard",
+    "trial": 32,
+    "requests": 1000,
+    "errors": 0,
+    "median_ms": 19.599579,
+    "p95_ms": 33.815594,
+    "max_ms": 49.935409,
+    "client_connection_reuse": true,
+    "client_connect_calls": 16,
+    "logical_sessions": 16,
+    "warmup_requests": 16,
+    "concurrency": 16,
+    "load_seconds": 1.697586189,
+    "throughput_rps": 589.0717104555803,
+    "principals": 16,
+    "nginx_upstream_route_counts": {
+      "172.18.0.7:8080": 265,
+      "172.18.0.8:8080": 524,
+      "172.18.0.9:8080": 261
+    }
+  },
+  "normal_response_interpretation": "1000 requests passed; P95 exceeded 30 ms under a 265/524/261 gateway route split, consistent with the independently observed hash-skew boundary. No matched 512m run was made, so no causal memory-limit performance claim.",
+  "limitations": [
+    "Full application accepted only 100 same-source uploads due per-IP cap; 128 accepted test is proxy-only",
+    "Three rounds per fixture, one host, cgroup v1",
+    "No kernel/shared page attribution independent of controller",
+    "No response-body stress, TLS renegotiation, reload, certificate rotation or long soak",
+    "No final CPU limits or whole-stack memory limits",
+    "192m and 256m strings are experimental fixtures; default candidate still requires explicit operator input"
+  ]
+}

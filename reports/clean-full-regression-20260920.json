@@ -1,0 +1,38 @@
+{
+  "schema_version": "clean_full_regression.v1",
+  "scope": "Local regression and unchanged release artifact verification; not production qualification",
+  "results": {
+    "run": 1382,
+    "passed": 1335,
+    "skipped": 47,
+    "failures": 0,
+    "errors": 0,
+    "elapsed_seconds": 799.466,
+    "command": "PATH=/tmp/traceguard-regression-venv/bin:$PATH python -m unittest discover -s tests -v",
+    "execution": "No concurrent replay or packaging; workspace source unchanged.",
+    "skip_reasons": {
+      "TRACEGUARD_TEST_POSTGRES_DSN is not set": 13,
+      "PostgreSQL DSN required": 2,
+      "empty reason: abstract RAG backend contract base class": 18,
+      "set TRACEGUARD_QDRANT_URL to run the opt-in remote Qdrant contract": 14
+    },
+    "log_sha256": "954d1e9afbbf75c3a8afb9c5da8fc1be426b03d218566a717f6810bf40f64bb3",
+    "release_and_prior_side_effect_file_hashes_unchanged": true,
+    "packaged_source_bytes_match": true
+  },
+  "release_sha256": {
+    "traceguard-mcp-submission.tar.gz": "3fa203ac8aee4d241b39b42bdd2dd297d57bc228cfe7ec42a70ca9e02f949863",
+    "traceguard-mcp-submission-audit.json": "7a5fef6498d2a72a550fb1106c68003adfb6c5222b4f5688c37ee486cc0110a1"
+  },
+  "separate_live_postgres_validation": {
+    "tests": 15,
+    "restart_checks": 36,
+    "report": "reports/gateway-insert-restart-20260920.json"
+  },
+  "limitations": [
+    "P95 still exceeds 30 ms",
+    "audit pool disabled by default",
+    "Docker/Compose unverified",
+    "no production capacity qualification"
+  ]
+}

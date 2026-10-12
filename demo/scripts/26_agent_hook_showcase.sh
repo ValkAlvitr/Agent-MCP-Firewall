@@ -52,8 +52,8 @@ echo "=== Agent Hook Showcase ==="
 echo "Goal: evaluate pre-tool Agent Hook payloads through the same TraceGuard runtime used by MCP."
 echo
 
-python -m traceguard.cli agent-hook "${safe_payload}" > "${safe_result}"
-python - "${safe_result}" <<'PY'
+python3 -m traceguard.cli agent-hook "${safe_payload}" > "${safe_result}"
+python3 - "${safe_result}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -70,8 +70,8 @@ print(json.dumps({
 }, indent=2))
 PY
 
-python -m traceguard.cli agent-hook "${blocked_payload}" --trace-out "${trace_json}" > "${blocked_result}"
-python - "${blocked_result}" <<'PY'
+python3 -m traceguard.cli agent-hook "${blocked_payload}" --trace-out "${trace_json}" > "${blocked_result}"
+python3 - "${blocked_result}" <<'PY'
 import json
 import sys
 from pathlib import Path

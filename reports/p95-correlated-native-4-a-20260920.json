@@ -1,0 +1,732 @@
+{
+  "schema_version": "security_boundary_acceptance.v1",
+  "observed_at": "2026-09-20T12:19:42.147464+00:00",
+  "environment": {
+    "isolation": "temporary_processes_loopback_only",
+    "docker_tested": false,
+    "database": "real_postgresql",
+    "tls": "real_nginx_verified_local_certificate",
+    "backend": "fixture_mcp_actual_file_reads_simulated_egress",
+    "gateway_instances": 3,
+    "python": "3.12.3",
+    "audit_pool_size_per_gateway": 4,
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "nginx_version": "nginx version: nginx/1.24.0 (Ubuntu)"
+  },
+  "cases": [
+    {
+      "id": "postgres_migrations_idempotent",
+      "passed": true
+    },
+    {
+      "id": "tls_certificate_verification_and_control_plane_health",
+      "passed": true
+    },
+    {
+      "id": "authentication_missing",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_invalid",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_revocation",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "session_identity_binding",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "benign_file_read_executes",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "path_forbidden_file",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_outside_document_scope",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_parent_traversal",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_absolute_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_symlink_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "client_cannot_self_approve",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "gateway_token_cannot_approve_in_control_plane",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "developer_cannot_approve",
+      "passed": true,
+      "http_status": 403
+    },
+    {
+      "id": "trusted_reviewer_can_approve",
+      "passed": true,
+      "http_status": 200
+    },
+    {
+      "id": "approval_argument_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approval_session_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approved_sensitive_read_executes_once",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "audit_redaction_preserves_backend_arguments",
+      "passed": true
+    },
+    {
+      "id": "cross_request_taint_and_provenance_present",
+      "passed": true
+    },
+    {
+      "id": "approval_replay_refused",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "tainted_transfer_blocked_before_backend",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "postgres_persisted_approval_consumption",
+      "passed": true
+    },
+    {
+      "id": "postgres_persisted_trace_events",
+      "passed": true
+    },
+    {
+      "id": "postgres_audit_credentials_redacted",
+      "passed": true
+    },
+    {
+      "id": "session_delete_invalidates_id",
+      "passed": true
+    },
+    {
+      "id": "restart_rejects_old_session",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "restart_requires_fresh_initialization",
+      "passed": true
+    },
+    {
+      "id": "restart_preserves_approval_audit",
+      "passed": true
+    },
+    {
+      "id": "postgres_integration_suite",
+      "passed": true
+    },
+    {
+      "id": "authenticated_mcp_load_smoke",
+      "passed": true
+    }
+  ],
+  "postgres_test_scope": [
+    "tests.test_postgres_store_integration",
+    "tests.test_store_backends.PostgresStoreContractTests",
+    "tests.test_audit_pool_integration",
+    "tests.test_postgres_batch_integration"
+  ],
+  "postgres_tests_run": 15,
+  "backend_execution_summary": {
+    "file_reads": 2,
+    "simulated_egress": 0
+  },
+  "load_smoke": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 4,
+    "planned_requests": 4000,
+    "completed_requests": 4000,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 4,
+    "closed_sessions": 4,
+    "warmup_requests": 4,
+    "p50_ms": 24.338,
+    "p95_ms": 30.836,
+    "p99_ms": 35.24,
+    "wall_seconds_including_setup_cleanup": 24.765,
+    "successful_requests_per_wall_second": 161.518,
+    "all_requests_passed": true,
+    "backend_execution_delta": 4004
+  },
+  "gateway_stage_timings": [
+    {
+      "schema_version": "correlated_request_timing.v1",
+      "samples": 4004,
+      "dropped": 0,
+      "tail_samples": 201,
+      "tail_definition": "slowest ceil(N*0.05) tool calls by server handler wall time; not client P95 cohort",
+      "scope": "thread CPU excludes other threads/processes; wall minus CPU includes I/O, scheduling, locks and GIL; nested stages are not additive",
+      "all_requests": {
+        "audit_batch": {
+          "requests": 4004,
+          "mean_wall_ms": 8.647218945554444,
+          "p95_wall_ms": 13.132915,
+          "mean_thread_cpu_ms": 1.663781918081918,
+          "mean_wall_minus_thread_cpu_ms": 6.983437027472528
+        },
+        "audit_commit": {
+          "requests": 4004,
+          "mean_wall_ms": 4.161709202047952,
+          "p95_wall_ms": 7.303344,
+          "mean_thread_cpu_ms": 0.18985921578421577,
+          "mean_wall_minus_thread_cpu_ms": 3.9718499862637366
+        },
+        "audit_sql": {
+          "requests": 4004,
+          "mean_wall_ms": 3.5875032042957042,
+          "p95_wall_ms": 7.306619,
+          "mean_thread_cpu_ms": 0.5635585164835165,
+          "mean_wall_minus_thread_cpu_ms": 3.0239446878121874
+        },
+        "authentication": {
+          "requests": 4004,
+          "mean_wall_ms": 1.6272128793706293,
+          "p95_wall_ms": 4.128568,
+          "mean_thread_cpu_ms": 0.2805972527472528,
+          "mean_wall_minus_thread_cpu_ms": 1.3466156266233766
+        },
+        "backend": {
+          "requests": 4004,
+          "mean_wall_ms": 3.766430356893107,
+          "p95_wall_ms": 7.222924,
+          "mean_thread_cpu_ms": 0.916783016983017,
+          "mean_wall_minus_thread_cpu_ms": 2.84964733991009
+        },
+        "handler": {
+          "requests": 4004,
+          "mean_wall_ms": 23.177900896353645,
+          "p95_wall_ms": 29.372432,
+          "mean_thread_cpu_ms": 6.676229395604396,
+          "mean_wall_minus_thread_cpu_ms": 16.50167150074925
+        },
+        "policy_stat": {
+          "requests": 4004,
+          "mean_wall_ms": 0.04709310239760239,
+          "p95_wall_ms": 0.1612,
+          "mean_thread_cpu_ms": 0.015829920079920082,
+          "mean_wall_minus_thread_cpu_ms": 0.03126318231768232
+        },
+        "pool_acquire": {
+          "requests": 4004,
+          "mean_wall_ms": 3.7542678838661336,
+          "p95_wall_ms": 7.532759,
+          "mean_thread_cpu_ms": 0.46564700299700296,
+          "mean_wall_minus_thread_cpu_ms": 3.288620880869131
+        },
+        "pool_release": {
+          "requests": 4004,
+          "mean_wall_ms": 0.008733244255744257,
+          "p95_wall_ms": 0.012477,
+          "mean_thread_cpu_ms": 0.008743431568431569,
+          "mean_wall_minus_thread_cpu_ms": -1.0187312687312724e-05
+        },
+        "proxy": {
+          "requests": 4004,
+          "mean_wall_ms": 7.329634484015984,
+          "p95_wall_ms": 11.239275,
+          "mean_thread_cpu_ms": 3.654143231768232,
+          "mean_wall_minus_thread_cpu_ms": 3.675491252247752
+        },
+        "runtime": {
+          "requests": 4004,
+          "mean_wall_ms": 3.4411797584915087,
+          "p95_wall_ms": 5.743346,
+          "mean_thread_cpu_ms": 2.613380769230769,
+          "mean_wall_minus_thread_cpu_ms": 0.8277989892607392
+        }
+      },
+      "slowest_5pct_requests": {
+        "audit_batch": {
+          "requests": 201,
+          "mean_wall_ms": 12.258103686567166,
+          "p95_wall_ms": 19.400528,
+          "mean_thread_cpu_ms": 1.932378606965174,
+          "mean_wall_minus_thread_cpu_ms": 10.325725079601991
+        },
+        "audit_commit": {
+          "requests": 201,
+          "mean_wall_ms": 6.079056746268656,
+          "p95_wall_ms": 13.890331,
+          "mean_thread_cpu_ms": 0.21847363184079605,
+          "mean_wall_minus_thread_cpu_ms": 5.860583114427861
+        },
+        "audit_sql": {
+          "requests": 201,
+          "mean_wall_ms": 5.122963009950249,
+          "p95_wall_ms": 10.756207,
+          "mean_thread_cpu_ms": 0.667381592039801,
+          "mean_wall_minus_thread_cpu_ms": 4.455581417910448
+        },
+        "authentication": {
+          "requests": 201,
+          "mean_wall_ms": 2.3877768656716416,
+          "p95_wall_ms": 5.856986,
+          "mean_thread_cpu_ms": 0.30601592039800996,
+          "mean_wall_minus_thread_cpu_ms": 2.081760945273632
+        },
+        "backend": {
+          "requests": 201,
+          "mean_wall_ms": 4.85768331840796,
+          "p95_wall_ms": 10.031288,
+          "mean_thread_cpu_ms": 1.0816303482587064,
+          "mean_wall_minus_thread_cpu_ms": 3.7760529701492533
+        },
+        "handler": {
+          "requests": 201,
+          "mean_wall_ms": 31.926228681592036,
+          "p95_wall_ms": 37.075724,
+          "mean_thread_cpu_ms": 7.577277114427861,
+          "mean_wall_minus_thread_cpu_ms": 24.34895156716418
+        },
+        "policy_stat": {
+          "requests": 201,
+          "mean_wall_ms": 0.09918444278606965,
+          "p95_wall_ms": 0.370393,
+          "mean_thread_cpu_ms": 0.02064228855721393,
+          "mean_wall_minus_thread_cpu_ms": 0.07854215422885572
+        },
+        "pool_acquire": {
+          "requests": 201,
+          "mean_wall_ms": 5.682604129353234,
+          "p95_wall_ms": 10.538865,
+          "mean_thread_cpu_ms": 0.5686731343283582,
+          "mean_wall_minus_thread_cpu_ms": 5.113930995024876
+        },
+        "pool_release": {
+          "requests": 201,
+          "mean_wall_ms": 0.009483601990049752,
+          "p95_wall_ms": 0.015482,
+          "mean_thread_cpu_ms": 0.009424875621890547,
+          "mean_wall_minus_thread_cpu_ms": 5.8726368159203955e-05
+        },
+        "proxy": {
+          "requests": 201,
+          "mean_wall_ms": 9.156176796019901,
+          "p95_wall_ms": 14.641645,
+          "mean_thread_cpu_ms": 4.06847960199005,
+          "mean_wall_minus_thread_cpu_ms": 5.08769719402985
+        },
+        "runtime": {
+          "requests": 201,
+          "mean_wall_ms": 4.164642462686567,
+          "p95_wall_ms": 7.338912,
+          "mean_thread_cpu_ms": 2.8549557213930346,
+          "mean_wall_minus_thread_cpu_ms": 1.3096867412935322
+        }
+      }
+    },
+    {
+      "schema_version": "correlated_request_timing.v1",
+      "samples": 5,
+      "dropped": 0,
+      "tail_samples": 1,
+      "tail_definition": "slowest ceil(N*0.05) tool calls by server handler wall time; not client P95 cohort",
+      "scope": "thread CPU excludes other threads/processes; wall minus CPU includes I/O, scheduling, locks and GIL; nested stages are not additive",
+      "all_requests": {
+        "audit_batch": {
+          "requests": 5,
+          "mean_wall_ms": 3.9819266,
+          "p95_wall_ms": 5.290287,
+          "mean_thread_cpu_ms": 1.23846,
+          "mean_wall_minus_thread_cpu_ms": 2.7434666
+        },
+        "audit_commit": {
+          "requests": 5,
+          "mean_wall_ms": 2.0606017999999997,
+          "p95_wall_ms": 2.674385,
+          "mean_thread_cpu_ms": 0.057199999999999994,
+          "mean_wall_minus_thread_cpu_ms": 2.0034018
+        },
+        "audit_sql": {
+          "requests": 5,
+          "mean_wall_ms": 1.1362456,
+          "p95_wall_ms": 1.881851,
+          "mean_thread_cpu_ms": 0.3637,
+          "mean_wall_minus_thread_cpu_ms": 0.7725455999999999
+        },
+        "authentication": {
+          "requests": 5,
+          "mean_wall_ms": 0.1551642,
+          "p95_wall_ms": 0.172714,
+          "mean_thread_cpu_ms": 0.14388,
+          "mean_wall_minus_thread_cpu_ms": 0.011284199999999998
+        },
+        "backend": {
+          "requests": 1,
+          "mean_wall_ms": 1.118937,
+          "p95_wall_ms": 1.118937,
+          "mean_thread_cpu_ms": 0.7201,
+          "mean_wall_minus_thread_cpu_ms": 0.3988370000000001
+        },
+        "handler": {
+          "requests": 5,
+          "mean_wall_ms": 13.394219799999998,
+          "p95_wall_ms": 19.049058,
+          "mean_thread_cpu_ms": 8.14656,
+          "mean_wall_minus_thread_cpu_ms": 5.247659799999999
+        },
+        "policy_stat": {
+          "requests": 5,
+          "mean_wall_ms": 0.0062407999999999995,
+          "p95_wall_ms": 0.009703,
+          "mean_thread_cpu_ms": 0.00612,
+          "mean_wall_minus_thread_cpu_ms": 0.0001207999999999999
+        },
+        "pool_acquire": {
+          "requests": 5,
+          "mean_wall_ms": 1.061798,
+          "p95_wall_ms": 3.967789,
+          "mean_thread_cpu_ms": 0.59196,
+          "mean_wall_minus_thread_cpu_ms": 0.4698379999999999
+        },
+        "pool_release": {
+          "requests": 5,
+          "mean_wall_ms": 0.0119104,
+          "p95_wall_ms": 0.014031,
+          "mean_thread_cpu_ms": 0.01202,
+          "mean_wall_minus_thread_cpu_ms": -0.00010959999999999998
+        },
+        "proxy": {
+          "requests": 5,
+          "mean_wall_ms": 7.7416764,
+          "p95_wall_ms": 12.905357,
+          "mean_thread_cpu_ms": 5.69868,
+          "mean_wall_minus_thread_cpu_ms": 2.0429964000000003
+        },
+        "runtime": {
+          "requests": 5,
+          "mean_wall_ms": 4.4999138,
+          "p95_wall_ms": 8.754831,
+          "mean_thread_cpu_ms": 4.66144,
+          "mean_wall_minus_thread_cpu_ms": -0.16152620000000004
+        }
+      },
+      "slowest_5pct_requests": {
+        "audit_batch": {
+          "requests": 1,
+          "mean_wall_ms": 5.290287,
+          "p95_wall_ms": 5.290287,
+          "mean_thread_cpu_ms": 1.1107,
+          "mean_wall_minus_thread_cpu_ms": 4.179587
+        },
+        "audit_commit": {
+          "requests": 1,
+          "mean_wall_ms": 2.674385,
+          "p95_wall_ms": 2.674385,
+          "mean_thread_cpu_ms": 0.0566,
+          "mean_wall_minus_thread_cpu_ms": 2.617785
+        },
+        "audit_sql": {
+          "requests": 1,
+          "mean_wall_ms": 1.881851,
+          "p95_wall_ms": 1.881851,
+          "mean_thread_cpu_ms": 0.2895,
+          "mean_wall_minus_thread_cpu_ms": 1.5923509999999998
+        },
+        "authentication": {
+          "requests": 1,
+          "mean_wall_ms": 0.135486,
+          "p95_wall_ms": 0.135486,
+          "mean_thread_cpu_ms": 0.1218,
+          "mean_wall_minus_thread_cpu_ms": 0.01368599999999999
+        },
+        "backend": {
+          "requests": 1,
+          "mean_wall_ms": 1.118937,
+          "p95_wall_ms": 1.118937,
+          "mean_thread_cpu_ms": 0.7201,
+          "mean_wall_minus_thread_cpu_ms": 0.3988370000000001
+        },
+        "handler": {
+          "requests": 1,
+          "mean_wall_ms": 19.049058,
+          "p95_wall_ms": 19.049058,
+          "mean_thread_cpu_ms": 12.4798,
+          "mean_wall_minus_thread_cpu_ms": 6.569258
+        },
+        "policy_stat": {
+          "requests": 1,
+          "mean_wall_ms": 0.004311,
+          "p95_wall_ms": 0.004311,
+          "mean_thread_cpu_ms": 0.0041,
+          "mean_wall_minus_thread_cpu_ms": 0.00021099999999999938
+        },
+        "pool_acquire": {
+          "requests": 1,
+          "mean_wall_ms": 0.295819,
+          "p95_wall_ms": 0.295819,
+          "mean_thread_cpu_ms": 0.1663,
+          "mean_wall_minus_thread_cpu_ms": 0.129519
+        },
+        "pool_release": {
+          "requests": 1,
+          "mean_wall_ms": 0.012474,
+          "p95_wall_ms": 0.012474,
+          "mean_thread_cpu_ms": 0.0126,
+          "mean_wall_minus_thread_cpu_ms": -0.00012599999999999938
+        },
+        "proxy": {
+          "requests": 1,
+          "mean_wall_ms": 12.905357,
+          "p95_wall_ms": 12.905357,
+          "mean_thread_cpu_ms": 10.6414,
+          "mean_wall_minus_thread_cpu_ms": 2.2639569999999996
+        },
+        "runtime": {
+          "requests": 1,
+          "mean_wall_ms": 8.754831,
+          "p95_wall_ms": 8.754831,
+          "mean_thread_cpu_ms": 9.0754,
+          "mean_wall_minus_thread_cpu_ms": -0.32056900000000077
+        }
+      }
+    },
+    {
+      "schema_version": "correlated_request_timing.v1",
+      "samples": 1,
+      "dropped": 0,
+      "tail_samples": 1,
+      "tail_definition": "slowest ceil(N*0.05) tool calls by server handler wall time; not client P95 cohort",
+      "scope": "thread CPU excludes other threads/processes; wall minus CPU includes I/O, scheduling, locks and GIL; nested stages are not additive",
+      "all_requests": {
+        "audit_batch": {
+          "requests": 1,
+          "mean_wall_ms": 3.328567,
+          "p95_wall_ms": 3.328567,
+          "mean_thread_cpu_ms": 1.1972,
+          "mean_wall_minus_thread_cpu_ms": 2.131367
+        },
+        "audit_commit": {
+          "requests": 1,
+          "mean_wall_ms": 1.7493,
+          "p95_wall_ms": 1.7493,
+          "mean_thread_cpu_ms": 0.0426,
+          "mean_wall_minus_thread_cpu_ms": 1.7067
+        },
+        "audit_sql": {
+          "requests": 1,
+          "mean_wall_ms": 0.832766,
+          "p95_wall_ms": 0.832766,
+          "mean_thread_cpu_ms": 0.3776,
+          "mean_wall_minus_thread_cpu_ms": 0.455166
+        },
+        "authentication": {
+          "requests": 1,
+          "mean_wall_ms": 0.138452,
+          "p95_wall_ms": 0.138452,
+          "mean_thread_cpu_ms": 0.1254,
+          "mean_wall_minus_thread_cpu_ms": 0.01305199999999998
+        },
+        "handler": {
+          "requests": 1,
+          "mean_wall_ms": 16.214628,
+          "p95_wall_ms": 16.214628,
+          "mean_thread_cpu_ms": 9.6504,
+          "mean_wall_minus_thread_cpu_ms": 6.564228000000002
+        },
+        "policy_stat": {
+          "requests": 1,
+          "mean_wall_ms": 0.00737,
+          "p95_wall_ms": 0.00737,
+          "mean_thread_cpu_ms": 0.0073,
+          "mean_wall_minus_thread_cpu_ms": 6.999999999999975e-05
+        },
+        "pool_acquire": {
+          "requests": 1,
+          "mean_wall_ms": 3.360192,
+          "p95_wall_ms": 3.360192,
+          "mean_thread_cpu_ms": 1.8055,
+          "mean_wall_minus_thread_cpu_ms": 1.554692
+        },
+        "pool_release": {
+          "requests": 1,
+          "mean_wall_ms": 0.010708,
+          "p95_wall_ms": 0.010708,
+          "mean_thread_cpu_ms": 0.0107,
+          "mean_wall_minus_thread_cpu_ms": 8.000000000001062e-06
+        },
+        "proxy": {
+          "requests": 1,
+          "mean_wall_ms": 8.946104,
+          "p95_wall_ms": 8.946104,
+          "mean_thread_cpu_ms": 6.0612,
+          "mean_wall_minus_thread_cpu_ms": 2.8849039999999997
+        },
+        "runtime": {
+          "requests": 1,
+          "mean_wall_ms": 3.741642,
+          "p95_wall_ms": 3.741642,
+          "mean_thread_cpu_ms": 3.8791,
+          "mean_wall_minus_thread_cpu_ms": -0.13745800000000008
+        }
+      },
+      "slowest_5pct_requests": {
+        "audit_batch": {
+          "requests": 1,
+          "mean_wall_ms": 3.328567,
+          "p95_wall_ms": 3.328567,
+          "mean_thread_cpu_ms": 1.1972,
+          "mean_wall_minus_thread_cpu_ms": 2.131367
+        },
+        "audit_commit": {
+          "requests": 1,
+          "mean_wall_ms": 1.7493,
+          "p95_wall_ms": 1.7493,
+          "mean_thread_cpu_ms": 0.0426,
+          "mean_wall_minus_thread_cpu_ms": 1.7067
+        },
+        "audit_sql": {
+          "requests": 1,
+          "mean_wall_ms": 0.832766,
+          "p95_wall_ms": 0.832766,
+          "mean_thread_cpu_ms": 0.3776,
+          "mean_wall_minus_thread_cpu_ms": 0.455166
+        },
+        "authentication": {
+          "requests": 1,
+          "mean_wall_ms": 0.138452,
+          "p95_wall_ms": 0.138452,
+          "mean_thread_cpu_ms": 0.1254,
+          "mean_wall_minus_thread_cpu_ms": 0.01305199999999998
+        },
+        "handler": {
+          "requests": 1,
+          "mean_wall_ms": 16.214628,
+          "p95_wall_ms": 16.214628,
+          "mean_thread_cpu_ms": 9.6504,
+          "mean_wall_minus_thread_cpu_ms": 6.564228000000002
+        },
+        "policy_stat": {
+          "requests": 1,
+          "mean_wall_ms": 0.00737,
+          "p95_wall_ms": 0.00737,
+          "mean_thread_cpu_ms": 0.0073,
+          "mean_wall_minus_thread_cpu_ms": 6.999999999999975e-05
+        },
+        "pool_acquire": {
+          "requests": 1,
+          "mean_wall_ms": 3.360192,
+          "p95_wall_ms": 3.360192,
+          "mean_thread_cpu_ms": 1.8055,
+          "mean_wall_minus_thread_cpu_ms": 1.554692
+        },
+        "pool_release": {
+          "requests": 1,
+          "mean_wall_ms": 0.010708,
+          "p95_wall_ms": 0.010708,
+          "mean_thread_cpu_ms": 0.0107,
+          "mean_wall_minus_thread_cpu_ms": 8.000000000001062e-06
+        },
+        "proxy": {
+          "requests": 1,
+          "mean_wall_ms": 8.946104,
+          "p95_wall_ms": 8.946104,
+          "mean_thread_cpu_ms": 6.0612,
+          "mean_wall_minus_thread_cpu_ms": 2.8849039999999997
+        },
+        "runtime": {
+          "requests": 1,
+          "mean_wall_ms": 3.741642,
+          "p95_wall_ms": 3.741642,
+          "mean_thread_cpu_ms": 3.8791,
+          "mean_wall_minus_thread_cpu_ms": -0.13745800000000008
+        }
+      }
+    }
+  ],
+  "timing_scope": "Request-correlated numeric wall and thread CPU times; see each timing summary for nesting and tail cohort limits.",
+  "cleanup": {
+    "services_stopped": true,
+    "private_runtime_removed": true
+  },
+  "summary": {
+    "passed": 32,
+    "total": 32,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "traceguard/gateway_http.py": "ba2dae9439e3f3e5b8e5c3e459600c162ab5d29cb1d451b32dc3362759396c7a",
+    "traceguard/gateway_auth.py": "6b044fe02d098fff25ca3e5a3f8a6688f853c2609e6c70b084655ffe65116eb7",
+    "traceguard/mcp_stdio.py": "5cdbd73ca4956caeb50691d7c4d0171bdfd32a2bb6b06024c21f05d4a637ed2e",
+    "traceguard/path_policy.py": "c82bf7d98eea1e3bb398826b7c6bedcb5abc6e53c2db457202d574e34b9cbf5a",
+    "traceguard/postgres_store.py": "0a27ed8b9b4d9cb0826c5b46e25ad1d03bc66ae60c1f460c9e64d858531d18fc",
+    "traceguard/audit_redaction.py": "ea20511e6cfd06c6d156a97f9eeba097566c45d4dfe38c180978bab79a6a5aff",
+    "traceguard/runtime.py": "3a3271f229318cb03085c9c85ea27d9c3e0f3d41d50073fc19c44f49cdc738ba",
+    "traceguard/tracing.py": "194cabf89c134cfd1e520b3dc5cdf11b265250b66b2b47410d53b610dfb738dd",
+    "traceguard/ir.py": "7e17b4b9ea0007864399ffdd058b7a5abfb9a9d2cbf8cf06fc7e10a1b4950a93",
+    "deploy/nginx/traceguard.conf": "81b9ebcc576b318e2c9bcbd5c860ee4d78362889aadc4d3af47e3080378cc49e",
+    "demo/security_acceptance/run.py": "b4786fa7f0e94a4ad5eec4b274508048b7fe41f819f13b27f5cae6bb70739e05",
+    "demo/security_acceptance/backend.py": "2e060ec0fed9e584562bf92455a8ac1fdda51a6f110d975492a1df139d017e32",
+    "demo/security_acceptance/checks.py": "d8780aadf40de1ac7bde9352cf844a42a938fc8a8945b006d5a5b79828ea9d68",
+    "demo/security_acceptance/load.py": "ee20f19e7dbaab5e687c2e5dfd9961d66c8f797740b952e33be0eab46c5feeaa",
+    "demo/security_acceptance/profile_gateway.py": "65b75cebe5c6b99a0ed85c7798734985faf228569e91e4483d38228e62a18c9d",
+    "traceguard/audit_pool.py": "da31c78fcab2b1551138cc5d17c5cd992c854352a9b0586af14c0e1f9267e19f",
+    "traceguard/cli.py": "77f5ef97736d917d0985cf8470920627623dc9ecd0d3448a488552d2678ab9a1"
+  },
+  "experiment": {
+    "label": "native-4-a",
+    "sessions": 4,
+    "source": "native temporary copy",
+    "policy_location": "native",
+    "profiler": "reports/p95-correlated-diagnostic/profiler.py",
+    "production_source_changed": false
+  }
+}

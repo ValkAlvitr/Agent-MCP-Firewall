@@ -1,0 +1,53 @@
+{
+  "scope": "combined 64 uploads + 64 responses; 384m HAProxy cgroup v1 limit; bufsize 1310720",
+  "production_limit_qualified": false,
+  "bufsize": 1310720,
+  "memory_before": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 13938688,
+    "peak_bytes": 19873792,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "open_clients": 64,
+  "connection_rejections": 0,
+  "memory_during": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 343355392,
+    "peak_bytes": 349679616,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "upload_status_counts": {
+    "HTTP/1.1 408 Request Time-out": 64
+  },
+  "memory_after": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 17145856,
+    "peak_bytes": 349679616,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "restart_count": 0,
+  "state": {
+    "Status": "running",
+    "OOMKilled": false,
+    "ExitCode": 0
+  },
+  "proxy_logs": "[NOTICE]   (1) : New worker (8) forked\n[NOTICE]   (1) : Loading success.",
+  "lifecycle_events": [],
+  "passed": true,
+  "cleaned_up": true
+}

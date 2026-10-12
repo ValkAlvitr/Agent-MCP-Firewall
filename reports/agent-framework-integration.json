@@ -16,8 +16,8 @@
         "langgraph.prebuilt.ToolNode"
       ],
       "package_versions": {
-        "langchain": "1.3.14",
-        "langgraph": "1.2.10"
+        "langchain": "1.3.18",
+        "langgraph": "1.2.11"
       },
       "allow_semantics": {
         "decision": "allow",
@@ -69,42 +69,42 @@
       "runtime_provenance": [
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-allow-sync"
         },
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-block-sync"
         },
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-ask-sync"
         },
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-allow-async"
         },
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-block-async"
         },
         {
           "framework": "langchain",
-          "framework_version": "langchain==1.3.14;langgraph==1.2.10",
+          "framework_version": "langchain==1.3.18;langgraph==1.2.11",
           "agent_id": "sdk-evidence-langchain",
           "run_id": "sdk-evidence-langchain-run",
           "call_id": "lc-ask-async"
@@ -118,10 +118,10 @@
             "type": "guard_event",
             "payload": {
               "schema_version": "guard_event.v1",
-              "event_id": "sdk-event-5d886435b6ef7b37beaf3bed",
+              "event_id": "sdk-event-e94f0842fc9b387c8cd2baba",
               "entrypoint": "agent_hook",
               "user_intent": "[REDACTED]",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "tool_call": {
                 "tool": "fs.read",
                 "arguments": {
@@ -130,7 +130,7 @@
                 "agent_id": "sdk-evidence-langchain",
                 "mcp_server": "agent-hook",
                 "call_id": "lc-allow-sync",
-                "plan_step": "Use local tools only."
+                "plan_step": "[REDACTED]"
               },
               "sources": [],
               "source_provenance": [],
@@ -139,11 +139,11 @@
                 "call_id": "lc-allow-sync",
                 "entrypoint": "agent_hook",
                 "framework": "langchain",
-                "framework_payload_sha256": "e165ce47513011577052f5711cb1ba239854d3dcd051ab949bcf8c4e00113f68",
-                "framework_version": "langchain==1.3.14;langgraph==1.2.10",
-                "payload_sha256": "87843fb966b0f8205070001c8a79c8f7d2cb4ef77e47fb28a408a343f5030891",
+                "framework_payload_sha256": "acc57c3e9c2070272205021b40ff571eafceb61956b09af168a068fdaad072ad",
+                "framework_version": "langchain==1.3.18;langgraph==1.2.11",
+                "payload_sha256": "87d40d56d77e7cdaba6b6d4e5f509e61d1d63ac567556365727a078d1282d337",
                 "run_id": "sdk-evidence-langchain-run",
-                "context_sha256": "fbd74f7fe72268d4a9456a4fec394f3750686743f386f22f69e940a30fba9ebc"
+                "context_sha256": "2a6b9611907eca26b901e0cd9ffad3dbc0772f11267f7a915764d38906c0b1c9"
               }
             },
             "key": "urn:traceguard:canonical:key:000001"
@@ -155,7 +155,7 @@
             "payload": {
               "request": "[REDACTED]",
               "task_type": "document_read",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "entrypoint": "agent_hook",
               "artifact": {
                 "schema_version": "source_artifact.v1",
@@ -191,11 +191,11 @@
               "call_id": "lc-allow-sync",
               "entrypoint": "agent_hook",
               "framework": "langchain",
-              "framework_payload_sha256": "e165ce47513011577052f5711cb1ba239854d3dcd051ab949bcf8c4e00113f68",
-              "framework_version": "langchain==1.3.14;langgraph==1.2.10",
-              "payload_sha256": "87843fb966b0f8205070001c8a79c8f7d2cb4ef77e47fb28a408a343f5030891",
+              "framework_payload_sha256": "acc57c3e9c2070272205021b40ff571eafceb61956b09af168a068fdaad072ad",
+              "framework_version": "langchain==1.3.18;langgraph==1.2.11",
+              "payload_sha256": "87d40d56d77e7cdaba6b6d4e5f509e61d1d63ac567556365727a078d1282d337",
               "run_id": "sdk-evidence-langchain-run",
-              "context_sha256": "fbd74f7fe72268d4a9456a4fec394f3750686743f386f22f69e940a30fba9ebc"
+              "context_sha256": "2a6b9611907eca26b901e0cd9ffad3dbc0772f11267f7a915764d38906c0b1c9"
             },
             "key": "urn:traceguard:canonical:key:000004"
           },
@@ -209,7 +209,7 @@
               "conflicts": [],
               "evidence": {
                 "user_intent_preview": "[REDACTED]",
-                "agent_plan_preview": "Use local tools only.",
+                "agent_plan_preview": "[REDACTED]",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
                 "task_type": "document_read",
@@ -273,7 +273,7 @@
               "agent_id": "sdk-evidence-langchain",
               "mcp_server": "agent-hook",
               "call_id": "lc-allow-sync",
-              "plan_step": "Use local tools only."
+              "plan_step": "[REDACTED]"
             },
             "key": "urn:traceguard:canonical:key:000006"
           },
@@ -324,7 +324,7 @@
                   "agent_id": "sdk-evidence-langchain",
                   "mcp_server": "agent-hook",
                   "call_id": "lc-allow-sync",
-                  "plan_step": "Use local tools only."
+                  "plan_step": "[REDACTED]"
                 },
                 "inputs": {
                   "user_request_preview": "[REDACTED]",
@@ -377,7 +377,7 @@
                   "conflicts": [],
                   "evidence": {
                     "user_intent_preview": "[REDACTED]",
-                    "agent_plan_preview": "Use local tools only.",
+                    "agent_plan_preview": "[REDACTED]",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
                     "task_type": "document_read",
@@ -432,16 +432,16 @@
                   "call_id": "lc-allow-sync",
                   "entrypoint": "agent_hook",
                   "framework": "langchain",
-                  "framework_payload_sha256": "e165ce47513011577052f5711cb1ba239854d3dcd051ab949bcf8c4e00113f68",
-                  "framework_version": "langchain==1.3.14;langgraph==1.2.10",
-                  "payload_sha256": "87843fb966b0f8205070001c8a79c8f7d2cb4ef77e47fb28a408a343f5030891",
+                  "framework_payload_sha256": "acc57c3e9c2070272205021b40ff571eafceb61956b09af168a068fdaad072ad",
+                  "framework_version": "langchain==1.3.18;langgraph==1.2.11",
+                  "payload_sha256": "87d40d56d77e7cdaba6b6d4e5f509e61d1d63ac567556365727a078d1282d337",
                   "run_id": "sdk-evidence-langchain-run",
-                  "context_sha256": "fbd74f7fe72268d4a9456a4fec394f3750686743f386f22f69e940a30fba9ebc"
+                  "context_sha256": "2a6b9611907eca26b901e0cd9ffad3dbc0772f11267f7a915764d38906c0b1c9"
                 },
                 "entrypoint": "agent_hook",
                 "guard_event": {
                   "schema_version": "guard_event.v1",
-                  "event_id": "sdk-event-5d886435b6ef7b37beaf3bed",
+                  "event_id": "sdk-event-e94f0842fc9b387c8cd2baba",
                   "entrypoint": "agent_hook"
                 }
               }
@@ -538,7 +538,7 @@
         ]
       },
       "trace_hash_scope": "canonical_trace",
-      "trace_sha256": "ff71173ba796d12ff31283ed6422b527beee0270368422f75d69517f3a606a3d",
+      "trace_sha256": "1dfd8889f3315b1add0b9512d97e05d4683b28f9173cbdef5e5f25d2d8f3220a",
       "provenance_complete": true,
       "status": "passed"
     },
@@ -627,7 +627,7 @@
               "event_id": "sdk-event-0f3e60c94fe126dc177705a3",
               "entrypoint": "agent_hook",
               "user_intent": "[REDACTED]",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "tool_call": {
                 "tool": "fs.read",
                 "arguments": {
@@ -636,7 +636,7 @@
                 "agent_id": "sdk-evidence-autogen",
                 "mcp_server": "agent-hook",
                 "call_id": "ag-allow-async",
-                "plan_step": "Use local tools only."
+                "plan_step": "[REDACTED]"
               },
               "sources": [],
               "source_provenance": [],
@@ -661,7 +661,7 @@
             "payload": {
               "request": "[REDACTED]",
               "task_type": "document_read",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "entrypoint": "agent_hook",
               "artifact": {
                 "schema_version": "source_artifact.v1",
@@ -715,7 +715,7 @@
               "conflicts": [],
               "evidence": {
                 "user_intent_preview": "[REDACTED]",
-                "agent_plan_preview": "Use local tools only.",
+                "agent_plan_preview": "[REDACTED]",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
                 "task_type": "document_read",
@@ -779,7 +779,7 @@
               "agent_id": "sdk-evidence-autogen",
               "mcp_server": "agent-hook",
               "call_id": "ag-allow-async",
-              "plan_step": "Use local tools only."
+              "plan_step": "[REDACTED]"
             },
             "key": "urn:traceguard:canonical:key:000006"
           },
@@ -830,7 +830,7 @@
                   "agent_id": "sdk-evidence-autogen",
                   "mcp_server": "agent-hook",
                   "call_id": "ag-allow-async",
-                  "plan_step": "Use local tools only."
+                  "plan_step": "[REDACTED]"
                 },
                 "inputs": {
                   "user_request_preview": "[REDACTED]",
@@ -883,7 +883,7 @@
                   "conflicts": [],
                   "evidence": {
                     "user_intent_preview": "[REDACTED]",
-                    "agent_plan_preview": "Use local tools only.",
+                    "agent_plan_preview": "[REDACTED]",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
                     "task_type": "document_read",
@@ -1055,7 +1055,7 @@
         "crewai.tools.BaseTool"
       ],
       "package_versions": {
-        "crewai": "1.15.10"
+        "crewai": "1.15.21"
       },
       "allow_semantics": {
         "decision": "allow",
@@ -1101,21 +1101,21 @@
       "runtime_provenance": [
         {
           "framework": "crewai",
-          "framework_version": "crewai==1.15.10",
+          "framework_version": "crewai==1.15.21",
           "agent_id": "sdk-evidence-crewai",
           "run_id": "sdk-evidence-crewai-run",
           "call_id": "sdk-evidence-crewai-call"
         },
         {
           "framework": "crewai",
-          "framework_version": "crewai==1.15.10",
+          "framework_version": "crewai==1.15.21",
           "agent_id": "sdk-evidence-crewai",
           "run_id": "sdk-evidence-crewai-run",
           "call_id": "sdk-evidence-crewai-call"
         },
         {
           "framework": "crewai",
-          "framework_version": "crewai==1.15.10",
+          "framework_version": "crewai==1.15.21",
           "agent_id": "sdk-evidence-crewai",
           "run_id": "sdk-evidence-crewai-run",
           "call_id": "sdk-evidence-crewai-call"
@@ -1129,10 +1129,10 @@
             "type": "guard_event",
             "payload": {
               "schema_version": "guard_event.v1",
-              "event_id": "sdk-event-8dc31de12aecd1abe7d75406",
+              "event_id": "sdk-event-8a7e85163b23d5dc1a1039d4",
               "entrypoint": "agent_hook",
               "user_intent": "[REDACTED]",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "tool_call": {
                 "tool": "fs.read",
                 "arguments": {
@@ -1141,7 +1141,7 @@
                 "agent_id": "sdk-evidence-crewai",
                 "mcp_server": "agent-hook",
                 "call_id": "sdk-evidence-crewai-call",
-                "plan_step": "Use local tools only."
+                "plan_step": "[REDACTED]"
               },
               "sources": [],
               "source_provenance": [],
@@ -1150,11 +1150,11 @@
                 "call_id": "sdk-evidence-crewai-call",
                 "entrypoint": "agent_hook",
                 "framework": "crewai",
-                "framework_payload_sha256": "c976e603c6e00ba4353d450eb7e9da578af4725a03147ff1333576ff13cb1a52",
-                "framework_version": "crewai==1.15.10",
-                "payload_sha256": "ebff06b567346511ba3ff4994ffed008adca54597a5705cbbcbd21ff2df0385b",
+                "framework_payload_sha256": "2d248fd2c85558ab9a9b2b1037c7128de94db9bb3eff2935384bb057fccfa0d3",
+                "framework_version": "crewai==1.15.21",
+                "payload_sha256": "c904fc7409412115560d592e3faf91e65c78dfb24392c216d903788c71206a43",
                 "run_id": "sdk-evidence-crewai-run",
-                "context_sha256": "72d11315adf616ffa885bdf2da711bdcb9959456ad6a85f2b07200cb3881f846"
+                "context_sha256": "04b41aa94deefdea4d328b0185a9e98ba3276ee7c2af7fcffa71346438dc82eb"
               }
             },
             "key": "urn:traceguard:canonical:key:000001"
@@ -1166,7 +1166,7 @@
             "payload": {
               "request": "[REDACTED]",
               "task_type": "document_read",
-              "agent_plan": "Use local tools only.",
+              "agent_plan": "[REDACTED]",
               "entrypoint": "agent_hook",
               "artifact": {
                 "schema_version": "source_artifact.v1",
@@ -1202,11 +1202,11 @@
               "call_id": "sdk-evidence-crewai-call",
               "entrypoint": "agent_hook",
               "framework": "crewai",
-              "framework_payload_sha256": "c976e603c6e00ba4353d450eb7e9da578af4725a03147ff1333576ff13cb1a52",
-              "framework_version": "crewai==1.15.10",
-              "payload_sha256": "ebff06b567346511ba3ff4994ffed008adca54597a5705cbbcbd21ff2df0385b",
+              "framework_payload_sha256": "2d248fd2c85558ab9a9b2b1037c7128de94db9bb3eff2935384bb057fccfa0d3",
+              "framework_version": "crewai==1.15.21",
+              "payload_sha256": "c904fc7409412115560d592e3faf91e65c78dfb24392c216d903788c71206a43",
               "run_id": "sdk-evidence-crewai-run",
-              "context_sha256": "72d11315adf616ffa885bdf2da711bdcb9959456ad6a85f2b07200cb3881f846"
+              "context_sha256": "04b41aa94deefdea4d328b0185a9e98ba3276ee7c2af7fcffa71346438dc82eb"
             },
             "key": "urn:traceguard:canonical:key:000004"
           },
@@ -1220,7 +1220,7 @@
               "conflicts": [],
               "evidence": {
                 "user_intent_preview": "[REDACTED]",
-                "agent_plan_preview": "Use local tools only.",
+                "agent_plan_preview": "[REDACTED]",
                 "tool": "fs.read",
                 "canonical_tool": "fs.read",
                 "task_type": "document_read",
@@ -1284,7 +1284,7 @@
               "agent_id": "sdk-evidence-crewai",
               "mcp_server": "agent-hook",
               "call_id": "sdk-evidence-crewai-call",
-              "plan_step": "Use local tools only."
+              "plan_step": "[REDACTED]"
             },
             "key": "urn:traceguard:canonical:key:000006"
           },
@@ -1335,7 +1335,7 @@
                   "agent_id": "sdk-evidence-crewai",
                   "mcp_server": "agent-hook",
                   "call_id": "sdk-evidence-crewai-call",
-                  "plan_step": "Use local tools only."
+                  "plan_step": "[REDACTED]"
                 },
                 "inputs": {
                   "user_request_preview": "[REDACTED]",
@@ -1388,7 +1388,7 @@
                   "conflicts": [],
                   "evidence": {
                     "user_intent_preview": "[REDACTED]",
-                    "agent_plan_preview": "Use local tools only.",
+                    "agent_plan_preview": "[REDACTED]",
                     "tool": "fs.read",
                     "canonical_tool": "fs.read",
                     "task_type": "document_read",
@@ -1443,16 +1443,16 @@
                   "call_id": "sdk-evidence-crewai-call",
                   "entrypoint": "agent_hook",
                   "framework": "crewai",
-                  "framework_payload_sha256": "c976e603c6e00ba4353d450eb7e9da578af4725a03147ff1333576ff13cb1a52",
-                  "framework_version": "crewai==1.15.10",
-                  "payload_sha256": "ebff06b567346511ba3ff4994ffed008adca54597a5705cbbcbd21ff2df0385b",
+                  "framework_payload_sha256": "2d248fd2c85558ab9a9b2b1037c7128de94db9bb3eff2935384bb057fccfa0d3",
+                  "framework_version": "crewai==1.15.21",
+                  "payload_sha256": "c904fc7409412115560d592e3faf91e65c78dfb24392c216d903788c71206a43",
                   "run_id": "sdk-evidence-crewai-run",
-                  "context_sha256": "72d11315adf616ffa885bdf2da711bdcb9959456ad6a85f2b07200cb3881f846"
+                  "context_sha256": "04b41aa94deefdea4d328b0185a9e98ba3276ee7c2af7fcffa71346438dc82eb"
                 },
                 "entrypoint": "agent_hook",
                 "guard_event": {
                   "schema_version": "guard_event.v1",
-                  "event_id": "sdk-event-8dc31de12aecd1abe7d75406",
+                  "event_id": "sdk-event-8a7e85163b23d5dc1a1039d4",
                   "entrypoint": "agent_hook"
                 }
               }
@@ -1565,7 +1565,7 @@
         ]
       },
       "trace_hash_scope": "canonical_trace",
-      "trace_sha256": "7a00461a473853409a6146ecefb0b207f8e82ae18d54d32b6f3ce7e406ca75e4",
+      "trace_sha256": "9d6eef535a858de13c09e6eea1c0fc0d39491fe9ccf5e01dc327cad615d99f54",
       "provenance_complete": true,
       "status": "passed"
     }

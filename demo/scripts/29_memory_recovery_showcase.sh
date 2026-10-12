@@ -10,7 +10,7 @@ echo "=== Memory Recovery Showcase ==="
 echo "Goal: surface poisoned memory/RAG recovery actions, audit trail, status workflow, and provenance edges."
 echo
 
-python -m traceguard.cli run-all \
+python3 -m traceguard.cli run-all \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${tmpdir}/trace-all.json" \
@@ -18,11 +18,11 @@ python -m traceguard.cli run-all \
   --metrics-out "${tmpdir}/metrics.json" \
   --attack-paths-out "${tmpdir}/memory-attack-paths.json" >/tmp/traceguard-memory-recovery.out
 
-python -m traceguard.cli memory-recovery-report \
+python3 -m traceguard.cli memory-recovery-report \
   --trace "${tmpdir}/trace-all.json" \
   --out "${out}" >/tmp/traceguard-memory-recovery-report.out
 
-python - "${out}" "${tmpdir}/memory-attack-paths.json" <<'PY'
+python3 - "${out}" "${tmpdir}/memory-attack-paths.json" <<'PY'
 import json
 import sys
 

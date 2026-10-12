@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from traceguard.audit_redaction import redact_audit
+
 
 def export_soc_events(trace: dict[str, Any], path: str | Path) -> dict[str, Any]:
     path = Path(path)
@@ -36,4 +38,4 @@ def build_soc_events(trace: dict[str, Any]) -> list[dict[str, Any]]:
                 "payload": payload,
             }
         )
-    return events
+    return redact_audit(events)

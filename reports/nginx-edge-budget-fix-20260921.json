@@ -1,0 +1,79 @@
+{
+  "schema_version": "nginx_edge_budget_fix.v1",
+  "configuration": {
+    "workers": 1,
+    "worker_connections": 1024,
+    "per_ip_requests": 100,
+    "global_requests": 256,
+    "header_timeout_seconds": 10,
+    "body_idle_timeout_seconds": 10,
+    "client_keepalive_idle_seconds": 5,
+    "client_keepalive_requests": 100,
+    "mcp_request_buffering": true
+  },
+  "tests": {
+    "compose_tests_passed": 14,
+    "independent_limiter_probes_passed": 2,
+    "disconnect_recovery_cycles_passed": 6
+  },
+  "acceptance": {
+    "passed": 36,
+    "total": 36,
+    "all_passed": true
+  },
+  "postgres_tests_run": 15,
+  "load_before_restart": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 4,
+    "planned_requests": 400,
+    "completed_requests": 400,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 4,
+    "closed_sessions": 4,
+    "warmup_requests": 4,
+    "p50_ms": 25.157,
+    "p95_ms": 31.75,
+    "p99_ms": 34.023,
+    "wall_seconds_including_setup_cleanup": 2.677,
+    "successful_requests_per_wall_second": 149.413,
+    "all_requests_passed": true,
+    "backend_execution_delta": 404
+  },
+  "load_after_restart": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 4,
+    "planned_requests": 400,
+    "completed_requests": 400,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 4,
+    "closed_sessions": 4,
+    "warmup_requests": 4,
+    "p50_ms": 24.084,
+    "p95_ms": 30.999,
+    "p99_ms": 33.788,
+    "wall_seconds_including_setup_cleanup": 2.519,
+    "successful_requests_per_wall_second": 158.782,
+    "all_requests_passed": true,
+    "backend_execution_delta": 404
+  },
+  "outage_backend_calls": 0,
+  "historical_audit_preserved": true,
+  "initial_failure": "Global limit used empty default server_name, so requests were not counted; saturation probe observed 200 instead of 503. Set explicit server_name traceguard and reran both probes and acceptance. Initial functional acceptance retained separately.",
+  "limitations": [
+    "No absolute edge body deadline; periodic bytes can retain slots",
+    "Incomplete headers are not counted by limit_conn",
+    "No sustained capacity or Docker qualification; diagnostic limits reduced to one",
+    "dist predates this change; ingress keepalive candidate not applied"
+  ],
+  "source_sha256": {
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778",
+    "tests/test_compose_product.py": "66d722b012b5b5cff777ae59478d5581acfab2bb2fb1bc016d5ffd9ccb63e045",
+    "docs/nginx-edge-budgets.md": "420d462531eaecb2006dc2fb6747205790df2a012feedd1c503dae4ce7b7ed2a"
+  }
+}

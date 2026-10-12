@@ -1,0 +1,101 @@
+--- a/traceguard/postgres_store.py
++++ b/traceguard/postgres_store.py
+@@ -127,7 +127,18 @@
+ 
+     def validate_pool_connection(self) -> None:
+         self.reset_pool_connection()
+-        self._execute("SELECT 1")
++        try:
++            # Only the read-only health probe runs outside an explicit transaction.
++            # The pool leases this connection exclusively; restore write semantics
++            # before returning it or propagating a failure for pool disposal.
++            self._connection.autocommit = True
++            try:
++                with self._connection.cursor() as cursor:
++                    cursor.execute("SELECT 1")
++            finally:
++                self._connection.autocommit = False
++        except Exception as error:
++            raise StoreError("backend_unavailable") from error
+ 
+     def apply_migrations(self) -> None:
+         try:
+--- a/tests/test_postgres_store_unit.py
++++ b/tests/test_postgres_store_unit.py
+@@ -60,6 +60,61 @@
+ 
+ 
+ class PostgresStoreUnitTests(unittest.TestCase):
++    def test_pool_probe_restores_transaction_mode_on_success_and_failure(self):
++        for failed in (False, True):
++            with self.subTest(failed=failed):
++                connection = FakeConnection()
++                connection.closed = False
++                store = PostgresAuditStore('dsn', connect=lambda *a, **k: connection)
++
++                def probe(sql, params=None):
++                    self.assertEqual(sql, 'SELECT 1')
++                    self.assertTrue(connection.autocommit)
++                    self.assertEqual(connection.rollback_count, 1)
++                    if failed:
++                        raise RuntimeError('synthetic-private-driver-detail')
++
++                connection.cursor_obj.execute = probe
++                if failed:
++                    with self.assertRaises(StoreError) as caught:
++                        store.validate_pool_connection()
++                    self.assertEqual(str(caught.exception), 'backend_unavailable')
++                else:
++                    store.validate_pool_connection()
++                self.assertFalse(connection.autocommit)
++                self.assertEqual(connection.commit_count, 0)
++
++
++    def test_pool_discards_connection_when_transaction_mode_restore_fails(self):
++        from traceguard.audit_pool import AuditStorePool
++
++        class RestoreFailureConnection(FakeConnection):
++            fail_restore = False
++            closed = False
++
++            @property
++            def autocommit(self):
++                return self._autocommit
++
++            @autocommit.setter
++            def autocommit(self, value):
++                if self.fail_restore and value is False:
++                    raise RuntimeError('synthetic restore failure')
++                self._autocommit = value
++
++        connection = RestoreFailureConnection()
++        store = PostgresAuditStore('dsn', connect=lambda *a, **k: connection)
++        pool = AuditStorePool(lambda: store, size=1)
++        self.addCleanup(pool.close)
++        leased = pool.acquire()
++        pool.release(leased)
++        connection.fail_restore = True
++        with self.assertRaises(StoreError):
++            pool.acquire()
++        self.assertEqual(connection.close_count, 1)
++        self.assertTrue(store._closed)
++        self.assertIsNone(pool.slots.get_nowait())
++
+     def test_audit_batch_failure_rolls_back_without_commit(self):
+         from traceguard.models import TraceEvent
+         connection = FakeConnection()
+--- a/tests/test_audit_pool_integration.py
++++ b/tests/test_audit_pool_integration.py
+@@ -34,7 +34,11 @@
+         store._connection.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,'test','uncommitted','','{}',0)",('uncommitted',))
+         self.pool.release(store)
+         next_store=self.pool.acquire()
+-        try:self.assertIsNone(next_store.get_session('uncommitted'))
++        try:
++            from psycopg.pq import TransactionStatus
++            self.assertFalse(next_store._connection.autocommit)
++            self.assertEqual(next_store._connection.info.transaction_status, TransactionStatus.IDLE)
++            self.assertIsNone(next_store.get_session('uncommitted'))
+         finally:self.pool.release(next_store)
+ 
+     def test_concurrent_leases_persist_isolated_audit_batches(self):

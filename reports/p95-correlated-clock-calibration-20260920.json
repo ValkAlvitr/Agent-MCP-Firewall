@@ -1,0 +1,20 @@
+{
+  "purpose": "busy-loop wall/thread-CPU clock calibration; no load test running",
+  "samples": 60,
+  "wall_ms_mean": 2.6042579833333335,
+  "cpu_ms_mean": 2.6214233333333334,
+  "cpu_exceeds_wall_samples": 59,
+  "max_cpu_minus_wall_ms": 0.023181999999999814,
+  "perf_counter": {
+    "implementation": "clock_gettime(CLOCK_MONOTONIC)",
+    "monotonic": true,
+    "adjustable": false,
+    "resolution": 1e-09
+  },
+  "thread_time": {
+    "implementation": "clock_gettime(CLOCK_THREAD_CPUTIME_ID)",
+    "monotonic": true,
+    "adjustable": false,
+    "resolution": 1e-09
+  }
+}

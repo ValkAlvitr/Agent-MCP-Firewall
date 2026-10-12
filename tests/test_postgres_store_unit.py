@@ -16,6 +16,10 @@ class FakeCursor:
     def execute(self, sql, params=None):
         self.executed.append((sql, params))
 
+    def executemany(self, sql, rows):
+        for params in rows:
+            self.execute(sql, params)
+
     def fetchall(self):
         return self.rows
 
@@ -56,6 +60,23 @@ class FakeConnection:
 
 
 class PostgresStoreUnitTests(unittest.TestCase):
+    def test_audit_batch_failure_rolls_back_without_commit(self):
+        from traceguard.models import TraceEvent
+        connection = FakeConnection()
+        store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)
+
+        def fail_batch(sql, rows):
+            self.assertEqual(len(rows), 12)
+            raise RuntimeError("synthetic batch failure")
+
+        connection.cursor_obj.execute = fail_batch
+        events = [TraceEvent(event_type="decision", trace_id="t", payload={}) for _ in range(2)]
+        with self.assertRaises(RuntimeError):
+            store.add_events("s", events)
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertEqual(connection.cursor_obj.close_count, 1)
+
     def test_gateway_trace_outbox_commits_only_durable_job(self):
         connection = FakeConnection()
         store = PostgresAuditStore("dsn", connect=lambda *a, **k: connection)

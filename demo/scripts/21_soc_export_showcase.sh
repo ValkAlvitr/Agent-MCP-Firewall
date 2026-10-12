@@ -8,7 +8,7 @@ echo "=== SOC Export Showcase ==="
 echo "Goal: export replay results and high-risk trace events as JSONL for SIEM/SOC ingestion."
 echo
 
-python -m traceguard.cli run-all \
+python3 -m traceguard.cli run-all \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${tmpdir}/trace-all.json" \
@@ -17,7 +17,7 @@ python -m traceguard.cli run-all \
   --attack-paths-out "${tmpdir}/attack-paths-all.json" \
   --soc-out "${tmpdir}/soc-events-all.jsonl" >/tmp/traceguard-soc-export.out
 
-python - "${tmpdir}/soc-events-all.jsonl" <<'PY'
+python3 - "${tmpdir}/soc-events-all.jsonl" <<'PY'
 import json
 import sys
 from collections import Counter

@@ -1,0 +1,24 @@
+{
+  "scope": "Post-service-restart serial image pulls and unmodified Dockerfile build",
+  "python_pull_passed": true,
+  "python_digest": "sha256:da047cb8f9d1d98e5c070f5300ba9f7274e33b8fc0e5be5ed88740aed1b95ba9",
+  "postgres_pull_attempts": [
+    {
+      "timeout_seconds": 300,
+      "exit_code": 124
+    },
+    {
+      "timeout_seconds": 240,
+      "exit_code": 124
+    }
+  ],
+  "build_timeout_seconds": 600,
+  "build_exit_code": 124,
+  "build_stage": "pip dependency wheel download; dependency resolution completed",
+  "application_started": false,
+  "p95_qualified": false,
+  "remaining_containers": [],
+  "full_app_fixture_change": "Mount only Nginx config/certificate/key, not the temporary directory containing database credentials",
+  "fixture_syntax_passed": true,
+  "post_restart_write_lock_error_count": 0
+}

@@ -388,3 +388,84 @@
 - This is not a general production claim: the same report records
   `production_claimed=false`, and changed image/host/dependency/configuration
   scopes require requalification.
+
+## 2026-09-25 Current Handoff
+
+### Current product positioning
+
+- TraceGuard-MCP is a real-time Agent/MCP security detection and governance
+  system. It evaluates tool calls before delegation and returns `allow`,
+  `ask_user`, or `block` decisions.
+- Detection coverage includes direct and indirect prompt injection, malicious
+  tool descriptions, privilege violations, sensitive data access/exfiltration,
+  memory poisoning, provenance drift, and transport/session failures.
+- The existing Web Console is served by `traceguard/server.py` and already
+  exposes sessions, approvals, policy inspection, policy simulation, MCP
+  server management, scenario coverage, memory recovery, traces, and audit
+  data.
+
+### Completed in this work cycle
+
+- Added deterministic synthetic upload-guard qualification planning and
+  execution reporting. The report explicitly sets
+  `production_qualification=false`.
+- Added release consistency checks, bounded health supervisor, Prometheus /
+  Blackbox / Alertmanager templates, and Compose gateway smoke coverage.
+- Fixed duplicate qualification-file inclusion in `package_submission.sh`.
+- Fixed qualification aggregation when cgroup `memory.failcnt` is unavailable.
+- Fixed qualification CLI output for executed, flattened result rows.
+- Fixed `scripts/compose_gateway_smoke.sh` commands containing stray `+`
+  arguments.
+- Rebuilt the submission archive, audit sidecar, and `dist/SHA256SUMS`.
+
+### Verification status
+
+- Docker dependency environment full suite: `1413` tests, with the prior
+  environment-only failures removed after running with a valid `HOME` and
+  user mapping.
+- The final archive reproducibility test passes in a clean copy.
+- Qualification and release focused tests: `6/6` passed.
+- Compose gateway smoke: passed; all three gateways report healthy.
+- Release consistency: passed; fixture and metrics scenario count is `116`.
+- Submission archive audit and SHA-256 verification: passed.
+- Python compilation and shell syntax checks: passed.
+
+### Known limits
+
+- Synthetic qualification requires the host Docker CLI and project Python
+  dependencies. It cannot run from an application container without nested
+  Docker support.
+- Synthetic qualification is an offline workload envelope and does not create
+  a production traffic, P95, memory-limit, concurrency, restart, or cgroup
+  calibration claim.
+- Real scraper/edge-peer 200/403 authorization tests, external health probes,
+  production Alertmanager routing, and production identity distribution remain
+  environment-specific work.
+
+### Next priority: competition UI
+
+- The next feature priority is a polished demo-oriented Console experience,
+  not a new detection engine.
+- Recommended first screen: real-time posture cards for risk, allow/confirm/
+  block counts, active sessions, gateway health, and recent incidents.
+- Add a clear attack timeline showing source, detection, tool call, policy
+  match, taint/provenance, and final decision.
+- Add a guided demo mode for prompt injection blocking, approval flow,
+  sensitive-data exfiltration blocking, and memory poisoning recovery.
+- Complete visual acceptance at desktop and narrow widths, including loading,
+  empty, error, permission-denied, and degraded-backend states.
+
+### Working commands
+
+```bash
+export TRACEGUARD_GATEWAY_CREDENTIALS_FILE=/tmp/traceguard-secrets/gateway.json
+export TRACEGUARD_POSTGRES_PASSWORD_FILE=/tmp/traceguard-secrets/postgres_password
+export TRACEGUARD_AUDIT_POSTGRES_PASSWORD_FILE=/tmp/traceguard-secrets/audit_postgres_password
+export TRACEGUARD_MCP_BACKEND_ENDPOINT=http://mcp-backend-proxy:8089/mcp
+export TRACEGUARD_AUTH_BOOTSTRAP_USERNAME=admin
+export TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD='traceguard-local-admin'
+
+bash scripts/compose_gateway_smoke.sh
+python scripts/check_release_consistency.py
+(cd dist && sha256sum -c SHA256SUMS)
+```

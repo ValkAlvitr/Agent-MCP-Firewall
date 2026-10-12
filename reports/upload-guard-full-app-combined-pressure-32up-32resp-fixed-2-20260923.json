@@ -1,0 +1,91 @@
+{
+  "scope": "Generated full application candidate with isolated databases, temporary credentials and mock MCP upstream",
+  "p95_qualified": false,
+  "memory_limit_qualified": false,
+  "image_ids": {
+    "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+    "nginx:1.27-alpine": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "python:3.11-slim": "sha256:da047cb8f9d1d98e5c070f5300ba9f7274e33b8fc0e5be5ed88740aed1b95ba9",
+    "postgres:16": "sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6",
+    "alpine:3.20": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+    "traceguard-container-audit:local": "sha256:69f2aa2157c94e692e2e0212cc6647b557d1b391cffd89ccfe2dc811780558ca"
+  },
+  "only_guard_publishes": true,
+  "guard_memory_fixture": "384m",
+  "guard_bufsize_fixture": 1310720,
+  "startup_passed": true,
+  "anonymous_status": 401,
+  "initialize_status": 200,
+  "notification_status": 202,
+  "tools_list_status": 200,
+  "audit_session_count": 1,
+  "backend_peer_direct_gateway_anonymous_status": 401,
+  "gateway_network_isolation": false,
+  "load_count": 64,
+  "combined_upload_count": 32,
+  "load_multi_source": false,
+  "memory_before_load": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 13795328,
+    "peak_bytes": 17485824,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "memory_during_load": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 51298304,
+    "peak_bytes": 59322368,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "slow_response_status_counts": {
+    "HTTP/1.1 200 OK": 32
+  },
+  "slow_response_error_details": [],
+  "slow_response_open_count": 32,
+  "memory_with_slow_responses": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 16101376,
+    "peak_bytes": 59322368,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "backend_requests_during_combined_load": 96,
+  "backend_large_requests_during_combined_load": 32,
+  "load_status_counts": {
+    "HTTP/1.1 408 Request Time-out": 32
+  },
+  "load_elapsed_range_seconds": [
+    10.006,
+    10.135
+  ],
+  "load_error_counts": {},
+  "incomplete_load_not_forwarded": true,
+  "post_load_initialize_status": 200,
+  "memory_after_load": {
+    "limit_bytes": 402653184,
+    "usage_bytes": 16097280,
+    "peak_bytes": 59322368,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "guard_restart_count": 0,
+  "passed": true,
+  "cleaned_up": true
+}

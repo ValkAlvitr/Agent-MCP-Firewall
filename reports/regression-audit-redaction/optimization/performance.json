@@ -1,0 +1,36 @@
+{
+  "scope": "same-process alternating CPU microbenchmark; no production capacity claim",
+  "rounds": 5,
+  "scenarios": 116,
+  "raw_payload_equivalence_checks": 116,
+  "samples_ms_per_scenario": {
+    "before": [
+      6.989830172413794,
+      6.9146336206896555,
+      6.9622741379310344,
+      6.863606896551722,
+      6.955770689655165
+    ],
+    "after": [
+      2.9650344827586217,
+      3.001879310344827,
+      2.943594827586204,
+      2.9075172413793102,
+      2.9415112068965517
+    ]
+  },
+  "median_ms_per_scenario": {
+    "before": 6.955770689655165,
+    "after": 2.943594827586204
+  },
+  "cpu_reduction_percent": 57.68,
+  "tests": {
+    "run": 146,
+    "passed": 146,
+    "elapsed_seconds": 20.192
+  },
+  "source_sha256": {
+    "traceguard/audit_redaction.py": "ea20511e6cfd06c6d156a97f9eeba097566c45d4dfe38c180978bab79a6a5aff",
+    "tests/test_audit_redaction.py": "e655bbf94126159daf19e9accedfc38f18e540c1db9b727273c782a51363587d"
+  }
+}

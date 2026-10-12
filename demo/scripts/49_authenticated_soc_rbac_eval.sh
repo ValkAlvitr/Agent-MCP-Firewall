@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-python - <<'PY'
+python3 - <<'PY'
 import tempfile
 from pathlib import Path
 from traceguard.auth_evidence import EXPECTED_ROUTE_CASES, build_auth_evidence, write_auth_evidence_pair

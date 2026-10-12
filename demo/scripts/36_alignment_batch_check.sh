@@ -8,7 +8,7 @@ echo "=== Alignment Batch Check ==="
 echo "Goal: batch-check semantic alignment provider conformance and effectiveness over built-in fixtures."
 echo
 
-python -m traceguard.cli alignment-batch-check \
+python3 -m traceguard.cli alignment-batch-check \
   --scenarios-dir scenarios/fixtures \
   --provider default \
   --out "${report_json}"

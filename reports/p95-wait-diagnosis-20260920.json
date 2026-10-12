@@ -1,0 +1,242 @@
+{
+  "schema_version": "p95_wait_diagnosis.v1",
+  "requests": 9000,
+  "errors": 0,
+  "runs": [
+    {
+      "label": "native-1",
+      "source_report": "reports/p95-waits-native-1-20260920.json",
+      "client_p95_ms": 9.324,
+      "requests": 1000,
+      "wait_diagnostic": {
+        "rounds": 379,
+        "wall_seconds": 7.760784423968289,
+        "postgres_state_wait_samples": {
+          "idle|Client|ClientRead": 1400,
+          "idle in transaction|Client|ClientRead": 16,
+          "idle|none|none": 2,
+          "active|IO|WALSync": 76,
+          "idle in transaction|none|none": 5,
+          "active|none|none": 15,
+          "active|IO|WALInitWrite": 1
+        },
+        "gateway_kernel_wait_samples": {
+          "gateway-0": {
+            "__x64_sys_poll": 477,
+            "futex_wait_queue_me": 767,
+            "0": 256
+          },
+          "gateway-1": {
+            "__x64_sys_poll": 379,
+            "futex_wait_queue_me": 758
+          },
+          "gateway-2": {
+            "__x64_sys_poll": 379,
+            "futex_wait_queue_me": 758
+          }
+        },
+        "process_cpu_seconds_delta": {
+          "postgres": 0.0,
+          "backend": 0.38,
+          "console": 0.0,
+          "nginx": 0.0,
+          "gateway-0": 5.04,
+          "gateway-1": 0.020000000000000004,
+          "gateway-2": 0.009999999999999995
+        },
+        "wal_delta": {
+          "records": 26826.0,
+          "writes": 925.0,
+          "syncs": 923.0,
+          "write_ms": 7.372999999999999,
+          "sync_ms": 1449.191
+        },
+        "errors": {
+          "thread_ended_or_wchan_unavailable": 6
+        },
+        "sampler_stopped": true,
+        "scope": "20ms polling plus collection time; all gateway threads include idle listener/session threads; pg idle ClientRead is not active query waiting; WAL stats can lag; no SQL text or connection credentials recorded"
+      },
+      "active_handler_stack_sample_categories": {
+        "backend_tcp_connect": 157,
+        "audit_commit": 65,
+        "audit_other": 45,
+        "policy_runtime": 26,
+        "other": 38,
+        "pool_health_check": 26,
+        "authentication": 5
+      },
+      "active_handler_stack_samples": 362,
+      "pg_idle_in_transaction_client_read_sample_fraction": 0.010561056105610561,
+      "wal_mean_sync_ms": 1.5700877573131096
+    },
+    {
+      "label": "native-4-a",
+      "source_report": "reports/p95-waits-native-4-a-20260920.json",
+      "client_p95_ms": 31.642,
+      "requests": 4000,
+      "wait_diagnostic": {
+        "rounds": 1220,
+        "wall_seconds": 25.080798155046068,
+        "postgres_state_wait_samples": {
+          "idle|Client|ClientRead": 3303,
+          "idle in transaction|Client|ClientRead": 1135,
+          "idle|none|none": 9,
+          "active|IO|WALSync": 283,
+          "idle in transaction|none|none": 14,
+          "active|LWLock|WALWrite": 71,
+          "active|none|none": 48,
+          "active|IO|WALInitSync": 2,
+          "active|IO|DataFileExtend": 5,
+          "active|Client|ClientRead": 8,
+          "idle in transaction|LWLock|WALWrite": 1
+        },
+        "gateway_kernel_wait_samples": {
+          "gateway-0": {
+            "__x64_sys_poll": 1220,
+            "futex_wait_queue_me": 2435,
+            "0": 5
+          },
+          "gateway-1": {
+            "__x64_sys_poll": 1220,
+            "futex_wait_queue_me": 2440
+          },
+          "gateway-2": {
+            "__x64_sys_poll": 1232,
+            "futex_wait_queue_me": 5868,
+            "0": 1335
+          }
+        },
+        "process_cpu_seconds_delta": {
+          "postgres": 0.0,
+          "backend": 1.45,
+          "console": 0.0,
+          "nginx": 0.0,
+          "gateway-0": 0.03,
+          "gateway-1": 0.04000000000000001,
+          "gateway-2": 28.459999999999997
+        },
+        "wal_delta": {
+          "records": 112660.0,
+          "writes": 3788.0,
+          "syncs": 3780.0,
+          "write_ms": 33.800000000000004,
+          "sync_ms": 5897.643
+        },
+        "errors": {
+          "thread_ended_or_wchan_unavailable": 13
+        },
+        "sampler_stopped": true,
+        "scope": "20ms polling plus collection time; all gateway threads include idle listener/session threads; pg idle ClientRead is not active query waiting; WAL stats can lag; no SQL text or connection credentials recorded"
+      },
+      "active_handler_stack_sample_categories": {
+        "audit_commit": 831,
+        "audit_other": 883,
+        "backend_tcp_connect": 631,
+        "pool_health_check": 742,
+        "authentication": 316,
+        "policy_runtime": 347,
+        "other": 776
+      },
+      "active_handler_stack_samples": 4526,
+      "pg_idle_in_transaction_client_read_sample_fraction": 0.23262963722074195,
+      "wal_mean_sync_ms": 1.560223015873016
+    },
+    {
+      "label": "native-4-b",
+      "source_report": "reports/p95-waits-native-4-b-20260920.json",
+      "client_p95_ms": 31.489,
+      "requests": 4000,
+      "wait_diagnostic": {
+        "rounds": 1205,
+        "wall_seconds": 24.766549595980905,
+        "postgres_state_wait_samples": {
+          "idle|Client|ClientRead": 3222,
+          "idle in transaction|Client|ClientRead": 1095,
+          "active|IO|WALSync": 326,
+          "active|LWLock|WALWrite": 81,
+          "idle|none|none": 15,
+          "idle in transaction|none|none": 17,
+          "active|none|none": 48,
+          "active|Client|ClientRead": 6,
+          "active|IO|WALInitSync": 1,
+          "active|IO|WALWrite": 3,
+          "active|IO|DataFileExtend": 4,
+          "idle in transaction|LWLock|WALWrite": 1
+        },
+        "gateway_kernel_wait_samples": {
+          "gateway-0": {
+            "__x64_sys_poll": 1205,
+            "futex_wait_queue_me": 2408,
+            "0": 2
+          },
+          "gateway-1": {
+            "__x64_sys_poll": 1264,
+            "futex_wait_queue_me": 5761,
+            "0": 1323
+          },
+          "gateway-2": {
+            "__x64_sys_poll": 1205,
+            "futex_wait_queue_me": 2409,
+            "0": 1
+          }
+        },
+        "process_cpu_seconds_delta": {
+          "postgres": 0.0,
+          "backend": 1.43,
+          "console": 0.0,
+          "nginx": 0.0,
+          "gateway-0": 0.03,
+          "gateway-1": 28.28,
+          "gateway-2": 0.04000000000000001
+        },
+        "wal_delta": {
+          "records": 112570.0,
+          "writes": 3812.0,
+          "syncs": 3803.0,
+          "write_ms": 32.304,
+          "sync_ms": 5854.009
+        },
+        "errors": {
+          "thread_ended_or_wchan_unavailable": 20
+        },
+        "sampler_stopped": true,
+        "scope": "20ms polling plus collection time; all gateway threads include idle listener/session threads; pg idle ClientRead is not active query waiting; WAL stats can lag; no SQL text or connection credentials recorded"
+      },
+      "active_handler_stack_sample_categories": {
+        "audit_commit": 854,
+        "audit_other": 856,
+        "backend_tcp_connect": 603,
+        "pool_health_check": 751,
+        "policy_runtime": 355,
+        "authentication": 308,
+        "other": 743
+      },
+      "active_handler_stack_samples": 4470,
+      "pg_idle_in_transaction_client_read_sample_fraction": 0.22722556547001452,
+      "wal_mean_sync_ms": 1.5393134367604522
+    }
+  ],
+  "production_source_changed": false,
+  "release_source_and_checksums_match": true,
+  "confirmed": [
+    "Active PG wait snapshots frequently show WALSync and WALWrite; no table/row lock wait was observed in these samples.",
+    "Mean WAL sync latency stays about 1.54\u20131.57 ms across one and four sessions; extra concurrency latency cannot be explained solely as each fsync becoming slower.",
+    "Idle-in-transaction ClientRead sample fraction rises from about 1% to about 23% under concurrency; database is often awaiting the client within transactions.",
+    "Gateway snapshots include audit execution/commit, health validation and repeated backend TCP connection establishment."
+  ],
+  "limits": [
+    "Python stack sampling is GIL-biased; snapshot proportions are not wall-time proportions or client slow-request attribution.",
+    "Kernel wchan includes idle listener/session/sampler threads; futex is not proof of GIL contention and zero means runnable or unavailable.",
+    "WAL statistics are instance-wide and may lag; average is not P95 and cannot be subtracted from client P95.",
+    "Process CPU for postgres is postmaster only, not database backend child CPU; do not infer database is CPU idle from this counter.",
+    "Thread-disappeared/wchan read misses were counted (6/13/20); no other sampler failures observed.",
+    "No perf/py-spy available; no exact off-CPU trace collected.",
+    "Short instrumented native-filesystem loopback loads are not production capacity qualification."
+  ],
+  "scripts_sha256": {
+    "reports/p95-waits-diagnostic/gateway_sampler.py": "d7e868ec21e0ed3193fe7e219913411520c3f9a93bd0aff152a2bbd8f669c041",
+    "reports/p95-waits-diagnostic/monitor.py": "302d31ca45a0ce4f025b3c466612cd009d25715cddf33d412af21db38e9b81cc",
+    "reports/p95-waits-diagnostic/run.py": "2a3156e8f9ecf250b849fafa4117caffc30e604ea2087272a668b47b27635e8d"
+  }
+}

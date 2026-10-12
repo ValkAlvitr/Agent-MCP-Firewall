@@ -1,0 +1,42 @@
+{
+  "schema_version": "nginx_edge_budget_probe.v1",
+  "scope": "real loopback Nginx TLS and current gateway, fake backend; diagnostic client timeouts=1s and selected limit_conn=1; not Compose qualification",
+  "production_changed": false,
+  "complete_request_while_three_headers_incomplete_status": 200,
+  "incomplete_header_timeout_statuses": [
+    null,
+    null,
+    null
+  ],
+  "upstream_requests_before_body_complete": 0,
+  "slow_body_status": 200,
+  "slow_body_total_seconds": 1.7545203740010038,
+  "upstream_requests_after_body_complete": 1,
+  "second_body_request_at_limit_status": 503,
+  "held_incomplete_body_timeout_status": null,
+  "held_incomplete_body_timeout_observation": {
+    "outcome": "eof",
+    "elapsed_seconds": 0.8998798259999603
+  },
+  "request_after_timeout_status": 200,
+  "saturation_recovery_cycles": [
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    },
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    },
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    }
+  ],
+  "source_config_sha256": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778",
+  "cleanup": {
+    "nginx_stopped": true,
+    "upstream_thread_stopped": true
+  },
+  "limit_under_test": "global"
+}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from traceguard.audit_redaction import redact_audit
+
 import json
 import hashlib
 import hmac
@@ -115,7 +117,7 @@ class AuditStore:
         return validate_session(self.conn, token, now=now, update_last_seen=self.update_auth_session_last_seen)
 
     def add_auth_event(self, *, event_type: str, result: str, method: str = "", route: str = "", user_id: str = "", role: str = "", session_id: str = "", detail: dict[str, Any] | None = None) -> str:
-        event_id = str(uuid4()); safe = _sanitize_auth_detail(detail or {})
+        event_id = str(uuid4()); safe = redact_audit(_sanitize_auth_detail(detail or {}))
         session_ref = hash_session_token(session_id) if session_id else ""
         self.conn.execute("insert into auth_events (id, event_type, result, method, route, user_id, role, session_id, detail_json, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (event_id, event_type, result, method.upper(), route, user_id, role, "", _json({**safe, "session_id_hash": session_ref} if session_ref else safe), time())); self.conn.commit(); return event_id
 
@@ -141,13 +143,13 @@ class AuditStore:
             insert into sessions (id, kind, name, user_request, metadata_json, created_at)
             values (?, ?, ?, ?, ?, ?)
             """,
-            (session_id, kind, name, user_request, _json(metadata or {}), time()),
+            (session_id, kind, name, redact_audit(user_request), _json(redact_audit(metadata or {})), time()),
         )
         self.conn.commit()
         return session_id
 
     def create_gateway_trace_outbox(self, session_id: str, *, kind: str, name: str, events, summary: dict[str, Any], user_request: str = "") -> dict[str, Any]:
-        rows = [{"event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": event.payload} for event in events]
+        rows = [{"event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": redact_audit(event.payload)} for event in events]
         serialized = json.dumps(rows, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(serialized.encode()).hexdigest(); now = time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
         self.conn.execute("BEGIN IMMEDIATE")
@@ -164,14 +166,14 @@ class AuditStore:
             insert into trace_events (session_id, trace_id, event_type, timestamp, payload_json)
             values (?, ?, ?, ?, ?)
             """,
-            (session_id, event.trace_id, event.event_type, event.timestamp, _json(event.payload)),
+            (session_id, event.trace_id, event.event_type, event.timestamp, _json(redact_audit(event.payload))),
         )
         self.conn.commit()
 
     def insert_outbox_trace_event(self, session_id: str, event: dict[str, Any]) -> None:
         self.conn.execute(
             "insert into trace_events (session_id, trace_id, event_type, timestamp, payload_json) select ?, ?, ?, ?, ? where not exists (select 1 from trace_events where session_id = ? and trace_id = ? and event_type = ?)",
-            (session_id, event["trace_id"], event["event_type"], event["timestamp"], _json(event["payload"]), session_id, event["trace_id"], event["event_type"]),
+            (session_id, event["trace_id"], event["event_type"], event["timestamp"], _json(redact_audit(event["payload"])), session_id, event["trace_id"], event["event_type"]),
         )
         self.conn.commit()
 
@@ -394,7 +396,7 @@ class AuditStore:
             )
             values (?, ?, ?, 'pending', ?, ?, ?, ?, null, '', '')
             """,
-            (approval_id, session_id, trace_id, tool, _json(request), _json(guard_response), time()),
+            (approval_id, session_id, trace_id, tool, _json(redact_audit(request)), _json(redact_audit(guard_response, context=request)), time()),
         )
         self.conn.commit()
         return approval_id
@@ -434,6 +436,15 @@ class AuditStore:
             ).fetchall()
         return [_approval_row(row) for row in rows]
 
+    def consume_pending_approval(self, approval_id: str, *, session_id: str) -> bool:
+        cursor = self.conn.execute(
+            "UPDATE pending_approvals SET status='consumed' "
+            "WHERE id=? AND session_id=? AND status='approved' AND decided_at>=? AND decided_at<=?",
+            (approval_id, session_id, time() - 300, time()),
+        )
+        self.conn.commit()
+        return cursor.rowcount == 1
+
     def decide_pending_approval(
         self,
         approval_id: str,
@@ -444,15 +455,17 @@ class AuditStore:
     ) -> dict[str, Any] | None:
         if status not in {"approved", "denied"}:
             raise ValueError("approval status must be approved or denied")
-        self.conn.execute(
+        cursor = self.conn.execute(
             """
             update pending_approvals
             set status = ?, decided_at = ?, decided_by = ?, decision_note = ?
-            where id = ?
+            where id = ? AND status = 'pending'
             """,
             (status, time(), decided_by, note, approval_id),
         )
         self.conn.commit()
+        if cursor.rowcount != 1:
+            return None
         return self.get_pending_approval(approval_id)
 
     def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:

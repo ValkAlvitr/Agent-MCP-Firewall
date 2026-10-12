@@ -705,7 +705,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
             wrapped.invoke({"path": "README.md"})
 
-        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(raised.exception.decision, "block")
         self.assertEqual(execution_count, 0)
 
     def test_defaulted_argument_is_guarded_and_executed_identically(self) -> None:
@@ -1009,7 +1009,7 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         )
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
-            wrapped.invoke({"path": ".env"})
+            wrapped.invoke({"path": "docs/credentials.md"})
 
         self.assertEqual(raised.exception.decision, "ask_user")
         self.assertEqual(execution_count, 0)
@@ -1188,11 +1188,36 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
             lambda: self.context,
         )
         result = wrapped.invoke(
-            {"name": "fs.read", "args": {"path": ".env"}, "id": "approval-sdk-id", "type": "tool_call"}
+            {"name": "fs.read", "args": {"path": "docs/credentials.md"}, "id": "approval-sdk-id", "type": "tool_call"}
         )
 
         self.assertEqual(result.tool_call_id, "approval-sdk-id")
         self.assertEqual(observed, ["approval-sdk-id"])
+
+    def test_forbidden_path_cannot_be_approved(self) -> None:
+        executions: list[str] = []
+        approvals: list[Any] = []
+
+        def read_file(path: str) -> str:
+            """Read a file."""
+            executions.append(path)
+            return path
+
+        def approve(result: Any) -> bool:
+            approvals.append(result)
+            return True
+
+        wrapped = TraceGuardLangChainTool.wrap(
+            StructuredTool.from_function(read_file, name="fs.read"),
+            AgentFrameworkGuard(approval_resolver=approve),
+            lambda: self.context,
+        )
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            wrapped.invoke({"path": ".env"})
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(approvals, [])
+        self.assertEqual(executions, [])
 
     def test_missing_framework_metadata_prevents_wrapping(self) -> None:
         def read_file(path: str) -> str:

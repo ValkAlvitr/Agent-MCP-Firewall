@@ -18,11 +18,11 @@ first_stderr="$tmpdir/first.stderr"
 second_stdout="$tmpdir/second.stdout"
 second_stderr="$tmpdir/second.stderr"
 
-python -m traceguard.cli qdrant-rag-recovery-eval \
+python3 -m traceguard.cli qdrant-rag-recovery-eval \
   --config demo/qdrant_recovery_config.json \
   --out "$json_out" --html-out "$html_out" \
   >"$first_stdout" 2>"$first_stderr"
-python -m traceguard.cli qdrant-rag-recovery-eval \
+python3 -m traceguard.cli qdrant-rag-recovery-eval \
   --config demo/qdrant_recovery_config.json \
   --out "$second_json" --html-out "$second_html" \
   >"$second_stdout" 2>"$second_stderr"
@@ -37,12 +37,12 @@ explicit_json_one="$tmpdir/explicit-one.json"
 explicit_html_one="$tmpdir/explicit-one.html"
 explicit_json_two="$tmpdir/explicit-two.json"
 explicit_html_two="$tmpdir/explicit-two.html"
-python -m traceguard.cli qdrant-rag-recovery-eval \
+python3 -m traceguard.cli qdrant-rag-recovery-eval \
   --config demo/qdrant_recovery_config.json \
   --storage-root "$explicit_root" \
   --out "$explicit_json_one" --html-out "$explicit_html_one" \
   >"$tmpdir/explicit-one.stdout" 2>"$tmpdir/explicit-one.stderr"
-python -m traceguard.cli qdrant-rag-recovery-eval \
+python3 -m traceguard.cli qdrant-rag-recovery-eval \
   --config demo/qdrant_recovery_config.json \
   --storage-root "$explicit_root" \
   --out "$explicit_json_two" --html-out "$explicit_html_two" \
@@ -51,7 +51,7 @@ cmp -s "$explicit_json_one" "$explicit_json_two"
 cmp -s "$explicit_html_one" "$explicit_html_two"
 test "$(cat "$explicit_root/keep.txt")" = 'keep-sibling'
 
-python - "$json_out" <<'PY'
+python3 - "$json_out" <<'PY'
 import json
 import hashlib
 import re
@@ -228,7 +228,7 @@ invalid_config="$tmpdir/invalid.json"
 invalid_json="$tmpdir/invalid-report.json"
 invalid_html="$tmpdir/invalid-report.html"
 printf '%s\n' '{"secret":"sk-qdrant-private-token"}' >"$invalid_config"
-if python -m traceguard.cli qdrant-rag-recovery-eval \
+if python3 -m traceguard.cli qdrant-rag-recovery-eval \
   --config "$invalid_config" --out "$invalid_json" --html-out "$invalid_html" \
   >"$tmpdir/invalid.stdout" 2>"$tmpdir/invalid.stderr"; then
   exit 1
@@ -236,7 +236,7 @@ else
   status=$?
   test "$status" -eq 2
 fi
-python - "$invalid_json" <<'PY'
+python3 - "$invalid_json" <<'PY'
 import json
 import sys
 

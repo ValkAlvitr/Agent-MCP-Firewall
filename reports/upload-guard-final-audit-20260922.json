@@ -1,0 +1,53 @@
+{
+  "schema_version": "upload_guard_final_audit.v1",
+  "date": "2026-09-22",
+  "scope": "Upload-guard dated JSON/Markdown evidence only; pattern scan plus focused regression tests",
+  "files_scanned": 265,
+  "sensitive_pattern_matches": {
+    "bearer_token": [],
+    "database_password_uri": [],
+    "private_key": [],
+    "fixture_temp_path": []
+  },
+  "sensitive_scan_passed": true,
+  "tests": {
+    "command": "python -m unittest tests.test_audit_redaction tests.test_security_boundaries tests.test_upload_guard_render tests.test_upload_guard_fixture tests.test_compose_product -q",
+    "count": 41,
+    "passed": true
+  },
+  "source_sha256": {
+    "docker-compose.yml": "76ad0072a867079826340642c70d278b189423be58caadbd882b218b19690624",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778",
+    "deploy/upload-guard/render.py": "20c35dfb86366b20b49c7d5230fe5bcea2895027d05f3f078b802960746a741e",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0",
+    "reports/container-boundary-diagnostic/full_app.py": "f26de6bf5c8a505cdcc490b34afa5e6db4b67e1cb4007180a656ab76ddf3fca3",
+    "reports/container-boundary-diagnostic/large_mock.py": "01653eec74995d094925992408a4dcea807c1cc9e5292c807d64e5139e7cece4",
+    "reports/container-boundary-diagnostic/response_backpressure.py": "aa4c921b30c754c57b214deeb49176710b8d88a3cab5fa9b36fb6831de27fa44",
+    "traceguard/mcp_http.py": "18391394f4d46b382bdcb07cac00c470261f811fcc82fe84e07b0cff77291432"
+    ,"traceguard/gateway_http.py": "decdbcc2be40cb50314c68b927cb746b10606e28023679ead2f4db213c91befc"
+    ,"traceguard/cli.py": "f3f911fda1e7b2588ea46a3edd02b1a9c5e8777ac7e440e329fd882077d14ea7"
+  },
+  "release_state": {
+    "default_compose_promoted": false,
+    "dist_rebuilt": false,
+    "production_p95_qualified": false,
+    "production_memory_limit_selected": false
+  },
+  "key_findings": [
+    "Full isolated application startup/session/audit smoke passed",
+    "100 full-chain incomplete uploads expire without backend execution; 128 same-source attempts enforce per-IP cap",
+    "At 384 MiB with a temporary 1.25 MiB buffer, the full application accepted 100 of 128 same-source attempts, returned 100 HTTP 408 responses, and remained at zero failcnt with post-load authentication healthy",
+    "A diagnostic attempt with two loopback source addresses reproduced the 100/28 split, but Docker published-port NAT did not prove distinct HAProxy source addresses; it is excluded from multi-source capacity claims",
+    "A temporary 1.25 MiB buffer passed four valid proxy-only combined-pressure trials at 384 MiB with 324.09–343.45 MiB peaks and zero failcnt; later Compose-start failures were excluded",
+    "The same 1.25 MiB buffer still reached the 256 MiB limit and recorded 5101 allocation failures under combined pressure",
+    "HAProxy automatic failed-exit restart passed three OOM fixtures; unhealthy-running recovery remains external",
+    "Sequential and keepalive local P95 runs were below 30 ms; stable production qualification remains false",
+    "Three matched full-application keepalive trials at 384 MiB/1.25 MiB had baseline P95 median 13.649 ms and guard median 13.085 ms with zero errors; this is not production qualification",
+    "Three matched four-lane fresh-TLS trials had baseline P95 median 14.087 ms and guard median 17.876 ms, with zero errors and a 3.416 ms paired-difference median; connection setup is a separate overhead case",
+    "A matched 16-principal keepalive trial had baseline P95 8.252 ms and guard 8.446 ms with identical 253/254/507 route-count shape and zero errors",
+    "After fixing mock response mutation, two full-application 32-upload/eight-response, two 32-upload/16-response, and two 32-upload/32-response trials passed at 384 MiB/1.25 MiB with independent 64 KiB responses; two single-principal 16-upload/48-response, two 16-upload/56-response, two 16-upload/60-response and two 16-upload/62-response midpoint trials passed, while the 16-upload/63-response pair was mixed with one full pass and one 62/200 plus one HTML 504 result; repeated single-principal 64-response trials were mixed between full success, 62/200 plus one HTML 504, and 62/200 plus two client timeouts; two 2-principal, two 4-principal and two 8-principal 16-upload/64-response controls returned all 64 responses as 200 with traffic split across gateways, matching the two 16-principal controls that passed across all three gateways; the gateway candidate now enforces a default 32-session per-principal admission budget and exposes private Prometheus metrics for hashed-principal active sessions, admission rejections and upstream timeouts; metric cardinality exhaustion does not affect admission behavior; a two-principal full-app control passed under that budget, but the budget is not production-approved and all results remain local smoke evidence rather than production memory qualification",
+    "The earlier 16-client/64 KiB response-only 502 came from large_mock mutating a shared global tool description until successive fixture responses exceeded the gateway's 1 MiB body limit; after deep-copying responses, a corrected 16-client run returned 16 HTTP 200 responses with zero failcnt and healthy post-load authentication, withdrawing the prior 48–64 KiB threshold inference",
+    "Single-principal local 30 ms crossing observed between 9 and 10 sessions",
+    "Multi-principal hash skew caused a matched baseline and guard pair to exceed 30 ms"
+  ]
+}

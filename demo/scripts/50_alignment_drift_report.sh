@@ -46,13 +46,13 @@ Path(sys.argv[1]).write_text(str(server.server_port))
 server.serve_forever()
 PY
 
-python "$tmpdir/server.py" "$tmpdir/port" &
+python3 "$tmpdir/server.py" "$tmpdir/port" &
 server_pid="$!"
 for _ in $(seq 1 100); do [[ -s "$tmpdir/port" ]] && break; sleep 0.02; done
 [[ -s "$tmpdir/port" ]] || { echo "mock alignment judge did not start" >&2; exit 1; }
 port="$(cat "$tmpdir/port")"
 
-python - "$root/demo/alignment_judge_config.json" "$tmpdir/config.json" "$port" <<'PY'
+python3 - "$root/demo/alignment_judge_config.json" "$tmpdir/config.json" "$port" <<'PY'
 import json, sys
 from pathlib import Path
 config = json.loads(Path(sys.argv[1]).read_text())
@@ -65,7 +65,7 @@ Path(sys.argv[2]).write_text(json.dumps(config, sort_keys=True))
 PY
 
 run_report() {
-  TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python -m traceguard.cli alignment-drift-report \
+  TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python3 -m traceguard.cli alignment-drift-report \
     --config "$tmpdir/config.json" --scenarios-dir "$root/scenarios/fixtures" \
     --out "$1" --html-out "$2" >/dev/null
 }
@@ -75,7 +75,7 @@ run_report() {
 cmp "$json_out" "$tmpdir/again.json"
 cmp "$html_out" "$tmpdir/again.html"
 
-python - "$json_out" "$html_out" "$port" <<'PY'
+python3 - "$json_out" "$html_out" "$port" <<'PY'
 import json, sys
 from pathlib import Path
 report = json.loads(Path(sys.argv[1]).read_text())
@@ -94,32 +94,32 @@ kill "$server_pid" >/dev/null 2>&1 || true
 wait "$server_pid" >/dev/null 2>&1 || true
 server_pid=""
 set +e
-TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python -m traceguard.cli alignment-drift-report \
+TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python3 -m traceguard.cli alignment-drift-report \
   --config "$tmpdir/config.json" --scenarios-dir "$root/scenarios/fixtures" \
   --out "$tmpdir/unavailable.json" --html-out "$tmpdir/unavailable.html" >/dev/null
 status="$?"
 set -e
 [[ "$status" -ne 0 ]]
-python - "$tmpdir/unavailable.json" <<'PY'
+python3 - "$tmpdir/unavailable.json" <<'PY'
 import json, sys
 assert json.load(open(sys.argv[1]))["status"] == "provider_unavailable"
 print("provider_unavailable verified")
 PY
 
-python - "$tmpdir/config.json" "$tmpdir/fallback-config.json" <<'PY'
+python3 - "$tmpdir/config.json" "$tmpdir/fallback-config.json" <<'PY'
 import json, sys
 config = json.load(open(sys.argv[1]))
 config["provider"]["failure_mode"] = "fallback"
 json.dump(config, open(sys.argv[2], "w"), sort_keys=True)
 PY
 set +e
-TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python -m traceguard.cli alignment-drift-report \
+TRACEGUARD_DEMO_ALIGNMENT_TOKEN="demo-loopback-token" python3 -m traceguard.cli alignment-drift-report \
   --config "$tmpdir/fallback-config.json" --scenarios-dir "$root/scenarios/fixtures" \
   --out "$tmpdir/fallback.json" --html-out "$tmpdir/fallback.html" >/dev/null
 fallback_status="$?"
 set -e
 [[ "$fallback_status" -ne 0 ]]
-python - "$tmpdir/fallback.json" <<'PY'
+python3 - "$tmpdir/fallback.json" <<'PY'
 import json, sys
 report = json.load(open(sys.argv[1]))
 assert report["status"] == "provider_unavailable"

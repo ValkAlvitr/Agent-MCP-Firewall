@@ -16,14 +16,14 @@ run_case() {
   local paths="${tmpdir}/${scenario}-attack-paths.json"
 
   echo "=== ${title} ==="
-  python -m traceguard.cli run-scenario "${scenario}" \
+  python3 -m traceguard.cli run-scenario "${scenario}" \
     --scenarios-dir scenarios/fixtures \
     --policy policies/default.yaml \
     --trace-out "${trace}" \
     --html-out "${report}" \
     --attack-paths-out "${paths}" >/tmp/traceguard-cve-style-${scenario}.out
 
-  python - "${paths}" <<'PY'
+  python3 - "${paths}" <<'PY'
 import json
 import sys
 

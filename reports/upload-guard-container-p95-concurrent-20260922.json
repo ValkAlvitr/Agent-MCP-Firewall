@@ -1,0 +1,123 @@
+{
+  "scope": "Three matched full-Compose pairs, concurrency four with one exclusive logical MCP session per worker, 1000 requests/variant, new TLS client connection per request",
+  "runs": [
+    {
+      "variant": "baseline",
+      "trial": 7,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 10.1846815,
+      "p95_ms": 14.194744,
+      "max_ms": 16.202218,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 2.619549332,
+      "throughput_rps": 381.74505354190444
+    },
+    {
+      "variant": "guard",
+      "trial": 7,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 14.0919205,
+      "p95_ms": 18.636298,
+      "max_ms": 20.045525,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 3.509574657,
+      "throughput_rps": 284.93481339838615
+    },
+    {
+      "variant": "baseline",
+      "trial": 8,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 10.619641,
+      "p95_ms": 14.680868,
+      "max_ms": 16.898213,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 2.739539892,
+      "throughput_rps": 365.02479957316865
+    },
+    {
+      "variant": "guard",
+      "trial": 8,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 13.7195805,
+      "p95_ms": 18.218682,
+      "max_ms": 19.851977,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 3.446633749,
+      "throughput_rps": 290.13816750623363
+    },
+    {
+      "variant": "baseline",
+      "trial": 9,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 10.8789445,
+      "p95_ms": 15.551588,
+      "max_ms": 18.139902,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 2.833344705,
+      "throughput_rps": 352.93975993648115
+    },
+    {
+      "variant": "guard",
+      "trial": 9,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 13.8001875,
+      "p95_ms": 18.775345,
+      "max_ms": 20.671996,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4,
+      "concurrency": 4,
+      "load_seconds": 3.507993888,
+      "throughput_rps": 285.06321046360955
+    }
+  ],
+  "measured_requests": 6000,
+  "errors": 0,
+  "median_p95_ms": {
+    "baseline": 14.680868,
+    "guard": 18.636298
+  },
+  "median_throughput_rps": {
+    "baseline": 365.02479957316865,
+    "guard": 285.06321046360955
+  },
+  "paired_p95_difference_ms": [
+    4.441554,
+    3.537814000000001,
+    3.223757000000001
+  ],
+  "median_paired_p95_difference_ms": 3.537814000000001,
+  "median_throughput_change_percent": -21.905796319334993,
+  "all_p95_below_30ms": true,
+  "qualified": false,
+  "harness_failure": "Initial implementation allowed simultaneous calls on the same logical session; assertion failed and fixture was cleaned. It was replaced by fixed lanes with one exclusive session per worker.",
+  "limitations": [
+    "Three pairs only",
+    "Concurrency fixed at four; no saturation sweep",
+    "New TLS connection per request; no client keepalive",
+    "Synthetic upstream and WSL2 Docker",
+    "Fresh services/databases each run",
+    "HAProxy fixture limit 512 MiB; no final limits for other services"
+  ]
+}

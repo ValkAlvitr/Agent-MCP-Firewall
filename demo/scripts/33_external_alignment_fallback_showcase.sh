@@ -31,9 +31,9 @@ TRACEGUARD_ALIGNMENT_ENDPOINT="http://127.0.0.1:1/align?api_key=do-not-log" \
 TRACEGUARD_ALIGNMENT_TIMEOUT_SECONDS=0.05 \
 TRACEGUARD_ALIGNMENT_FAILURE_MODE=fallback \
 TRACEGUARD_ALIGNMENT_TOKEN=demo-secret-token \
-python -m traceguard.cli agent-hook "${payload_json}" --trace-out "${trace_json}" > "${result_json}"
+python3 -m traceguard.cli agent-hook "${payload_json}" --trace-out "${trace_json}" > "${result_json}"
 
-python - "${result_json}" <<'PY'
+python3 - "${result_json}" <<'PY'
 import json
 import sys
 from pathlib import Path

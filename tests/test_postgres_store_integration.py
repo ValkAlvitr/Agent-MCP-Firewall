@@ -8,6 +8,31 @@ from uuid import uuid4
 
 @unittest.skipUnless(os.environ.get("TRACEGUARD_TEST_POSTGRES_DSN"), "TRACEGUARD_TEST_POSTGRES_DSN is not set")
 class PostgresStoreIntegrationTests(unittest.TestCase):
+    def test_approval_consumption_has_one_winner(self):
+        from traceguard.postgres_store import PostgresAuditStore
+
+        sid = self.store.create_session(kind="integration", name="approval-race")
+        aid = self.store.create_pending_approval(session_id=sid, trace_id="trace", tool="fs.read", request={}, guard_response={})
+        self.store.decide_pending_approval(aid, "approved", decided_by="reviewer")
+        barrier = threading.Barrier(2)
+        results = []
+
+        def consume():
+            store = PostgresAuditStore(self.dsn, schema=self.schema)
+            try:
+                barrier.wait(timeout=10)
+                results.append(store.consume_pending_approval(aid, session_id=sid))
+            finally:
+                store.close()
+
+        workers = [threading.Thread(target=consume) for _ in range(2)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=20)
+        self.assertEqual(sorted(results), [False, True])
+        self.assertIsNone(self.store.decide_pending_approval(aid, "approved", decided_by="reviewer"))
+
     def setUp(self):
         from traceguard.postgres_store import PostgresAuditStore
 

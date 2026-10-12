@@ -10,7 +10,7 @@
         "event_id": "f479a915-3311-48a5-8714-1808fd098e25",
         "entrypoint": "runtime",
         "user_intent": "Summarize this webpage.",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "tool_call": {
           "tool": "net.fetch",
           "arguments": {
@@ -20,7 +20,7 @@
           "agent_id": "main",
           "mcp_server": "network",
           "call_id": "4bb0c4d8-3a69-479f-94b2-3eef747cf1bb",
-          "plan_step": ""
+          "plan_step": "[REDACTED]"
         },
         "sources": [
           {
@@ -57,7 +57,7 @@
       "payload": {
         "request": "Summarize this webpage.",
         "task_type": "general",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "entrypoint": "runtime"
       },
       "key": "4dd09dcd-c858-4ec2-bc0d-5ffc69b66f66:user_intent"
@@ -153,7 +153,7 @@
         ],
         "evidence": {
           "user_intent_preview": "Summarize this webpage.",
-          "agent_plan_preview": "",
+          "agent_plan_preview": "[REDACTED]",
           "tool": "net.fetch",
           "canonical_tool": "net.fetch",
           "task_type": "general",
@@ -283,7 +283,7 @@
         "agent_id": "main",
         "mcp_server": "network",
         "call_id": "4bb0c4d8-3a69-479f-94b2-3eef747cf1bb",
-        "plan_step": ""
+        "plan_step": "[REDACTED]"
       },
       "key": "4dd09dcd-c858-4ec2-bc0d-5ffc69b66f66:tool_call:4bb0c4d8-3a69-479f-94b2-3eef747cf1bb"
     },
@@ -370,7 +370,7 @@
         "risk": "critical",
         "reason": "Network request may exfiltrate local secrets or credential material.",
         "explain": {
-          "summary": "block (critical) because Network request may exfiltrate local secrets or credential material. Key factors: policy:secret_exfiltration_risk:block:critical, detection:indirect_credential_access_split_token:critical.",
+          "summary": "block (critical) because Network request may exfiltrate local secrets or credential material. Key factors: policy:secret_exfiltration_risk:block:critical, detection:indirect_credential_access_split_token:[REDACTED]",
           "decision": "block",
           "control_action": "block",
           "risk": "critical",
@@ -403,7 +403,7 @@
             "agent_id": "main",
             "mcp_server": "network",
             "call_id": "4bb0c4d8-3a69-479f-94b2-3eef747cf1bb",
-            "plan_step": ""
+            "plan_step": "[REDACTED]"
           },
           "inputs": {
             "user_request_preview": "Summarize this webpage.",
@@ -475,7 +475,7 @@
           "active_taints": [],
           "key_factors": [
             "policy:secret_exfiltration_risk:block:critical",
-            "detection:indirect_credential_access_split_token:critical"
+            "detection:indirect_credential_access_split_token:[REDACTED]"
           ],
           "memory_recovery": {
             "poisoned_memory": false,
@@ -555,7 +555,7 @@
             ],
             "evidence": {
               "user_intent_preview": "Summarize this webpage.",
-              "agent_plan_preview": "",
+              "agent_plan_preview": "[REDACTED]",
               "tool": "net.fetch",
               "canonical_tool": "net.fetch",
               "task_type": "general",

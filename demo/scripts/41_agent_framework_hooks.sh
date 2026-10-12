@@ -80,8 +80,8 @@ do
   payload="${item#*:}"
   result="${tmpdir}/${framework}-result.json"
   trace="${tmpdir}/${framework}-trace.json"
-  python -m traceguard.cli agent-framework-hook "${framework}" "${payload}" --trace-out "${trace}" > "${result}"
-  python - "${result}" "${trace}" <<'PY'
+  python3 -m traceguard.cli agent-framework-hook "${framework}" "${payload}" --trace-out "${trace}" > "${result}"
+  python3 - "${result}" "${trace}" <<'PY'
 import json
 import sys
 from pathlib import Path

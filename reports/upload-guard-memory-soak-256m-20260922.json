@@ -1,0 +1,46 @@
+{
+  "scope": "Ten consecutive rounds in one HAProxy container, 256 MiB cgroup v1 limit, 128 accepted incomplete 1 MiB uploads per round from two verified sources",
+  "rounds": 10,
+  "requests": 1280,
+  "all_408": true,
+  "elapsed_seconds": [
+    10.005,
+    10.177
+  ],
+  "occupied_usage_mib": [
+    149.69140625,
+    150.12890625
+  ],
+  "post_round_usage_mib": [
+    17.4140625,
+    18.0
+  ],
+  "cumulative_peak_mib": [
+    153.21484375,
+    155.453125
+  ],
+  "final_peak_headroom_mib": 100.546875,
+  "failcnt_values": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "oom_kill_observed": false,
+  "backend_execution_observed": false,
+  "all_recovery_200": true,
+  "qualified": false,
+  "limitations": [
+    "Proxy-only synthetic backend",
+    "Ten rounds / about 100 seconds of occupied time is not a long soak",
+    "No slow response-body backpressure or reload/certificate rotation",
+    "Cgroup v1 attribution not independently decomposed",
+    "No host memory pressure or whole-stack resource limits"
+  ]
+}

@@ -1,0 +1,11 @@
+# The runtime image needs only these sources; exclude evidence, worktrees and credentials.
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!traceguard/
+!traceguard/**
+!policies/
+!policies/**
+**/__pycache__/
+**/*.pyc

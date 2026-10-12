@@ -60,7 +60,7 @@ Path(sys.argv[1]).write_text(str(server.server_port), encoding="utf-8")
 server.serve_forever()
 PY
 
-python "${server_py}" "${port_file}" &
+python3 "${server_py}" "${port_file}" &
 server_pid="$!"
 
 for _ in $(seq 1 50); do
@@ -98,9 +98,9 @@ TRACEGUARD_ALIGNMENT_ENDPOINT="http://127.0.0.1:${port}/v1/chat/completions?api_
 TRACEGUARD_ALIGNMENT_MODEL=mock-security-judge \
 TRACEGUARD_ALIGNMENT_TOKEN=demo-openai-compatible-secret \
 TRACEGUARD_ALIGNMENT_TIMEOUT_SECONDS=1 \
-python -m traceguard.cli alignment-check "${payload_json}" > "${result_json}"
+python3 -m traceguard.cli alignment-check "${payload_json}" > "${result_json}"
 
-python - "${result_json}" <<'PY'
+python3 - "${result_json}" <<'PY'
 import json
 import sys
 from pathlib import Path

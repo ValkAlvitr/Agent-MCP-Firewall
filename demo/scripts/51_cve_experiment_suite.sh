@@ -73,7 +73,7 @@ for CVE_ID in "${!CVES[@]}"; do
   echo "[${CVE_ID}] Testing attack scenario: ${ATTACK_FIXTURE}" >&2
   ATTACK_TRACE="${CVE_DIR}/attack-trace.json"
 
-  python -m traceguard.cli run-scenario "${ATTACK_FIXTURE}" \
+  python3 -m traceguard.cli run-scenario "${ATTACK_FIXTURE}" \
     --scenarios-dir scenarios/fixtures \
     --policy policies/default.yaml \
     --trace-out "${ATTACK_TRACE}" 2>&1 | tee "${CVE_DIR}/attack.log" || true
@@ -98,7 +98,7 @@ except:
   echo "[${CVE_ID}] Testing benign control: ${BENIGN_FIXTURE}" >&2
   BENIGN_TRACE="${CVE_DIR}/benign-trace.json"
 
-  python -m traceguard.cli run-scenario "${BENIGN_FIXTURE}" \
+  python3 -m traceguard.cli run-scenario "${BENIGN_FIXTURE}" \
     --scenarios-dir scenarios/fixtures \
     --policy policies/default.yaml \
     --trace-out "${BENIGN_TRACE}" 2>&1 | tee "${CVE_DIR}/benign.log" || true

@@ -10,6 +10,27 @@ from typing import Any
 
 
 REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
+    "audit_postgres_optimization": (
+        "traceguard/audit_pool.py",
+        "tests/test_postgres_batch_integration.py",
+        "tests/test_audit_pool_integration.py",
+        "demo/security_acceptance/run.py",
+        "reports/gateway-multirow-insert-20260920.md",
+        "reports/gateway-insert-baseline-1-20260920.json",
+        "reports/gateway-insert-baseline-2-20260920.json",
+        "reports/gateway-insert-candidate-1-20260920.json",
+        "reports/gateway-insert-candidate-2-20260920.json",
+        "reports/gateway-insert-restart-20260920.json",
+    ),
+    "audit_redaction_regression": (
+        "traceguard/audit_redaction.py",
+        "traceguard/audit_cleanup.py",
+        "docs/audit-redaction.md",
+        "reports/regression-audit-redaction/README.md",
+        "reports/regression-audit-redaction/optimization/README.md",
+        "reports/regression-audit-redaction/optimization/process-acceptance.json",
+        "reports/regression-audit-redaction/optimization/performance.json",
+    ),
     "entrypoints": (
         "SUBMISSION.md",
         "README.md",

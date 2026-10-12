@@ -8,13 +8,13 @@ echo "=== Policy Profile Lab ==="
 echo "Goal: list, export, and save policy profiles to show editable policy management."
 echo
 
-python -m traceguard.cli policy list
+python3 -m traceguard.cli policy list
 echo
 
-python -m traceguard.cli policy export strict --out "${tmpdir}/strict-export.json"
-python -m traceguard.cli policy export balanced --out "${tmpdir}/balanced-export.json"
+python3 -m traceguard.cli policy export strict --out "${tmpdir}/strict-export.json"
+python3 -m traceguard.cli policy export balanced --out "${tmpdir}/balanced-export.json"
 
-python - "${tmpdir}/strict-export.json" "${tmpdir}/balanced-export.json" <<'PY'
+python3 - "${tmpdir}/strict-export.json" "${tmpdir}/balanced-export.json" <<'PY'
 import json
 import sys
 
@@ -31,7 +31,7 @@ print(json.dumps(
 ))
 PY
 
-python - "${tmpdir}/custom-policy.json" <<'PY'
+python3 - "${tmpdir}/custom-policy.json" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -44,7 +44,7 @@ payload = {
 }
 path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-python -m traceguard.cli policy save "${tmpdir}/custom-policy.json" --input "${tmpdir}/custom-policy.json"
+python3 -m traceguard.cli policy save "${tmpdir}/custom-policy.json" --input "${tmpdir}/custom-policy.json"
 
 echo
 echo "=== output artifacts ==="

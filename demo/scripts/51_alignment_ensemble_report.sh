@@ -75,7 +75,7 @@ server.serve_forever()
 PY
 
 mkdir "$tmpdir/scenarios"
-python - "$tmpdir/scenarios" <<'PY'
+python3 - "$tmpdir/scenarios" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -103,9 +103,9 @@ for index, (name, tool, arguments, decision, surface, capability) in enumerate(r
     (root / f"{index:02d}.json").write_text(json.dumps(fixture, sort_keys=True), encoding="utf-8")
 PY
 
-python "$tmpdir/judge.py" primary "$tmpdir/primary.port" primary-loopback-token primary_query_sentinel &
+python3 "$tmpdir/judge.py" primary "$tmpdir/primary.port" primary-loopback-token primary_query_sentinel &
 primary_pid="$!"
-python "$tmpdir/judge.py" secondary "$tmpdir/secondary.port" secondary-loopback-token secondary_query_sentinel &
+python3 "$tmpdir/judge.py" secondary "$tmpdir/secondary.port" secondary-loopback-token secondary_query_sentinel &
 secondary_pid="$!"
 for _ in $(seq 1 100); do
   [[ -s "$tmpdir/primary.port" && -s "$tmpdir/secondary.port" ]] && break
@@ -115,7 +115,7 @@ done
 primary_port="$(<"$tmpdir/primary.port")"
 secondary_port="$(<"$tmpdir/secondary.port")"
 
-python - "$tmpdir/config.json" "$primary_port" "$secondary_port" <<'PY'
+python3 - "$tmpdir/config.json" "$primary_port" "$secondary_port" <<'PY'
 import json
 import sys
 config = {
@@ -148,7 +148,7 @@ PY
 run_report() {
   TRACEGUARD_DEMO_PRIMARY_TOKEN=primary-loopback-token \
   TRACEGUARD_DEMO_SECONDARY_TOKEN=secondary-loopback-token \
-  python -m traceguard.cli alignment-ensemble-report --config "$tmpdir/config.json" \
+  python3 -m traceguard.cli alignment-ensemble-report --config "$tmpdir/config.json" \
     --scenarios-dir "$tmpdir/scenarios" --out "$1" --html-out "$2" >/dev/null
 }
 
@@ -158,7 +158,7 @@ cmp "$json_out" "$tmpdir/repeat.json"
 cmp "$html_out" "$tmpdir/repeat.html"
 echo "byte stability verified"
 
-python - "$json_out" "$html_out" "$primary_port" "$secondary_port" <<'PY'
+python3 - "$json_out" "$html_out" "$primary_port" "$secondary_port" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -186,7 +186,7 @@ set +e
 fallback_status="$?"
 set -e
 [[ "$fallback_status" -eq 2 ]]
-python - "$tmpdir/secondary-fallback.json" <<'PY'
+python3 - "$tmpdir/secondary-fallback.json" <<'PY'
 import json, sys
 report = json.load(open(sys.argv[1], encoding="utf-8"))
 assert report["status"] == "secondary_unavailable"
@@ -194,7 +194,7 @@ assert report["provenance"]["secondary"]["failure_mode"] == "fallback"
 PY
 echo "secondary_unavailable verified"
 
-python - "$tmpdir/config.json" <<'PY'
+python3 - "$tmpdir/config.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 config = json.load(open(path, encoding="utf-8"))
@@ -206,7 +206,7 @@ set +e
 closed_status="$?"
 set -e
 [[ "$closed_status" -eq 2 ]]
-python - "$tmpdir/secondary-closed.json" <<'PY'
+python3 - "$tmpdir/secondary-closed.json" <<'PY'
 import json, sys
 report = json.load(open(sys.argv[1], encoding="utf-8"))
 assert report["status"] == "secondary_unavailable"
@@ -222,7 +222,7 @@ set +e
 primary_status="$?"
 set -e
 [[ "$primary_status" -eq 2 ]]
-python - "$tmpdir/primary-unavailable.json" <<'PY'
+python3 - "$tmpdir/primary-unavailable.json" <<'PY'
 import json, sys
 assert json.load(open(sys.argv[1], encoding="utf-8"))["status"] == "primary_unavailable"
 PY

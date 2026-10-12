@@ -1,0 +1,210 @@
+{
+  "schema_version": "absolute_upload_memory.v1",
+  "scope": "Real TLS HAProxy, fixed-length 1 MiB uploads with final byte withheld for about 5s, 3 cycles per concurrency; not full Nginx/PostgreSQL pipeline",
+  "production_changed": false,
+  "runs": [
+    {
+      "variant": "memory-16",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "concurrency": 16,
+      "baseline_kib": {
+        "VmHWM": 21784,
+        "VmRSS": 21784
+      },
+      "cycles": [
+        {
+          "cycle": 1,
+          "tls_idle_kib": {
+            "VmHWM": 21784,
+            "VmRSS": 21784
+          },
+          "sampled_peak_rss_kib": 46432,
+          "minimum_held_rss_kib": 28480,
+          "hold_seconds": 5.009,
+          "after_close_kib": {
+            "VmHWM": 49672,
+            "VmRSS": 24400
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 2,
+          "tls_idle_kib": {
+            "VmHWM": 49672,
+            "VmRSS": 22352
+          },
+          "sampled_peak_rss_kib": 40744,
+          "minimum_held_rss_kib": 30532,
+          "hold_seconds": 5.01,
+          "after_close_kib": {
+            "VmHWM": 49672,
+            "VmRSS": 24400
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 3,
+          "tls_idle_kib": {
+            "VmHWM": 49672,
+            "VmRSS": 22352
+          },
+          "sampled_peak_rss_kib": 40776,
+          "minimum_held_rss_kib": 30532,
+          "hold_seconds": 5.009,
+          "after_close_kib": {
+            "VmHWM": 49672,
+            "VmRSS": 24400
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        }
+      ],
+      "final_kib": {
+        "VmHWM": 49672,
+        "VmRSS": 22352
+      }
+    },
+    {
+      "variant": "memory-32",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "concurrency": 32,
+      "baseline_kib": {
+        "VmHWM": 21644,
+        "VmRSS": 21644
+      },
+      "cycles": [
+        {
+          "cycle": 1,
+          "tls_idle_kib": {
+            "VmHWM": 22148,
+            "VmRSS": 22148
+          },
+          "sampled_peak_rss_kib": 62864,
+          "minimum_held_rss_kib": 41480,
+          "hold_seconds": 5.013,
+          "after_close_kib": {
+            "VmHWM": 65048,
+            "VmRSS": 41956
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 2,
+          "tls_idle_kib": {
+            "VmHWM": 65048,
+            "VmRSS": 41956
+          },
+          "sampled_peak_rss_kib": 63172,
+          "minimum_held_rss_kib": 47760,
+          "hold_seconds": 5.013,
+          "after_close_kib": {
+            "VmHWM": 68976,
+            "VmRSS": 46652
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 3,
+          "tls_idle_kib": {
+            "VmHWM": 68976,
+            "VmRSS": 46652
+          },
+          "sampled_peak_rss_kib": 67084,
+          "minimum_held_rss_kib": 52456,
+          "hold_seconds": 5.012,
+          "after_close_kib": {
+            "VmHWM": 70672,
+            "VmRSS": 47580
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        }
+      ],
+      "final_kib": {
+        "VmHWM": 70672,
+        "VmRSS": 47580
+      }
+    },
+    {
+      "variant": "memory-64",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "concurrency": 64,
+      "baseline_kib": {
+        "VmHWM": 21748,
+        "VmRSS": 21748
+      },
+      "cycles": [
+        {
+          "cycle": 1,
+          "tls_idle_kib": {
+            "VmHWM": 22800,
+            "VmRSS": 22800
+          },
+          "sampled_peak_rss_kib": 93896,
+          "minimum_held_rss_kib": 71048,
+          "hold_seconds": 5.025,
+          "after_close_kib": {
+            "VmHWM": 119624,
+            "VmRSS": 33448
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 2,
+          "tls_idle_kib": {
+            "VmHWM": 119624,
+            "VmRSS": 33448
+          },
+          "sampled_peak_rss_kib": 119128,
+          "minimum_held_rss_kib": 70552,
+          "hold_seconds": 5.024,
+          "after_close_kib": {
+            "VmHWM": 123616,
+            "VmRSS": 35904
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        },
+        {
+          "cycle": 3,
+          "tls_idle_kib": {
+            "VmHWM": 123616,
+            "VmRSS": 35904
+          },
+          "sampled_peak_rss_kib": 100332,
+          "minimum_held_rss_kib": 66496,
+          "hold_seconds": 5.024,
+          "after_close_kib": {
+            "VmHWM": 123616,
+            "VmRSS": 35904
+          },
+          "incomplete_upstream_calls": 0,
+          "recovery_status": 200
+        }
+      ],
+      "final_kib": {
+        "VmHWM": 123616,
+        "VmRSS": 35904
+      }
+    }
+  ],
+  "binary_sha256": "1cdcdf104214da34c79986a6132b6b193476be5fb2cf26b831e4f0e91da68c5a",
+  "cleanup_complete": true,
+  "measurement": "Linux /proc process VmRSS and VmHWM for HAProxy only, sampled every 200ms; excludes client, upstream, kernel socket memory and container limits",
+  "limitations": [
+    "Each concurrency used a fresh process and three approximately five-second occupancy windows; not sustained capacity qualification",
+    "Client sendall completion does not prove all bytes have already entered HAProxy buffers at the first sample",
+    "VmHWM includes time outside occupancy samples; sampled peaks can miss short transients",
+    "RSS includes allocator/pool retention; these short runs cannot diagnose leaks or establish a worst-case bound",
+    "No Nginx/PostgreSQL, kernel socket or client process memory included; 128/256 concurrent streams were not measured"
+  ],
+  "script_sha256": "88c0cad38fcf1418fa4e4d694120ee76c608a13cd23bf4ddb70bdcdff72af48f"
+}

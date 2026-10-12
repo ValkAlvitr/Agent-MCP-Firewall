@@ -99,7 +99,7 @@ class DemoScriptTests(unittest.TestCase):
         self.assertIn('export TMPDIR="$tmpdir"', script)
         self.assertLess(
             script.index('export TMPDIR="$tmpdir"'),
-            script.index("python -m traceguard.cli qdrant-rag-recovery-eval"),
+            script.index("python3 -m traceguard.cli qdrant-rag-recovery-eval"),
         )
         for fragment in (
             'report["summary"]["case_count"] == len(report["rows"]) == 13',
@@ -396,7 +396,7 @@ exit "${FAKE_STATUS:-0}"
             reports = root / "reports"
             bin_dir.mkdir()
             reports.mkdir()
-            python = bin_dir / "python"
+            python = bin_dir / "python3"
             python.write_text(fake_python, encoding="utf-8")
             python.chmod(0o755)
             out = reports / "hosted.json"
@@ -470,16 +470,16 @@ exit "${FAKE_STATUS:-0}"
         self.assertIn("args=(", script)
         self.assertIn("if [[ -f .env.live-mcp ]]; then", script)
         self.assertIn("args+=(--env-file .env.live-mcp)", script)
-        self.assertIn('python -m traceguard.cli "${args[@]}"', script)
+        self.assertIn('python3 -m traceguard.cli "${args[@]}"', script)
         self.assertIn('status="$?"', script)
         self.assertIn('stdout_file="$(mktemp "${TMPDIR:-/tmp}/traceguard-live-mcp.XXXXXX")"', script)
         self.assertIn('chmod 600 "$stdout_file"', script)
         self.assertIn("trap 'rm -f \"$stdout_file\"' EXIT", script)
         self.assertIn('>"$stdout_file"', script)
         self.assertIn('if [[ -s "$stdout_file" ]]; then', script)
-        self.assertIn('python - "$stdout_file"', script)
+        self.assertIn('python3 - "$stdout_file"', script)
         self.assertNotIn("/tmp/traceguard-live-third-party-mcp-eval.stdout", script)
-        self.assertNotIn('python - "${out}"', script)
+        self.assertNotIn('python3 - "${out}"', script)
         self.assertIn('"required": target["required"]', script)
         self.assertIn('"credential": target["credential_state"]', script)
         self.assertIn('"status": target["status"]', script)
@@ -491,7 +491,7 @@ exit "${FAKE_STATUS:-0}"
             root = Path(tmp)
             fake_bin = root / "bin"
             fake_bin.mkdir()
-            fake_python = fake_bin / "python"
+            fake_python = fake_bin / "python3"
             fake_python.write_text(
                 "#!/usr/bin/env bash\n"
                 "if [[ \"$1\" == \"-m\" ]]; then\n"
@@ -532,7 +532,7 @@ exit "${FAKE_STATUS:-0}"
             root = Path(tmp)
             fake_bin = root / "bin"
             fake_bin.mkdir()
-            fake_python = fake_bin / "python"
+            fake_python = fake_bin / "python3"
             fake_python.write_text(
                 "#!/usr/bin/env bash\n"
                 "if [[ \"$1\" == \"-m\" ]]; then\n"
@@ -843,6 +843,7 @@ exit "${FAKE_STATUS:-0}"
             tmp_path = Path(tmp)
             root = self._copy_submission_tree(tmp_path)
             expected_files, expected_directories = self._expected_archive_members(root)
+            (root / "README.md").chmod(0o777)
             archive = self._package_copy(root, tmp_path, "headers")
             with tarfile.open(archive, "r:gz") as tar:
                 members = {member.name.rstrip("/"): member for member in tar.getmembers()}

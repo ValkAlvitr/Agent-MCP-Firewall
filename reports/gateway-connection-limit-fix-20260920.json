@@ -1,0 +1,28 @@
+{
+  "schema_version": "gateway_connection_limit_fix.v1",
+  "change": "bounded handler admission before thread creation, default 128 per listener",
+  "tests": {
+    "run": 24,
+    "passed": 24
+  },
+  "acceptance": {
+    "passed": 36,
+    "total": 36,
+    "all_passed": true
+  },
+  "postgres_tests": 15,
+  "requests_before_restart": 400,
+  "requests_after_restart": 400,
+  "outage_backend_calls": 0,
+  "limitations": [
+    "No absolute total request deadline yet",
+    "No per-client fairness or sustained saturation qualification",
+    "Excess connections are closed, not HTTP 503",
+    "dist predates this source fix; previous full suite applies to prior release"
+  ],
+  "source_sha256": {
+    "traceguard/gateway_http.py": "3814b08757572d0adb2822ff6048a369f02735e213ba9920c0f7a5f2eac0a2fc",
+    "tests/test_gateway_connection_limits.py": "88df9ae9a855aa369334217bfaba87ab0083f016e14921a9fc7ae8de7b984390",
+    "docs/gateway-connection-limits.md": "e43c5746ed6b4ec0a17af20b5da9d3d9c3105cc09a5b257b3454eb48c0bcbe64"
+  }
+}

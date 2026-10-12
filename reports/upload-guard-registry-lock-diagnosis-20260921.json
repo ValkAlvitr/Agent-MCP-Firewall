@@ -1,0 +1,16 @@
+{
+  "scope": "Follow-up bounded pulls and containerd log diagnosis",
+  "python_pull_exit_code": 124,
+  "postgres_pull_exit_code": 124,
+  "pull_timeout_seconds": 180,
+  "containerd_write_lock_error_count": 271,
+  "locked_layer_digests": [
+    "58abdd9670ca8c69d03432ce188995dee67f0979357caf83866fe1ef2ec37138",
+    "6b37362b3da78869050b894b799ad4df04f1f3b52774087db0d81151570244c8"
+  ],
+  "conclusion": "Concurrent/cancelled pull activity has containerd content write-lock contention; stale lock versus still-active writer is not established. Network instability may coexist.",
+  "running_containers": [],
+  "service_restart_performed": false,
+  "restart_blocker": "sudo requires interactive password",
+  "next_step": "Restart Docker/containerd on this empty test host, then pull required images sequentially."
+}

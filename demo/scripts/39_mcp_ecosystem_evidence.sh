@@ -4,11 +4,11 @@ set -euo pipefail
 out="${1:-reports/mcp-ecosystem-evidence.json}"
 mkdir -p "$(dirname "${out}")"
 
-python demo/mock_streamable_http_mcp_server.py --host 127.0.0.1 --port 8898 &
+python3 demo/mock_streamable_http_mcp_server.py --host 127.0.0.1 --port 8898 &
 server_pid="$!"
 trap 'kill "${server_pid}" >/dev/null 2>&1 || true' EXIT
 
-python - <<'PY'
+python3 - <<'PY'
 import socket
 import time
 
@@ -23,12 +23,12 @@ else:
     raise SystemExit("mock Streamable HTTP MCP server did not start")
 PY
 
-python -m traceguard.cli mcp-ecosystem-evidence \
+python3 -m traceguard.cli mcp-ecosystem-evidence \
   --config demo/mcp_ecosystem_targets.json \
   --policy policies/default.yaml \
   --out "${out}" >/tmp/traceguard-mcp-ecosystem-evidence.stdout
 
-python - "${out}" <<'PY'
+python3 - "${out}" <<'PY'
 import json
 import sys
 

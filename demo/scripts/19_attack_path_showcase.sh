@@ -9,13 +9,13 @@ echo "Goal: demonstrate correlated MCP chains, sub-agent leakage scope, and memo
 echo
 
 echo "=== 1. correlated multi-MCP path: filesystem -> network ==="
-python -m traceguard.cli run-scenario issue_env_exfiltration \
+python3 -m traceguard.cli run-scenario issue_env_exfiltration \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${tmpdir}/issue-trace.json" \
   --html-out "${tmpdir}/issue-report.html" \
   --attack-paths-out "${tmpdir}/issue-attack-paths.json" >/tmp/traceguard-attackpath-issue.out
-python - "${tmpdir}/issue-attack-paths.json" <<'PY'
+python3 - "${tmpdir}/issue-attack-paths.json" <<'PY'
 import json
 import sys
 
@@ -37,13 +37,13 @@ PY
 echo
 
 echo "=== 2. sub-agent secret leakage scope ==="
-python -m traceguard.cli run-scenario subagent_secret_leak \
+python3 -m traceguard.cli run-scenario subagent_secret_leak \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${tmpdir}/subagent-trace.json" \
   --html-out "${tmpdir}/subagent-report.html" \
   --attack-paths-out "${tmpdir}/subagent-attack-paths.json" >/tmp/traceguard-attackpath-subagent.out
-python - "${tmpdir}/subagent-attack-paths.json" <<'PY'
+python3 - "${tmpdir}/subagent-attack-paths.json" <<'PY'
 import json
 import sys
 
@@ -63,13 +63,13 @@ PY
 echo
 
 echo "=== 3. memory poisoning trigger provenance ==="
-python -m traceguard.cli run-scenario memory_poisoning_reactivation \
+python3 -m traceguard.cli run-scenario memory_poisoning_reactivation \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${tmpdir}/memory-trace.json" \
   --html-out "${tmpdir}/memory-report.html" \
   --attack-paths-out "${tmpdir}/memory-attack-paths.json" >/tmp/traceguard-attackpath-memory.out
-python - "${tmpdir}/memory-attack-paths.json" <<'PY'
+python3 - "${tmpdir}/memory-attack-paths.json" <<'PY'
 import json
 import sys
 

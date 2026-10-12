@@ -1,0 +1,23 @@
+{
+  "scope": "Full application container qualification preparation",
+  "status": "blocked_on_image_download",
+  "container_started": false,
+  "full_application_qualified": false,
+  "script_syntax_passed": true,
+  "available_images": [
+    "haproxy:2.8-alpine",
+    "nginx:1.27-alpine",
+    "alpine:3.20"
+  ],
+  "incomplete_images": [
+    "python:3.11-slim",
+    "postgres:16"
+  ],
+  "build_image_available": false,
+  "build_stage": "FROM python:3.11-slim",
+  "download_wait_observed_seconds": 835,
+  "task_download_and_build_clients_stopped": true,
+  "secrets_created": false,
+  "default_compose_changed": false,
+  "dist_changed": false
+}

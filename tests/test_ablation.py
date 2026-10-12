@@ -19,7 +19,7 @@ class AblationTests(unittest.TestCase):
         )
         summary = result["summary"]
         modes = {row["mode"]: row for row in result["modes"]}
-        self.assertEqual(summary["full_decision"], "ask_user")
+        self.assertEqual(summary["full_decision"], "block")
         self.assertEqual(modes["full"]["stopped_by"], "policy")
         self.assertIn("no_taint", modes)
         self.assertTrue(any(row["stopped_by"] in {"alignment", "policy", "detector"} for row in result["modes"]))
@@ -73,7 +73,7 @@ class AblationTests(unittest.TestCase):
             check=True,
         )
         payload = json.loads(completed.stdout)
-        self.assertEqual(payload["summary"]["full_decision"], "ask_user")
+        self.assertEqual(payload["summary"]["full_decision"], "block")
         self.assertTrue(payload["modes"])
 
 

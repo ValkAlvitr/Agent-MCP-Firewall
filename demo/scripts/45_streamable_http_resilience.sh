@@ -4,11 +4,11 @@ set -euo pipefail
 out="reports/streamable-http-resilience.json"
 html_out="reports/streamable-http-resilience.html"
 
-python -m traceguard.cli mcp-http-resilience-eval \
+python3 -m traceguard.cli mcp-http-resilience-eval \
   --out "${out}" \
   --html-out "${html_out}" >/dev/null
 
-python - "${out}" <<'PY'
+python3 - "${out}" <<'PY'
 import json
 import hashlib
 import re

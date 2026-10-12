@@ -4,6 +4,7 @@ import fnmatch
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -17,6 +18,7 @@ from traceguard.tooling import canonical_tool_name, extract_tool_paths
 class PolicyEvaluationContext:
     event: GuardEvent | None = None
     alignment: AlignmentResult | None = None
+    workspace_root: Path | None = None
 
 
 def evaluate_dsl_rules(

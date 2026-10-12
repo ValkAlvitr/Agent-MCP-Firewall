@@ -1,0 +1,232 @@
+{
+  "schema_version": "security_boundary_compose_acceptance.v1",
+  "observed_at": "2026-09-14T13:39:45.630529+00:00",
+  "cases": [
+    {
+      "id": "compose_services_ready_and_init_jobs_succeeded",
+      "passed": true,
+      "services": 12
+    },
+    {
+      "id": "only_tls_proxy_published_on_loopback",
+      "passed": true
+    },
+    {
+      "id": "private_network_is_internal",
+      "passed": true
+    },
+    {
+      "id": "application_uid_and_readonly_root",
+      "passed": true
+    },
+    {
+      "id": "all_app_containers_use_verified_image",
+      "passed": true
+    },
+    {
+      "id": "gateway_policy_fixtures_and_secrets_readonly",
+      "passed": true
+    },
+    {
+      "id": "database_secret_0600_readable_by_app_uid",
+      "passed": true
+    },
+    {
+      "id": "postgres_migrations_idempotent",
+      "passed": true
+    },
+    {
+      "id": "tls_certificate_verification_and_control_plane_health",
+      "passed": true
+    },
+    {
+      "id": "authentication_missing",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_invalid",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_revocation",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "session_identity_binding",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "benign_file_read_executes",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "path_forbidden_file",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_outside_document_scope",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_parent_traversal",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_absolute_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_symlink_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "client_cannot_self_approve",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "gateway_token_cannot_approve_in_control_plane",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "developer_cannot_approve",
+      "passed": true,
+      "http_status": 403
+    },
+    {
+      "id": "trusted_reviewer_can_approve",
+      "passed": true,
+      "http_status": 200
+    },
+    {
+      "id": "approval_argument_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approval_session_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approved_sensitive_read_executes_once",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "cross_request_taint_and_provenance_present",
+      "passed": true
+    },
+    {
+      "id": "approval_replay_refused",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "tainted_transfer_blocked_before_backend",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "postgres_persisted_approval_consumption",
+      "passed": true
+    },
+    {
+      "id": "postgres_persisted_trace_events",
+      "passed": true
+    },
+    {
+      "id": "session_delete_invalidates_id",
+      "passed": true
+    },
+    {
+      "id": "restart_rejects_old_session",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "restart_requires_fresh_initialization",
+      "passed": true
+    },
+    {
+      "id": "restart_preserves_approval_audit",
+      "passed": true
+    },
+    {
+      "id": "postgres_integration_suite",
+      "passed": true
+    },
+    {
+      "id": "services_remain_ready_after_acceptance",
+      "passed": true
+    },
+    {
+      "id": "owned_test_resources_removed",
+      "passed": true
+    }
+  ],
+  "environment": {
+    "docker_tested": true,
+    "isolation": "unique_compose_project",
+    "gateway_instances": 3,
+    "backend": "fixture_mcp_actual_file_reads_simulated_egress",
+    "tls": "verified_local_certificate",
+    "docker_version": "29.1.2",
+    "compose_version": "2.40.3-desktop.1",
+    "application_image_id": "sha256:1b3b20080ca326e88e19afbcbcc92848d0f37678eaf27f234ab8e483bbd7e2a9",
+    "postgres_version": "postgres (PostgreSQL) 16.15 (Debian 16.15-1.pgdg13+2)",
+    "nginx_version": "nginx version: nginx/1.27.5"
+  },
+  "backend_execution_summary": {
+    "file_reads": 2,
+    "simulated_egress": 0
+  },
+  "cleanup": {
+    "compose_resources_removed": true,
+    "private_runtime_removed": true
+  },
+  "summary": {
+    "passed": 38,
+    "total": 38,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "Dockerfile": "3e06eae2831878cbb365e756f7a74b326aeb8410e9127298a37e2e549ba1fb64",
+    ".dockerignore": "55e556f0029fd913d53acc65e590f2b27d6248e85ff9096c5a48482edc2902cd",
+    "docker-compose.yml": "76ad0072a867079826340642c70d278b189423be58caadbd882b218b19690624",
+    "deploy/nginx/traceguard.conf": "81b9ebcc576b318e2c9bcbd5c860ee4d78362889aadc4d3af47e3080378cc49e",
+    "deploy/nginx/mcp-backend.conf": "468a5c7359db469a210d283278c480e45efad45b2bfc970d98a9e42ea62939db",
+    "demo/security_acceptance/compose_run.py": "bd64262323e057f2cd085c6beb9fd3690457e1ff090447a624eae0f4cbd762af",
+    "demo/security_acceptance/store_rpc.py": "5016cec8937a3b54c89c3bade5a16f85ee2826e16ffe10725ba753ff8f13f45c",
+    "demo/security_acceptance/checks.py": "01f2fc9b90183d54303fb562a0dd9bdd1f2474a6179b20dc51597ea35480dc1f",
+    "demo/security_acceptance/backend.py": "fe136b9288385c97e9d3b8a4fe2cd25ec95cd4d1cc4d111527865061671bc11e",
+    "traceguard/gateway_http.py": "ba2dae9439e3f3e5b8e5c3e459600c162ab5d29cb1d451b32dc3362759396c7a",
+    "traceguard/gateway_auth.py": "6b044fe02d098fff25ca3e5a3f8a6688f853c2609e6c70b084655ffe65116eb7",
+    "traceguard/mcp_stdio.py": "5cdbd73ca4956caeb50691d7c4d0171bdfd32a2bb6b06024c21f05d4a637ed2e",
+    "traceguard/path_policy.py": "c82bf7d98eea1e3bb398826b7c6bedcb5abc6e53c2db457202d574e34b9cbf5a",
+    "traceguard/postgres_store.py": "72eaaa1d62e71407e23159594b05fb5af4998d1c5ade8019e3e5bf1101f225dc"
+  }
+}

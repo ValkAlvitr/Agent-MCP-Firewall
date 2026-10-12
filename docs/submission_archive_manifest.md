@@ -1,5 +1,30 @@
 # Submission Archive Manifest
 
+## 2026-09-20 PostgreSQL audit optimization rebuild
+
+The `audit_postgres_optimization` group includes optional connection pooling,
+large-batch atomicity tests, the process acceptance runner, and two baseline /
+two candidate load reports plus database restart evidence. Parameterized
+multi-row inserts retain synchronous, whole-batch transactions and redaction.
+The observed mean of the two run P95 values fell from 36.954 to 31.736 ms;
+this does not meet 30 ms or qualify production capacity. Pooling defaults off.
+Candidate runs execute 15 real PostgreSQL integration tests; restart acceptance
+passes 36 checks. See `reports/gateway-multirow-insert-20260920.md` for scope.
+Docker/Compose remains unverified. Historical reports are not relabeled.
+
+## 2026-09-19 audit-redaction rebuild
+
+The archive includes `reports/regression-audit-redaction/` and the required
+`audit_redaction_regression` group. Consult its optimization subdirectory for
+current CPU measurements and real PostgreSQL/Nginx process acceptance (31/31
+checks, ten database tests). The parent full-suite report predates optimization
+and records the then-stale archive failure; it is historical, not a claim that
+the final packaged source passed every test. Docker Compose, remote Qdrant and
+production capacity were not requalified. Older bundled reports and datasets
+retain their historical scope and may contain synthetic attack examples.
+The rebuild updates archive bytes and integrity metadata, not old experimental
+claims. No external publication or deployment is performed by packaging.
+
 ## Qdrant RAG Recovery Group
 
 The independent `qdrant_rag_recovery_evidence` group contains exactly, in

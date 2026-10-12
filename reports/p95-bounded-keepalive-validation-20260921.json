@@ -1,0 +1,36 @@
+{
+  "schema_version": "bounded_front_keepalive.v1",
+  "production_source_changed": false,
+  "backend_adapter_unchanged": true,
+  "candidate_sha256": {
+    "traceguard/gateway_http.py": "5176fc371244784260998965591d546fd5893d78369b9c62d511a552c031b7c9",
+    "deploy/nginx/traceguard.conf": "3dbb35882f8fbd43b1395f28e8a68bd670046775e7fea689807fb339eca9a81f",
+    "traceguard/mcp_http_adapters.py": "ae55bfef7d883e144949609c524a2bfc30d495598cb82b48b374d830dcd0a144"
+  },
+  "regression": {
+    "returncode": 0,
+    "run": 203,
+    "failures": []
+  },
+  "acceptance_returncode": 0,
+  "acceptance_report": "reports/p95-bounded-keepalive-acceptance-20260921.json",
+  "acceptance": {
+    "passed": 36,
+    "total": 36,
+    "all_passed": true
+  },
+  "postgres_tests": 15,
+  "measured_requests": 8000,
+  "request_errors": 0,
+  "p95_ms_before_restart": 28.033,
+  "p95_ms_after_restart": 29.099,
+  "historical_audit_preserved": true,
+  "outage_backend_calls": 0,
+  "limitations": [
+    "Temporary candidate only; production source and dist not updated",
+    "One native-filesystem restart acceptance is not a matched performance comparison",
+    "Gateway idle connections use the configured header timeout; Nginx upstream cache timeout is 5 seconds",
+    "Connection-slot saturation verified directly with one slot, not sustained multi-client saturation through TLS Nginx",
+    "No production capacity certification or per-client fairness guarantee"
+  ]
+}

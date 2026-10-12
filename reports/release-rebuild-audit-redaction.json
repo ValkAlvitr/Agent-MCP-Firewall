@@ -1,0 +1,36 @@
+{
+  "schema_version": "audit_redaction_release_rebuild.v1",
+  "status": "passed",
+  "scope": "local artifact rebuild; no external publication",
+  "archive": "dist/traceguard-mcp-submission.tar.gz",
+  "sha256": {
+    "traceguard-mcp-submission.tar.gz": "20c97e9c1420bc7674403707b458ada567ee248989faab9b3438b2c37662372b",
+    "traceguard-mcp-submission-audit.json": "f2cf28091468bfb1d61c27c8a70c9ab423777c025fed57d232219de6af7f90d5"
+  },
+  "archive_required_groups": 18,
+  "archive_required_files": 105,
+  "archive_members": 1426,
+  "forbidden_members": 0,
+  "unsafe_members": 0,
+  "duplicate_members": 0,
+  "nested_manifest_hashes_verified": 20,
+  "release_regressions": {
+    "tests": 4,
+    "passed": 4,
+    "elapsed_seconds": 147.753
+  },
+  "extracted_package_security_tests": {
+    "tests": 26,
+    "passed": 26,
+    "elapsed_seconds": 4.213
+  },
+  "previous_release_backup": "/home/zhyann/.local/state/traceguard/release-backups/20260919-843b8m7b",
+  "full_suite_rerun": false,
+  "docker_compose_requalified": false,
+  "remaining": [
+    "Docker Compose acceptance",
+    "remote Qdrant acceptance",
+    "production backend/capacity qualification"
+  ],
+  "historical_test_note": "The old archive mismatch is resolved by these targeted tests. The earlier full-suite report remains historical and is not relabeled as a full pass for this version."
+}

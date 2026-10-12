@@ -1,0 +1,28 @@
+{
+  "timeout_seconds": 0.2,
+  "drip_interval_seconds": 0.07,
+  "slow_header_elapsed_seconds": 0.5616840639850125,
+  "slow_header_reached_auth_response": true,
+  "slow_body_elapsed_seconds": 0.5607902109622955,
+  "slow_body_reached_json_validation": true,
+  "idle_sockets": 12,
+  "additional_threads_observed": 12,
+  "idle_sockets_closed_after_timeout": 12,
+  "logical_max_sessions": 1,
+  "backend_instances": 0,
+  "scope": "direct loopback gateway; setup timeout shortened for bounded probe; does not assess Nginx Internet-facing limits",
+  "server_thread_stopped": true,
+  "production_source_changed": false,
+  "findings": [
+    "Socket timeout bounds gaps between I/O, not total header/body duration.",
+    "Logical MCP max_sessions does not bound accepted sockets or handler threads.",
+    "Completely idle sockets expire; slow-drip connections can persist beyond the configured timeout."
+  ],
+  "limitations": [
+    "Direct gateway probe, not an externally exposed Nginx exploit demonstration.",
+    "Twelve sockets establish absence of a max_sessions connection bound, not a measured exhaustion threshold.",
+    "Both issues derive from the existing thread-per-connection/per-read timeout model; keepalive extends its exposure, not necessarily introduces the mechanism."
+  ],
+  "script_sha256": "ace1ceab32f1426a43326bd5e7fe3f63c5833e2d48bfa3bf59b9966c971c8e34",
+  "packaged_source_bytes_unchanged": true
+}

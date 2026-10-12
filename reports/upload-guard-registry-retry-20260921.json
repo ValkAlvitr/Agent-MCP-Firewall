@@ -1,0 +1,20 @@
+{
+  "scope": "Registry retry diagnosis; no full application startup",
+  "proxy_registry_status": 401,
+  "daemon_proxy_matches_local_10808": true,
+  "python_initial_pull_failure": "anonymous-token TLS handshake timeout",
+  "layer_probe": "All four linux/amd64 Python layers returned first 65536 bytes or entire smaller blob via explicit HTTP proxy; full downloads not validated",
+  "bounded_retries": {
+    "python:3.11-slim": {
+      "timeout_seconds": 180,
+      "exit_code": 124
+    },
+    "postgres:16": {
+      "timeout_seconds": 180,
+      "exit_code": 124
+    }
+  },
+  "full_app_preflight_exit_code": 2,
+  "containers_created": false,
+  "secrets_created": false
+}

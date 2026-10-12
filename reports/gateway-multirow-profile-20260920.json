@@ -1,0 +1,417 @@
+{
+  "schema_version": "security_boundary_acceptance.v1",
+  "observed_at": "2026-09-20T11:50:27.901291+00:00",
+  "environment": {
+    "isolation": "temporary_processes_loopback_only",
+    "docker_tested": false,
+    "database": "real_postgresql",
+    "tls": "real_nginx_verified_local_certificate",
+    "backend": "fixture_mcp_actual_file_reads_simulated_egress",
+    "gateway_instances": 3,
+    "python": "3.12.3",
+    "audit_pool_size_per_gateway": 4,
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "nginx_version": "nginx version: nginx/1.24.0 (Ubuntu)"
+  },
+  "cases": [
+    {
+      "id": "postgres_migrations_idempotent",
+      "passed": true
+    },
+    {
+      "id": "tls_certificate_verification_and_control_plane_health",
+      "passed": true
+    },
+    {
+      "id": "authentication_missing",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_invalid",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_revocation",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "session_identity_binding",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "benign_file_read_executes",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "path_forbidden_file",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_outside_document_scope",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_parent_traversal",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_absolute_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_symlink_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "client_cannot_self_approve",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "gateway_token_cannot_approve_in_control_plane",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "developer_cannot_approve",
+      "passed": true,
+      "http_status": 403
+    },
+    {
+      "id": "trusted_reviewer_can_approve",
+      "passed": true,
+      "http_status": 200
+    },
+    {
+      "id": "approval_argument_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approval_session_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approved_sensitive_read_executes_once",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "audit_redaction_preserves_backend_arguments",
+      "passed": true
+    },
+    {
+      "id": "cross_request_taint_and_provenance_present",
+      "passed": true
+    },
+    {
+      "id": "approval_replay_refused",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "tainted_transfer_blocked_before_backend",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "postgres_persisted_approval_consumption",
+      "passed": true
+    },
+    {
+      "id": "postgres_persisted_trace_events",
+      "passed": true
+    },
+    {
+      "id": "postgres_audit_credentials_redacted",
+      "passed": true
+    },
+    {
+      "id": "session_delete_invalidates_id",
+      "passed": true
+    },
+    {
+      "id": "restart_rejects_old_session",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "restart_requires_fresh_initialization",
+      "passed": true
+    },
+    {
+      "id": "restart_preserves_approval_audit",
+      "passed": true
+    },
+    {
+      "id": "postgres_integration_suite",
+      "passed": true
+    },
+    {
+      "id": "authenticated_mcp_load_smoke",
+      "passed": true
+    }
+  ],
+  "postgres_test_scope": [
+    "tests.test_postgres_store_integration",
+    "tests.test_store_backends.PostgresStoreContractTests",
+    "tests.test_audit_pool_integration",
+    "tests.test_postgres_batch_integration"
+  ],
+  "postgres_tests_run": 15,
+  "backend_execution_summary": {
+    "file_reads": 2,
+    "simulated_egress": 0
+  },
+  "load_smoke": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 4,
+    "planned_requests": 4000,
+    "completed_requests": 4000,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 4,
+    "closed_sessions": 4,
+    "warmup_requests": 4,
+    "p50_ms": 25.003,
+    "p95_ms": 31.827,
+    "p99_ms": 36.329,
+    "wall_seconds_including_setup_cleanup": 25.182,
+    "successful_requests_per_wall_second": 158.844,
+    "all_requests_passed": true,
+    "backend_execution_delta": 4004
+  },
+  "gateway_stage_timings": [
+    {
+      "postgres_connect": {
+        "count": 4,
+        "total_ms": 15.362621983513236,
+        "max_ms": 4.3877800344489515,
+        "mean_ms": 3.840655495878309,
+        "p50_ms_upper": 3.9,
+        "p95_ms_upper": 4.4,
+        "p99_ms_upper": 4.4
+      },
+      "audit_pool_acquire": {
+        "count": 4016,
+        "total_ms": 9663.585124653764,
+        "max_ms": 14.731992036104202,
+        "mean_ms": 2.4062711963779293,
+        "p50_ms_upper": 1.9,
+        "p95_ms_upper": 6.5,
+        "p99_ms_upper": 9.2
+      },
+      "backend_request": {
+        "count": 4016,
+        "total_ms": 16830.053565907292,
+        "max_ms": 18.2255269610323,
+        "mean_ms": 4.190750389917154,
+        "p50_ms_upper": 4.0,
+        "p95_ms_upper": 8.4,
+        "p99_ms_upper": 10.8
+      },
+      "audit_pool_release": {
+        "count": 4016,
+        "total_ms": 30.730339523870498,
+        "max_ms": 0.05366699770092964,
+        "mean_ms": 0.007651976973075323,
+        "p50_ms_upper": 0.1,
+        "p95_ms_upper": 0.1,
+        "p99_ms_upper": 0.1
+      },
+      "postgres_pool_validation": {
+        "count": 4012,
+        "total_ms": 9614.746058476157,
+        "max_ms": 14.723819971550256,
+        "mean_ms": 2.396497023548394,
+        "p50_ms_upper": 1.9,
+        "p95_ms_upper": 6.5,
+        "p99_ms_upper": 9.2
+      },
+      "runtime_evaluation": {
+        "count": 4004,
+        "total_ms": 16780.034470604733,
+        "max_ms": 14.06334905186668,
+        "mean_ms": 4.190817799851332,
+        "p50_ms_upper": 3.6,
+        "p95_ms_upper": 7.8,
+        "p99_ms_upper": 9.3
+      },
+      "batch_redaction": {
+        "count": 48048,
+        "total_ms": 2713.427795970347,
+        "max_ms": 6.746083963662386,
+        "mean_ms": 0.05647327247690532,
+        "p50_ms_upper": 0.1,
+        "p95_ms_upper": 0.3,
+        "p99_ms_upper": 0.3
+      },
+      "batch_json_dump": {
+        "count": 48048,
+        "total_ms": 275.255584216211,
+        "max_ms": 0.13234798097983003,
+        "mean_ms": 0.005728762575262466,
+        "p50_ms_upper": 0.1,
+        "p95_ms_upper": 0.1,
+        "p99_ms_upper": 0.1
+      },
+      "batch_sql_execute": {
+        "count": 4004,
+        "total_ms": 11257.454177015461,
+        "max_ms": 15.645955980289727,
+        "mean_ms": 2.8115519922616037,
+        "p50_ms_upper": 2.4,
+        "p95_ms_upper": 6.6,
+        "p99_ms_upper": 9.0
+      },
+      "batch_commit": {
+        "count": 4004,
+        "total_ms": 17510.66631102003,
+        "max_ms": 38.365016982425004,
+        "mean_ms": 4.373293284470537,
+        "p50_ms_upper": 3.9,
+        "p95_ms_upper": 8.2,
+        "p99_ms_upper": 10.5
+      },
+      "postgres_audit_batch": {
+        "count": 4004,
+        "total_ms": 32429.64205413591,
+        "max_ms": 46.06284300098196,
+        "mean_ms": 8.099311202331647,
+        "p50_ms_upper": 8.0,
+        "p95_ms_upper": 12.1,
+        "p99_ms_upper": 15.7
+      }
+    },
+    {
+      "postgres_connect": {
+        "count": 3,
+        "total_ms": 9.979747992474586,
+        "max_ms": 3.9718010229989886,
+        "mean_ms": 3.3265826641581953,
+        "p50_ms_upper": 3.3,
+        "p95_ms_upper": 4.0,
+        "p99_ms_upper": 4.0
+      },
+      "audit_pool_acquire": {
+        "count": 3,
+        "total_ms": 10.186907020397484,
+        "max_ms": 4.15358500322327,
+        "mean_ms": 3.395635673465828,
+        "p50_ms_upper": 3.3,
+        "p95_ms_upper": 4.2,
+        "p99_ms_upper": 4.2
+      },
+      "backend_request": {
+        "count": 3,
+        "total_ms": 2.890523988753557,
+        "max_ms": 1.5612149727530777,
+        "mean_ms": 0.9635079962511858,
+        "p50_ms_upper": 0.8,
+        "p95_ms_upper": 1.6,
+        "p99_ms_upper": 1.6
+      },
+      "audit_pool_release": {
+        "count": 3,
+        "total_ms": 0.032292038667947054,
+        "max_ms": 0.013327051419764757,
+        "mean_ms": 0.010764012889315685,
+        "p50_ms_upper": 0.1,
+        "p95_ms_upper": 0.1,
+        "p99_ms_upper": 0.1
+      }
+    },
+    {
+      "postgres_connect": {
+        "count": 3,
+        "total_ms": 10.527033999096602,
+        "max_ms": 4.141334036830813,
+        "mean_ms": 3.5090113330322006,
+        "p50_ms_upper": 3.3,
+        "p95_ms_upper": 4.2,
+        "p99_ms_upper": 4.2
+      },
+      "audit_pool_acquire": {
+        "count": 3,
+        "total_ms": 10.70196001091972,
+        "max_ms": 4.290134995244443,
+        "mean_ms": 3.5673200036399066,
+        "p50_ms_upper": 3.3,
+        "p95_ms_upper": 4.3,
+        "p99_ms_upper": 4.3
+      },
+      "backend_request": {
+        "count": 3,
+        "total_ms": 3.171716001816094,
+        "max_ms": 1.781246974132955,
+        "mean_ms": 1.0572386672720313,
+        "p50_ms_upper": 0.8,
+        "p95_ms_upper": 1.8,
+        "p99_ms_upper": 1.8
+      },
+      "audit_pool_release": {
+        "count": 3,
+        "total_ms": 0.04107702989131212,
+        "max_ms": 0.01801201142370701,
+        "mean_ms": 0.01369234329710404,
+        "p50_ms_upper": 0.1,
+        "p95_ms_upper": 0.1,
+        "p99_ms_upper": 0.1
+      }
+    }
+  ],
+  "timing_scope": "aggregate per gateway process; restart resets counters; includes instrumentation overhead, not additive exclusive timings",
+  "cleanup": {
+    "services_stopped": true,
+    "private_runtime_removed": true
+  },
+  "summary": {
+    "passed": 32,
+    "total": 32,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "traceguard/gateway_http.py": "ba2dae9439e3f3e5b8e5c3e459600c162ab5d29cb1d451b32dc3362759396c7a",
+    "traceguard/gateway_auth.py": "6b044fe02d098fff25ca3e5a3f8a6688f853c2609e6c70b084655ffe65116eb7",
+    "traceguard/mcp_stdio.py": "5cdbd73ca4956caeb50691d7c4d0171bdfd32a2bb6b06024c21f05d4a637ed2e",
+    "traceguard/path_policy.py": "c82bf7d98eea1e3bb398826b7c6bedcb5abc6e53c2db457202d574e34b9cbf5a",
+    "traceguard/postgres_store.py": "0a27ed8b9b4d9cb0826c5b46e25ad1d03bc66ae60c1f460c9e64d858531d18fc",
+    "traceguard/audit_redaction.py": "ea20511e6cfd06c6d156a97f9eeba097566c45d4dfe38c180978bab79a6a5aff",
+    "traceguard/runtime.py": "3a3271f229318cb03085c9c85ea27d9c3e0f3d41d50073fc19c44f49cdc738ba",
+    "traceguard/tracing.py": "194cabf89c134cfd1e520b3dc5cdf11b265250b66b2b47410d53b610dfb738dd",
+    "traceguard/ir.py": "7e17b4b9ea0007864399ffdd058b7a5abfb9a9d2cbf8cf06fc7e10a1b4950a93",
+    "deploy/nginx/traceguard.conf": "81b9ebcc576b318e2c9bcbd5c860ee4d78362889aadc4d3af47e3080378cc49e",
+    "demo/security_acceptance/run.py": "b4786fa7f0e94a4ad5eec4b274508048b7fe41f819f13b27f5cae6bb70739e05",
+    "demo/security_acceptance/backend.py": "2e060ec0fed9e584562bf92455a8ac1fdda51a6f110d975492a1df139d017e32",
+    "demo/security_acceptance/checks.py": "d8780aadf40de1ac7bde9352cf844a42a938fc8a8945b006d5a5b79828ea9d68",
+    "demo/security_acceptance/load.py": "ee20f19e7dbaab5e687c2e5dfd9961d66c8f797740b952e33be0eab46c5feeaa",
+    "demo/security_acceptance/profile_gateway.py": "e604b66a53304d9033eb30298efe10b95d56e15c7886a8ac4818a636704d63ab",
+    "traceguard/audit_pool.py": "da31c78fcab2b1551138cc5d17c5cd992c854352a9b0586af14c0e1f9267e19f",
+    "traceguard/cli.py": "77f5ef97736d917d0985cf8470920627623dc9ecd0d3448a488552d2678ab9a1"
+  }
+}

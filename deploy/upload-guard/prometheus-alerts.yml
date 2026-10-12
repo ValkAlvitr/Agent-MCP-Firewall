@@ -1,0 +1,46 @@
+# Candidate rules for a private Prometheus deployment.
+# Keep this file separate from default Compose until production qualification.
+groups:
+  - name: traceguard-upload-guard
+    rules:
+      - alert: TraceGuardPrincipalAdmissionRejected
+        expr: increase(gateway_principal_session_rejections_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TraceGuard principal admission rejects are occurring"
+          description: "A principal exceeded its active session budget."
+      - alert: TraceGuardPrincipalSessionNearLimit
+        expr: gateway_principal_active_sessions >= on() group_left() (0.9 * traceguard_gateway_max_sessions_per_principal)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TraceGuard principal session budget is nearly full"
+          description: "A principal is using at least 90% of its configured session budget."
+      - alert: TraceGuardPrincipalUpstreamTimeouts
+        expr: increase(gateway_principal_upstream_timeouts_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TraceGuard upstream timeouts are occurring"
+          description: "At least one authenticated principal experienced an upstream timeout."
+      - alert: TraceGuardGatewayRestarted
+        expr: changes(container_start_time_seconds{container_label_com_docker_compose_service=~"traceguard-gateway-.*"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TraceGuard gateway restarted"
+          description: "A gateway restart requires operator review of exit and memory evidence."
+      - alert: TraceGuardGatewayHealthFailed
+        expr: probe_success{job="traceguard-gateway-health"} == 0 or absent(probe_success{job="traceguard-gateway-health"})
+        for: 2m
+        labels:
+          severity: critical
+          job: traceguard-gateway-health
+        annotations:
+          summary: "TraceGuard gateway health check failed"
+          description: "The gateway may be running but unhealthy; replace it through the external supervisor."

@@ -1,0 +1,9 @@
+{
+  "schema_version": "optimization_acceptance_artifacts.v1",
+  "scope": "local CPU regression and real PostgreSQL/Nginx process acceptance; no Docker or production capacity qualification",
+  "sha256": {
+    "README.md": "ffc4826f0791dc4e7f07b87a128418276927b8f9c6c5ce9bd23566b99144037e",
+    "performance.json": "46a159c11ee50a7c1e1fa756ed8209b43046202d4b4b370b759eea233d74f9c0",
+    "process-acceptance.json": "25c73dd951dede3bd7ed5cdf11f4bd6a68f52db396c12d481319d65b478d29ce"
+  }
+}

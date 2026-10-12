@@ -1,0 +1,46 @@
+{
+  "schema_version": "qdrant_http_acceptance.v1",
+  "scope": "real loopback Qdrant HTTP service with test-only contract adapter; not cloud or production connector qualification",
+  "qdrant_version": "1.19.1",
+  "binary_sha256": "f1823c24376c4a5f2f665d42dc2f52fe4e537e7c2b070b8ae7da575d83327e3a",
+  "docker_tested": false,
+  "returncode": 0,
+  "all_passed": true,
+  "test_results": [
+    "test_cleanup_allows_a_different_adapter_instance_to_claim_owned_points (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_cleanup_allows_a_different_adapter_instance_to_claim_owned_points) ... ok",
+    "test_cleanup_deletes_only_points_owned_by_this_adapter (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_cleanup_deletes_only_points_owned_by_this_adapter) ... ok",
+    "test_cleanup_follows_all_scroll_pages (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_cleanup_follows_all_scroll_pages) ... ok",
+    "test_collections_are_isolated (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_collections_are_isolated) ... ok",
+    "test_delete_rejects_noncanonical_uuid_without_backend_call (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_delete_rejects_noncanonical_uuid_without_backend_call) ... ok",
+    "test_duplicate_identity_is_rejected_before_mutation (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_duplicate_identity_is_rejected_before_mutation) ... ok",
+    "test_lifecycle_ingest_retrieve_get_and_delete (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_lifecycle_ingest_retrieve_get_and_delete) ... ok",
+    "test_new_in_memory_connector_starts_empty_and_isolated (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_new_in_memory_connector_starts_empty_and_isolated) ... ok",
+    "test_point_operations_reject_non_string_ids_with_invalid_point (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_point_operations_reject_non_string_ids_with_invalid_point) ... ok",
+    "test_retrieval_is_sorted_by_score_then_point_id (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_retrieval_is_sorted_by_score_then_point_id) ... ok",
+    "test_retrieval_limit_is_bounded (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_retrieval_limit_is_bounded) ... ok",
+    "test_shared_deterministic_embedding_contract_matches_local_backends (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_shared_deterministic_embedding_contract_matches_local_backends) ... ok",
+    "test_shared_failure_boundaries_have_stable_codes (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_shared_failure_boundaries_have_stable_codes) ... ok",
+    "test_upsert_replaces_point (tests.test_remote_qdrant_contract.RemoteQdrantContractTests.test_upsert_replaces_point) ... ok",
+    "Ran 14 tests in 1.217s",
+    "OK"
+  ],
+  "service_stopped": true,
+  "private_runtime_removed": true,
+  "source_sha256": {
+    "tests/test_remote_qdrant_contract.py": "ac67eea6658202eab77a09f64eab4c480db43268065499a6651176904effa4e7",
+    "tests/support/remote_qdrant_connector.py": "9774ce6b59efc0bf5198e5fb0275634d5167d337049e736fa700a82b967bdbc0",
+    "traceguard/rag_connector.py": "ae3b7157c52f35e1d7908cb6578a0097b3b82485a24d95a64f1d731f7fdd961a",
+    "traceguard/qdrant_recovery.py": "cbdb76eab67f11528372459ac8a4a0a77e191521dc0e1a4c0d3bffe02e500de2"
+  },
+  "release_archive_sha256": "eef986e769d4d3e806dd2d546e1b4ecdd416211e54d34b4ed764fac7c58e1085",
+  "official_release_digest_verified": true,
+  "client_version": "1.19.1",
+  "proxy_environment": "HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY removed only in test child",
+  "initial_attempt": {
+    "status": "environment_failure",
+    "cause": "unsupported socks proxy scheme during client initialization",
+    "tests_reached_backend": false
+  },
+  "tests_run": 14,
+  "tests_skipped": 0
+}

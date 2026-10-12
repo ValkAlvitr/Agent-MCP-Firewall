@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from uuid import UUID, uuid4
+from pathlib import Path
 
+from traceguard.audit_redaction import redact_audit
 from traceguard.alignment import AlignmentProvider, alignment_provider_from_env, alignment_to_dict, evaluate_event_alignment
 from traceguard.attribution import (
     redact_evidence,
@@ -32,6 +34,7 @@ class TraceGuardRuntime:
         runtime_context: dict | None = None,
         alignment_provider: AlignmentProvider | None = None,
         trace_id: str = "",
+        workspace_root: str | Path | None = None,
     ) -> None:
         self.recorder = recorder or TraceRecorder()
         self.alignment_provider = alignment_provider or alignment_provider_from_env()
@@ -48,6 +51,7 @@ class TraceGuardRuntime:
         )
         self.runtime_context = runtime_context_provenance(runtime_context)
         self.trace_id = _validated_trace_id(trace_id)
+        self.workspace_root = Path(workspace_root or Path.cwd()).resolve()
 
     def evaluate(
         self,
@@ -87,7 +91,7 @@ class TraceGuardRuntime:
             detections,
             self.policy_config,
             taints,
-            PolicyEvaluationContext(event=event, alignment=alignment),
+            PolicyEvaluationContext(event=event, alignment=alignment, workspace_root=self.workspace_root),
         )
         decision, risk, reason = strongest_decision(matches, detections)
         alignment_payload = _redact_user_intent_fields(alignment_to_dict(alignment))
@@ -191,14 +195,21 @@ class TraceGuardRuntime:
         effective_runtime_context: dict,
         source_map: dict[str, ContextSource],
     ) -> None:
+        audit_context = event.to_dict()
+
+        def add(event_type, trace_id, payload, **kwargs):
+            return self.recorder.add(
+                event_type, trace_id, redact_audit(payload, context=audit_context), **kwargs
+            )
+
         trace_nodes: dict[str, str] = {}
-        trace_nodes["guard_event"] = self.recorder.add(
+        trace_nodes["guard_event"] = add(
             "guard_event",
             result.trace_id,
             event.to_dict(storage_safe=True),
             event_key=f"{result.trace_id}:guard_event:{event.event_id}",
         )
-        trace_nodes["user_intent"] = self.recorder.add(
+        trace_nodes["user_intent"] = add(
             "user_intent",
             result.trace_id,
             {
@@ -216,7 +227,7 @@ class TraceGuardRuntime:
             event_key=f"{result.trace_id}:user_intent",
         )
         self.recorder.add_edge(trace_nodes["guard_event"], trace_nodes["user_intent"], edge_type="normalizes_to_intent")
-        trace_nodes["policy_provenance"] = self.recorder.add(
+        trace_nodes["policy_provenance"] = add(
             "policy_provenance",
             result.trace_id,
             self.policy_provenance,
@@ -224,7 +235,7 @@ class TraceGuardRuntime:
         )
         self.recorder.add_edge(trace_nodes["policy_provenance"], trace_nodes["user_intent"], edge_type="policy_context")
         if effective_runtime_context:
-            trace_nodes["config_provenance"] = self.recorder.add(
+            trace_nodes["config_provenance"] = add(
                 "config_provenance",
                 result.trace_id,
                 effective_runtime_context,
@@ -232,7 +243,7 @@ class TraceGuardRuntime:
             )
             self.recorder.add_edge(trace_nodes["config_provenance"], trace_nodes["user_intent"], edge_type="runtime_context")
             self.recorder.add_edge(trace_nodes["config_provenance"], trace_nodes["guard_event"], edge_type="entrypoint_context")
-        trace_nodes["semantic_alignment"] = self.recorder.add(
+        trace_nodes["semantic_alignment"] = add(
             "semantic_alignment",
             result.trace_id,
             alignment,
@@ -241,7 +252,7 @@ class TraceGuardRuntime:
         self.recorder.add_edge(trace_nodes["user_intent"], trace_nodes["semantic_alignment"], edge_type="intent_plan_tool_alignment")
         provider_config = alignment.get("evidence", {}).get("external_provider_config") if isinstance(alignment.get("evidence"), dict) else None
         if isinstance(provider_config, dict):
-            trace_nodes["alignment_provider_provenance"] = self.recorder.add(
+            trace_nodes["alignment_provider_provenance"] = add(
                 "alignment_provider_provenance",
                 result.trace_id,
                 provider_config,
@@ -254,7 +265,7 @@ class TraceGuardRuntime:
             )
         source_nodes: dict[str, str] = {}
         for source in event.sources:
-            node_id = self.recorder.add(
+            node_id = add(
                 "context_source",
                 result.trace_id,
                 {
@@ -284,7 +295,7 @@ class TraceGuardRuntime:
                     )
         provenance_nodes: list[str] = []
         for provenance in event.source_provenance:
-            node_id = self.recorder.add(
+            node_id = add(
                 "source_provenance",
                 result.trace_id,
                 {
@@ -314,7 +325,7 @@ class TraceGuardRuntime:
             if detection.source_id != "user_request" or detection.risk != Risk.LOW:
                 source = source_map.get(detection.source_id)
                 storage_mode = source.storage_mode if source is not None else "redacted"
-                node_id = self.recorder.add(
+                node_id = add(
                     "detection",
                     result.trace_id,
                     {
@@ -332,7 +343,7 @@ class TraceGuardRuntime:
                 detection_nodes.append(node_id)
                 source_node = source_nodes.get(detection.source_id, trace_nodes["user_intent"])
                 self.recorder.add_edge(source_node, node_id, edge_type="derived_detection")
-                attribution_node = self.recorder.add(
+                attribution_node = add(
                     "attribution_transform",
                     result.trace_id,
                     {
@@ -357,7 +368,7 @@ class TraceGuardRuntime:
                     node_id,
                     edge_type="mapped_evidence",
                 )
-        tool_node = self.recorder.add(
+        tool_node = add(
             "tool_call",
             result.trace_id,
             {
@@ -381,7 +392,7 @@ class TraceGuardRuntime:
             self.recorder.add_edge(provenance_node, tool_node, edge_type="source_provenance_influences_tool")
         taint_nodes: list[str] = []
         for taint in taints:
-            node_id = self.recorder.add(
+            node_id = add(
                 "active_taint",
                 result.trace_id,
                 {
@@ -396,7 +407,7 @@ class TraceGuardRuntime:
             self.recorder.add_edge(node_id, tool_node, edge_type="taint_influences_tool")
         policy_nodes: list[str] = []
         for match in result.policy_matches:
-            node_id = self.recorder.add(
+            node_id = add(
                 "policy_match",
                 result.trace_id,
                 {
@@ -414,7 +425,7 @@ class TraceGuardRuntime:
                 self.recorder.add_edge(detection_node, node_id, edge_type="detection_influences_policy")
             for taint_node in taint_nodes:
                 self.recorder.add_edge(taint_node, node_id, edge_type="taint_influences_policy")
-        decision_node = self.recorder.add(
+        decision_node = add(
             "decision",
             result.trace_id,
             {

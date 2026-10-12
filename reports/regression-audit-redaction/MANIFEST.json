@@ -1,0 +1,23 @@
+{
+  "schema_version": "regression_artifacts.v1",
+  "qualification": "offline regression only",
+  "sha256": {
+    "README.md": "787086e104f4b9d068dd5eea032d7e588357c39d59604aa784b0e5c4856044f9",
+    "alignment-batch.json": "9ad1925721133b261c8d81785124a21781cc3b32182d058dd097b32f7e9a26f6",
+    "attack-paths.json": "5546c2358738a73bb577771fecce1c787062364cca9fb3bb1432c1a714d1b2c7",
+    "coverage.json": "7a6cd1d957df3534a4d82d48597d0f17e5c894364a4b758c06b987cf7a715555",
+    "dependencies.txt": "c549f6a69f79558b1c2cc442023cb858c2ae2e1e237426624788432ae589b8df",
+    "environment.json": "5c9147d0a4ce85ff3fd1e9463cc2009d5d6e319e4a956604c216daf7cbefd359",
+    "metrics-comparison.json": "c846be5fe6c8f49837fe4326495ac8559c437dfc450b9f0fcbaafa682fc49040",
+    "metrics.json": "4762388402a4313b0790f3929d31269d30fe5bd6bb4822d7d9f88968ddfc4d1f",
+    "redaction-overhead.json": "e19f201307e899f0a03ada0c4184db6592ba908eb7456c5e0845fa56f6fae1c5",
+    "report.html": "7ccfdca917fc260309249a55dba33cceb532591c127db294e0be5963a988ccf9",
+    "scenario-results.json": "db65a82b2135a5c59b10328d41a5bc33bcc7b050f43b3f17e7a9cd79d23cdc70",
+    "soc-events.jsonl": "c7a8e1c3e05dfd8d4d7b0ad897e88ae8fd1776410433b53bd3186bbabb79d547",
+    "summary.json": "cec88893a9134dcf072ed6ce297712d897cb92b40fe50a250c9946515d3d409f",
+    "test-results.json": "29d4ad09b318ab9fce83fae7f8ced5f2f2963df9d129e044e50882b1203d30d1",
+    "trace-integrity.json": "9e2ea80b50c69c77826a4ca737b696b058adc24692f53c32d65e6565505b2fc0",
+    "trace.json": "65a6e61c39710d50ddd96977946ec04ce94b3f2d1dd0a98ac80b8cb0f09a8919",
+    "unittest-results.log": "413979b335295a573660c1fd48dfae347a35096f3f450e26a16b854c0412088a"
+  }
+}

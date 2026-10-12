@@ -1,0 +1,42 @@
+{
+  "schema_version": "bounded_candidate_nginx_probe.v1",
+  "scope": "real loopback Nginx TLS and candidate gateway, fake backend; diagnostic client timeouts=1s and limit_conn=1; not Compose qualification",
+  "production_changed": false,
+  "complete_request_while_three_headers_incomplete_status": 200,
+  "incomplete_header_timeout_statuses": [
+    null,
+    null,
+    null
+  ],
+  "upstream_requests_before_body_complete": 0,
+  "slow_body_status": 200,
+  "slow_body_total_seconds": 1.7542011580080725,
+  "upstream_requests_after_body_complete": 1,
+  "second_body_request_at_limit_status": 503,
+  "held_incomplete_body_timeout_status": null,
+  "held_incomplete_body_timeout_observation": {
+    "outcome": "eof",
+    "elapsed_seconds": 0.9003840580116957
+  },
+  "request_after_timeout_status": 200,
+  "saturation_recovery_cycles": [
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    },
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    },
+    {
+      "at_limit": 503,
+      "after_disconnect": 200
+    }
+  ],
+  "source_config_sha256": "3dbb35882f8fbd43b1395f28e8a68bd670046775e7fea689807fb339eca9a81f",
+  "cleanup": {
+    "nginx_stopped": true,
+    "upstream_thread_stopped": true
+  },
+  "initial_probe_note": "Initial assertion expected HTTP 408 but observed no HTTP response; refined observation to distinguish EOF from client timeout and reran."
+}

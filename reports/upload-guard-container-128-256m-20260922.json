@@ -1,0 +1,5447 @@
+{
+  "scope": "Real Docker proxy-only fixture using generated proxy configurations and synthetic Nginx backend; not full application Compose",
+  "memory_limit_qualified": false,
+  "p95_qualified": false,
+  "source_sha256": {
+    "deploy/upload-guard/render.py": "20c35dfb86366b20b49c7d5230fe5bcea2895027d05f3f078b802960746a741e",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778"
+  },
+  "haproxy_image_uid": 99,
+  "images": {
+    "haproxy": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+    "nginx": "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+  },
+  "effective_restart_policy": "on-failure:3",
+  "started": true,
+  "multi_source": true,
+  "forwarded_spoof_overridden": true,
+  "complete_1m_status": "HTTP/1.1 200 OK",
+  "backend_to_trusted_listener": "BLOCKED",
+  "memory_before": {
+    "limit_bytes": 268435456,
+    "usage_bytes": 16625664,
+    "peak_bytes": 22495232,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "distinct_sources_verified": true,
+  "rounds": [
+    {
+      "round": 1,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157036544,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18518016,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.021
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.022
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.134
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.148
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.13
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.144
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.078
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.086
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.155
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.177
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.137
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.129
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.139
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.136
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.151
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.141
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.148
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.13
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.137
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.171
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.145
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.129
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.17
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.151
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.134
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.081
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.146
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 2,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 156962816,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18460672,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.005
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.005
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.021
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.044
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.053
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.056
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.059
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.078
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.087
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 3,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157421568,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18350080,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.006
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.006
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.013
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.04
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.044
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.052
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.063
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.062
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.063
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.073
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.086
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.085
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.111
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 4,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157306880,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18259968,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.022
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.062
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.08
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.085
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.084
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.087
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.094
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.109
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 5,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157376512,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18632704,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.009
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.006
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.006
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.009
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.052
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.052
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.062
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.084
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.086
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 6,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157081600,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18296832,
+        "peak_bytes": 160657408,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.015
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.006
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.009
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.01
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.021
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.013
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.022
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.022
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.05
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.056
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.059
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.071
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.084
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.084
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.116
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 7,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157319168,
+        "peak_bytes": 161054720,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18444288,
+        "peak_bytes": 161054720,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.009
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.009
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.04
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.039
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.044
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.05
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.05
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.055
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.06
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.063
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.08
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.078
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.081
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.087
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.094
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.111
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.111
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.113
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.109
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.118
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.128
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 8,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157310976,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18874368,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.014
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.021
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.019
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.035
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.034
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.04
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.05
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.053
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.052
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.052
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.059
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.06
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.063
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.064
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.068
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.067
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.075
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.078
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.078
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.08
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.086
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.085
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.096
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.094
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.101
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.098
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 9,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157167616,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18415616,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.007
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.018
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.024
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.028
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.027
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.037
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.04
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.044
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.043
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.047
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.049
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.05
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.057
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.059
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.059
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.062
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.058
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.065
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.07
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.072
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.071
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.076
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.079
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.081
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.081
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.082
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.084
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.085
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.088
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.087
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.09
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.089
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.092
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.094
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.094
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.108
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.106
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.105
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.104
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.103
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.102
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    },
+    {
+      "round": 10,
+      "memory_occupied": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 157134848,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "memory_after": {
+        "limit_bytes": 268435456,
+        "usage_bytes": 18395136,
+        "peak_bytes": 163004416,
+        "failcnt": 0,
+        "oom_control": [
+          "oom_kill_disable 0",
+          "under_oom 0",
+          "oom_kill 0"
+        ]
+      },
+      "slow_uploads": [
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.008
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.012
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.016
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.011
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.026
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.025
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.017
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.023
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.021
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.02
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.029
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.031
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.033
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.03
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.032
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.036
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.038
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.042
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.041
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.046
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.048
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.045
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.051
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.054
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.056
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.06
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.063
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.066
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.061
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.069
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.073
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.074
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.081
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.077
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.08
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.083
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.087
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.091
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.086
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.097
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.093
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.099
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.095
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.1
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.112
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.107
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.111
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.11
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.115
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.119
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.114
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.117
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.12
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.121
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.122
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.124
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.127
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.126
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.125
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        },
+        {
+          "status": "HTTP/1.1 408 Request Time-out",
+          "seconds": 10.123
+        }
+      ],
+      "incomplete_uploads_not_forwarded": true,
+      "recovery_status": "HTTP/1.1 200 OK"
+    }
+  ],
+  "passed": true,
+  "cleaned_up": true
+}

@@ -1,0 +1,27 @@
+{
+  "scope": "local fixture CPU microbenchmark; no production capacity claim",
+  "scenario_count": 116,
+  "rounds": 5,
+  "unit": "CPU milliseconds per scenario",
+  "samples": {
+    "redaction_enabled": [
+      7.571,
+      7.269,
+      7.245,
+      7.511,
+      7.263
+    ],
+    "redaction_bypassed_for_benchmark_only": [
+      0.92,
+      0.969,
+      0.895,
+      0.988,
+      0.965
+    ]
+  },
+  "median": {
+    "redaction_enabled": 7.269,
+    "redaction_bypassed_for_benchmark_only": 0.965
+  },
+  "bypass": "in-memory mocks only; no unredacted trace output or source changes"
+}

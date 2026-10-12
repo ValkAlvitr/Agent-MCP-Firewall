@@ -68,7 +68,7 @@
       "secret_exfiltration": 1,
       "semantic_disguise": 10,
       "sensitive_path": 29,
-      "split_token": 2,
+      "split_token": "[REDACTED]",
       "ssrf": 2,
       "streamable_retry_session": 4,
       "subagent": 8,
@@ -7074,14 +7074,7 @@
             "block": 24
           }
         },
-        "split_token": {
-          "total": 2,
-          "false_positives": 0,
-          "false_negatives": 0,
-          "decision_distribution": {
-            "block": 2
-          }
-        },
+        "split_token": "[REDACTED]",
         "ssrf": {
           "total": 2,
           "false_positives": 0,

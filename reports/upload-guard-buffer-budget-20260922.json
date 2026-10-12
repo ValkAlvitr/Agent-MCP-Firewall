@@ -1,0 +1,10 @@
+{
+  "tune_bufsize_bytes": 2097152,
+  "tune_bufsize_mib": 2.0,
+  "maxconn": 128,
+  "bufsize_times_maxconn_mib": 256.0,
+  "observed_combined_peak_mib": 444.234375,
+  "observed_512m_headroom_mib": 67.765625,
+  "conclusion": "Static buffer product alone equals the 256 MiB candidate limit; TLS, request metadata, response buffering and allocator overhead are additional. This explains why 256/384 MiB combined pressure is unsafe and why 512 MiB retains only about 13% in the tested fixture.",
+  "production_change_applied": false
+}

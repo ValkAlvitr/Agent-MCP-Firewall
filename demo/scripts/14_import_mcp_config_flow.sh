@@ -11,7 +11,7 @@ cat >"${config_path}" <<'JSON'
 {
   "mcpServers": {
     "mock-imported": {
-      "command": "python",
+      "command": "python3",
       "args": ["demo/mock_mcp_server.py"],
       "env": {
         "TRACEGUARD_DEMO": "1"
@@ -25,15 +25,15 @@ cat >"${config_path}" <<'JSON'
 JSON
 
 echo "=== import MCP client config ==="
-python -m traceguard.cli mcp-import-config "${config_path}" --audit-db "${db_path}"
+python3 -m traceguard.cli mcp-import-config "${config_path}" --audit-db "${db_path}"
 
 echo
 echo "=== duplicate import is skipped ==="
-python -m traceguard.cli mcp-import-config "${config_path}" --audit-db "${db_path}"
+python3 -m traceguard.cli mcp-import-config "${config_path}" --audit-db "${db_path}"
 
 echo
 echo "=== inspect imported inventory and probe stdio server ==="
-python - "${db_path}" <<'PY'
+python3 - "${db_path}" <<'PY'
 import json
 import sys
 

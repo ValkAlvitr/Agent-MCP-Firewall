@@ -1,0 +1,422 @@
+{
+  "scope": "Real Docker proxy-only fixture using generated proxy configurations and synthetic Nginx backend; not full application Compose",
+  "memory_limit_qualified": false,
+  "p95_qualified": false,
+  "source_sha256": {
+    "deploy/upload-guard/render.py": "c9bf322d262ebd4f0f1eb8aa800200c7dff9f599609e77cc1c156c310a85e0f6",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778"
+  },
+  "haproxy_image_uid": 99,
+  "images": {
+    "haproxy": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+    "nginx": "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+  },
+  "started": true,
+  "multi_source": false,
+  "forwarded_spoof_overridden": true,
+  "complete_1m_status": "HTTP/1.1 200 OK",
+  "backend_to_trusted_listener": "BLOCKED",
+  "memory_before": {
+    "limit_bytes": 33554432,
+    "usage_bytes": 14163968,
+    "peak_bytes": 19906560,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "oom_state": {
+    "Status": "exited",
+    "OOMKilled": true,
+    "ExitCode": 137
+  },
+  "oom_event_count": 1,
+  "load_outcomes": [
+    {
+      "status": "",
+      "seconds": 0.28
+    },
+    {
+      "status": "",
+      "seconds": 0.281
+    },
+    {
+      "status": "",
+      "seconds": 0.28
+    },
+    {
+      "status": "",
+      "seconds": 0.279
+    },
+    {
+      "status": "",
+      "seconds": 0.279
+    },
+    {
+      "status": "",
+      "seconds": 0.278
+    },
+    {
+      "status": "",
+      "seconds": 0.279
+    },
+    {
+      "status": "",
+      "seconds": 0.277
+    },
+    {
+      "status": "",
+      "seconds": 0.277
+    },
+    {
+      "status": "",
+      "seconds": 0.276
+    },
+    {
+      "status": "",
+      "seconds": 0.277
+    },
+    {
+      "status": "",
+      "seconds": 0.276
+    },
+    {
+      "status": "",
+      "seconds": 0.246
+    },
+    {
+      "status": "",
+      "seconds": 0.275
+    },
+    {
+      "status": "",
+      "seconds": 0.27
+    },
+    {
+      "status": "",
+      "seconds": 0.245
+    },
+    {
+      "status": "",
+      "seconds": 0.271
+    },
+    {
+      "status": "",
+      "seconds": 0.244
+    },
+    {
+      "status": "",
+      "seconds": 0.272
+    },
+    {
+      "status": "",
+      "seconds": 0.271
+    },
+    {
+      "status": "",
+      "seconds": 0.271
+    },
+    {
+      "status": "",
+      "seconds": 0.272
+    },
+    {
+      "status": "",
+      "seconds": 0.242
+    },
+    {
+      "status": "",
+      "seconds": 0.24
+    },
+    {
+      "status": "",
+      "seconds": 0.242
+    },
+    {
+      "status": "",
+      "seconds": 0.242
+    },
+    {
+      "status": "",
+      "seconds": 0.24
+    },
+    {
+      "status": "",
+      "seconds": 0.24
+    },
+    {
+      "status": "",
+      "seconds": 0.239
+    },
+    {
+      "status": "",
+      "seconds": 0.241
+    },
+    {
+      "status": "",
+      "seconds": 0.24
+    },
+    {
+      "status": "",
+      "seconds": 0.238
+    },
+    {
+      "status": "",
+      "seconds": 0.237
+    },
+    {
+      "status": "",
+      "seconds": 0.24
+    },
+    {
+      "status": "",
+      "seconds": 0.238
+    },
+    {
+      "status": "",
+      "seconds": 0.238
+    },
+    {
+      "status": "",
+      "seconds": 0.237
+    },
+    {
+      "status": "",
+      "seconds": 0.237
+    },
+    {
+      "status": "",
+      "seconds": 0.235
+    },
+    {
+      "status": "",
+      "seconds": 0.237
+    },
+    {
+      "status": "",
+      "seconds": 0.235
+    },
+    {
+      "status": "",
+      "seconds": 0.262
+    },
+    {
+      "status": "",
+      "seconds": 0.236
+    },
+    {
+      "status": "",
+      "seconds": 0.236
+    },
+    {
+      "status": "",
+      "seconds": 0.235
+    },
+    {
+      "status": "",
+      "seconds": 0.233
+    },
+    {
+      "status": "",
+      "seconds": 0.235
+    },
+    {
+      "status": "",
+      "seconds": 0.235
+    },
+    {
+      "status": "",
+      "seconds": 0.232
+    },
+    {
+      "status": "",
+      "seconds": 0.234
+    },
+    {
+      "status": "",
+      "seconds": 0.232
+    },
+    {
+      "status": "",
+      "seconds": 0.233
+    },
+    {
+      "status": "",
+      "seconds": 0.23
+    },
+    {
+      "status": "",
+      "seconds": 0.231
+    },
+    {
+      "status": "",
+      "seconds": 0.23
+    },
+    {
+      "status": "",
+      "seconds": 0.229
+    },
+    {
+      "status": "",
+      "seconds": 0.229
+    },
+    {
+      "status": "",
+      "seconds": 0.227
+    },
+    {
+      "status": "",
+      "seconds": 0.258
+    },
+    {
+      "status": "",
+      "seconds": 0.228
+    },
+    {
+      "status": "",
+      "seconds": 0.227
+    },
+    {
+      "status": "",
+      "seconds": 0.227
+    },
+    {
+      "status": "",
+      "seconds": 0.225
+    },
+    {
+      "error_type": "SSLEOFError"
+    },
+    {
+      "status": "",
+      "seconds": 0.255
+    },
+    {
+      "status": "",
+      "seconds": 0.225
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "SSLEOFError"
+    },
+    {
+      "status": "",
+      "seconds": 0.253
+    },
+    {
+      "status": "",
+      "seconds": 0.226
+    },
+    {
+      "error_type": "SSLEOFError"
+    },
+    {
+      "status": "",
+      "seconds": 0.225
+    },
+    {
+      "status": "",
+      "seconds": 0.254
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.225
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.222
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "SSLEOFError"
+    },
+    {
+      "status": "",
+      "seconds": 0.221
+    },
+    {
+      "status": "",
+      "seconds": 0.222
+    },
+    {
+      "status": "",
+      "seconds": 0.224
+    },
+    {
+      "error_type": "SSLEOFError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.252
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.249
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.221
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.222
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "error_type": "ConnectionResetError"
+    },
+    {
+      "status": "",
+      "seconds": 0.218
+    },
+    {
+      "status": "",
+      "seconds": 0.22
+    }
+  ],
+  "passed": false,
+  "error": "cannot access local variable 'recovery' where it is not associated with a value",
+  "cleaned_up": true
+}

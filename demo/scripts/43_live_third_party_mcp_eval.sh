@@ -20,14 +20,14 @@ chmod 600 "$stdout_file"
 trap 'rm -f "$stdout_file"' EXIT
 
 set +e
-python -m traceguard.cli "${args[@]}" >"$stdout_file"
+python3 -m traceguard.cli "${args[@]}" >"$stdout_file"
 status="$?"
 set -e
 
 parse_status=1
 if [[ -s "$stdout_file" ]]; then
   set +e
-  python - "$stdout_file" <<'PY'
+  python3 - "$stdout_file" <<'PY'
 import json
 import sys
 from pathlib import Path

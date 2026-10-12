@@ -12,6 +12,30 @@ import tempfile
 
 
 class ServiceEntrypointTests(unittest.TestCase):
+    def test_gateway_supervisor_parser_exposes_session_budget(self):
+        with patch.object(cli, "_gateway_http_supervisor") as supervisor:
+            with patch("sys.argv", [
+                "traceguard", "gateway-http-supervisor", "http://backend/mcp",
+            ]):
+                cli.main()
+        self.assertEqual(
+            supervisor.call_args.args[0].max_sessions_per_principal,
+            32,
+        )
+
+    def test_http_supervisor_rejects_state_splitting_workers(self):
+        with self.assertRaisesRegex(SystemExit, "exactly one worker"):
+            cli._gateway_http_supervisor(argparse.Namespace(workers=2))
+
+    def test_http_listener_uses_request_scoped_audit_connections(self):
+        args = argparse.Namespace(host="127.0.0.1", port=8080, endpoint="http://backend/mcp", policy="p", timeout=1, audit_db="audit.db", max_sessions_per_principal=32)
+        with patch.object(cli, "run_gateway_http") as run, patch.object(cli, "create_store") as factory, patch.object(cli, "_cli_store_config"):
+            cli._gateway_http_listener(args)
+            self.assertNotIn("backend_factory", run.call_args.kwargs)
+            self.assertEqual(run.call_args.kwargs["max_sessions_per_principal"], 32)
+            audit = run.call_args.kwargs["audit_session"]()
+            self.assertEqual(audit, (factory.return_value, None, True))
+
     def test_gateway_stdio_dispatches_existing_proxy(self):
         args = argparse.Namespace(mode="stdio", endpoint="", policy="p", user_request="u", mcp_server="m", backend_cmd="", timeout=1, audit_db="")
         with patch.object(cli, "_mcp_stdio") as proxy:

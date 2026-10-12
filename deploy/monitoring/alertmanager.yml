@@ -1,0 +1,5 @@
+route:
+  receiver: traceguard-default
+receivers:
+  - name: traceguard-default
+    # Add an operator-owned webhook or email receiver on the target host.

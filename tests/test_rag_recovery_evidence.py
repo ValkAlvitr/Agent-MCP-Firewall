@@ -573,8 +573,8 @@ class QdrantRagRecoveryCliTests(unittest.TestCase):
                 storage_root="fixed-storage",
             )
             output = io.StringIO()
-            with patch.object(cli, "load_qdrant_recovery_config", return_value={}), patch.object(
-                cli, "build_qdrant_rag_recovery_evidence", return_value=report
+            with patch("traceguard.qdrant_recovery.load_qdrant_recovery_config", return_value={}), patch(
+                "traceguard.rag_recovery_evidence.build_qdrant_rag_recovery_evidence", return_value=report
             ), redirect_stdout(output):
                 with self.assertRaises(SystemExit) as raised:
                     cli._qdrant_rag_recovery_eval(args)

@@ -1,0 +1,472 @@
+{
+  "scope": "Real Docker proxy-only fixture using generated proxy configurations and synthetic Nginx backend; not full application Compose",
+  "memory_limit_qualified": false,
+  "p95_qualified": false,
+  "source_sha256": {
+    "deploy/upload-guard/render.py": "c9bf322d262ebd4f0f1eb8aa800200c7dff9f599609e77cc1c156c310a85e0f6",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778"
+  },
+  "haproxy_image_uid": 99,
+  "images": {
+    "haproxy": "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+    "nginx": "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+  },
+  "started": true,
+  "multi_source": false,
+  "forwarded_spoof_overridden": true,
+  "complete_1m_status": "HTTP/1.1 200 OK",
+  "backend_to_trusted_listener": "BLOCKED",
+  "memory_before": {
+    "limit_bytes": 33554432,
+    "usage_bytes": 15876096,
+    "peak_bytes": 19656704,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "oom_state": {
+    "Status": "restarting",
+    "OOMKilled": true,
+    "ExitCode": 137
+  },
+  "oom_event_count": 1,
+  "load_outcomes": [
+    {
+      "status": "",
+      "seconds": 0.362
+    },
+    {
+      "status": "",
+      "seconds": 0.36
+    },
+    {
+      "status": "",
+      "seconds": 0.357
+    },
+    {
+      "status": "",
+      "seconds": 0.362
+    },
+    {
+      "status": "",
+      "seconds": 0.359
+    },
+    {
+      "status": "",
+      "seconds": 0.362
+    },
+    {
+      "status": "",
+      "seconds": 0.357
+    },
+    {
+      "status": "",
+      "seconds": 0.361
+    },
+    {
+      "status": "",
+      "seconds": 0.361
+    },
+    {
+      "status": "",
+      "seconds": 0.359
+    },
+    {
+      "status": "",
+      "seconds": 0.358
+    },
+    {
+      "status": "",
+      "seconds": 0.354
+    },
+    {
+      "status": "",
+      "seconds": 0.356
+    },
+    {
+      "status": "",
+      "seconds": 0.355
+    },
+    {
+      "status": "",
+      "seconds": 0.354
+    },
+    {
+      "status": "",
+      "seconds": 0.356
+    },
+    {
+      "status": "",
+      "seconds": 0.355
+    },
+    {
+      "status": "",
+      "seconds": 0.355
+    },
+    {
+      "status": "",
+      "seconds": 0.355
+    },
+    {
+      "status": "",
+      "seconds": 0.349
+    },
+    {
+      "status": "",
+      "seconds": 0.352
+    },
+    {
+      "status": "",
+      "seconds": 0.354
+    },
+    {
+      "status": "",
+      "seconds": 0.353
+    },
+    {
+      "status": "",
+      "seconds": 0.353
+    },
+    {
+      "status": "",
+      "seconds": 0.353
+    },
+    {
+      "status": "",
+      "seconds": 0.347
+    },
+    {
+      "status": "",
+      "seconds": 0.353
+    },
+    {
+      "status": "",
+      "seconds": 0.352
+    },
+    {
+      "status": "",
+      "seconds": 0.347
+    },
+    {
+      "status": "",
+      "seconds": 0.353
+    },
+    {
+      "status": "",
+      "seconds": 0.351
+    },
+    {
+      "status": "",
+      "seconds": 0.351
+    },
+    {
+      "status": "",
+      "seconds": 0.351
+    },
+    {
+      "status": "",
+      "seconds": 0.35
+    },
+    {
+      "status": "",
+      "seconds": 0.351
+    },
+    {
+      "status": "",
+      "seconds": 0.35
+    },
+    {
+      "status": "",
+      "seconds": 0.35
+    },
+    {
+      "status": "",
+      "seconds": 0.35
+    },
+    {
+      "status": "",
+      "seconds": 0.347
+    },
+    {
+      "status": "",
+      "seconds": 0.347
+    },
+    {
+      "status": "",
+      "seconds": 0.343
+    },
+    {
+      "status": "",
+      "seconds": 0.345
+    },
+    {
+      "status": "",
+      "seconds": 0.349
+    },
+    {
+      "status": "",
+      "seconds": 0.348
+    },
+    {
+      "status": "",
+      "seconds": 0.347
+    },
+    {
+      "status": "",
+      "seconds": 0.345
+    },
+    {
+      "status": "",
+      "seconds": 0.343
+    },
+    {
+      "status": "",
+      "seconds": 0.343
+    },
+    {
+      "status": "",
+      "seconds": 0.34
+    },
+    {
+      "status": "",
+      "seconds": 0.345
+    },
+    {
+      "status": "",
+      "seconds": 0.342
+    },
+    {
+      "status": "",
+      "seconds": 0.343
+    },
+    {
+      "status": "",
+      "seconds": 0.339
+    },
+    {
+      "status": "",
+      "seconds": 0.341
+    },
+    {
+      "status": "",
+      "seconds": 0.34
+    },
+    {
+      "status": "",
+      "seconds": 0.344
+    },
+    {
+      "status": "",
+      "seconds": 0.338
+    },
+    {
+      "status": "",
+      "seconds": 0.34
+    },
+    {
+      "status": "",
+      "seconds": 0.341
+    },
+    {
+      "status": "",
+      "seconds": 0.34
+    },
+    {
+      "status": "",
+      "seconds": 0.341
+    },
+    {
+      "status": "",
+      "seconds": 0.336
+    },
+    {
+      "status": "",
+      "seconds": 0.338
+    },
+    {
+      "status": "",
+      "seconds": 0.335
+    },
+    {
+      "status": "",
+      "seconds": 0.335
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.338
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.335
+    },
+    {
+      "status": "",
+      "seconds": 0.337
+    },
+    {
+      "status": "",
+      "seconds": 0.335
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.336
+    },
+    {
+      "status": "",
+      "seconds": 0.333
+    },
+    {
+      "status": "",
+      "seconds": 0.333
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.33
+    },
+    {
+      "status": "",
+      "seconds": 0.331
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.333
+    },
+    {
+      "status": "",
+      "seconds": 0.329
+    },
+    {
+      "status": "",
+      "seconds": 0.329
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.331
+    },
+    {
+      "status": "",
+      "seconds": 0.33
+    },
+    {
+      "status": "",
+      "seconds": 0.331
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.326
+    },
+    {
+      "status": "",
+      "seconds": 0.334
+    },
+    {
+      "status": "",
+      "seconds": 0.333
+    },
+    {
+      "status": "",
+      "seconds": 0.329
+    },
+    {
+      "status": "",
+      "seconds": 0.331
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.328
+    },
+    {
+      "status": "",
+      "seconds": 0.329
+    },
+    {
+      "status": "",
+      "seconds": 0.333
+    },
+    {
+      "status": "",
+      "seconds": 0.332
+    },
+    {
+      "status": "",
+      "seconds": 0.33
+    }
+  ],
+  "incomplete_uploads_not_forwarded": true,
+  "recovery_samples": [
+    {
+      "seconds": 0.147,
+      "status": "running",
+      "restarts": 1
+    },
+    {
+      "seconds": 0.357,
+      "status": "running",
+      "restarts": 1
+    }
+  ],
+  "manual_restart_recovery": false,
+  "automatic_restart_tested": true,
+  "automatic_recovery_passed": true,
+  "lifecycle_events": [
+    {
+      "action": "oom",
+      "time_nano": 1790001770175460663
+    },
+    {
+      "action": "die",
+      "time_nano": 1790001770945535997
+    },
+    {
+      "action": "start",
+      "time_nano": 1790001771202333387
+    }
+  ],
+  "proxy_logs": "[NOTICE]   (1) : New worker (8) forked\n[NOTICE]   (1) : Loading success.\n[NOTICE]   (1) : haproxy version is 2.8.28-d4b135c\n[ALERT]    (1) : Current worker (8) exited with code 137 (Killed)\n[ALERT]    (1) : exit-on-failure: killing every processes with SIGTERM\n[WARNING]  (1) : All workers exited. Exiting... (137)\n[NOTICE]   (1) : New worker (8) forked\n[NOTICE]   (1) : Loading success.",
+  "passed": true,
+  "cleaned_up": true
+}

@@ -14,7 +14,7 @@ class AttackPathTests(unittest.TestCase):
         payload = build_attack_paths(runtime.recorder.to_dict())
 
         self.assertGreaterEqual(payload["attack_path_count"], 2)
-        blocked = next(path for path in payload["attack_paths"] if path["final_decision"] == "block")
+        blocked = next(path for path in payload["attack_paths"] if path["final_decision"] == "block" and path["tool_chain"][0]["tool"] == "net.fetch")
         self.assertEqual(blocked["risk"], "critical")
         self.assertIn("main", blocked["agent_chain"])
         self.assertIn("network", blocked["mcp_chain"])

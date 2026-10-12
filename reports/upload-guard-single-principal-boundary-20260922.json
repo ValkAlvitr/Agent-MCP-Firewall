@@ -1,0 +1,139 @@
+{
+  "scope": "Single-principal keepalive concurrency boundary; all sessions share one bearer credential and are pinned by Nginx Authorization hash to one gateway; 1000 calls/variant/run",
+  "levels": {
+    "8": {
+      "pairs": 3,
+      "baseline": {
+        "p95_values_ms": [
+          24.942839,
+          25.454322,
+          24.900496
+        ],
+        "median_p95_ms": 24.942839,
+        "all_below_30ms": true,
+        "median_rps": 387.107752119854
+      },
+      "guard": {
+        "p95_values_ms": [
+          25.915543,
+          25.444124,
+          24.167316
+        ],
+        "median_p95_ms": 25.444124,
+        "all_below_30ms": true,
+        "median_rps": 373.3602713665189
+      }
+    },
+    "9": {
+      "pairs": 3,
+      "baseline": {
+        "p95_values_ms": [
+          27.723053,
+          28.516629,
+          28.017684
+        ],
+        "median_p95_ms": 28.017684,
+        "all_below_30ms": true,
+        "median_rps": 383.9725945550609
+      },
+      "guard": {
+        "p95_values_ms": [
+          28.52986,
+          27.167854,
+          27.836475
+        ],
+        "median_p95_ms": 27.836475,
+        "all_below_30ms": true,
+        "median_rps": 366.7496779134646
+      }
+    },
+    "10": {
+      "pairs": 1,
+      "baseline": {
+        "p95_values_ms": [
+          31.210486
+        ],
+        "median_p95_ms": 31.210486,
+        "all_below_30ms": false,
+        "median_rps": 385.8299712807345
+      },
+      "guard": {
+        "p95_values_ms": [
+          31.164333
+        ],
+        "median_p95_ms": 31.164333,
+        "all_below_30ms": false,
+        "median_rps": 363.6390630283028
+      }
+    },
+    "12": {
+      "pairs": 1,
+      "baseline": {
+        "p95_values_ms": [
+          38.557449
+        ],
+        "median_p95_ms": 38.557449,
+        "all_below_30ms": false,
+        "median_rps": 382.0265092435258
+      },
+      "guard": {
+        "p95_values_ms": [
+          34.46045
+        ],
+        "median_p95_ms": 34.46045,
+        "all_below_30ms": false,
+        "median_rps": 384.1235284724584
+      }
+    },
+    "14": {
+      "pairs": 1,
+      "baseline": {
+        "p95_values_ms": [
+          48.033194
+        ],
+        "median_p95_ms": 48.033194,
+        "all_below_30ms": false,
+        "median_rps": 304.7379578611137
+      },
+      "guard": {
+        "p95_values_ms": [
+          45.106265
+        ],
+        "median_p95_ms": 45.106265,
+        "all_below_30ms": false,
+        "median_rps": 359.09904727916546
+      }
+    },
+    "16": {
+      "pairs": 1,
+      "baseline": {
+        "p95_values_ms": [
+          44.722528
+        ],
+        "median_p95_ms": 44.722528,
+        "all_below_30ms": false,
+        "median_rps": 314.97018348774185
+      },
+      "guard": {
+        "p95_values_ms": [
+          45.457645
+        ],
+        "median_p95_ms": 45.457645,
+        "all_below_30ms": false,
+        "median_rps": 380.9584185265248
+      }
+    }
+  },
+  "stable_observed_pass_max_concurrency": 9,
+  "first_observed_failure_concurrency": 10,
+  "production_limit_selected": false,
+  "qualified": false,
+  "limitations": [
+    "Three pairs only at 8 and 9; one pair at 10, 12, 14 and 16",
+    "Observed crossing is environment/workload specific and is not a production admission limit",
+    "Closed-loop clients, synthetic upstream and WSL2 Docker",
+    "All sessions pinned to one gateway; no CPU quota/final service memory limits",
+    "No implementation of per-principal admission control was tested",
+    "A connection cap is not identical to active request/session concurrency under HTTP keepalive"
+  ]
+}

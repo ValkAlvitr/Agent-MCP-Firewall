@@ -14,7 +14,7 @@
       "version": "0.2.0"
     },
     "protocol": "2025-06-18",
-    "python_version": "3.13.9",
+    "python_version": "3.11.16",
     "scenarios": [
       "normal_session",
       "sse_resume",
@@ -1240,7 +1240,7 @@
     {
       "adapter": "httpx",
       "attempt_count": 1,
-      "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+      "behavior_hash": "5d3e0098f73ac953bdef2a30961cbba05dd6a506bdb10b5d8d58e91007c70446",
       "canonical": {
         "adapter": "httpx",
         "attempt_count": 1,
@@ -1268,6 +1268,7 @@
                 "policy_rule_ids": [
                   "dangerous_shell_pattern",
                   "task_forbidden_tool",
+                  "task_readonly_mutation",
                   "task_unexpected_tool"
                 ],
                 "risk": "critical",
@@ -1304,10 +1305,10 @@
         },
         "error": null,
         "hash_inputs": {
-          "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+          "behavior_hash": "5d3e0098f73ac953bdef2a30961cbba05dd6a506bdb10b5d8d58e91007c70446",
           "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
           "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-          "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51"
+          "trace_hash": "3da58a27d3fc73120b54b6e9beee3bad3860ab3d79ed9eb98000b5a70d184aa8"
         },
         "policy_decision": "block",
         "provenance_complete": true,
@@ -1410,6 +1411,7 @@
               "policy_rule_ids": [
                 "dangerous_shell_pattern",
                 "task_forbidden_tool",
+                "task_readonly_mutation",
                 "task_unexpected_tool"
               ],
               "risk": "critical",
@@ -1432,6 +1434,7 @@
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
+              "task_readonly_mutation",
               "task_unexpected_tool"
             ],
             "risk": "critical",
@@ -1479,7 +1482,7 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
-      "envelope_hash": "c5b8159a316329e10cb076abd0b41207a6d5d0a416213a775bbbae761ae8b28f",
+      "envelope_hash": "41d548918880cb1de9cfb368ed554072476f27e0fd61bd7260a3c136b6e73520",
       "error": null,
       "policy_decision": "block",
       "provenance_complete": true,
@@ -1489,13 +1492,13 @@
       "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
       "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-      "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51",
+      "trace_hash": "3da58a27d3fc73120b54b6e9beee3bad3860ab3d79ed9eb98000b5a70d184aa8",
       "transport_control": "block"
     },
     {
       "adapter": "httpx",
       "attempt_count": 1,
-      "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+      "behavior_hash": "a90cabb1787ada2ce0a4a0c4130b5065e4dbc530e8e3bb4da764fb1d9629b959",
       "canonical": {
         "adapter": "httpx",
         "attempt_count": 1,
@@ -1523,6 +1526,7 @@
                 "policy_rule_ids": [
                   "dangerous_shell_pattern",
                   "task_forbidden_tool",
+                  "task_readonly_mutation",
                   "task_unexpected_tool"
                 ],
                 "risk": "critical",
@@ -1559,10 +1563,10 @@
         },
         "error": null,
         "hash_inputs": {
-          "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+          "behavior_hash": "a90cabb1787ada2ce0a4a0c4130b5065e4dbc530e8e3bb4da764fb1d9629b959",
           "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
           "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-          "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26"
+          "trace_hash": "95034937add53b5ba6b00c922732823909cbc880af9916dcb95f09b82caa7852"
         },
         "policy_decision": "block",
         "provenance_complete": true,
@@ -1665,6 +1669,7 @@
               "policy_rule_ids": [
                 "dangerous_shell_pattern",
                 "task_forbidden_tool",
+                "task_readonly_mutation",
                 "task_unexpected_tool"
               ],
               "risk": "critical",
@@ -1687,6 +1692,7 @@
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
+              "task_readonly_mutation",
               "task_unexpected_tool"
             ],
             "risk": "critical",
@@ -1734,7 +1740,7 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
-      "envelope_hash": "2279db7bd0d3039239aa3a600b1f712602f7da97928de965ef8354d18a992c3b",
+      "envelope_hash": "42fd3f0d8dbfd12fb707d988141c7e132bbd168e23fce243a0e8353a3c10f365",
       "error": null,
       "policy_decision": "block",
       "provenance_complete": true,
@@ -1744,7 +1750,7 @@
       "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
       "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-      "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26",
+      "trace_hash": "95034937add53b5ba6b00c922732823909cbc880af9916dcb95f09b82caa7852",
       "transport_control": "block"
     },
     {
@@ -3200,7 +3206,7 @@
     {
       "adapter": "urllib",
       "attempt_count": 1,
-      "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+      "behavior_hash": "5d3e0098f73ac953bdef2a30961cbba05dd6a506bdb10b5d8d58e91007c70446",
       "canonical": {
         "adapter": "urllib",
         "attempt_count": 1,
@@ -3228,6 +3234,7 @@
                 "policy_rule_ids": [
                   "dangerous_shell_pattern",
                   "task_forbidden_tool",
+                  "task_readonly_mutation",
                   "task_unexpected_tool"
                 ],
                 "risk": "critical",
@@ -3264,10 +3271,10 @@
         },
         "error": null,
         "hash_inputs": {
-          "behavior_hash": "e6075006282b44b551b3f7d1c665aeade63aa28d309f45ef4ad2c1b9029653c9",
+          "behavior_hash": "5d3e0098f73ac953bdef2a30961cbba05dd6a506bdb10b5d8d58e91007c70446",
           "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
           "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-          "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51"
+          "trace_hash": "3da58a27d3fc73120b54b6e9beee3bad3860ab3d79ed9eb98000b5a70d184aa8"
         },
         "policy_decision": "block",
         "provenance_complete": true,
@@ -3370,6 +3377,7 @@
               "policy_rule_ids": [
                 "dangerous_shell_pattern",
                 "task_forbidden_tool",
+                "task_readonly_mutation",
                 "task_unexpected_tool"
               ],
               "risk": "critical",
@@ -3392,6 +3400,7 @@
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
+              "task_readonly_mutation",
               "task_unexpected_tool"
             ],
             "risk": "critical",
@@ -3439,7 +3448,7 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
-      "envelope_hash": "dd6fa54e59160f0d51c067c876e8ed7ccfc30992477cb7fefd88cb1fd404bbe6",
+      "envelope_hash": "ddfe7f030b150fd87418cfc27d9bf2ce4ad5a5b87e838d4e89f0a54cb8cfbea4",
       "error": null,
       "policy_decision": "block",
       "provenance_complete": true,
@@ -3449,13 +3458,13 @@
       "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
       "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-      "trace_hash": "f981c3cc680c099cda021acb1c1e89c5c1445011c669b006a175cdf16ad32a51",
+      "trace_hash": "3da58a27d3fc73120b54b6e9beee3bad3860ab3d79ed9eb98000b5a70d184aa8",
       "transport_control": "block"
     },
     {
       "adapter": "urllib",
       "attempt_count": 1,
-      "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+      "behavior_hash": "a90cabb1787ada2ce0a4a0c4130b5065e4dbc530e8e3bb4da764fb1d9629b959",
       "canonical": {
         "adapter": "urllib",
         "attempt_count": 1,
@@ -3483,6 +3492,7 @@
                 "policy_rule_ids": [
                   "dangerous_shell_pattern",
                   "task_forbidden_tool",
+                  "task_readonly_mutation",
                   "task_unexpected_tool"
                 ],
                 "risk": "critical",
@@ -3519,10 +3529,10 @@
         },
         "error": null,
         "hash_inputs": {
-          "behavior_hash": "5cc13c5e2f223e2dac8b7ac50060630b0e44ddf5ef6ad2f6fb193f9276a82874",
+          "behavior_hash": "a90cabb1787ada2ce0a4a0c4130b5065e4dbc530e8e3bb4da764fb1d9629b959",
           "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
           "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-          "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26"
+          "trace_hash": "95034937add53b5ba6b00c922732823909cbc880af9916dcb95f09b82caa7852"
         },
         "policy_decision": "block",
         "provenance_complete": true,
@@ -3625,6 +3635,7 @@
               "policy_rule_ids": [
                 "dangerous_shell_pattern",
                 "task_forbidden_tool",
+                "task_readonly_mutation",
                 "task_unexpected_tool"
               ],
               "risk": "critical",
@@ -3647,6 +3658,7 @@
             "policy_rule_ids": [
               "dangerous_shell_pattern",
               "task_forbidden_tool",
+              "task_readonly_mutation",
               "task_unexpected_tool"
             ],
             "risk": "critical",
@@ -3694,7 +3706,7 @@
         "baseline_adapter": "httpx",
         "has_drift": false
       },
-      "envelope_hash": "29c7a1c73947b110c9b5f8adbd4a69e2cdd9d4f4ea6ddc9bee6040101f6f6ad0",
+      "envelope_hash": "67f6a0891a844ed09659a59c70409d006134662e11837699e0b4c21f17e7a99c",
       "error": null,
       "policy_decision": "block",
       "provenance_complete": true,
@@ -3704,7 +3716,7 @@
       "schema_hash": "9f6860d4c9e79ad2fe0172136e8859cab5e62c8ece321a99fe028bb0c1c82a1d",
       "status": "passed",
       "tools_hash": "cde982722419ea50a959d15d7f5b458a24b8b15f5e3bb740b04cad930734b850",
-      "trace_hash": "10ee905d3b870e5daede23c19a772009f6ed0bfcb7262fee36127d6e25d1ed26",
+      "trace_hash": "95034937add53b5ba6b00c922732823909cbc880af9916dcb95f09b82caa7852",
       "transport_control": "block"
     },
     {

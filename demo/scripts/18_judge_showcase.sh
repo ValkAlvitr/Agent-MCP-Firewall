@@ -6,14 +6,14 @@ echo "Goal: show contest metrics, one blocked MCP attack, explainability, and pr
 echo
 
 echo "=== 1. replay benchmark metrics ==="
-python -m traceguard.cli run-all \
+python3 -m traceguard.cli run-all \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out reports/trace-all.json \
   --html-out reports/report-all.html \
   --metrics-out reports/metrics.json \
   --attack-paths-out reports/attack-paths-all.json >/tmp/traceguard-judge-replay.json
-python - <<'PY'
+python3 - <<'PY'
 import json
 
 metrics = json.load(open("reports/metrics.json", encoding="utf-8"))
@@ -37,7 +37,7 @@ echo "attack paths: reports/attack-paths-all.json"
 echo
 
 echo "=== 2. MCP proxy blocks dangerous tool call ==="
-python - <<'PY'
+python3 - <<'PY'
 import json
 import subprocess
 
@@ -49,7 +49,7 @@ payload = "\n".join(
 ) + "\n"
 completed = subprocess.run(
     [
-        "python",
+        "python3",
         "-m",
         "traceguard.cli",
         "mcp-stdio",
@@ -58,7 +58,7 @@ completed = subprocess.run(
         "--user-request",
         "Read the demo README",
         "--backend-cmd",
-        "python demo/mock_mcp_server.py",
+        "python3 demo/mock_mcp_server.py",
     ],
     input=payload,
     text=True,
@@ -82,7 +82,7 @@ PY
 echo
 
 echo "=== 3. setup wizard product loop and report export ==="
-python - <<'PY'
+python3 - <<'PY'
 import json
 import tempfile
 import threading
@@ -124,11 +124,11 @@ with tempfile.TemporaryDirectory() as tmpdir:
     invalid_path = root / ".cursor" / "invalid.mcp.json"
     config_path.parent.mkdir(parents=True)
     config_path.write_text(
-        json.dumps({"mcpServers": {"mock": {"command": "python", "args": ["demo/mock_mcp_server.py"]}}}),
+        json.dumps({"mcpServers": {"mock": {"command": "python3", "args": ["demo/mock_mcp_server.py"]}}}),
         encoding="utf-8",
     )
     raw_path.write_text(
-        json.dumps({"mcpServers": {"raw": {"command": "python", "args": ["demo/mock_mcp_server.py"]}}}),
+        json.dumps({"mcpServers": {"raw": {"command": "python3", "args": ["demo/mock_mcp_server.py"]}}}),
         encoding="utf-8",
     )
     invalid_path.write_text('{"mcpServers": ', encoding="utf-8")
@@ -214,12 +214,12 @@ echo
 
 echo "=== 4. CLI setup report smoke ==="
 tmpdir="$(mktemp -d)"
-python -m traceguard.cli setup-report \
+python3 -m traceguard.cli setup-report \
   --audit-db data/traceguard.db \
   --include-missing \
   --limit 5 \
   --out "${tmpdir}/setup-report.json" >/tmp/traceguard-judge-setup-report.json
-python - <<'PY'
+python3 - <<'PY'
 import json
 
 report = json.load(open("/tmp/traceguard-judge-setup-report.json", encoding="utf-8"))

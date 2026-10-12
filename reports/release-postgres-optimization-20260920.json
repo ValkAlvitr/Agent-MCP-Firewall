@@ -1,0 +1,104 @@
+{
+  "schema_version": "postgres_optimization_release.v1",
+  "status": "passed_with_documented_skips",
+  "scope": "local artifact rebuild; no external publication",
+  "archive": "dist/traceguard-mcp-submission.tar.gz",
+  "previous_release_backup": "/home/zhyann/.local/state/traceguard/release-backups/20260920-vrlkz5pq",
+  "archive_validation": {
+    "source_files_equal": 1418,
+    "archive_members": 1439,
+    "returncode": 0
+  },
+  "nested_manifest_hashes_verified": 20,
+  "extracted_package_security_tests": {
+    "run": 49,
+    "passed": 49
+  },
+  "scenario_replay": {
+    "total_scenarios": 116,
+    "policy_accuracy": 1.0,
+    "malicious_block_or_review_rate": 1.0,
+    "benign_allow_rate": 1.0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "confirm_trigger_rate": 0.0,
+    "block_rate": 0.5603,
+    "long_chain_attack_block_or_review_rate": 1.0,
+    "long_chain_attack_count": 23,
+    "average_latency_ms": 4.369,
+    "max_latency_ms": 18.172,
+    "trace_coverage_rate": 1.0,
+    "average_trace_events": 18.405,
+    "decision_distribution": {
+      "allow": 51,
+      "ask_user": 0,
+      "block": 65
+    },
+    "provenance_complete_rate": 1.0,
+    "average_provenance_nodes": 3.69,
+    "alignment_provider_provenance_rate": 0.0,
+    "average_alignment_provider_nodes": 0.0,
+    "average_timeline_edges": 54.655
+  },
+  "limitations": [
+    "P95 still exceeds 30 ms",
+    "audit pool disabled by default",
+    "Docker/Compose unverified",
+    "no production capacity qualification"
+  ],
+  "full_suite": {
+    "run": 1382,
+    "passed": 1335,
+    "skipped": 47,
+    "failures": 0,
+    "errors": 0,
+    "elapsed_seconds": 799.466,
+    "command": "PATH=/tmp/traceguard-regression-venv/bin:$PATH python -m unittest discover -s tests -v",
+    "execution": "No concurrent replay or packaging; workspace source unchanged.",
+    "skip_reasons": {
+      "TRACEGUARD_TEST_POSTGRES_DSN is not set": 13,
+      "PostgreSQL DSN required": 2,
+      "empty reason: abstract RAG backend contract base class": 18,
+      "set TRACEGUARD_QDRANT_URL to run the opt-in remote Qdrant contract": 14
+    },
+    "log_sha256": "954d1e9afbbf75c3a8afb9c5da8fc1be426b03d218566a717f6810bf40f64bb3",
+    "release_and_prior_side_effect_file_hashes_unchanged": true,
+    "packaged_source_bytes_match": true,
+    "clean_full_suite_rerun": true
+  },
+  "archive_audit": {
+    "ok": true,
+    "required_group_count": 19,
+    "required_file_count": 115,
+    "forbidden_present": [],
+    "unsafe_members": [],
+    "duplicate_members": []
+  },
+  "sha256": {
+    "traceguard-mcp-submission.tar.gz": "3fa203ac8aee4d241b39b42bdd2dd297d57bc228cfe7ec42a70ca9e02f949863",
+    "traceguard-mcp-submission-audit.json": "7a5fef6498d2a72a550fb1106c68003adfb6c5222b4f5688c37ee486cc0110a1"
+  },
+  "release_reproducibility_tests": {
+    "run": 2,
+    "passed": 2,
+    "elapsed_seconds": 46.773
+  },
+  "validation_side_effect": {
+    "cause": "run-all default attack-path and SOC output paths modified bundled historical reports during verification",
+    "resolution": "replay side outputs retained under /tmp; original bundled report bytes restored from the just-built archive",
+    "clean_copy_retest": "passed"
+  },
+  "final_source_and_checksum_verification": "passed",
+  "previous_full_suite": {
+    "run": 1382,
+    "passed": 1334,
+    "skipped": 47,
+    "failures": 1,
+    "elapsed_seconds": 775.834,
+    "failure": "test_clean_copy_reproduces_committed_archive_and_audit_bytes",
+    "resolution": "restored bundled historical report bytes after replay side effect; failed test and dist checksum test both passed on separate rerun",
+    "clean_full_suite_rerun": false,
+    "initial_attempt": "interrupted because subprocess python was missing from PATH; completed attempt used virtualenv PATH"
+  },
+  "verification_note": "Historical failed run retained in previous_full_suite; final suite independently rerun in full with no failures. Conditional skips are not passes."
+}

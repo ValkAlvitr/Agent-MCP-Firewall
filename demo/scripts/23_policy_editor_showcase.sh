@@ -8,7 +8,7 @@ echo "=== Policy Editor Showcase ==="
 echo "Goal: edit, save, reload, and export a policy profile through the Console API and CLI."
 echo
 
-python - "${tmpdir}" <<'PY'
+python3 - "${tmpdir}" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -25,11 +25,11 @@ payload = {
 (tmpdir / "editable-policy.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
-python -m traceguard.cli policy save "${tmpdir}/editable-policy.json" --input "${tmpdir}/editable-policy.json"
-python -m traceguard.cli policy export "${tmpdir}/editable-policy.json" --out "${tmpdir}/exported-policy.json"
-python -m traceguard.cli policy list
+python3 -m traceguard.cli policy save "${tmpdir}/editable-policy.json" --input "${tmpdir}/editable-policy.json"
+python3 -m traceguard.cli policy export "${tmpdir}/editable-policy.json" --out "${tmpdir}/exported-policy.json"
+python3 -m traceguard.cli policy list
 
-python - "${tmpdir}/editable-policy.json" "${tmpdir}/exported-policy.json" <<'PY'
+python3 - "${tmpdir}/editable-policy.json" "${tmpdir}/exported-policy.json" <<'PY'
 import json
 import sys
 

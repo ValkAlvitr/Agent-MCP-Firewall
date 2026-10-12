@@ -1018,6 +1018,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
                 html_out_path=str(html_path),
                 command_runner=fake_command_runner,
                 probe_runner=fake_probe,
+                prerequisite_checker=lambda command: True,
             )
 
             self.assertTrue(out_path.is_file())
@@ -1305,6 +1306,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
             config_path="demo/live_mcp_targets.json",
             command_runner=fake_command_runner,
             probe_runner=failing_probe,
+            prerequisite_checker=lambda command: True,
         )
 
         self.assertEqual(len(report["targets"]), 6)
@@ -1333,6 +1335,7 @@ class LiveMCPBuilderTests(unittest.TestCase):
                     config_path="demo/live_mcp_targets.json",
                     command_runner=fake_command_runner,
                     probe_runner=incomplete_probe,
+                    prerequisite_checker=lambda command: True,
                 )
 
                 self.assertEqual(report["summary"]["passed_count"], 0)

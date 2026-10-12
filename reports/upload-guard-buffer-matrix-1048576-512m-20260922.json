@@ -1,0 +1,35 @@
+{
+  "scope": "combined 64 uploads + 64 responses; 512m HAProxy cgroup v1 limit; tune.bufsize=1048576",
+  "bufsize_bytes": 1048576,
+  "production_limit_qualified": false,
+  "memory_before": {
+    "limit_bytes": 536870912,
+    "usage_bytes": 13787136,
+    "peak_bytes": 19795968,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "open_clients": 64,
+  "connection_rejections": 0,
+  "memory_during": {
+    "limit_bytes": 536870912,
+    "usage_bytes": 217673728,
+    "peak_bytes": 228065280,
+    "failcnt": 0,
+    "oom_control": [
+      "oom_kill_disable 0",
+      "under_oom 0",
+      "oom_kill 0"
+    ]
+  },
+  "upload_status_counts": {
+    "HTTP/1.1 400 Bad request": 64
+  },
+  "passed": false,
+  "error_type": "AssertionError",
+  "cleaned_up": true
+}

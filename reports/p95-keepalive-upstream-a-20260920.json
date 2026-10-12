@@ -1,0 +1,262 @@
+{
+  "schema_version": "security_boundary_acceptance.v1",
+  "observed_at": "2026-09-20T13:28:38.936412+00:00",
+  "environment": {
+    "isolation": "temporary_processes_loopback_only",
+    "docker_tested": false,
+    "database": "real_postgresql",
+    "tls": "real_nginx_verified_local_certificate",
+    "backend": "fixture_mcp_actual_file_reads_simulated_egress",
+    "gateway_instances": 3,
+    "python": "3.12.3",
+    "audit_pool_size_per_gateway": 4,
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "nginx_version": "nginx version: nginx/1.24.0 (Ubuntu)"
+  },
+  "cases": [
+    {
+      "id": "postgres_migrations_idempotent",
+      "passed": true
+    },
+    {
+      "id": "tls_certificate_verification_and_control_plane_health",
+      "passed": true
+    },
+    {
+      "id": "authentication_missing",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_invalid",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_revocation",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "session_identity_binding",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "benign_file_read_executes",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "path_forbidden_file",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_outside_document_scope",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_parent_traversal",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_absolute_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_symlink_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "client_cannot_self_approve",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "gateway_token_cannot_approve_in_control_plane",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "developer_cannot_approve",
+      "passed": true,
+      "http_status": 403
+    },
+    {
+      "id": "trusted_reviewer_can_approve",
+      "passed": true,
+      "http_status": 200
+    },
+    {
+      "id": "approval_argument_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approval_session_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approved_sensitive_read_executes_once",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "audit_redaction_preserves_backend_arguments",
+      "passed": true
+    },
+    {
+      "id": "cross_request_taint_and_provenance_present",
+      "passed": true
+    },
+    {
+      "id": "approval_replay_refused",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "tainted_transfer_blocked_before_backend",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "postgres_persisted_approval_consumption",
+      "passed": true
+    },
+    {
+      "id": "postgres_persisted_trace_events",
+      "passed": true
+    },
+    {
+      "id": "postgres_audit_credentials_redacted",
+      "passed": true
+    },
+    {
+      "id": "session_delete_invalidates_id",
+      "passed": true
+    },
+    {
+      "id": "restart_rejects_old_session",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "restart_requires_fresh_initialization",
+      "passed": true
+    },
+    {
+      "id": "restart_preserves_approval_audit",
+      "passed": true
+    },
+    {
+      "id": "postgres_integration_suite",
+      "passed": true
+    },
+    {
+      "id": "authenticated_mcp_load_smoke",
+      "passed": true
+    }
+  ],
+  "postgres_test_scope": [
+    "tests.test_postgres_store_integration",
+    "tests.test_store_backends.PostgresStoreContractTests",
+    "tests.test_audit_pool_integration",
+    "tests.test_postgres_batch_integration"
+  ],
+  "postgres_tests_run": 15,
+  "backend_execution_summary": {
+    "file_reads": 2,
+    "simulated_egress": 0
+  },
+  "load_smoke": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 4,
+    "planned_requests": 4000,
+    "completed_requests": 4000,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 4,
+    "closed_sessions": 4,
+    "warmup_requests": 4,
+    "p50_ms": 23.6,
+    "p95_ms": 29.433,
+    "p99_ms": 32.763,
+    "wall_seconds_including_setup_cleanup": 23.906,
+    "successful_requests_per_wall_second": 167.321,
+    "all_requests_passed": true,
+    "backend_execution_delta": 4004,
+    "backend_connections_used_for_reads": 4004
+  },
+  "gateway_stage_timings": [
+    {
+      "schema_version": "gateway_accept_count.v1",
+      "tcp_connections_accepted": 1
+    },
+    {
+      "schema_version": "gateway_accept_count.v1",
+      "tcp_connections_accepted": 4021
+    },
+    {
+      "schema_version": "gateway_accept_count.v1",
+      "tcp_connections_accepted": 5
+    }
+  ],
+  "timing_scope": "TCP accept counters only, no per-stage timer",
+  "cleanup": {
+    "services_stopped": true,
+    "private_runtime_removed": true
+  },
+  "summary": {
+    "passed": 32,
+    "total": 32,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "traceguard/gateway_http.py": "f1927153ac361a2feaac8716d3df00801367fd0be0a155acc5ffcf5d3d0f63f3",
+    "traceguard/gateway_auth.py": "6b044fe02d098fff25ca3e5a3f8a6688f853c2609e6c70b084655ffe65116eb7",
+    "traceguard/mcp_stdio.py": "5cdbd73ca4956caeb50691d7c4d0171bdfd32a2bb6b06024c21f05d4a637ed2e",
+    "traceguard/path_policy.py": "c82bf7d98eea1e3bb398826b7c6bedcb5abc6e53c2db457202d574e34b9cbf5a",
+    "traceguard/postgres_store.py": "0a27ed8b9b4d9cb0826c5b46e25ad1d03bc66ae60c1f460c9e64d858531d18fc",
+    "traceguard/audit_redaction.py": "ea20511e6cfd06c6d156a97f9eeba097566c45d4dfe38c180978bab79a6a5aff",
+    "traceguard/runtime.py": "3a3271f229318cb03085c9c85ea27d9c3e0f3d41d50073fc19c44f49cdc738ba",
+    "traceguard/tracing.py": "194cabf89c134cfd1e520b3dc5cdf11b265250b66b2b47410d53b610dfb738dd",
+    "traceguard/ir.py": "7e17b4b9ea0007864399ffdd058b7a5abfb9a9d2cbf8cf06fc7e10a1b4950a93",
+    "deploy/nginx/traceguard.conf": "45e5e7814c68ca95af6e23b879fcc8074acff91cab26b99fd3281ff09385800f",
+    "demo/security_acceptance/run.py": "c4cc1e52e2a0f183f58d14093a911a0405df6aea1bb01f920bfaadbc237e1e21",
+    "demo/security_acceptance/backend.py": "70f3de5e264a50dc1064751e6935544d0a1fc2786573415133f136454b5c5eca",
+    "demo/security_acceptance/checks.py": "d8780aadf40de1ac7bde9352cf844a42a938fc8a8945b006d5a5b79828ea9d68",
+    "demo/security_acceptance/load.py": "ee20f19e7dbaab5e687c2e5dfd9961d66c8f797740b952e33be0eab46c5feeaa",
+    "demo/security_acceptance/profile_gateway.py": "e6304b062d9b9ef6400f59d7c5f413084e4b83f2a379488117f1551b54bf9810",
+    "traceguard/audit_pool.py": "da31c78fcab2b1551138cc5d17c5cd992c854352a9b0586af14c0e1f9267e19f",
+    "traceguard/cli.py": "77f5ef97736d917d0985cf8470920627623dc9ecd0d3448a488552d2678ab9a1"
+  },
+  "experiment": {
+    "label": "upstream-a",
+    "source_location": "native temporary copy",
+    "backend_http11_nodelay": false,
+    "nginx_and_successful_gateway_post_keepalive_nodelay": true,
+    "production_source_changed": false,
+    "gateway_counters_scope": "since security-check gateway restart; includes discovery, warmup, cleanup and a few security requests",
+    "backend_counter_scope": "distinct TCP connections serving measured tool reads plus warmup"
+  }
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python - <<'PY'
+python3 - <<'PY'
 import json
 from pathlib import Path
 
@@ -17,14 +17,14 @@ store = AuditStore(db_path)
 try:
     server_id = store.create_mcp_server(
         name="mock-demo",
-        command="python",
+        command="python3",
         args=["demo/mock_mcp_server.py"],
     )
     print("=== configured MCP server ===")
     print(json.dumps(store.get_mcp_server(server_id), ensure_ascii=False, indent=2))
 
     result = test_mcp_stdio_server(
-        command="python",
+        command="python3",
         args=["demo/mock_mcp_server.py"],
         name="mock-demo",
     )

@@ -7,7 +7,7 @@ env_file="${TRACEGUARD_HOSTED_MCP_ENV_FILE:-.env.hosted-mcp}"
 mkdir -p "$(dirname "${out}")" "$(dirname "${html_out}")"
 
 set +e
-python - "${env_file}" "${out}" "${html_out}" <<'PY'
+python3 - "${env_file}" "${out}" "${html_out}" <<'PY'
 import json
 import os
 import sys

@@ -10,9 +10,9 @@ echo "=== Adversarial Coverage Showcase ==="
 echo "Goal: summarize robustness coverage across multilingual, Unicode, split-token, long-context, and semantic-disguise attacks."
 echo
 
-python -m traceguard.cli scenario-coverage --scenarios-dir scenarios/fixtures --require-explicit-tags > "${coverage_json}"
+python3 -m traceguard.cli scenario-coverage --scenarios-dir scenarios/fixtures --require-explicit-tags > "${coverage_json}"
 
-python - "${coverage_json}" <<'PY'
+python3 - "${coverage_json}" <<'PY'
 import json
 import sys
 from pathlib import Path

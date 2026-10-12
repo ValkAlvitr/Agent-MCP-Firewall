@@ -1,0 +1,8 @@
+{
+  "scope": "Synthetic unhealthy running container; not HAProxy deadlock diagnosis",
+  "status": "running",
+  "health": "unhealthy",
+  "restart_count": 0,
+  "passed": true,
+  "cleaned_up": true
+}

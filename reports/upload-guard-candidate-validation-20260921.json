@@ -1,0 +1,21 @@
+{
+  "schema_version": "upload_guard_candidate_validation.v1",
+  "standalone_model_checks": 5,
+  "haproxy_native_syntax_passed": true,
+  "nginx_native_syntax_passed": true,
+  "docker_compose_rendered": false,
+  "container_started": false,
+  "initial_check_note": "Native nginx -t confirmed syntax but failed binding the absent container IP; repeated with loopback listener substitution.",
+  "limitations": [
+    "Native syntax checks substitute temporary certificate paths, loopback listener and gateway DNS endpoints",
+    "Image runtime, Compose interpolation and private bind reachability remain untested",
+    "Shared backend/gateway networks still permit potential internal bypass",
+    "No cgroup memory limit is selected or certified"
+  ],
+  "source_sha256": {
+    "docker-compose.yml": "76ad0072a867079826340642c70d278b189423be58caadbd882b218b19690624",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778",
+    "deploy/upload-guard/render.py": "20c35dfb86366b20b49c7d5230fe5bcea2895027d05f3f078b802960746a741e",
+    "deploy/upload-guard/haproxy.cfg": "9de58fe3bd54247d183bb209781bf7e092d5035db4df93f0bef0182157894df0"
+  }
+}

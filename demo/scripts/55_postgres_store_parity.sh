@@ -19,9 +19,9 @@ docker compose -p "$project" -f "$compose_file" up -d --wait postgres-test >/dev
 docker compose -p "$project" -f "$compose_file" exec -T postgres-test pg_isready -U traceguard -d traceguard_test >/dev/null
 dsn="postgresql://traceguard:${POSTGRES_PASSWORD}@127.0.0.1:55432/traceguard_test"
 export TRACEGUARD_TEST_POSTGRES_DSN="$dsn"
-python -m unittest tests.test_store_backends.SQLiteStoreContractTests tests.test_store_backends.PostgresStoreContractTests >/dev/null
+python3 -m unittest tests.test_store_backends.SQLiteStoreContractTests tests.test_store_backends.PostgresStoreContractTests >/dev/null
 
-python - "$report" <<'PY'
+python3 - "$report" <<'PY'
 import json
 import sys
 from pathlib import Path

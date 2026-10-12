@@ -1,0 +1,41 @@
+{
+  "scope": "Generated full application candidate with isolated databases, temporary credentials and mock MCP upstream",
+  "p95_qualified": false,
+  "memory_limit_qualified": false,
+  "image_ids": {
+    "haproxy@sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4": "sha256:e0d1dc5a92d389551a968627602fcd64b038af819b496c9636bbc38a3cf745b4",
+    "nginx:1.27-alpine": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "python:3.11-slim": "sha256:da047cb8f9d1d98e5c070f5300ba9f7274e33b8fc0e5be5ed88740aed1b95ba9",
+    "postgres:16": "sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6",
+    "alpine:3.20": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+    "traceguard-container-audit:local": "sha256:69f2aa2157c94e692e2e0212cc6647b557d1b391cffd89ccfe2dc811780558ca"
+  },
+  "only_guard_publishes": true,
+  "startup_passed": true,
+  "anonymous_status": 401,
+  "initialize_status": 200,
+  "notification_status": 202,
+  "tools_list_status": 200,
+  "p95": {
+    "variant": "guard",
+    "trial": 27,
+    "requests": 1000,
+    "errors": 0,
+    "median_ms": 21.989888,
+    "p95_ms": 34.46045,
+    "max_ms": 1111.118273,
+    "client_connection_reuse": true,
+    "client_connect_calls": 12,
+    "logical_sessions": 12,
+    "warmup_requests": 12,
+    "concurrency": 12,
+    "load_seconds": 2.603329205,
+    "throughput_rps": 384.1235284724584,
+    "principals": 1
+  },
+  "audit_session_count": 12,
+  "backend_peer_direct_gateway_anonymous_status": 401,
+  "gateway_network_isolation": false,
+  "passed": true,
+  "cleaned_up": true
+}

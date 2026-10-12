@@ -52,7 +52,7 @@ from traceguard.policies import strongest_decision
 from traceguard.mcp_ecosystem import build_ecosystem_evidence, build_real_mcp_eval
 from traceguard.live_mcp import build_live_mcp_eval
 from traceguard.mcp_http import StreamableHTTPBackend
-from traceguard.gateway_http import BoundedResourcePool, run_gateway_http
+from traceguard.gateway_http import run_gateway_http
 from traceguard.mcp_http_evidence import build_streamable_http_resilience_evidence
 from traceguard.mcp_config import (
     discover_mcp_client_configs,
@@ -71,14 +71,6 @@ from traceguard.scenarios import get_scenario, load_scenarios
 from traceguard.scenario_coverage import build_coverage_matrix
 from traceguard.contracts import infer_task_contract
 from traceguard.reporting import write_html_report
-from traceguard.qdrant_recovery import load_qdrant_recovery_config
-from traceguard.rag_recovery_evidence import (
-    QdrantRagRecoveryEvidenceError,
-    build_failed_qdrant_rag_recovery_evidence,
-    build_qdrant_rag_recovery_evidence,
-    render_qdrant_rag_recovery_json,
-    write_qdrant_rag_recovery_report,
-)
 from traceguard.soc_export import export_soc_events
 from traceguard.policy_profiles import export_policy_profile, list_policy_profiles, save_policy_profile
 from traceguard.server import _setup_report, run_console
@@ -88,6 +80,7 @@ from traceguard.store import AuditStore, DEFAULT_DB_PATH
 from traceguard.store_factory import StoreConfig, create_store, parse_store_config
 from traceguard.submission_archive import audit_submission_archive
 from traceguard.tracing import TraceRecorder
+from traceguard.upload_guard_qualification import PROFILES, write_plan
 
 
 def main() -> None:
@@ -106,6 +99,20 @@ def main() -> None:
         help="Exit non-zero when scenario metadata is missing required coverage fields",
     )
     coverage_parser.set_defaults(func=_scenario_coverage)
+
+    upload_qualification_parser = subparsers.add_parser(
+        "upload-guard-qualification-plan",
+        help="Create a deterministic synthetic upload-guard qualification plan",
+    )
+    upload_qualification_parser.add_argument(
+        "--profile", action="append", dest="profiles",
+        choices=[item.name for item in PROFILES],
+    )
+    upload_qualification_parser.add_argument("--repeat", type=int, default=3)
+    upload_qualification_parser.add_argument(
+        "--out", default="reports/upload-guard-synthetic-qualification-plan.json",
+    )
+    upload_qualification_parser.set_defaults(func=_upload_guard_qualification_plan)
 
     run_parser = subparsers.add_parser("run-scenario", help="Run one built-in scenario")
     run_parser.add_argument("name", help="Scenario name")
@@ -520,6 +527,10 @@ def main() -> None:
     gateway_http_parser.add_argument("--host", default="0.0.0.0")
     gateway_http_parser.add_argument("--port", type=int, default=8080)
     gateway_http_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_http_parser.add_argument(
+        "--max-sessions-per-principal", type=int,
+        default=int(os.environ.get("TRACEGUARD_MAX_SESSIONS_PER_PRINCIPAL", "32")),
+    )
     gateway_http_parser.add_argument("--audit-db", default="")
     gateway_http_parser.set_defaults(func=_gateway_http_listener)
 
@@ -529,8 +540,12 @@ def main() -> None:
     gateway_supervisor_parser.add_argument("--host", default="0.0.0.0")
     gateway_supervisor_parser.add_argument("--port", type=int, default=8080)
     gateway_supervisor_parser.add_argument("--timeout", type=float, default=10.0)
+    gateway_supervisor_parser.add_argument(
+        "--max-sessions-per-principal", type=int,
+        default=int(os.environ.get("TRACEGUARD_MAX_SESSIONS_PER_PRINCIPAL", "32")),
+    )
     gateway_supervisor_parser.add_argument("--audit-db", default="")
-    gateway_supervisor_parser.add_argument("--workers", type=int, default=4)
+    gateway_supervisor_parser.add_argument("--workers", type=int, default=1)
     gateway_supervisor_parser.set_defaults(func=_gateway_http_supervisor)
 
     worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
@@ -562,6 +577,15 @@ def _scenario_coverage(args: argparse.Namespace) -> None:
     print(json.dumps(matrix, ensure_ascii=False, indent=2))
     if args.require_explicit_tags and not matrix["summary"]["metadata_strict_passed"]:
         raise SystemExit(2)
+
+
+def _upload_guard_qualification_plan(args: argparse.Namespace) -> None:
+    result = write_plan(args.out, args.profiles, args.repeat)
+    print(json.dumps({
+        "out": args.out,
+        "run_count": len(result["runs"]),
+        "production_qualification": False,
+    }, indent=2))
 
 
 def _run_scenario(args: argparse.Namespace) -> None:
@@ -1137,6 +1161,12 @@ def _memory_recovery_report(args: argparse.Namespace) -> None:
 
 
 def _qdrant_rag_recovery_failure(args: argparse.Namespace, code: str) -> None:
+    from traceguard.rag_recovery_evidence import (
+        build_failed_qdrant_rag_recovery_evidence,
+        render_qdrant_rag_recovery_json,
+        write_qdrant_rag_recovery_report,
+    )
+
     report = build_failed_qdrant_rag_recovery_evidence(code)
     try:
         write_qdrant_rag_recovery_report(report, args.out, args.html_out)
@@ -1147,6 +1177,19 @@ def _qdrant_rag_recovery_failure(args: argparse.Namespace, code: str) -> None:
 
 
 def _qdrant_rag_recovery_eval(args: argparse.Namespace) -> None:
+    try:
+        from traceguard.qdrant_recovery import load_qdrant_recovery_config
+        from traceguard.rag_recovery_evidence import (
+            QdrantRagRecoveryEvidenceError,
+            build_qdrant_rag_recovery_evidence,
+            write_qdrant_rag_recovery_report,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "qdrant_client":
+            raise
+        print("Qdrant evaluation requires qdrant-client. Install the project dependencies first.", file=sys.stderr)
+        raise SystemExit(2) from None
+
     try:
         config = load_qdrant_recovery_config(args.config)
     except Exception:
@@ -1419,36 +1462,36 @@ def _gateway(args: argparse.Namespace) -> None:
 
 
 def _gateway_http_listener(args: argparse.Namespace) -> None:
-    try:
-        audit_pool_size = int(os.environ.get("TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE", "12"))
-        backend_pool_size = int(os.environ.get("TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE", "32"))
-    except ValueError as error:
-        raise SystemExit("gateway pool sizes must be integers") from error
-    if audit_pool_size < 1 or backend_pool_size < 1:
-        raise SystemExit("gateway pool sizes must be positive")
-    stores = BoundedResourcePool(lambda: create_store(_cli_store_config(args.audit_db)), size=audit_pool_size)
-    backends = BoundedResourcePool(lambda: StreamableHTTPBackend(args.endpoint, timeout=args.timeout), size=backend_pool_size)
+    from traceguard.audit_pool import AuditStorePool
+    config = _cli_store_config(args.audit_db)
+    pool_size = int(os.environ.get("TRACEGUARD_AUDIT_POOL_SIZE", "0"))
+    if pool_size < 0 or pool_size > 32:
+        raise ValueError("audit pool size must be between 0 and 32")
+    if pool_size and config.backend != "postgres":
+        raise ValueError("audit connection pooling requires PostgreSQL")
+    pool = AuditStorePool(lambda: create_store(config), size=pool_size) if pool_size else None
 
     def audit_session():
-        return stores.borrow(), str(uuid4()), False, True, stores.release
+        if pool is not None:
+            return pool.acquire(), None, False, None, pool.release
+        return create_store(config), None, True
 
-    def backend_factory(endpoint: str, *, timeout: float):
-        return backends.borrow(), False, backends.release
-
-    run_gateway_http(
-        host=args.host,
-        port=args.port,
-        endpoint=args.endpoint,
-        policy_path=args.policy,
-        timeout=args.timeout,
-        audit_session=audit_session,
-        backend_factory=backend_factory,
-    )
+    try:
+        run_gateway_http(
+            host=args.host, port=args.port, endpoint=args.endpoint,
+            policy_path=args.policy, timeout=args.timeout, audit_session=audit_session,
+            max_sessions_per_principal=args.max_sessions_per_principal,
+        )
+    finally:
+        if pool is not None:
+            pool.close()
 
 
 def _gateway_http_supervisor(args: argparse.Namespace) -> None:
-    if args.workers < 1:
-        raise SystemExit("workers must be positive")
+    if args.workers != 1:
+        raise SystemExit("HTTP sessions require exactly one worker per listener; use sticky routing across listeners")
+    from traceguard.gateway_auth import GatewayCredentials
+    GatewayCredentials(os.environ.get("TRACEGUARD_GATEWAY_CREDENTIALS_FILE", ""))
     children = [multiprocessing.Process(target=_gateway_http_listener, args=(args,)) for _ in range(args.workers)]
     for child in children:
         child.start()
@@ -1459,6 +1502,8 @@ def _gateway_http_supervisor(args: argparse.Namespace) -> None:
     signal.signal(signal.SIGINT, stop)
     for child in children:
         child.join()
+    if any(child.exitcode for child in children):
+        raise SystemExit("HTTP gateway worker exited unsuccessfully")
 
 
 def _worker(args: argparse.Namespace) -> None:

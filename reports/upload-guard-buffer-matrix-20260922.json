@@ -1,0 +1,58 @@
+{
+  "scope": "Temporary HAProxy buffer matrix under combined 64-upload/64-response pressure",
+  "rows": [
+    {
+      "bufsize_mib": 1.0,
+      "limit": "512m",
+      "peak_mib": 217.5,
+      "failcnt": 0,
+      "restart_count": null,
+      "statuses": {
+        "HTTP/1.1 400 Bad request": 64
+      }
+    },
+    {
+      "bufsize_mib": 1.25,
+      "limit": "384m",
+      "peak_mib": 330.56640625,
+      "failcnt": 0,
+      "restart_count": 0,
+      "statuses": {
+        "HTTP/1.1 408 Request Time-out": 64
+      }
+    },
+    {
+      "bufsize_mib": 1.25,
+      "limit": "512m",
+      "peak_mib": 332.67578125,
+      "failcnt": 0,
+      "restart_count": 0,
+      "statuses": {
+        "HTTP/1.1 408 Request Time-out": 64
+      }
+    },
+    {
+      "bufsize_mib": 1.5,
+      "limit": "384m",
+      "peak_mib": 374.96484375,
+      "failcnt": 0,
+      "restart_count": 0,
+      "statuses": {
+        "HTTP/1.1 408 Request Time-out": 64
+      }
+    },
+    {
+      "bufsize_mib": 1.5,
+      "limit": "512m",
+      "peak_mib": 373.20703125,
+      "failcnt": 0,
+      "restart_count": 0,
+      "statuses": {
+        "HTTP/1.1 408 Request Time-out": 64
+      }
+    }
+  ],
+  "production_change_applied": false,
+  "conclusion": "1 MiB is protocol-incompatible with 1 MiB body fixture (400). 1.25 MiB and 1.5 MiB passed the 384/512 MiB fixture with zero failcnt/restart; 1.25 MiB leaves ~53 MiB at 384 MiB, while 1.5 MiB leaves ~9 MiB. These are one-round proxy-only measurements, not production qualification.",
+  "next_candidate": "1.25 MiB buffer with a body-size/headers contract and a larger safety limit requires repeated full-stack qualification."
+}

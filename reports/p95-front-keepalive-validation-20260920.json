@@ -1,0 +1,47 @@
+{
+  "schema_version": "front_keepalive_validation.v1",
+  "candidate": "front-only.patch",
+  "production_source_changed": false,
+  "backend_adapter_unchanged": true,
+  "backend_adapter_sha256": "ae55bfef7d883e144949609c524a2bfc30d495598cb82b48b374d830dcd0a144",
+  "regression": {
+    "returncode": 0,
+    "run": 190,
+    "elapsed_seconds": 73.574,
+    "failures": [],
+    "log_sha256": "4c70af8d0686ce3a6772407e8307cab061ddca11944fb807c941072d94d84a09"
+  },
+  "candidate_gateway_sha256": "f1927153ac361a2feaac8716d3df00801367fd0be0a155acc5ffcf5d3d0f63f3",
+  "candidate_nginx_sha256": "3dbb35882f8fbd43b1395f28e8a68bd670046775e7fea689807fb339eca9a81f",
+  "restart_acceptance_returncode": 0,
+  "restart_acceptance_report": "reports/p95-front-keepalive-restart-20260920.json",
+  "decision": "ingress-only candidate passed bounded safety and restart checks; not applied to production source",
+  "new_http_boundary_tests": 11,
+  "restart_summary": {
+    "checks_passed": 36,
+    "checks_total": 36,
+    "postgres_integration_tests": 15,
+    "requests_before": 4000,
+    "requests_after": 4000,
+    "errors": 0,
+    "p95_before_ms": 27.93,
+    "p95_after_ms": 27.993,
+    "outage_backend_calls": 0,
+    "audit_rows_before": 48218,
+    "audit_rows_after": 96266,
+    "historical_audit_fingerprint_preserved": true
+  },
+  "production_source_and_release_checksums_verified": true,
+  "limitations": [
+    "Native-filesystem local fixture, four closed-loop sessions; not production capacity qualification.",
+    "No sustained idle-connection saturation or slow-drip header/body defense qualification.",
+    "Gateway remains thread-per-connection; ingress persistence increases idle handler lifetime.",
+    "Initial socket timeout is five seconds; do_POST resets socket timeout to configured request timeout, so post-request idle duration can be that timeout, not always five seconds.",
+    "No production source or release artifact updated."
+  ],
+  "diagnostic_sha256": {
+    "reports/p95-front-keepalive-diagnostic/front-only.patch": "4d5833d17a1a11de8a78d7b0e455951f3d9851e28f9f9a1cda2722467ccf0929",
+    "reports/p95-front-keepalive-diagnostic/run.py": "e6c62a0ea987adf67ba02e8a6b47d69a53560966ae41f8ea89fed978445dc6ce",
+    "reports/p95-front-keepalive-diagnostic/test_front_keepalive.py": "cf6de09320a2eda7a7bb240d644cf057e5beb5bb3f08bcc6c90f0758fb0bfa4e"
+  }
+}

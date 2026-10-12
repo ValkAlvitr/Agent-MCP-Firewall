@@ -10,7 +10,7 @@ echo "=== MCP Tool Provenance Showcase ==="
 echo "Goal: hash MCP tool descriptions/schemas and detect tool-description drift across probes."
 echo
 
-python - "${db_path}" <<'PY'
+python3 - "${db_path}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -23,12 +23,12 @@ store = AuditStore(db_path)
 try:
     server_id = store.create_mcp_server(
         name="mock-provenance",
-        command="python",
+        command="python3",
         args=["demo/mock_mcp_server.py"],
     )
 
     first_probe = test_mcp_stdio_server(
-        command="python",
+        command="python3",
         args=["demo/mock_mcp_server.py"],
         name="mock-provenance",
     )

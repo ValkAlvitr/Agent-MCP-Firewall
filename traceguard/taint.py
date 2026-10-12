@@ -23,6 +23,9 @@ def derive_taints(call: ToolCall, result: GuardResult) -> tuple[Taint, ...]:
                         risk=risk,
                     )
                 )
+        if not taints and any(match.rule_id == "sensitive_path_access" for match in result.policy_matches):
+            # The policy may identify a sensitive symlink target hidden by the raw alias.
+            taints.append(Taint(kind="secret", source=call.call_id, detail="resolved_sensitive_path", risk=Risk.CRITICAL))
     taints.extend(_taints_from_detections(result.detections))
     return tuple(_dedupe(taints))
 

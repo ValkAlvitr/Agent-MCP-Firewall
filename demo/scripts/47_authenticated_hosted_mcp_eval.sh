@@ -11,7 +11,7 @@ trap 'rm -rf "${temp_dir}"' EXIT
 # --local-fixture starts demo.mock_authenticated_http_mcp_server in the CLI.
 
 set +e
-python -m traceguard.cli authenticated-hosted-mcp-eval \
+python3 -m traceguard.cli authenticated-hosted-mcp-eval \
   --config demo/authenticated_hosted_mcp_targets.json \
   --local-fixture \
   --out "${temp_dir}/report.json" \
@@ -21,7 +21,7 @@ status="$?"
 set -e
 
 if [[ -f "${temp_dir}/report.json" && -f "${temp_dir}/report.html" ]]; then
-  python - "${temp_dir}/report.json" "${temp_dir}/report.html" "${out}" "${html_out}" <<'PY'
+  python3 - "${temp_dir}/report.json" "${temp_dir}/report.html" "${out}" "${html_out}" <<'PY'
 from pathlib import Path
 import sys
 from traceguard.evidence_publication import publish_text_pair_atomic

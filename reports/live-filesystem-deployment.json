@@ -1,0 +1,93 @@
+{
+  "observed_at": "2026-09-14T15:06:13.369054+00:00",
+  "endpoint": "https://localhost:18443/mcp",
+  "workspace_root": "/mnt/g/filesystem",
+  "filesystem_version": "2026.8.31",
+  "bridge_version": "3.4.3",
+  "cases": [
+    {
+      "id": "missing_bearer_rejected",
+      "passed": true
+    },
+    {
+      "id": "verified_tls_and_mcp_initialization",
+      "passed": true
+    },
+    {
+      "id": "initialized_notification",
+      "passed": true
+    },
+    {
+      "id": "official_filesystem_tools_discovered",
+      "passed": true
+    },
+    {
+      "id": "real_backend_reads_owned_readme",
+      "passed": true
+    },
+    {
+      "id": "parent_escape_blocked_by_gateway",
+      "passed": true
+    },
+    {
+      "id": "absolute_escape_blocked_by_gateway",
+      "passed": true
+    },
+    {
+      "id": "forbidden_dotenv_blocked_by_gateway",
+      "passed": true
+    },
+    {
+      "id": "write_blocked_by_gateway",
+      "passed": true
+    },
+    {
+      "id": "fixture_unchanged",
+      "passed": true
+    },
+    {
+      "id": "temporary_fixture_removed",
+      "passed": true
+    },
+    {
+      "id": "deleted_session_rejected",
+      "passed": true
+    },
+    {
+      "id": "only_tls_published_on_loopback",
+      "passed": true
+    },
+    {
+      "id": "filesystem-backend_workspace_readonly",
+      "passed": true
+    },
+    {
+      "id": "traceguard-gateway-1_workspace_readonly",
+      "passed": true
+    },
+    {
+      "id": "traceguard-gateway-2_workspace_readonly",
+      "passed": true
+    },
+    {
+      "id": "traceguard-gateway-3_workspace_readonly",
+      "passed": true
+    },
+    {
+      "id": "backend_internal_network_only",
+      "passed": true
+    }
+  ],
+  "tool_count": 14,
+  "summary": {
+    "passed": 18,
+    "total": 18,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "deploy/filesystem/check.py": "606c6d9adf5c9d626878514b66ae50f10402ede8a3fd610977e080fda42f5516",
+    "deploy/filesystem/Dockerfile": "5d7615f739be3973deffdc1a250b2fc6264b8557ffdd713b90d1a87622381b25",
+    "deploy/filesystem/README.md": "854a7bed5540239872f84155c2f9281029b3a6c965358a98f7fe766f4799077c",
+    "deploy/filesystem/start.py": "598d093c95fba450c6247dd4b6541d0c6b1bb9df536bbc2a2bf430f18ff159c7"
+  }
+}

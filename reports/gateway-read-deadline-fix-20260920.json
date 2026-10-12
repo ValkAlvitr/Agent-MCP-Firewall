@@ -1,0 +1,33 @@
+{
+  "schema_version": "gateway_read_deadline_fix.v1",
+  "change": "Independent absolute monotonic header and body read deadlines; socket receive budgets decrease instead of renewing on bytes",
+  "tests": {
+    "run": 30,
+    "passed": 30,
+    "deadline_tests": 6
+  },
+  "acceptance_report": "reports/gateway-read-deadline-acceptance-20260920.json",
+  "acceptance": {
+    "passed": 36,
+    "total": 36,
+    "all_passed": true
+  },
+  "postgres_tests": 15,
+  "requests_before_restart": 400,
+  "requests_after_restart": 400,
+  "p95_ms_before_restart": 33.026,
+  "p95_ms_after_restart": 34.762,
+  "outage_backend_calls": 0,
+  "historical_audit_preserved": true,
+  "limitations": [
+    "Read deadlines do not bound backend or total request execution",
+    "No per-client fairness or sustained saturation qualification",
+    "P95 remains above 30 ms in this smoke run; no matched baseline for attributing a change",
+    "dist predates connection-limit and deadline fixes; prior full regression does not cover this source state"
+  ],
+  "source_sha256": {
+    "traceguard/gateway_http.py": "15cf7136691694b67672c93eec45c349ccf8841bb865f4b77a664fde8fd3b789",
+    "tests/test_gateway_read_deadlines.py": "9b211c0d42b2cd19ba609400687c3b5466c980297980b2154ee17295967e48ea",
+    "docs/gateway-connection-limits.md": "5ded01239f1bdb725add66e4b254a0e2b91cabc03322ec0c6e861500dc545bdc"
+  }
+}

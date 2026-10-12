@@ -8,7 +8,7 @@ echo "=== Alignment Batch Baseline Comparison ==="
 echo "Goal: compare the active semantic alignment provider against the local semantic-frame baseline."
 echo
 
-python -m traceguard.cli alignment-batch-check \
+python3 -m traceguard.cli alignment-batch-check \
   --scenarios-dir scenarios/fixtures \
   --provider "${TRACEGUARD_ALIGNMENT_BATCH_PROVIDER:-default}" \
   --compare-default \

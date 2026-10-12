@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python - <<'PY'
+python3 - <<'PY'
 import json
 import tempfile
 import threading
@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
             {
                 "mcpServers": {
                     "mock-setup": {
-                        "command": "python",
+                        "command": "python3",
                         "args": ["demo/mock_mcp_server.py"],
                     }
                 }
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         encoding="utf-8",
     )
     raw_config_path.write_text(
-        json.dumps({"mcpServers": {"raw": {"command": "python", "args": ["demo/mock_mcp_server.py"]}}}) + "\n",
+        json.dumps({"mcpServers": {"raw": {"command": "python3", "args": ["demo/mock_mcp_server.py"]}}}) + "\n",
         encoding="utf-8",
     )
     invalid_config_path.write_text('{"mcpServers": ', encoding="utf-8")

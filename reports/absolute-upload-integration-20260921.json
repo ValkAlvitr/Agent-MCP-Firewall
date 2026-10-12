@@ -1,0 +1,49 @@
+{
+  "schema_version": "absolute_upload_integration.v1",
+  "scope": "Loopback TLS HAProxy -> verified TLS Nginx -> actual authenticated gateway; fake MCP backend and injected audit checkout failure; not PostgreSQL or Compose qualification",
+  "production_changed": false,
+  "runs": [
+    {
+      "variant": "guarded-large-buffer",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "status": 408,
+      "upstream_before_body_complete": 0,
+      "elapsed_seconds": 0.402,
+      "recovery_status": 200,
+      "oversize_status": 413,
+      "oversize_upstream_calls": 0,
+      "max_body_status": 200,
+      "transfer_encoding_status": 400,
+      "session_request_statuses": [
+        200,
+        200,
+        200
+      ],
+      "invalid_auth_status": 401,
+      "invalid_auth_backend_calls": 0,
+      "audit_outage_status": 502,
+      "audit_outage_backend_calls": 0,
+      "second_source_status": 200,
+      "source_ip_preserved": true,
+      "spoofed_forwarded_ip_ignored": true,
+      "wrong_upstream_tls_hostname_status": 503,
+      "wrong_upstream_tls_hostname_backend_calls": 0
+    }
+  ],
+  "tls_negative_control_note": "Changing verifyhost alone left SNI=localhost and returned 200. HAProxy uses SNI as verification name when provided; corrected negative control changes both SNI and verifyhost.",
+  "binary_sha256": "1cdcdf104214da34c79986a6132b6b193476be5fb2cf26b831e4f0e91da68c5a",
+  "cleanup_complete": true,
+  "source_sha256": {
+    "traceguard/gateway_http.py": "15cf7136691694b67672c93eec45c349ccf8841bb865f4b77a664fde8fd3b789",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778",
+    "reports/absolute-upload-diagnostic/integration.py": "2c6c2408e2a925e279b0f13785998b0f1ab4a04c8ee16f35fedf8729f4f76dd5"
+  },
+  "limitations": [
+    "Synthetic MCP backend; injected audit checkout failure only, no real audit persistence or PostgreSQL restart",
+    "Trusted loopback PROXY protocol hop only; source IP preservation checked, not concurrent per-IP quota behavior",
+    "Only fixed-length HTTP/1.1 POST /mcp; GET/DELETE/UI and HTTP/2 not integrated",
+    "No memory/load/P95 measurement, Docker deployment, or network bypass isolation test",
+    "Normal session sequence checked; transport socket reuse is not asserted"
+  ]
+}

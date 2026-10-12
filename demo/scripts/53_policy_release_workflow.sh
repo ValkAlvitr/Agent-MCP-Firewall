@@ -5,7 +5,7 @@ tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
 
 echo "=== Policy Release Workflow ==="
-python - "${tmpdir}" <<'PY'
+python3 - "${tmpdir}" <<'PY'
 import json
 import sys
 import tempfile

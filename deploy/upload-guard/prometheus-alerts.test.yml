@@ -1,0 +1,76 @@
+rule_files:
+  - prometheus-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'gateway_principal_session_rejections_total{principal_hash="a1b2c3d4e5f60718"}'
+        values: '0 0 1 1 1 1 1 1'
+      - series: 'gateway_principal_upstream_timeouts_total{principal_hash="a1b2c3d4e5f60718"}'
+        values: '0 0 0 1 1 1 1 1'
+      - series: 'gateway_principal_active_sessions{principal_hash="a1b2c3d4e5f60718"}'
+        values: '0 0 29 29 29 29 29 29'
+      - series: 'traceguard_gateway_max_sessions_per_principal{service="gateway"}'
+        values: '32 32 32 32 32 32 32 32'
+      - series: 'container_start_time_seconds{container_label_com_docker_compose_service="traceguard-gateway-1"}'
+        values: '100 100 101 101 101 101 101 101'
+      - series: 'probe_success{job="traceguard-gateway-health",instance="gateway-1"}'
+        values: '1 1 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TraceGuardPrincipalAdmissionRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              principal_hash: a1b2c3d4e5f60718
+            exp_annotations:
+              summary: "TraceGuard principal admission rejects are occurring"
+              description: "A principal exceeded its active session budget."
+      - eval_time: 7m
+        alertname: TraceGuardPrincipalSessionNearLimit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              principal_hash: a1b2c3d4e5f60718
+            exp_annotations:
+              summary: "TraceGuard principal session budget is nearly full"
+              description: "A principal is using at least 90% of its configured session budget."
+      - eval_time: 6m
+        alertname: TraceGuardPrincipalUpstreamTimeouts
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              principal_hash: a1b2c3d4e5f60718
+            exp_annotations:
+              summary: "TraceGuard upstream timeouts are occurring"
+              description: "At least one authenticated principal experienced an upstream timeout."
+      - eval_time: 5m
+        alertname: TraceGuardGatewayRestarted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              container_label_com_docker_compose_service: traceguard-gateway-1
+            exp_annotations:
+              summary: "TraceGuard gateway restarted"
+              description: "A gateway restart requires operator review of exit and memory evidence."
+      - eval_time: 5m
+        alertname: TraceGuardGatewayHealthFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: traceguard-gateway-health
+              instance: gateway-1
+            exp_annotations:
+              summary: "TraceGuard gateway health check failed"
+              description: "The gateway may be running but unhealthy; replace it through the external supervisor."
+  - interval: 1m
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: TraceGuardGatewayHealthFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: traceguard-gateway-health
+            exp_annotations:
+              summary: "TraceGuard gateway health check failed"
+              description: "The gateway may be running but unhealthy; replace it through the external supervisor."

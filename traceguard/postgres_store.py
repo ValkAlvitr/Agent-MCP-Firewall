@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from traceguard.audit_redaction import redact_audit
+
 from contextlib import contextmanager
 from typing import Callable, Iterator, Any
 import json
@@ -117,6 +119,15 @@ class PostgresAuditStore:
                 cursor.close()
             except Exception:
                 pass
+
+    def reset_pool_connection(self) -> None:
+        if self._closed or self._connection.closed:
+            raise StoreError("backend_unavailable")
+        self._connection.rollback()
+
+    def validate_pool_connection(self) -> None:
+        self.reset_pool_connection()
+        self._execute("SELECT 1")
 
     def apply_migrations(self) -> None:
         try:
@@ -260,7 +271,7 @@ class PostgresAuditStore:
     def add_auth_event(self, *, event_type, result, method="", route="", user_id="", role="", session_id="", detail=None):
         from traceguard.auth import hash_session_token
         eid=str(uuid4()); detail=dict(detail or {}); detail.update({"session_id_hash": hash_session_token(session_id)} if session_id else {})
-        self._execute("INSERT INTO auth_events (id,event_type,result,method,route,user_id,role,session_id,detail,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (eid,event_type,result,method.upper(),route,user_id,role,"",self._json(detail),time.time()))
+        self._execute("INSERT INTO auth_events (id,event_type,result,method,route,user_id,role,session_id,detail,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (eid,event_type,result,method.upper(),route,user_id,role,"",self._json(redact_audit(detail)),time.time()))
         return eid
     insert_auth_event = add_auth_event
     def list_auth_events(self, *, limit=100, route=None):
@@ -268,12 +279,12 @@ class PostgresAuditStore:
         return self._execute("SELECT * FROM auth_events WHERE route=%s ORDER BY created_at DESC LIMIT %s", (route,limit), fetch="all")
 
     def create_session(self, *, kind, name, user_request="", metadata=None):
-        sid=str(uuid4()); self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(sid,kind,name,user_request,self._json(metadata or {}),time.time())); return sid
+        sid=str(uuid4()); self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(sid,kind,name,redact_audit(user_request),self._json(redact_audit(metadata or {})),time.time())); return sid
     def create_audit_session_mirror(self, session_id, *, kind, name, metadata=None, user_request=""):
-        self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,user_request,self._json(metadata or {}),time.time()))
+        self._execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,redact_audit(user_request),self._json(redact_audit(metadata or {})),time.time()))
         return session_id
     def create_gateway_trace_outbox(self, session_id, *, kind, name, events, summary, user_request=""):
-        event_rows = [{"id": str(uuid4()), "event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": event.payload} for event in events]
+        event_rows = [{"id": str(uuid4()), "event_type": event.event_type, "trace_id": event.trace_id, "timestamp": event.timestamp, "payload": redact_audit(event.payload)} for event in events]
         serialized = json.dumps(event_rows, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         digest = hashlib.sha256(serialized.encode()).hexdigest()
         now = time.time(); job_id = str(uuid4()); key = f"gateway-trace:{session_id}"
@@ -282,30 +293,38 @@ class PostgresAuditStore:
             cursor.execute("INSERT INTO worker_jobs (id,job_type,idempotency_key,status,payload,attempts,next_attempt_at,lease_owner,lease_expires_at,last_error,created_at,updated_at) VALUES (%s,%s,%s,'pending',%s,0,%s,'',NULL,'',%s,%s)",(job_id,"gateway_trace_expand",key,self._json(payload),now,now,now))
         return {"id": job_id, "idempotency_key": key, "event_sha256": digest}
     def insert_outbox_trace_event(self, session_id, event):
-        self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+        self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(redact_audit(event["payload"])),event["id"]))
     def write_outbox_trace(self, session_id, *, kind, name, events):
         with self.transaction() as cursor:
             cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,kind,name,"",self._json({}),time.time()))
             for event in events:
-                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(redact_audit(event["payload"])),event["id"]))
     def write_outbox_traces_batch(self, rows):
         with self.transaction() as cursor:
             for row in rows:
                 session_id = row["session_id"]
                 cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING", (session_id,row["kind"],row["name"],"",self._json({}),time.time()))
                 for event in row["events"]:
-                    cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(event["payload"]),event["id"]))
+                    cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload,outbox_event_id) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (outbox_event_id) WHERE outbox_event_id IS NOT NULL DO NOTHING", (str(uuid4()),session_id,event["trace_id"],event["event_type"],event["timestamp"],self._json(redact_audit(event["payload"])),event["id"]))
     def create_session_with_events(self, session_id, *, kind, name, events, user_request="", metadata=None):
         with self.transaction() as cursor:
-            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,user_request,self._json(metadata or {}),time.time()))
+            cursor.execute("INSERT INTO audit_sessions (id,kind,name,user_request,metadata,created_at) VALUES (%s,%s,%s,%s,%s,%s)",(session_id,kind,name,redact_audit(user_request),self._json(redact_audit(metadata or {})),time.time()))
             for event in events:
-                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
+                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(redact_audit(event.payload))))
     def get_session(self, session_id): return self._decode(self._execute("SELECT * FROM audit_sessions WHERE id=%s",(session_id,),fetch="one"), "metadata")
-    def add_event(self, session_id, event): self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
+    def add_event(self, session_id, event): self._execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(redact_audit(event.payload))))
     def add_events(self, session_id, events):
+        rows = [(str(uuid4()), session_id, event.trace_id, event.event_type,
+                 event.timestamp, self._json(redact_audit(event.payload))) for event in events]
+        if not rows:
+            return
+        statement = "INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES "
         with self.transaction() as cursor:
-            for event in events:
-                cursor.execute("INSERT INTO audit_events (id,session_id,trace_id,event_type,timestamp,payload) VALUES (%s,%s,%s,%s,%s,%s)",(str(uuid4()),session_id,event.trace_id,event.event_type,event.timestamp,self._json(event.payload)))
+            # Bound parameter counts while keeping every chunk in one transaction.
+            for start in range(0, len(rows), 500):
+                chunk = rows[start:start + 500]
+                placeholders = ",".join(["(%s,%s,%s,%s,%s,%s)"] * len(chunk))
+                cursor.execute(statement + placeholders, tuple(value for row in chunk for value in row))
     def list_events(self, session_id, limit=500): return self._execute("SELECT * FROM audit_events WHERE session_id=%s ORDER BY timestamp LIMIT %s",(session_id,limit),fetch="all")
     def add_scenario_result(self, session_id, row): self._execute("INSERT INTO scenario_results (session_id,scenario,decision,risk,expected,passed,elapsed_ms,trace_event_count,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",(session_id,str(row.get("scenario","")),str(row.get("decision","")),str(row.get("risk","")),row.get("expected"),bool(row.get("passed")),float(row.get("elapsed_ms",0) or 0),int(row.get("trace_event_count",0) or 0),time.time()))
     def list_scenario_results(self, session_id): return self._execute("SELECT * FROM scenario_results WHERE session_id=%s ORDER BY created_at",(session_id,),fetch="all")
@@ -314,8 +333,14 @@ class PostgresAuditStore:
         row=self._execute("SELECT count(*) AS session_count FROM audit_sessions",fetch="one"); events=self._execute("SELECT count(*) AS count FROM audit_events",fetch="one"); pending=self._execute("SELECT count(*) AS count FROM pending_approvals WHERE status='pending'",fetch="one"); mcp=self._execute("SELECT count(*) AS count FROM mcp_servers",fetch="one"); return {"session_count":int(row["session_count"]),"event_count":int(events["count"]),"pending_approval_count":int(pending["count"]),"mcp_server_count":int(mcp["count"]),"scenario_metrics":{}}
 
     def create_pending_approval(self, *, session_id, trace_id, tool, request, guard_response):
-        aid=str(uuid4()); self._execute("INSERT INTO pending_approvals (id,session_id,trace_id,status,tool,request,guard_response,created_at,decided_by,decision_note) VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,'','')",(aid,session_id,trace_id,tool,self._json(request),self._json(guard_response),time.time())); return aid
+        aid=str(uuid4()); self._execute("INSERT INTO pending_approvals (id,session_id,trace_id,status,tool,request,guard_response,created_at,decided_by,decision_note) VALUES (%s,%s,%s,'pending',%s,%s,%s,%s,'','')",(aid,session_id,trace_id,tool,self._json(redact_audit(request)),self._json(redact_audit(guard_response, context=request)),time.time())); return aid
     def get_pending_approval(self, approval_id): return self._execute("SELECT * FROM pending_approvals WHERE id=%s",(approval_id,),fetch="one")
+    def consume_pending_approval(self, approval_id, *, session_id):
+        return self._execute(
+            "UPDATE pending_approvals SET status='consumed' WHERE id=%s AND session_id=%s "
+            "AND status='approved' AND decided_at>=%s AND decided_at<=%s RETURNING id",
+            (approval_id, session_id, time.time() - 300, time.time()), fetch="one",
+        ) is not None
     def list_pending_approvals(self, status=None, limit=100):
         if status is None: return self._execute("SELECT * FROM pending_approvals ORDER BY created_at DESC LIMIT %s",(limit,),fetch="all")
         return self._execute("SELECT * FROM pending_approvals WHERE status=%s ORDER BY created_at DESC LIMIT %s",(status,limit),fetch="all")

@@ -1,0 +1,13 @@
+{
+  "schema_version": "upload_resource_evidence.v1",
+  "acceptance_report": "reports/absolute-upload-resource-acceptance-20260921.json",
+  "production_source_changed": false,
+  "measured_successful_requests": 440,
+  "incomplete_uploads_expired": 228,
+  "script_sha256": {
+    "reports/absolute-upload-diagnostic/resource_probe.py": "81fdace81a7f0288cd74d51a012b3646898eed968f9f9ebcec02ac820bd352c7",
+    "reports/absolute-upload-diagnostic/resource_acceptance.py": "82fc78c71238cc0bc7ec382e5ff9e3e2de0f7135e75273aee3f08e1ffe59c70b",
+    "reports/absolute-upload-diagnostic/acceptance_frontend.py.txt": "adb0571980820e88695420d2c19f2e2475daecfe094ecb935080f2009c439d18",
+    "reports/absolute-upload-diagnostic/resource-acceptance-runner.patch": "f8fceea782b137c61ef87f3a22348be8cca879311f34bb2a6c6c8499b1b0f9f2"
+  }
+}

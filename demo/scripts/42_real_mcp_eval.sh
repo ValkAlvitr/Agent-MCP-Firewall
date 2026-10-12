@@ -8,7 +8,7 @@ tmpdir="$(mktemp -d)"
 trap 'kill "${server_pid:-}" 2>/dev/null || true; rm -rf "${tmpdir}"' EXIT
 config="${tmpdir}/mcp_ecosystem_targets.json"
 
-python - <<'PY' "${config}"
+python3 - <<'PY' "${config}"
 import json
 import sys
 from pathlib import Path
@@ -21,10 +21,10 @@ for target in payload.get("targets", []):
 Path(sys.argv[1]).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 PY
 
-python demo/mock_streamable_http_mcp_server.py --host 127.0.0.1 --port 8899 &
+python3 demo/mock_streamable_http_mcp_server.py --host 127.0.0.1 --port 8899 &
 server_pid="$!"
 
-python - <<'PY'
+python3 - <<'PY'
 import socket
 import time
 
@@ -38,12 +38,12 @@ while time.time() < deadline:
 raise SystemExit("mock Streamable HTTP MCP server did not start")
 PY
 
-python -m traceguard.cli real-mcp-eval \
+python3 -m traceguard.cli real-mcp-eval \
   --config "${config}" \
   --out "${out}" \
   --html-out "${html_out}" >/tmp/traceguard-real-mcp-eval.stdout
 
-python - "${out}" <<'PY'
+python3 - "${out}" <<'PY'
 import json
 import sys
 from pathlib import Path

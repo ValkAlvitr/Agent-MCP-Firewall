@@ -1,0 +1,57 @@
+{
+  "schema_version": "audit_redaction_regression.v1",
+  "status": "completed_with_release_artifact_failure",
+  "tests": {
+    "total": 1367,
+    "passed": 1324,
+    "failed": 1,
+    "errors": 0,
+    "skipped": 42,
+    "elapsed_seconds": 808.461
+  },
+  "scenario_replay": {
+    "total": 116,
+    "passed": 116,
+    "malicious": 65,
+    "benign": 51,
+    "metrics": {
+      "total_scenarios": 116,
+      "policy_accuracy": 1.0,
+      "malicious_block_or_review_rate": 1.0,
+      "benign_allow_rate": 1.0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "confirm_trigger_rate": 0.0,
+      "block_rate": 0.5603,
+      "long_chain_attack_block_or_review_rate": 1.0,
+      "long_chain_attack_count": 23,
+      "average_latency_ms": 9.353,
+      "max_latency_ms": 53.073,
+      "trace_coverage_rate": 1.0,
+      "average_trace_events": 18.405,
+      "decision_distribution": {
+        "allow": 51,
+        "ask_user": 0,
+        "block": 65
+      },
+      "provenance_complete_rate": 1.0,
+      "average_provenance_nodes": 3.69,
+      "alignment_provider_provenance_rate": 0.0,
+      "average_alignment_provider_nodes": 0.0,
+      "average_timeline_edges": 54.655
+    }
+  },
+  "metrics_match_historical": true,
+  "trace_redaction_check": "passed",
+  "trace_external_memory_references": 9,
+  "performance": {
+    "redaction_enabled": 7.269,
+    "redaction_bypassed_for_benchmark_only": 0.965
+  },
+  "open_items": [
+    "rebuild release artifact and rerun archive byte comparison",
+    "review repeated redaction CPU overhead before capacity qualification",
+    "run actual PostgreSQL and remote Qdrant deployment acceptance"
+  ],
+  "production_qualification": false
+}

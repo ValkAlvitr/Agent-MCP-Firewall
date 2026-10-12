@@ -190,7 +190,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         )
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
-            guard.evaluate("crewai", "fs.read", {"path": ".env"}, context)
+            guard.evaluate("crewai", "fs.read", {"path": ".env.sample"}, context)
 
         error = raised.exception
         self.assertEqual(error.decision, "ask_user")
@@ -221,7 +221,7 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         guard = AgentFrameworkGuard(approval_resolver=approve)
         context = self._context(user_intent="Read local configuration.")
 
-        result = guard.evaluate("langchain", "fs.read", {"path": ".env"}, context)
+        result = guard.evaluate("langchain", "fs.read", {"path": ".env.sample"}, context)
 
         self.assertEqual(result.decision, "ask_user")
         self.assertEqual(result.control_action, "confirm")

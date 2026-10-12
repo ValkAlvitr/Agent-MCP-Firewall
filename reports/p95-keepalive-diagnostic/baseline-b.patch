@@ -1,0 +1,30 @@
+--- a/demo/security_acceptance/backend.py
++++ b/demo/security_acceptance/backend.py
+@@ -16,10 +16,18 @@
+     parser.add_argument('--workspace', type=Path, required=True)
+     parser.add_argument('--ledger', type=Path, required=True)
+     args = parser.parse_args()
++    connection_counter = 0
+     sessions = set()
+     lock = threading.Lock()
+ 
+     class Handler(BaseHTTPRequestHandler):
++        def setup(self):
++            nonlocal connection_counter
++            super().setup()
++            with lock:
++                connection_counter += 1
++                self.connection_sequence = connection_counter
++
+         def send(self, status, payload=None, sid=None):
+             body = json.dumps(payload).encode() if payload is not None else b''
+             self.send_response(status)
+@@ -62,7 +70,7 @@
+             elif method == 'tools/call':
+                 params = data['params']
+                 tool, arguments = params['name'], params.get('arguments', {})
+-                row = {'tool': tool, 'arguments_sha256': hashlib.sha256(
++                row = {'connection_sequence': self.connection_sequence, 'tool': tool, 'arguments_sha256': hashlib.sha256(
+                     json.dumps(arguments, sort_keys=True, separators=(',', ':')).encode()
+                 ).hexdigest()}
+                 if tool == 'fs.read':

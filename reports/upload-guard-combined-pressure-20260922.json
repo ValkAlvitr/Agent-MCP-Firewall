@@ -1,0 +1,39 @@
+{
+  "scope": "Combined 64 incomplete uploads plus 64 slow 4 MiB responses, 128 total connections, two verified sources",
+  "results": {
+    "256m": {
+      "limit_mib": 256.0,
+      "peak_mib": 256.0,
+      "during_usage_mib": 254.5546875,
+      "failcnt": 11573,
+      "uploads_408": 0,
+      "restart_count": 0
+    },
+    "384m": {
+      "limit_mib": 384.0,
+      "peak_mib": 384.0,
+      "during_usage_mib": 381.8359375,
+      "failcnt": 6683,
+      "uploads_408": 64,
+      "restart_count": 0
+    },
+    "512m": {
+      "limit_mib": 512.0,
+      "peak_mib": 444.234375,
+      "during_usage_mib": 441.01171875,
+      "failcnt": 0,
+      "uploads_408": 64,
+      "restart_count": 0
+    }
+  },
+  "production_limit_selected": false,
+  "next_design_action": "Do not promote 256m or 384m; investigate per-connection buffer accounting and enforce a combined memory/admission budget before choosing a limit. 512m passed this fixture but left ~67.9 MiB (13%) at peak.",
+  "qualified": false,
+  "limitations": [
+    "Proxy-only synthetic 4 MiB response",
+    "Single combined round per limit",
+    "No host pressure, long soak, reload or real upstream",
+    "cgroup v1 failcnt indicates allocation failures before OOM; process remained running",
+    "64+64 split is one scenario and does not define all traffic mixes"
+  ]
+}

@@ -1,0 +1,82 @@
+--- a/demo/security_acceptance/run.py
++++ b/demo/security_acceptance/run.py
+@@ -187,11 +187,14 @@
+         command(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                  '-keyout', key, '-out', cert, '-subj', '/CN=localhost',
+                  '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], 'certificate')
++        with socket.socket() as reserved:
++            reserved.bind(('127.0.0.1', 0))
++            nginx_port = reserved.getsockname()[1]
+         config = (REPO / 'deploy/nginx/traceguard.conf').read_text()
+         config = 'pid ' + str(root / 'nginx.pid') + ';\nerror_log ' + str(logs / 'nginx-error.log') + ';\n' + config
+         config = config.replace('http {', 'http {\n  access_log off;\n  client_body_temp_path ' + str(root / 'client-body') + ';\n  proxy_temp_path ' + str(root / 'proxy-temp') + ';')
+         config = config.replace('http {', 'http {\n' + ''.join('  ' + module + '_temp_path ' + str(root / (module + '-temp')) + ';\n' for module in ('fastcgi', 'uwsgi', 'scgi')))
+-        config = config.replace('listen 8443 ssl;', f'listen 127.0.0.1:{tls_port} ssl;')
++        config = config.replace('listen 8443 ssl;', f'listen 127.0.0.1:{nginx_port} ssl proxy_protocol;\n set_real_ip_from 127.0.0.1;\n real_ip_header proxy_protocol;')
+         config = config.replace('/etc/nginx/tls/fullchain.pem', str(cert)).replace('/etc/nginx/tls/privkey.pem', str(key))
+         config = config.replace('traceguard-control-plane:8765', f'127.0.0.1:{console_port}')
+         for index, port in enumerate(gateway_ports, 1):
+@@ -202,7 +205,51 @@
+         version = subprocess.run([str(args.nginx), '-v'], capture_output=True, text=True, check=True).stderr.strip()
+         report['environment']['nginx_version'] = version
+         start('nginx', [args.nginx, '-e', 'stderr', '-p', str(root) + '/', '-c', nginx_config, '-g', 'daemon off;'])
++        wait_port(nginx_port)
++        bundle = root / 'haproxy.pem'
++        bundle.write_bytes(cert.read_bytes() + key.read_bytes())
++        bundle.chmod(0o600)
++        haproxy_config = root / 'haproxy.cfg'
++        haproxy_config.write_text(f'''global
++    maxconn 128
++    nbthread 1
++    tune.bufsize 2097152
++defaults
++    mode http
++    timeout connect 2s
++    timeout client 10s
++    timeout server 60s
++    timeout http-request 10s
++    timeout http-keep-alive 5s
++frontend upload
++    bind 127.0.0.1:{tls_port} ssl crt {bundle} alpn http/1.1
++    stick-table type ip size 10000 expire 30s store conn_cur
++    tcp-request connection track-sc0 src
++    tcp-request connection reject if {{ sc_conn_cur(0) gt 100 }}
++    acl mcp_upload path -m str /mcp
++    acl upload_method method POST
++    http-request deny deny_status 400 if mcp_upload upload_method {{ req.hdr(transfer-encoding) -m found }}
++    http-request deny deny_status 400 if mcp_upload upload_method !{{ req.hdr(content-length) -m found }}
++    http-request deny deny_status 413 if mcp_upload upload_method {{ req.body_size gt 1048576 }}
++    http-request set-var(txn.expected) req.body_size if mcp_upload upload_method
++    http-request wait-for-body time 10s if mcp_upload upload_method
++    http-request deny deny_status 400 if mcp_upload upload_method {{ req.body_len,sub(txn.expected) lt 0 }}
++    default_backend edge
++backend edge
++    server nginx 127.0.0.1:{nginx_port} ssl verify required ca-file {cert} verifyhost localhost sni str(localhost) send-proxy-v2
++''')
++        haproxy_binary = '/tmp/traceguard-haproxy-probe/root/usr/sbin/haproxy'
++        haproxy_env = {'LD_LIBRARY_PATH': '/tmp/traceguard-haproxy-probe/root/usr/lib/x86_64-linux-gnu:' + args.library_path}
++        validated = subprocess.run([haproxy_binary, '-c', '-f', str(haproxy_config)], env={**env, **haproxy_env}, capture_output=True)
++        if validated.returncode:
++            raise RuntimeError('haproxy configuration validation failed')
++        start('haproxy', [haproxy_binary, '-db', '-f', haproxy_config], extra_env=haproxy_env)
+         wait_port(tls_port)
++        report['environment']['tls'] = 'verified_client_TLS_to_HAProxy_then_verified_TLS_to_Nginx'
++        report['environment']['absolute_mcp_upload_deadline_seconds'] = 10
++        report['environment']['haproxy_source_tcp_limit'] = 100
++        report['environment']['haproxy_maxconn'] = 128
++        report['environment']['haproxy_binary_sha256'] = hashlib.sha256(Path(haproxy_binary).read_bytes()).hexdigest()
+         from demo.security_acceptance.checks import exercise_http
+ 
+         def calls():
+@@ -240,6 +287,11 @@
+             outside_path=str(root / 'outside.md'), restart_gateways=restart_gateways,
+             postgres_integration=postgres_integration,
+         )
++        from demo.security_acceptance.resource_probe import run as probe_resources
++        from demo.security_acceptance.load import run_load
++        report['upload_resources'] = probe_resources(processes=processes, port=tls_port, cert=cert, token=tokens['docs'], calls=calls,
++            recover=lambda: run_load(base=f'https://localhost:{tls_port}', cert=cert, token=tokens['docs'], requests_per_session=5))
++        check('absolute_upload_resource_recovery', True)
+         if args.load_smoke or args.database_restart:
+             from demo.security_acceptance.load import run_load
+             before = len(calls())

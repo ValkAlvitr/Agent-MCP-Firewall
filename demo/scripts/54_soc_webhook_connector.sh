@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python - <<'PY'
+python3 - <<'PY'
 import hashlib
 import hmac
 import json

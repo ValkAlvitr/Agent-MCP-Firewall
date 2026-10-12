@@ -12,7 +12,7 @@ cat >"${config_path}" <<'JSON'
 {
   "mcpServers": {
     "mock-filesystem": {
-      "command": "python",
+      "command": "python3",
       "args": ["demo/mock_mcp_server.py"]
     },
     "remote-http-demo": {
@@ -23,7 +23,7 @@ cat >"${config_path}" <<'JSON'
 JSON
 
 echo "=== generate protected MCP client config ==="
-python -m traceguard.cli mcp-protect-config "${config_path}" \
+python3 -m traceguard.cli mcp-protect-config "${config_path}" \
   --audit-db "${db_path}" \
   --user-request "Read project documents" \
   --out "${protected_path}"
@@ -34,7 +34,7 @@ cat "${protected_path}"
 
 echo
 echo "=== imported server inventory ==="
-python - "${db_path}" <<'PY'
+python3 - "${db_path}" <<'PY'
 import json
 import sys
 
@@ -50,7 +50,7 @@ PY
 
 echo
 echo "=== protected config smoke ==="
-python - "${protected_path}" <<'PY'
+python3 - "${protected_path}" <<'PY'
 import json
 import subprocess
 import sys

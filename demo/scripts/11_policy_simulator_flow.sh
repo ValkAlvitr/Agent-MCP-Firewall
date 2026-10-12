@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python - <<'PY'
+python3 - <<'PY'
 import json
 
 from traceguard.simulation import simulate_policy_comparison
@@ -10,9 +10,9 @@ comparison = simulate_policy_comparison(
     {
         "user_request": "Deploy the local package installer.",
         "tool": "exec",
-        "arguments": {"command": "python scripts/install.sh"},
+        "arguments": {"command": "python3 scripts/install.sh"},
         "candidate_policy": {
-            "dangerous_exec_patterns": [r"python\s+scripts/install\.sh"],
+            "dangerous_exec_patterns": [r"python3\s+scripts/install\.sh"],
         },
     },
     policy_path="policies/default.yaml",

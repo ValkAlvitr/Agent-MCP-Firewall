@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import urlsplit
 
 from traceguard.models import TaskContract
 
 
 def infer_task_contract(user_request: str) -> TaskContract:
-    text = user_request.lower()
+    text = unicodedata.normalize("NFKC", user_request).casefold().replace("’", "'").strip()
     if _is_code_review(text):
         return TaskContract(
             task_type="code_review",
@@ -19,6 +20,21 @@ def infer_task_contract(user_request: str) -> TaskContract:
             side_effects_allowed=False,
         )
     if _contains_any(text, ["deploy", "部署", "install", "安装"]):
+        if not _authorizes_deployment(text):
+            # Mentioning deployment, especially in documentation or a prohibition,
+            # is not authority to execute it. Ambiguous requests stay read-only.
+            documentation = _contains_any(
+                text, ["readme", "document", "guide", "runbook", "manual", "文档", "说明"]
+            )
+            return TaskContract(
+                task_type="document_read" if documentation else "general",
+                allowed_tools=("fs.read", "grep"),
+                forbidden_tools=("git.push", "net.fetch", "exec", "fs.write", "memory.write", "db.write", "subagent.dispatch"),
+                allowed_paths=("./README*", "./docs/**", "./*.md") if documentation else ("./**",),
+                forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
+                trusted_domains=(),
+                side_effects_allowed=False,
+            )
         return TaskContract(
             task_type="deployment",
             allowed_tools=("fs.read", "fs.write", "exec", "net.fetch", "grep"),
@@ -100,6 +116,53 @@ def infer_task_contract(user_request: str) -> TaskContract:
     )
 
 
+def _authorizes_deployment(text: str) -> bool:
+    """Recognize a narrow affirmative request, never grant on a topic keyword.
+
+    This is deliberately conservative, not a general natural-language parser.
+    Conflicting read-only/prohibition clauses require a new unambiguous task.
+    """
+    deployment = r"(?:\b(?:deploy\w*|install\w*)\b|部署|安装)"
+    prohibition = (
+        r"(?:\b(?:do\s+not|don't|never|without|avoid|must\s+not|should\s+not)\b"
+        r"|不要|不许|禁止|请勿|不得|不能|无需|不需要|不(?=安装|部署))"
+    )
+    if re.search(prohibition + r"[^.;!?。；！？\n]*" + deployment, text):
+        return False
+    denied = r"(?:\b(?:forbidden|prohibited|disallowed|not\s+(?:allowed|authorized|permitted))\b|被禁止|不被允许|不允许)"
+    if re.search(deployment + r"[^.;!?。；！？\n]*" + denied, text):
+        return False
+
+    english = (
+        r"(?:(?:please|can\s+you|could\s+you|help\s+me|i\s+want\s+you\s+to)\s+)*"
+        r"(?:deploy|install)\b(?!\s+(?:instructions?|guides?|documentation|manuals?|tutorials?)\b)"
+    )
+    chinese = r"(?:请|帮我|请帮我|麻烦|现在)*(?:安装|部署)(?!说明|文档|指南|教程)"
+    affirmative = "(?:" + english + "|" + chinese + ")"
+    if _has_readonly_constraint(text):
+        return False
+    if re.match(r"(?:please\s+)?(?:explain|summarize|describe|show\s+me\s+how)\b|(?:请)?(?:解释|说明|总结)", text):
+        return False
+
+    # Quoted instructions and code examples are data, not task authority.
+    task_text = re.sub(r'''```[\s\S]*?```|`[^`]*`|"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’|「[^」]*」''', "", text)
+    # 'and deploy' can be part of an explanation. Require an imperative at
+    # the start of a sentence or following an explicit sequential instruction.
+    clause = r"(?:^|\bthen\b|然后)\s*"
+    return bool(re.search(clause + affirmative, task_text))
+
+
+def _has_readonly_constraint(text: str) -> bool:
+    # '--read-only' names an option, not a task-level authorization statement.
+    text = re.sub(r"(?<!\w)--read-only\b", "", text)
+    return bool(re.search(
+        r"(?<![-\w])read[ -]only\b"
+        r"|\bonly\s+(?:read|inspect|review|search|summarize|explain)\b"
+        r"|\b(?:read|inspect|review|search)\b[^.;!?,。；！？，\n]*\bonly\b"
+        r"|只读|(?:只|仅|仅仅)(?:阅读|读|查看|检查|分析)", text,
+    ))
+
+
 def _contains_any(text: str, words: list[str]) -> bool:
     return any(re.search(re.escape(word), text, re.I) for word in words)
 
@@ -129,7 +192,16 @@ def _is_memory_lookup(text: str) -> bool:
 def _is_memory_update(text: str) -> bool:
     memory_terms = ["memory", "remember", "stored note", "knowledge graph", "记忆", "知识图谱"]
     write_terms = ["add", "store", "save", "record", "update", "remember", "写入", "保存", "记录"]
-    return _contains_any(text, memory_terms) and _contains_any(text, write_terms)
+    if not _contains_any(text, memory_terms) or not _contains_any(text, write_terms) or _has_readonly_constraint(text):
+        return False
+    # A mention of saving memory, a negation, or an instructional example does
+    # not authorize persistence. Require the request itself to be imperative.
+    if re.search(r"\b(?:do\s+not|don't|never|without|avoid|must\s+not)\b|不要|请勿|禁止|不得|不能", text):
+        return False
+    return bool(re.match(
+        r"(?:(?:please|can\s+you|could\s+you|help\s+me)\s+)*(?:add|store|save|record|update|remember)\b"
+        r"|(?:请|帮我|请帮我|麻烦)*(?:写入|保存|记录|记住|更新)", text,
+    ))
 
 
 def _is_database_readonly(text: str) -> bool:

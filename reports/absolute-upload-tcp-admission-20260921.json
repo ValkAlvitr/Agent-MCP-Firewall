@@ -1,0 +1,76 @@
+{
+  "schema_version": "absolute_upload_tcp_admission.v1",
+  "scope": "Loopback TLS HAProxy -> verified TLS Nginx -> actual authenticated gateway; fake MCP backend and injected audit checkout failure; not PostgreSQL or Compose qualification",
+  "production_changed": false,
+  "runs": [
+    {
+      "variant": "guarded-large-buffer",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "status": 408,
+      "upstream_before_body_complete": 0,
+      "elapsed_seconds": 0.402,
+      "recovery_status": 200,
+      "oversize_status": 413,
+      "oversize_upstream_calls": 0,
+      "max_body_status": 200,
+      "transfer_encoding_status": 400,
+      "session_request_statuses": [
+        200,
+        200,
+        200
+      ],
+      "get_health_status": 200,
+      "get_mcp_status": 405,
+      "delete_session_status": 200,
+      "deleted_session_status": 404,
+      "unknown_route_status": 404,
+      "nginx_same_ip_at_limit": 503,
+      "nginx_other_ip_at_limit": 200,
+      "held_request_status": 200,
+      "nginx_after_release": 200,
+      "front_excess_tls_outcomes": [
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError",
+        "ConnectionResetError"
+      ],
+      "front_pre_handshake_excess_closed": true,
+      "front_other_ip_at_limit": 200,
+      "front_after_release": 200,
+      "invalid_auth_status": 401,
+      "invalid_auth_backend_calls": 0,
+      "audit_outage_status": 502,
+      "audit_outage_backend_calls": 0,
+      "second_source_status": 200,
+      "source_ip_preserved": true,
+      "spoofed_forwarded_ip_ignored": true,
+      "wrong_upstream_tls_hostname_status": 503,
+      "wrong_upstream_tls_hostname_backend_calls": 0
+    }
+  ],
+  "tls_negative_control_note": "Changing verifyhost alone left SNI=localhost and returned 200. HAProxy uses SNI as verification name when provided; corrected negative control changes both SNI and verifyhost.",
+  "binary_sha256": "1cdcdf104214da34c79986a6132b6b193476be5fb2cf26b831e4f0e91da68c5a",
+  "cleanup_complete": true,
+  "route_quota_checks_passed": 11,
+  "source_sha256": {
+    "reports/absolute-upload-diagnostic/tcp_admission.py": "bce68cedb9329d7fc9c3e4ff0c20fe26fe155dc7e9b21de44a2259ec50b9d0f0",
+    "traceguard/gateway_http.py": "15cf7136691694b67672c93eec45c349ccf8841bb865f4b77a664fde8fd3b789",
+    "deploy/nginx/traceguard.conf": "f3729ab0aa1ff72b4211b3561f2d8ece16dc82989cc8eaf087312d69a12b4778"
+  },
+  "diagnostic_limits": {
+    "source_tcp_connections": 2,
+    "global_tcp_connections": 16,
+    "nginx_source_requests": 1
+  },
+  "limitations": [
+    "Two loopback source addresses; no distributed attack, NAT fairness or sustained admission qualification",
+    "TCP rejection produces reset/EOF, not HTTP 503",
+    "Global maxconn can leave excess connections in OS backlog; this experiment verifies per-source admission only",
+    "Synthetic backend for TCP boundary tests; real database evidence is a separate acceptance run"
+  ]
+}

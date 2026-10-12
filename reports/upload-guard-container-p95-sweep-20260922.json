@@ -1,0 +1,110 @@
+{
+  "scope": "Keepalive concurrency sweep; fixed exclusive session per worker; same bearer identity hashes all requests to one gateway; 1000 measured requests per variant/run",
+  "levels": {
+    "1": {
+      "pairs": 1,
+      "baseline": {
+        "median_p95_ms": 6.09949,
+        "median_rps": 189.4666636968146,
+        "p95_values": [
+          6.09949
+        ]
+      },
+      "guard": {
+        "median_p95_ms": 7.22159,
+        "median_rps": 158.08045700974125,
+        "p95_values": [
+          7.22159
+        ]
+      }
+    },
+    "2": {
+      "pairs": 1,
+      "baseline": {
+        "median_p95_ms": 7.579306,
+        "median_rps": 302.71504503324473,
+        "p95_values": [
+          7.579306
+        ]
+      },
+      "guard": {
+        "median_p95_ms": 8.189403,
+        "median_rps": 289.8688662728645,
+        "p95_values": [
+          8.189403
+        ]
+      }
+    },
+    "4": {
+      "pairs": 3,
+      "baseline": {
+        "median_p95_ms": 14.319091,
+        "median_rps": 338.39296074367485,
+        "p95_values": [
+          14.319091,
+          14.622482,
+          14.140389
+        ]
+      },
+      "guard": {
+        "median_p95_ms": 14.089598,
+        "median_rps": 359.55731003398705,
+        "p95_values": [
+          13.697592,
+          14.299244,
+          14.089598
+        ]
+      }
+    },
+    "8": {
+      "pairs": 3,
+      "baseline": {
+        "median_p95_ms": 24.942839,
+        "median_rps": 387.107752119854,
+        "p95_values": [
+          24.942839,
+          25.454322,
+          24.900496
+        ]
+      },
+      "guard": {
+        "median_p95_ms": 25.444124,
+        "median_rps": 373.3602713665189,
+        "p95_values": [
+          25.915543,
+          25.444124,
+          24.167316
+        ]
+      }
+    },
+    "16": {
+      "pairs": 1,
+      "baseline": {
+        "median_p95_ms": 44.722528,
+        "median_rps": 314.97018348774185,
+        "p95_values": [
+          44.722528
+        ]
+      },
+      "guard": {
+        "median_p95_ms": 45.457645,
+        "median_rps": 380.9584185265248,
+        "p95_values": [
+          45.457645
+        ]
+      }
+    }
+  },
+  "errors": 0,
+  "qualified": false,
+  "threshold_observation": "Both variants below 30 ms through concurrency 8 and above 30 ms at concurrency 16 in observed runs.",
+  "routing_observation": "All fixture sessions use the same bearer token. Nginx consistent-hash routing on Authorization sends them to one gateway, so this is single-principal/single-gateway pressure, not aggregate three-gateway capacity.",
+  "limitations": [
+    "Only one pair at concurrency 1, 2 and 16; three pairs at 4 and 8",
+    "No exact threshold search between 8 and 16",
+    "Synthetic upstream, WSL2 Docker, fresh services",
+    "No final service CPU/memory constraints except HAProxy fixture memory cap",
+    "Throughput is closed-loop and affected by client scheduling",
+    "No multiple-principal distribution across gateways"
+  ]
+}

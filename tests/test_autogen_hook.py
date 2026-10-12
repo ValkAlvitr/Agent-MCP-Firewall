@@ -191,11 +191,34 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         wrapped = TraceGuardAutoGenTool.wrap(delegate, AgentFrameworkGuard(), lambda: self.context)
 
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
-            await wrapped.run_json({"path": ".env"}, CancellationToken(), call_id="call-sensitive")
+            await wrapped.run_json({"path": "docs/credentials.md"}, CancellationToken(), call_id="call-sensitive")
 
         self.assertEqual(raised.exception.decision, "ask_user")
         self.assertEqual(raised.exception.call_id, "call-sensitive")
         self.assertEqual(executions, 0)
+
+    async def test_forbidden_path_cannot_be_approved(self) -> None:
+        executions: list[str] = []
+        approvals: list[Any] = []
+
+        async def read_file(path: str) -> str:
+            executions.append(path)
+            return path
+
+        def approve(result: Any) -> bool:
+            approvals.append(result)
+            return True
+
+        delegate = FunctionTool(read_file, name="fs.read", description="Read a local file.")
+        wrapped = TraceGuardAutoGenTool.wrap(
+            delegate, AgentFrameworkGuard(approval_resolver=approve), lambda: self.context
+        )
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            await wrapped.run_json({"path": ".env"}, CancellationToken(), call_id="call-forbidden")
+
+        self.assertEqual(raised.exception.decision, "block")
+        self.assertEqual(approvals, [])
+        self.assertEqual(executions, [])
 
     def test_schema_exactly_matches_delegate(self) -> None:
         async def lookup(query: str, limit: int) -> list[str]:
@@ -520,7 +543,7 @@ class TraceGuardAutoGenToolTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TraceGuardBlockedToolCall) as raised:
             await wrapped.run_json({"path": ".env"}, CancellationToken())
 
-        self.assertEqual(raised.exception.decision, "ask_user")
+        self.assertEqual(raised.exception.decision, "block")
         self.assertEqual(guard.calls[0]["arguments"], {"path": ".env"})
         self.assertEqual(executions, 0)
 

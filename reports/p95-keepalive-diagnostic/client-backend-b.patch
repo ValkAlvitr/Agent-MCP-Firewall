@@ -1,0 +1,52 @@
+--- a/demo/security_acceptance/backend.py
++++ b/demo/security_acceptance/backend.py
+@@ -4,6 +4,7 @@
+ import hashlib
+ import json
+ import secrets
++import socket
+ import threading
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from pathlib import Path
+@@ -16,10 +17,21 @@
+     parser.add_argument('--workspace', type=Path, required=True)
+     parser.add_argument('--ledger', type=Path, required=True)
+     args = parser.parse_args()
++    connection_counter = 0
+     sessions = set()
+     lock = threading.Lock()
+ 
+     class Handler(BaseHTTPRequestHandler):
++        protocol_version = "HTTP/1.1"
++        def setup(self):
++            nonlocal connection_counter
++            super().setup()
++            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
++            self.connection.settimeout(5)
++            with lock:
++                connection_counter += 1
++                self.connection_sequence = connection_counter
++
+         def send(self, status, payload=None, sid=None):
+             body = json.dumps(payload).encode() if payload is not None else b''
+             self.send_response(status)
+@@ -62,7 +74,7 @@
+             elif method == 'tools/call':
+                 params = data['params']
+                 tool, arguments = params['name'], params.get('arguments', {})
+-                row = {'tool': tool, 'arguments_sha256': hashlib.sha256(
++                row = {'connection_sequence': self.connection_sequence, 'tool': tool, 'arguments_sha256': hashlib.sha256(
+                     json.dumps(arguments, sort_keys=True, separators=(',', ':')).encode()
+                 ).hexdigest()}
+                 if tool == 'fs.read':
+--- a/traceguard/mcp_http_adapters.py
++++ b/traceguard/mcp_http_adapters.py
+@@ -97,7 +97,7 @@
+             trust_env=False,
+             limits=httpx.Limits(
+                 max_connections=20,
+-                max_keepalive_connections=0,
++                max_keepalive_connections=1,
+                 keepalive_expiry=30.0,
+             ),
+         )

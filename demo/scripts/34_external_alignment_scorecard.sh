@@ -80,7 +80,7 @@ Path(sys.argv[1]).write_text(str(server.server_port), encoding="utf-8")
 server.serve_forever()
 PY
 
-python "${server_py}" "${port_file}" &
+python3 "${server_py}" "${port_file}" &
 server_pid="$!"
 
 for _ in $(seq 1 50); do
@@ -144,22 +144,22 @@ JSON
 TRACEGUARD_ALIGNMENT_PROVIDER=http \
 TRACEGUARD_ALIGNMENT_ENDPOINT="http://127.0.0.1:${port}/align" \
 TRACEGUARD_ALIGNMENT_TIMEOUT_SECONDS=1 \
-python -m traceguard.cli agent-hook "${success_payload}" > "${success_result}"
+python3 -m traceguard.cli agent-hook "${success_payload}" > "${success_result}"
 
 TRACEGUARD_ALIGNMENT_PROVIDER=http \
 TRACEGUARD_ALIGNMENT_ENDPOINT="http://127.0.0.1:1/align" \
 TRACEGUARD_ALIGNMENT_TIMEOUT_SECONDS=0.05 \
 TRACEGUARD_ALIGNMENT_FAILURE_MODE=fail_closed \
-python -m traceguard.cli agent-hook "${fail_closed_payload}" > "${fail_closed_result}"
+python3 -m traceguard.cli agent-hook "${fail_closed_payload}" > "${fail_closed_result}"
 
 TRACEGUARD_ALIGNMENT_PROVIDER=http \
 TRACEGUARD_ALIGNMENT_ENDPOINT="http://127.0.0.1:1/align?api_key=do-not-log" \
 TRACEGUARD_ALIGNMENT_TIMEOUT_SECONDS=0.05 \
 TRACEGUARD_ALIGNMENT_FAILURE_MODE=fallback \
 TRACEGUARD_ALIGNMENT_TOKEN=demo-secret-token \
-python -m traceguard.cli agent-hook "${fallback_payload}" > "${fallback_result}"
+python3 -m traceguard.cli agent-hook "${fallback_payload}" > "${fallback_result}"
 
-python - "${success_result}" "${fail_closed_result}" "${fallback_result}" "${scorecard_json}" <<'PY'
+python3 - "${success_result}" "${fail_closed_result}" "${fallback_result}" "${scorecard_json}" <<'PY'
 import json
 import sys
 from pathlib import Path

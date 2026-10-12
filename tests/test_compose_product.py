@@ -39,6 +39,14 @@ class ComposeProductTests(unittest.TestCase):
             block = service_block(service[:-1])
             self.assertIn("traceguard-migrate:\n        condition: service_completed_successfully", block)
 
+    def test_worker_waits_for_audit_database_before_connecting(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        worker = re.search(
+            r"^  traceguard-worker:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",
+            compose, re.MULTILINE | re.DOTALL,
+        ).group(1)
+        self.assertIn("audit-postgres:\n        condition: service_healthy", worker)
+
     def test_control_plane_accepts_explicit_bootstrap_credentials(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         control_plane = re.search(
@@ -54,6 +62,12 @@ class ComposeProductTests(unittest.TestCase):
             "TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD: ${TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD:?TRACEGUARD_AUTH_BOOTSTRAP_PASSWORD must be set}",
             control_plane,
         )
+
+    def test_gateway_credentials_and_single_worker_are_required(self):
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        self.assertEqual(compose.count('"--workers", "1"'), 3)
+        self.assertEqual(compose.count("TRACEGUARD_GATEWAY_CREDENTIALS_FILE: /run/secrets/gateway_credentials"), 3)
+        self.assertEqual(compose.count("secrets: [postgres_password, gateway_credentials]"), 3)
 
     def test_policy_volume_is_initialized_before_policy_consumers_start(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
@@ -85,17 +99,20 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("listen 8443 ssl", proxy)
         self.assertIn("ssl_certificate_key", proxy)
 
-    def test_mcp_proxy_round_robins_across_named_gateways_without_keepalive(self):
+    def test_mcp_proxy_uses_sticky_routing_without_unsafe_failover(self):
         proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
 
         self.assertIn("upstream traceguard_gateways", proxy)
+        self.assertIn("hash $http_authorization consistent;", proxy)
+        self.assertIn("proxy_next_upstream off;", proxy)
         for gateway in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3"):
             self.assertIn(f"server {gateway}:8080;", proxy)
         self.assertIn("proxy_pass http://traceguard_gateways/mcp;", proxy)
         self.assertIn("proxy_set_header Host $host;", proxy)
         self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", proxy)
         self.assertIn("proxy_set_header X-Real-IP $remote_addr;", proxy)
-        self.assertNotIn("keepalive", proxy)
+        # Client idle limits do not enable upstream connection reuse.
+        self.assertNotRegex(proxy, r"\bkeepalive\s+\d+\s*;")
         self.assertNotIn("proxy_http_version 1.1", proxy)
 
     def test_private_backend_proxy_scales_real_host_mcp_replicas(self):

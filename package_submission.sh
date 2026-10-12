@@ -8,6 +8,17 @@ SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1704067200}"
 mkdir -p "$(dirname "${ARCHIVE}")" "$(dirname "${AUDIT}")"
 
 required_files=(
+  reports/gateway-multirow-insert-20260920.md
+  reports/gateway-insert-baseline-1-20260920.json
+  reports/gateway-insert-baseline-2-20260920.json
+  reports/gateway-insert-candidate-1-20260920.json
+  reports/gateway-insert-candidate-2-20260920.json
+  reports/gateway-insert-restart-20260920.json
+  traceguard/audit_redaction.py
+  traceguard/audit_cleanup.py
+  docs/audit-redaction.md
+  reports/regression-audit-redaction/optimization/process-acceptance.json
+  reports/regression-audit-redaction/optimization/performance.json
   SUBMISSION.md
   README.md
   pyproject.toml
@@ -98,6 +109,15 @@ required_files=(
   reports/phase6-fault-injection-partial.json
   reports/phase6-soc-receiver-qualification.json
   reports/phase6-alignment-provider-qualification.json
+  traceguard/upload_guard_qualification.py
+  scripts/run_upload_guard_qualification.py
+  scripts/check_release_consistency.py
+  scripts/health_supervisor.py
+  scripts/compose_gateway_smoke.sh
+  deploy/monitoring/README.md
+  deploy/monitoring/blackbox.yml
+  deploy/monitoring/alertmanager.yml
+  deploy/monitoring/prometheus.yml
 )
 
 missing_files=()
@@ -162,6 +182,13 @@ do
 done < <(find traceguard policies scenarios tests demo docs -name '.env*' -print0)
 
 archive_roots=(
+  reports/gateway-multirow-insert-20260920.md
+  reports/gateway-insert-baseline-1-20260920.json
+  reports/gateway-insert-baseline-2-20260920.json
+  reports/gateway-insert-candidate-1-20260920.json
+  reports/gateway-insert-candidate-2-20260920.json
+  reports/gateway-insert-restart-20260920.json
+  reports/regression-audit-redaction
   SUBMISSION.md
   README.md
   pyproject.toml
@@ -200,6 +227,11 @@ archive_roots=(
   reports/authenticated-hosted-mcp-eval.json
   reports/authenticated-hosted-mcp-eval.html
   reports/authenticated-soc-rbac-eval.json
+  scripts/run_upload_guard_qualification.py
+  scripts/check_release_consistency.py
+  scripts/health_supervisor.py
+  scripts/compose_gateway_smoke.sh
+  deploy/monitoring
   reports/authenticated-soc-rbac-eval.html
   reports/alignment-drift-report.json
   reports/alignment-drift-report.html
@@ -309,6 +341,23 @@ env -u TAR_OPTIONS tar \
   "${exclude_args[@]}" \
   -cf - \
   "${archive_roots[@]}" \
+  | python -c '
+import sys
+import tarfile
+
+# Mounted filesystems may report every file as executable. Archive permissions
+# follow file roles so clean copies remain identical across hosts.
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as source:
+    with tarfile.open(fileobj=sys.stdout.buffer, mode="w|", format=tarfile.GNU_FORMAT) as target:
+        for member in source:
+            member.mode = 0o755 if member.isdir() or member.name.endswith(".sh") else 0o644
+            content = source.extractfile(member) if member.isfile() else None
+            try:
+                target.addfile(member, content)
+            finally:
+                if content is not None:
+                    content.close()
+' \
   | gzip -n > "${ARCHIVE}"
 
 echo "submission archive written: ${ARCHIVE}"

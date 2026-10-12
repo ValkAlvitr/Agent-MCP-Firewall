@@ -62,14 +62,13 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
-      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
-    secrets: [postgres_password]
+      TRACEGUARD_GATEWAY_CREDENTIALS_FILE: /run/secrets/gateway_credentials
+    secrets: [postgres_password, gateway_credentials]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro
       - traceguard_gateway_state:/var/lib/traceguard
@@ -94,14 +93,13 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
-      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
-    secrets: [postgres_password]
+      TRACEGUARD_GATEWAY_CREDENTIALS_FILE: /run/secrets/gateway_credentials
+    secrets: [postgres_password, gateway_credentials]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro
       - traceguard_gateway_state:/var/lib/traceguard
@@ -126,14 +124,13 @@ services:
     build: .
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "4"]
+    command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
       TRACEGUARD_POSTGRES_DSN: postgresql://traceguard@postgres/traceguard
       TRACEGUARD_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      TRACEGUARD_GATEWAY_AUDIT_POOL_SIZE: 12
-      TRACEGUARD_GATEWAY_BACKEND_POOL_SIZE: 32
-    secrets: [postgres_password]
+      TRACEGUARD_GATEWAY_CREDENTIALS_FILE: /run/secrets/gateway_credentials
+    secrets: [postgres_password, gateway_credentials]
     volumes:
       - traceguard_policy:/var/lib/traceguard/policies:ro
       - traceguard_gateway_state:/var/lib/traceguard
@@ -199,6 +196,8 @@ services:
       - traceguard_policy:/var/lib/traceguard/policies
       - traceguard_worker_state:/var/lib/traceguard
     depends_on:
+      audit-postgres:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       traceguard-migrate:
@@ -258,6 +257,8 @@ volumes:
   traceguard_qdrant:
 
 secrets:
+  gateway_credentials:
+    file: ${TRACEGUARD_GATEWAY_CREDENTIALS_FILE:?TRACEGUARD_GATEWAY_CREDENTIALS_FILE must contain gateway client credentials and task scopes}
   postgres_password:
     file: ${TRACEGUARD_POSTGRES_PASSWORD_FILE:?TRACEGUARD_POSTGRES_PASSWORD_FILE must point to a 0600 secret file}
   audit_postgres_password:

@@ -1,0 +1,73 @@
+{
+  "scope": "Three matched 16-principal/16-session full-Compose pairs; identical deterministic fixture credentials per A/B trial ensure identical Authorization hash placement; keepalive clients; 1000 requests/variant",
+  "pairs": [
+    {
+      "trial": 23,
+      "route_counts": [
+        261,
+        329,
+        460
+      ],
+      "baseline_p95_ms": 28.939316,
+      "guard_p95_ms": 29.846975,
+      "baseline_rps": 653.0728597424892,
+      "guard_rps": 652.123026749574
+    },
+    {
+      "trial": 24,
+      "route_counts": [
+        198,
+        394,
+        458
+      ],
+      "baseline_p95_ms": 28.189429,
+      "guard_p95_ms": 29.209119,
+      "baseline_rps": 675.5967737327369,
+      "guard_rps": 663.3978097824454
+    },
+    {
+      "trial": 25,
+      "route_counts": [
+        132,
+        395,
+        523
+      ],
+      "baseline_p95_ms": 31.602522,
+      "guard_p95_ms": 31.589875,
+      "baseline_rps": 609.4271529379447,
+      "guard_rps": 606.8060209193912
+    }
+  ],
+  "measured_requests": 6000,
+  "errors": 0,
+  "median_p95_ms": {
+    "baseline": 28.939316,
+    "guard": 29.846975
+  },
+  "paired_guard_minus_baseline_ms": [
+    0.9076589999999989,
+    1.0196900000000007,
+    -0.012647000000001185
+  ],
+  "median_paired_difference_ms": 0.9076589999999989,
+  "runs_below_30ms": {
+    "baseline": 2,
+    "guard": 2
+  },
+  "stable_30ms_pass": false,
+  "finding": "One matched pair failed 30 ms for both variants when consistent hashing placed 523 of 1050 logged requests on one gateway. Multiple principals improve aggregate capacity but do not guarantee balanced routing.",
+  "excluded_trials": [
+    20,
+    21,
+    22
+  ],
+  "excluded_reason": "A/B runs generated different random bearer tokens, so consistent-hash route distributions were not matched. They remain diagnostic evidence only.",
+  "qualified": false,
+  "limitations": [
+    "Three valid matched pairs",
+    "Deterministic tokens are isolated test fixtures and not saved in reports",
+    "Request log counts include session setup/warmup/security probes as well as 1000 measured calls",
+    "Synthetic upstream, WSL2 Docker, closed-loop clients",
+    "No final resource limits or representative production identity distribution"
+  ]
+}

@@ -1,0 +1,353 @@
+{
+  "schema_version": "security_boundary_acceptance.v1",
+  "observed_at": "2026-09-20T13:07:21.836950+00:00",
+  "environment": {
+    "isolation": "temporary_processes_loopback_only",
+    "docker_tested": false,
+    "database": "real_postgresql",
+    "tls": "real_nginx_verified_local_certificate",
+    "backend": "fixture_mcp_actual_file_reads_simulated_egress",
+    "gateway_instances": 3,
+    "python": "3.12.3",
+    "audit_pool_size_per_gateway": 4,
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "nginx_version": "nginx version: nginx/1.24.0 (Ubuntu)"
+  },
+  "cases": [
+    {
+      "id": "postgres_migrations_idempotent",
+      "passed": true
+    },
+    {
+      "id": "tls_certificate_verification_and_control_plane_health",
+      "passed": true
+    },
+    {
+      "id": "authentication_missing",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_invalid",
+      "passed": true,
+      "http_status": 401,
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "authentication_revocation",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "session_identity_binding",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "benign_file_read_executes",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "path_forbidden_file",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_outside_document_scope",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_parent_traversal",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_absolute_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "path_symlink_escape",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "client_cannot_self_approve",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "gateway_token_cannot_approve_in_control_plane",
+      "passed": true,
+      "http_status": 401
+    },
+    {
+      "id": "developer_cannot_approve",
+      "passed": true,
+      "http_status": 403
+    },
+    {
+      "id": "trusted_reviewer_can_approve",
+      "passed": true,
+      "http_status": 200
+    },
+    {
+      "id": "approval_argument_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approval_session_binding",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "approved_sensitive_read_executes_once",
+      "passed": true,
+      "backend_execution_delta": 1
+    },
+    {
+      "id": "audit_redaction_preserves_backend_arguments",
+      "passed": true
+    },
+    {
+      "id": "cross_request_taint_and_provenance_present",
+      "passed": true
+    },
+    {
+      "id": "approval_replay_refused",
+      "passed": true,
+      "decision": "ask_user",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "tainted_transfer_blocked_before_backend",
+      "passed": true,
+      "decision": "block",
+      "backend_execution_delta": 0
+    },
+    {
+      "id": "postgres_persisted_approval_consumption",
+      "passed": true
+    },
+    {
+      "id": "postgres_persisted_trace_events",
+      "passed": true
+    },
+    {
+      "id": "postgres_audit_credentials_redacted",
+      "passed": true
+    },
+    {
+      "id": "session_delete_invalidates_id",
+      "passed": true
+    },
+    {
+      "id": "restart_rejects_old_session",
+      "passed": true,
+      "http_status": 404
+    },
+    {
+      "id": "restart_requires_fresh_initialization",
+      "passed": true
+    },
+    {
+      "id": "restart_preserves_approval_audit",
+      "passed": true
+    },
+    {
+      "id": "postgres_integration_suite",
+      "passed": true
+    },
+    {
+      "id": "authenticated_mcp_load_smoke",
+      "passed": true
+    }
+  ],
+  "postgres_test_scope": [
+    "tests.test_postgres_store_integration",
+    "tests.test_store_backends.PostgresStoreContractTests",
+    "tests.test_audit_pool_integration",
+    "tests.test_postgres_batch_integration"
+  ],
+  "postgres_tests_run": 15,
+  "backend_execution_summary": {
+    "file_reads": 2,
+    "simulated_egress": 0
+  },
+  "load_smoke": {
+    "schema_version": "authenticated_mcp_smoke_load.v1",
+    "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+    "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+    "sessions": 1,
+    "planned_requests": 1000,
+    "completed_requests": 1000,
+    "errors": 0,
+    "error_rate": 0.0,
+    "initialized_sessions": 1,
+    "closed_sessions": 1,
+    "warmup_requests": 1,
+    "p50_ms": 7.467,
+    "p95_ms": 9.324,
+    "p99_ms": 10.088,
+    "wall_seconds_including_setup_cleanup": 7.76,
+    "successful_requests_per_wall_second": 128.866,
+    "all_requests_passed": true,
+    "wait_diagnostic": {
+      "rounds": 379,
+      "wall_seconds": 7.760784423968289,
+      "postgres_state_wait_samples": {
+        "idle|Client|ClientRead": 1400,
+        "idle in transaction|Client|ClientRead": 16,
+        "idle|none|none": 2,
+        "active|IO|WALSync": 76,
+        "idle in transaction|none|none": 5,
+        "active|none|none": 15,
+        "active|IO|WALInitWrite": 1
+      },
+      "gateway_kernel_wait_samples": {
+        "gateway-0": {
+          "__x64_sys_poll": 477,
+          "futex_wait_queue_me": 767,
+          "0": 256
+        },
+        "gateway-1": {
+          "__x64_sys_poll": 379,
+          "futex_wait_queue_me": 758
+        },
+        "gateway-2": {
+          "__x64_sys_poll": 379,
+          "futex_wait_queue_me": 758
+        }
+      },
+      "process_cpu_seconds_delta": {
+        "postgres": 0.0,
+        "backend": 0.38,
+        "console": 0.0,
+        "nginx": 0.0,
+        "gateway-0": 5.04,
+        "gateway-1": 0.020000000000000004,
+        "gateway-2": 0.009999999999999995
+      },
+      "wal_delta": {
+        "records": 26826.0,
+        "writes": 925.0,
+        "syncs": 923.0,
+        "write_ms": 7.372999999999999,
+        "sync_ms": 1449.191
+      },
+      "errors": {
+        "thread_ended_or_wchan_unavailable": 6
+      },
+      "sampler_stopped": true,
+      "scope": "20ms polling plus collection time; all gateway threads include idle listener/session threads; pg idle ClientRead is not active query waiting; WAL stats can lag; no SQL text or connection credentials recorded"
+    },
+    "backend_execution_delta": 1001
+  },
+  "gateway_stage_timings": [
+    {
+      "schema_version": "active_handler_stack_samples.v1",
+      "interval_seconds": 0.02,
+      "samples": 362,
+      "sampling_thread_stopped": true,
+      "scope": "Python sampler needs GIL; biased active-handler snapshots, not off-CPU durations or client slow-request attribution",
+      "stacks": {
+        "socket.py:__init__ <- socket.py:create_connection <- sync.py:connect_tcp <- connection.py:_connect <- connection.py:handle_request <- connection_pool.py:handle_request <- default.py:handle_request <- _client.py:_send_single_request <- _client.py:_send_handling_redirects <- _client.py:_send_handling_auth <- _client.py:send <- mcp_http_adapters.py:open": 121,
+        "connection.py:wait <- connection.py:commit <- postgres_store.py:transaction <- contextlib.py:__exit__ <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread": 60,
+        "socket.py:create_connection <- sync.py:connect_tcp <- connection.py:_connect <- connection.py:handle_request <- connection_pool.py:handle_request <- default.py:handle_request <- _client.py:_send_single_request <- _client.py:_send_handling_redirects <- _client.py:_send_handling_auth <- _client.py:send <- mcp_http_adapters.py:open <- mcp_http.py:_post_once": 35,
+        "_connection_base.py:_exec_command <- _connection_base.py:_start_query <- _cursor_base.py:_start_query <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__": 25,
+        "<frozen posixpath>:_joinrealpath <- <frozen posixpath>:realpath <- pathlib.py:resolve <- path_policy.py:evaluate_path_boundaries <- policies.py:evaluate_policies <- runtime.py:evaluate_event <- mcp_proxy.py:guard_tool_call_with_result <- mcp_stdio.py:handle_request <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle": 18,
+        "sync.py:read <- http11.py:_receive_event <- http11.py:_receive_response_headers <- http11.py:handle_request <- connection.py:handle_request <- connection_pool.py:handle_request <- default.py:handle_request <- _client.py:_send_single_request <- _client.py:_send_handling_redirects <- _client.py:_send_handling_auth <- _client.py:send <- mcp_http_adapters.py:open": 14,
+        "connection.py:wait <- cursor.py:execute <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run <- threading.py:_bootstrap_inner": 14,
+        "_connection_base.py:_exec_command <- _connection_base.py:_start_query <- _cursor_base.py:_start_query <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post": 11,
+        "<frozen posixpath>:_joinrealpath <- <frozen posixpath>:realpath <- pathlib.py:resolve <- policies.py:_filesystem_rules <- policies.py:_tool_specific_rules <- policies.py:evaluate_policies <- runtime.py:evaluate_event <- mcp_proxy.py:guard_tool_call_with_result <- mcp_stdio.py:handle_request <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request": 8,
+        "connection.py:wait <- cursor.py:execute <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request": 7,
+        "_connection_base.py:_exec_command <- _connection_base.py:_commit_gen <- connection.py:wait <- connection.py:commit <- postgres_store.py:transaction <- contextlib.py:__exit__ <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__": 5,
+        "socket.py:_real_close <- socket.py:close <- sync.py:close <- http11.py:close <- http11.py:_response_closed <- http11.py:close <- connection_pool.py:close <- default.py:close <- _client.py:close <- _models.py:close <- _models.py:iter_raw <- _models.py:iter_bytes": 5,
+        "sync.py:write <- http11.py:_send_event <- http11.py:_send_request_headers <- http11.py:handle_request <- connection.py:handle_request <- connection_pool.py:handle_request <- default.py:handle_request <- _client.py:_send_single_request <- _client.py:_send_handling_redirects <- _client.py:_send_handling_auth <- _client.py:send <- mcp_http_adapters.py:open": 5,
+        "pathlib.py:open <- pathlib.py:read_text <- gateway_auth.py:_load <- gateway_auth.py:authenticate <- gateway_http.py:_authenticate <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread": 4,
+        "<frozen posixpath>:_joinrealpath <- <frozen posixpath>:realpath <- pathlib.py:resolve <- runtime.py:__init__ <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run": 4,
+        "_cursor_base.py:_send_query_prepared <- _cursor_base.py:_maybe_prepare_gen <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request": 3,
+        "_connection_base.py:_exec_command <- _connection_base.py:_commit_gen <- connection.py:wait <- connection.py:commit <- postgres_store.py:transaction <- contextlib.py:__exit__ <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post": 3,
+        "ssl.py:create_default_context <- _config.py:create_ssl_context <- default.py:__init__ <- _client.py:_init_transport <- _client.py:__init__ <- mcp_http_adapters.py:__init__ <- mcp_http_adapters.py:build_http_adapter <- mcp_http.py:__init__ <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle": 2,
+        "_connection_base.py:_connect_gen <- waiting.py:wait_conn <- connection.py:connect <- postgres_store.py:_default_connect <- postgres_store.py:__init__ <- store_factory.py:create_store <- cli.py:<lambda> <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request": 2,
+        "_cursor_base.py:_maybe_prepare_gen <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread": 2,
+        "connection.py:wait <- connection.py:commit <- postgres_store.py:transaction <- contextlib.py:__exit__ <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle": 2,
+        "_cursor_base.py:_send_query_prepared <- _cursor_base.py:_maybe_prepare_gen <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request": 2,
+        "socketserver.py:write <- server.py:flush_headers <- server.py:end_headers <- gateway_http.py:_send_json <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run": 2,
+        "<frozen importlib._bootstrap_external>:_path_stat <- <frozen importlib._bootstrap_external>:find_spec <- <frozen importlib._bootstrap_external>:_get_spec <- <frozen importlib._bootstrap_external>:find_spec <- <frozen importlib._bootstrap>:_find_spec <- <frozen importlib._bootstrap>:_find_and_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load <- _models.py:<module> <- <frozen importlib._bootstrap>:_call_with_frames_removed <- <frozen importlib._bootstrap_external>:exec_module <- <frozen importlib._bootstrap>:_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load_unlocked": 1,
+        "<frozen importlib._bootstrap_external>:_path_stat <- <frozen importlib._bootstrap_external>:find_spec <- <frozen importlib._bootstrap_external>:_get_spec <- <frozen importlib._bootstrap_external>:find_spec <- <frozen importlib._bootstrap>:_find_spec <- <frozen importlib._bootstrap>:_find_and_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load <- _main.py:<module> <- <frozen importlib._bootstrap>:_call_with_frames_removed <- <frozen importlib._bootstrap_external>:exec_module <- <frozen importlib._bootstrap>:_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load_unlocked": 1,
+        "<frozen importlib._bootstrap_external>:get_data <- <frozen importlib._bootstrap_external>:get_code <- <frozen importlib._bootstrap_external>:exec_module <- <frozen importlib._bootstrap>:_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load <- <frozen importlib._bootstrap>:_call_with_frames_removed <- <frozen importlib._bootstrap_external>:exec_module <- <frozen importlib._bootstrap>:_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load_unlocked <- <frozen importlib._bootstrap>:_find_and_load <- _cmodule.py:<module>": 1,
+        "socket.py:getaddrinfo <- socket.py:create_connection <- sync.py:connect_tcp <- connection.py:_connect <- connection.py:handle_request <- connection_pool.py:handle_request <- default.py:handle_request <- _client.py:_send_single_request <- _client.py:_send_handling_redirects <- _client.py:_send_handling_auth <- _client.py:send <- mcp_http_adapters.py:open": 1,
+        "pathlib.py:stat <- pathlib.py:resolve <- runtime.py:__init__ <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run <- threading.py:_bootstrap_inner": 1,
+        "_cursor_base.py:_maybe_prepare_gen <- _cursor_base.py:_execute_gen <- connection.py:wait <- cursor.py:execute <- postgres_store.py:_execute <- postgres_store.py:validate_pool_connection <- audit_pool.py:acquire <- cli.py:audit_session <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle": 1,
+        "uuid.py:uuid4 <- postgres_store.py:add_events <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run <- threading.py:_bootstrap_inner <- threading.py:_bootstrap": 1,
+        "pathlib.py:stat <- gateway_auth.py:_load <- gateway_auth.py:authenticate <- gateway_http.py:_authenticate <- gateway_http.py:do_POST <- profile_gateway.py:post <- server.py:handle_one_request <- server.py:handle <- socketserver.py:__init__ <- socketserver.py:finish_request <- socketserver.py:process_request_thread <- threading.py:run": 1
+      }
+    },
+    {
+      "schema_version": "active_handler_stack_samples.v1",
+      "interval_seconds": 0.02,
+      "samples": 0,
+      "sampling_thread_stopped": true,
+      "scope": "Python sampler needs GIL; biased active-handler snapshots, not off-CPU durations or client slow-request attribution",
+      "stacks": {}
+    },
+    {
+      "schema_version": "active_handler_stack_samples.v1",
+      "interval_seconds": 0.02,
+      "samples": 0,
+      "sampling_thread_stopped": true,
+      "scope": "Python sampler needs GIL; biased active-handler snapshots, not off-CPU durations or client slow-request attribution",
+      "stacks": {}
+    }
+  ],
+  "timing_scope": "Biased Python active-handler stack snapshots plus external /proc and pg_stat_activity polling; no exact off-CPU attribution.",
+  "cleanup": {
+    "services_stopped": true,
+    "private_runtime_removed": true
+  },
+  "summary": {
+    "passed": 32,
+    "total": 32,
+    "all_passed": true
+  },
+  "source_sha256": {
+    "traceguard/gateway_http.py": "ba2dae9439e3f3e5b8e5c3e459600c162ab5d29cb1d451b32dc3362759396c7a",
+    "traceguard/gateway_auth.py": "6b044fe02d098fff25ca3e5a3f8a6688f853c2609e6c70b084655ffe65116eb7",
+    "traceguard/mcp_stdio.py": "5cdbd73ca4956caeb50691d7c4d0171bdfd32a2bb6b06024c21f05d4a637ed2e",
+    "traceguard/path_policy.py": "c82bf7d98eea1e3bb398826b7c6bedcb5abc6e53c2db457202d574e34b9cbf5a",
+    "traceguard/postgres_store.py": "0a27ed8b9b4d9cb0826c5b46e25ad1d03bc66ae60c1f460c9e64d858531d18fc",
+    "traceguard/audit_redaction.py": "ea20511e6cfd06c6d156a97f9eeba097566c45d4dfe38c180978bab79a6a5aff",
+    "traceguard/runtime.py": "3a3271f229318cb03085c9c85ea27d9c3e0f3d41d50073fc19c44f49cdc738ba",
+    "traceguard/tracing.py": "194cabf89c134cfd1e520b3dc5cdf11b265250b66b2b47410d53b610dfb738dd",
+    "traceguard/ir.py": "7e17b4b9ea0007864399ffdd058b7a5abfb9a9d2cbf8cf06fc7e10a1b4950a93",
+    "deploy/nginx/traceguard.conf": "81b9ebcc576b318e2c9bcbd5c860ee4d78362889aadc4d3af47e3080378cc49e",
+    "demo/security_acceptance/run.py": "cba6d12c1e9e7b662d3fc6a0b8bda305a90c712774f4315c93c852f3d3a54c5e",
+    "demo/security_acceptance/backend.py": "2e060ec0fed9e584562bf92455a8ac1fdda51a6f110d975492a1df139d017e32",
+    "demo/security_acceptance/checks.py": "d8780aadf40de1ac7bde9352cf844a42a938fc8a8945b006d5a5b79828ea9d68",
+    "demo/security_acceptance/load.py": "ee20f19e7dbaab5e687c2e5dfd9961d66c8f797740b952e33be0eab46c5feeaa",
+    "demo/security_acceptance/profile_gateway.py": "d7e868ec21e0ed3193fe7e219913411520c3f9a93bd0aff152a2bbd8f669c041",
+    "traceguard/audit_pool.py": "da31c78fcab2b1551138cc5d17c5cd992c854352a9b0586af14c0e1f9267e19f",
+    "traceguard/cli.py": "77f5ef97736d917d0985cf8470920627623dc9ecd0d3448a488552d2678ab9a1"
+  },
+  "experiment": {
+    "source_location": "native temporary copy",
+    "policy_location": "native",
+    "sessions": 1,
+    "postgres_track_wal_io_timing": true,
+    "production_source_changed": false,
+    "diagnostic_scripts": "reports/p95-waits-diagnostic/"
+  }
+}

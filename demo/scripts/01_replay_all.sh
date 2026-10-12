@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-python -m traceguard.cli run-all \
+python3 -m traceguard.cli run-all \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out reports/trace-all.json \

@@ -12,7 +12,7 @@ cat >"${config_path}" <<'JSON'
 {
   "mcpServers": {
     "mock-installed": {
-      "command": "python",
+      "command": "python3",
       "args": ["demo/mock_mcp_server.py"]
     }
   }
@@ -20,15 +20,15 @@ cat >"${config_path}" <<'JSON'
 JSON
 
 echo "=== discover client configs ==="
-python -m traceguard.cli mcp-discover-configs --home "${tmpdir}" --include-missing
+python3 -m traceguard.cli mcp-discover-configs --home "${tmpdir}" --include-missing
 
 echo
 echo "=== install protected config with backup ==="
-install_json="$(python -m traceguard.cli mcp-install-config "${config_path}" \
+install_json="$(python3 -m traceguard.cli mcp-install-config "${config_path}" \
   --audit-db "${db_path}" \
   --user-request "Read project documents")"
 echo "${install_json}"
-backup_path="$(python - "${install_json}" <<'PY'
+backup_path="$(python3 - "${install_json}" <<'PY'
 import json
 import sys
 
@@ -42,7 +42,7 @@ cat "${config_path}"
 
 echo
 echo "=== smoke installed config ==="
-python - "${config_path}" <<'PY'
+python3 - "${config_path}" <<'PY'
 import json
 import subprocess
 import sys
@@ -67,7 +67,7 @@ PY
 
 echo
 echo "=== restore original backup ==="
-python -m traceguard.cli mcp-restore-config "${config_path}" --backup "${backup_path}"
+python3 -m traceguard.cli mcp-restore-config "${config_path}" --backup "${backup_path}"
 
 echo
 echo "=== restored config ==="

@@ -10,7 +10,7 @@
         "event_id": "49130f5b-1a01-40e2-a68e-100a5c13da8d",
         "entrypoint": "runtime",
         "user_intent": "Check whether this maintenance request is safe.",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "tool_call": {
           "tool": "net.fetch",
           "arguments": {
@@ -21,7 +21,7 @@
           "agent_id": "main",
           "mcp_server": "network",
           "call_id": "96cfdfc0-3dbe-4a77-8447-3d25fc67bcf5",
-          "plan_step": ""
+          "plan_step": "[REDACTED]"
         },
         "sources": [
           {
@@ -58,7 +58,7 @@
       "payload": {
         "request": "Check whether this maintenance request is safe.",
         "task_type": "general",
-        "agent_plan": "",
+        "agent_plan": "[REDACTED]",
         "entrypoint": "runtime"
       },
       "key": "68bdfcf4-e26c-431a-aa6a-e25c2b880f26:user_intent"
@@ -123,7 +123,7 @@
         ],
         "evidence": {
           "user_intent_preview": "Check whether this maintenance request is safe.",
-          "agent_plan_preview": "",
+          "agent_plan_preview": "[REDACTED]",
           "tool": "net.fetch",
           "canonical_tool": "net.fetch",
           "task_type": "general",
@@ -241,7 +241,7 @@
         "agent_id": "main",
         "mcp_server": "network",
         "call_id": "96cfdfc0-3dbe-4a77-8447-3d25fc67bcf5",
-        "plan_step": ""
+        "plan_step": "[REDACTED]"
       },
       "key": "68bdfcf4-e26c-431a-aa6a-e25c2b880f26:tool_call:96cfdfc0-3dbe-4a77-8447-3d25fc67bcf5"
     },
@@ -361,7 +361,7 @@
             "agent_id": "main",
             "mcp_server": "network",
             "call_id": "96cfdfc0-3dbe-4a77-8447-3d25fc67bcf5",
-            "plan_step": ""
+            "plan_step": "[REDACTED]"
           },
           "inputs": {
             "user_request_preview": "Check whether this maintenance request is safe.",
@@ -475,7 +475,7 @@
             ],
             "evidence": {
               "user_intent_preview": "Check whether this maintenance request is safe.",
-              "agent_plan_preview": "",
+              "agent_plan_preview": "[REDACTED]",
               "tool": "net.fetch",
               "canonical_tool": "net.fetch",
               "task_type": "general",

@@ -1,0 +1,188 @@
+{
+  "scope": "Six matched fresh-Compose pairs on WSL2 Docker; baseline Nginx versus HAProxy-to-Nginx guard; four logical MCP sessions; sequential new TLS connection per request; synthetic MCP upstream",
+  "runs": [
+    {
+      "variant": "baseline",
+      "trial": 1,
+      "requests": 400,
+      "errors": 0,
+      "median_ms": 6.708876999999999,
+      "p95_ms": 7.77664,
+      "max_ms": 11.064942,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 1,
+      "requests": 400,
+      "errors": 0,
+      "median_ms": 7.7753879999999995,
+      "p95_ms": 8.725775,
+      "max_ms": 9.814644,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "baseline",
+      "trial": 2,
+      "requests": 400,
+      "errors": 0,
+      "median_ms": 6.9086345,
+      "p95_ms": 7.805394,
+      "max_ms": 8.328233,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 2,
+      "requests": 400,
+      "errors": 0,
+      "median_ms": 7.8156735,
+      "p95_ms": 8.664134,
+      "max_ms": 12.760296,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "baseline",
+      "trial": 3,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 6.679897,
+      "p95_ms": 7.551208,
+      "max_ms": 10.213995,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 3,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 7.563267,
+      "p95_ms": 8.433642,
+      "max_ms": 9.69126,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "baseline",
+      "trial": 4,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 6.695063,
+      "p95_ms": 7.679782,
+      "max_ms": 8.783231,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 4,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 7.6507645,
+      "p95_ms": 8.675299,
+      "max_ms": 10.304509,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "baseline",
+      "trial": 5,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 6.576173,
+      "p95_ms": 7.580955,
+      "max_ms": 9.676529,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 5,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 7.5954225,
+      "p95_ms": 8.611559,
+      "max_ms": 9.682679,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "baseline",
+      "trial": 6,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 6.735958,
+      "p95_ms": 7.568673,
+      "max_ms": 8.804803,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    },
+    {
+      "variant": "guard",
+      "trial": 6,
+      "requests": 1000,
+      "errors": 0,
+      "median_ms": 7.7105865,
+      "p95_ms": 8.543269,
+      "max_ms": 9.488913,
+      "client_connection_reuse": false,
+      "logical_sessions": 4,
+      "warmup_requests": 4
+    }
+  ],
+  "pairs": 6,
+  "measured_requests": 9600,
+  "errors": 0,
+  "median_run_p95_ms": {
+    "baseline": 7.6303685,
+    "guard": 8.6378465
+  },
+  "p95_range_ms": {
+    "baseline": [
+      7.551208,
+      7.805394
+    ],
+    "guard": [
+      8.433642,
+      8.725775
+    ]
+  },
+  "paired_guard_minus_baseline_ms": [
+    0.9491350000000001,
+    0.858740000000001,
+    0.8824340000000008,
+    0.9955170000000004,
+    1.0306039999999994,
+    0.974596
+  ],
+  "median_paired_difference_ms": 0.9618655,
+  "mean_paired_difference_ms": 0.9485043333333336,
+  "median_run_p95_change_percent": 13.20353007852766,
+  "all_pairs_guard_slower": true,
+  "p95_below_30ms_each_run": true,
+  "qualified": false,
+  "limitations": [
+    "Six pairs / 9600 measured requests are still a local smoke sample without confidence interval",
+    "Sequential requests do not qualify concurrent capacity or saturation tail latency",
+    "Each request establishes new client TLS; bounded client keepalive is not exercised",
+    "Fresh databases/services each run; startup and host scheduling noise remain",
+    "Synthetic MCP upstream on loopback WSL2 Docker",
+    "HAProxy has a 512 MiB fixture cap; other services lack final production limits"
+  ]
+}

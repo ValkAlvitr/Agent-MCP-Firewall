@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from traceguard.audit_redaction import redact_audit
 from traceguard.models import TraceEvent
 
 
@@ -16,7 +17,7 @@ class TraceRecorder:
         self.session_id = session_id
 
     def add(self, event_type: str, trace_id: str, payload: dict[str, Any], *, event_key: str | None = None) -> str:
-        event = TraceEvent(event_type=event_type, trace_id=trace_id, payload=payload)
+        event = TraceEvent(event_type=event_type, trace_id=trace_id, payload=redact_audit(payload))
         self.events.append(event)
         self.event_keys.append(event_key)
         if self.audit_store is not None and self.session_id is not None:

@@ -1,0 +1,183 @@
+{
+  "schema_version": "pool_probe_experiment.v1",
+  "decision": "candidate_not_retained",
+  "reason": "Small local latency reduction; overlaps historical variation and does not meet 30 ms P95. Avoid adding connection-mode transitions without stronger evidence.",
+  "production_source": "restored byte-for-byte to verified release",
+  "candidate_patch": "reports/gateway-probe-candidate-20260920.patch",
+  "candidate_patch_sha256": "bc05a91bce701921d6ee3dc7f74e7e2636c58e539cb2f16619e51616197c3a03",
+  "scope": "One fresh baseline and two candidate runs, 4 sessions x 1000 requests per run, loopback HTTPS, one principal routed to one gateway, audit pool size 4; no profiler on comparison runs.",
+  "load_results": {
+    "baseline": {
+      "schema_version": "authenticated_mcp_smoke_load.v1",
+      "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+      "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+      "sessions": 4,
+      "planned_requests": 4000,
+      "completed_requests": 4000,
+      "errors": 0,
+      "error_rate": 0.0,
+      "initialized_sessions": 4,
+      "closed_sessions": 4,
+      "warmup_requests": 4,
+      "p50_ms": 25.446,
+      "p95_ms": 32.658,
+      "p99_ms": 37.003,
+      "wall_seconds_including_setup_cleanup": 25.682,
+      "successful_requests_per_wall_second": 155.75,
+      "all_requests_passed": true,
+      "backend_execution_delta": 4004
+    },
+    "candidate-1": {
+      "schema_version": "authenticated_mcp_smoke_load.v1",
+      "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+      "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+      "sessions": 4,
+      "planned_requests": 4000,
+      "completed_requests": 4000,
+      "errors": 0,
+      "error_rate": 0.0,
+      "initialized_sessions": 4,
+      "closed_sessions": 4,
+      "warmup_requests": 4,
+      "p50_ms": 24.604,
+      "p95_ms": 31.67,
+      "p99_ms": 35.796,
+      "wall_seconds_including_setup_cleanup": 24.991,
+      "successful_requests_per_wall_second": 160.06,
+      "all_requests_passed": true,
+      "backend_execution_delta": 4004
+    },
+    "candidate-2": {
+      "schema_version": "authenticated_mcp_smoke_load.v1",
+      "scope": "closed-loop same-principal loopback HTTPS fixture smoke; not production capacity qualification",
+      "routing": "one principal hashes to one gateway; other gateway instances are not load-balanced for this token",
+      "sessions": 4,
+      "planned_requests": 4000,
+      "completed_requests": 4000,
+      "errors": 0,
+      "error_rate": 0.0,
+      "initialized_sessions": 4,
+      "closed_sessions": 4,
+      "warmup_requests": 4,
+      "p50_ms": 24.441,
+      "p95_ms": 30.973,
+      "p99_ms": 34.781,
+      "wall_seconds_including_setup_cleanup": 24.747,
+      "successful_requests_per_wall_second": 161.634,
+      "all_requests_passed": true,
+      "backend_execution_delta": 4004
+    }
+  },
+  "post_multirow_stage_timings": {
+    "postgres_connect": {
+      "count": 4,
+      "total_ms": 15.362621983513236,
+      "max_ms": 4.3877800344489515,
+      "mean_ms": 3.840655495878309,
+      "p50_ms_upper": 3.9,
+      "p95_ms_upper": 4.4,
+      "p99_ms_upper": 4.4
+    },
+    "audit_pool_acquire": {
+      "count": 4016,
+      "total_ms": 9663.585124653764,
+      "max_ms": 14.731992036104202,
+      "mean_ms": 2.4062711963779293,
+      "p50_ms_upper": 1.9,
+      "p95_ms_upper": 6.5,
+      "p99_ms_upper": 9.2
+    },
+    "backend_request": {
+      "count": 4016,
+      "total_ms": 16830.053565907292,
+      "max_ms": 18.2255269610323,
+      "mean_ms": 4.190750389917154,
+      "p50_ms_upper": 4.0,
+      "p95_ms_upper": 8.4,
+      "p99_ms_upper": 10.8
+    },
+    "audit_pool_release": {
+      "count": 4016,
+      "total_ms": 30.730339523870498,
+      "max_ms": 0.05366699770092964,
+      "mean_ms": 0.007651976973075323,
+      "p50_ms_upper": 0.1,
+      "p95_ms_upper": 0.1,
+      "p99_ms_upper": 0.1
+    },
+    "postgres_pool_validation": {
+      "count": 4012,
+      "total_ms": 9614.746058476157,
+      "max_ms": 14.723819971550256,
+      "mean_ms": 2.396497023548394,
+      "p50_ms_upper": 1.9,
+      "p95_ms_upper": 6.5,
+      "p99_ms_upper": 9.2
+    },
+    "runtime_evaluation": {
+      "count": 4004,
+      "total_ms": 16780.034470604733,
+      "max_ms": 14.06334905186668,
+      "mean_ms": 4.190817799851332,
+      "p50_ms_upper": 3.6,
+      "p95_ms_upper": 7.8,
+      "p99_ms_upper": 9.3
+    },
+    "batch_redaction": {
+      "count": 48048,
+      "total_ms": 2713.427795970347,
+      "max_ms": 6.746083963662386,
+      "mean_ms": 0.05647327247690532,
+      "p50_ms_upper": 0.1,
+      "p95_ms_upper": 0.3,
+      "p99_ms_upper": 0.3
+    },
+    "batch_json_dump": {
+      "count": 48048,
+      "total_ms": 275.255584216211,
+      "max_ms": 0.13234798097983003,
+      "mean_ms": 0.005728762575262466,
+      "p50_ms_upper": 0.1,
+      "p95_ms_upper": 0.1,
+      "p99_ms_upper": 0.1
+    },
+    "batch_sql_execute": {
+      "count": 4004,
+      "total_ms": 11257.454177015461,
+      "max_ms": 15.645955980289727,
+      "mean_ms": 2.8115519922616037,
+      "p50_ms_upper": 2.4,
+      "p95_ms_upper": 6.6,
+      "p99_ms_upper": 9.0
+    },
+    "batch_commit": {
+      "count": 4004,
+      "total_ms": 17510.66631102003,
+      "max_ms": 38.365016982425004,
+      "mean_ms": 4.373293284470537,
+      "p50_ms_upper": 3.9,
+      "p95_ms_upper": 8.2,
+      "p99_ms_upper": 10.5
+    },
+    "postgres_audit_batch": {
+      "count": 4004,
+      "total_ms": 32429.64205413591,
+      "max_ms": 46.06284300098196,
+      "mean_ms": 8.099311202331647,
+      "p50_ms_upper": 8.0,
+      "p95_ms_upper": 12.1,
+      "p99_ms_upper": 15.7
+    }
+  },
+  "limitations": [
+    "No randomized/interleaved repeated trials or statistical significance claim",
+    "P95 remains above 30 ms",
+    "Default pool remains disabled",
+    "No production capacity or Docker/Compose qualification"
+  ],
+  "restored_source_regression": {
+    "run": 49,
+    "passed": 49,
+    "release_checksums": "unchanged and verified"
+  }
+}

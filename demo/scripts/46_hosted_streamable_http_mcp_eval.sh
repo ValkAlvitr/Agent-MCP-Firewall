@@ -13,7 +13,7 @@ temp_json="${temp_dir}/report.json"
 temp_html="${temp_dir}/report.html"
 
 set +e
-python -m traceguard.cli hosted-mcp-eval \
+python3 -m traceguard.cli hosted-mcp-eval \
   --config demo/hosted_mcp_targets.json \
   --out "${temp_json}" \
   --html-out "${temp_html}" \
@@ -25,7 +25,7 @@ set -e
 publication_status=3
 if [[ -f "${temp_json}" && -f "${temp_html}" ]]; then
   set +e
-  python - "${temp_json}" "${temp_html}" "${out}" "${html_out}" \
+  python3 - "${temp_json}" "${temp_html}" "${out}" "${html_out}" \
     2>"${temp_dir}/publication.stderr" <<'PY'
 import json
 import sys

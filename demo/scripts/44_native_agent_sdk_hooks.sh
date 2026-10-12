@@ -4,7 +4,7 @@ set -euo pipefail
 out="reports/agent-framework-integration.json"
 html_out="reports/agent-framework-integration.html"
 
-python -m traceguard.cli agent-sdk-eval \
+python3 -m traceguard.cli agent-sdk-eval \
   --policy policies/default.yaml \
   --out "${out}" \
   --html-out "${html_out}" >/dev/null

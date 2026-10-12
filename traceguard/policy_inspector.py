@@ -82,6 +82,20 @@ DSL_STRING_OR_LIST_FIELDS = {
 
 RULE_EXPLANATIONS = [
     {
+        "rule_id": "task_readonly_mutation",
+        "decision": "block",
+        "risk": "high",
+        "source": "task contract",
+        "explanation": "Blocks known mutating capabilities when side effects are not authorized, even with a permissive allow rule.",
+    },
+    {
+        "rule_id": "task_readonly_network_mutation",
+        "decision": "block",
+        "risk": "high",
+        "source": "task contract",
+        "explanation": "Restricts read-only network calls to GET/HEAD without an upload payload; a trusted domain does not authorize writes.",
+    },
+    {
         "rule_id": "task_forbidden_tool",
         "decision": "block",
         "risk": "high",

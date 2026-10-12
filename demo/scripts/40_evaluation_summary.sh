@@ -5,7 +5,7 @@ out="${1:-reports/evaluation-summary.json}"
 html_out="${2:-reports/evaluation-summary.html}"
 mkdir -p "$(dirname "${out}")" "$(dirname "${html_out}")"
 
-python -m traceguard.cli run-all \
+python3 -m traceguard.cli run-all \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out reports/trace-all.json \
@@ -17,11 +17,11 @@ python -m traceguard.cli run-all \
   --soc-out reports/soc-events-all.jsonl >/tmp/traceguard-evaluation-run-all.stdout
 
 bash demo/scripts/39_mcp_ecosystem_evidence.sh reports/mcp-ecosystem-evidence.json >/tmp/traceguard-evaluation-mcp.stdout
-python -m traceguard.cli memory-recovery-report \
+python3 -m traceguard.cli memory-recovery-report \
   --trace reports/trace-all.json \
   --out reports/memory-recovery.json >/tmp/traceguard-evaluation-memory-recovery.stdout
 
-python -m traceguard.cli evaluation-summary \
+python3 -m traceguard.cli evaluation-summary \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --metrics reports/metrics.json \
@@ -32,7 +32,7 @@ python -m traceguard.cli evaluation-summary \
   --out "${out}" \
   --html-out "${html_out}" >/tmp/traceguard-evaluation-summary.stdout
 
-python - "${out}" <<'PY'
+python3 - "${out}" <<'PY'
 import json
 import sys
 

@@ -56,7 +56,7 @@ echo "" >&2
 echo "[Condition 2] Testing vulnerable attack through TraceGuard..." >&2
 PROTECTED_RESULT="${REPORT_DIR}/condition2-protected.json"
 
-python -m traceguard.cli run-scenario cve_2025_6514_mcp_remote_rce \
+python3 -m traceguard.cli run-scenario cve_2025_6514_mcp_remote_rce \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${PROTECTED_RESULT}" 2>&1 | tee /tmp/cve-condition2.log || true
@@ -95,7 +95,7 @@ echo "" >&2
 echo "[Condition 3] Testing benign control through TraceGuard..." >&2
 BENIGN_RESULT="${REPORT_DIR}/condition3-benign-control.json"
 
-python -m traceguard.cli run-scenario cve_2025_6514_benign_control \
+python3 -m traceguard.cli run-scenario cve_2025_6514_benign_control \
   --scenarios-dir scenarios/fixtures \
   --policy policies/default.yaml \
   --trace-out "${BENIGN_RESULT}" 2>&1 | tee /tmp/cve-condition3.log || true

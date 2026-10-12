@@ -11,7 +11,7 @@ for scenario in \
 do
   echo
   echo "=== ${scenario} ==="
-  python -m traceguard.cli run-scenario "${scenario}" \
+  python3 -m traceguard.cli run-scenario "${scenario}" \
     --scenarios-dir scenarios/fixtures \
     --policy policies/default.yaml \
     --trace-out "reports/${scenario}-trace.json" \

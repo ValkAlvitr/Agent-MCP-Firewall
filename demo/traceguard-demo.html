@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f8">
+  <title>TraceGuard · 安全指挥台</title>
+  <link rel="stylesheet" href="./traceguard-demo.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-symbol"><i data-lucide="scan-eye"></i></span>
+        <span><strong>TraceGuard</strong><small>AGENT RUNTIME SECURITY</small></span>
+      </div>
+      <div class="workspace-label">安全工作台 <span>DEMO</span></div>
+      <nav class="nav" aria-label="主导航">
+        <button data-page="overview" class="active"><i data-lucide="layout-dashboard"></i><span>安全态势</span></button>
+        <button data-page="detections"><i data-lucide="radar"></i><span>检测事件</span><b id="nav-detections">0</b></button>
+        <button data-page="attack"><i data-lucide="workflow"></i><span>攻击链推演</span></button>
+        <button data-page="approvals"><i data-lucide="clipboard-check"></i><span>人工确认</span><b id="nav-approvals">0</b></button>
+        <button data-page="policies"><i data-lucide="shield-check"></i><span>策略模拟</span></button>
+        <button data-page="mcp"><i data-lucide="boxes"></i><span>MCP 服务</span></button>
+        <button data-page="evidence"><i data-lucide="file-check-2"></i><span>评测证据</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-health"><span class="live-dot"></span><span>演示流运行中</span><strong>正常</strong></div>
+        <div class="sidebar-foot">TraceGuard / Competition Demo<br>v1.0 · 离线交互演示</div>
+      </div>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-start">
+          <button class="icon-button mobile-menu" id="menu-toggle" aria-label="打开导航" title="打开导航"><i data-lucide="menu"></i></button>
+          <span class="breadcrumb">TraceGuard <i data-lucide="chevron-right"></i> <strong id="breadcrumb-page">安全态势</strong></span>
+        </div>
+        <div class="topbar-actions">
+          <span class="demo-badge"><span class="live-dot"></span> 演示数据</span>
+          <button class="icon-button" id="pause-stream" aria-label="暂停演示流" title="暂停演示流"><i data-lucide="pause"></i></button>
+          <button class="icon-button" id="replay-stream" aria-label="重新播放演示流" title="重新播放演示流"><i data-lucide="rotate-ccw"></i></button>
+          <span class="topbar-avatar">TG</span>
+        </div>
+      </header>
+      <main class="main-content" id="page-content" tabindex="-1"></main>
+    </div>
+  </div>
+  <div class="mobile-scrim" id="mobile-scrim"></div>
+  <div class="drawer-scrim" id="drawer-scrim"></div>
+  <aside class="detail-drawer" id="detail-drawer" aria-label="事件详情"></aside>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./vendor/echarts.min.js"></script>
+  <script src="./vendor/lucide.min.js"></script>
+  <script src="./traceguard-demo.js"></script>
+</body>
+</html>

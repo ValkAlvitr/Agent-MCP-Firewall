@@ -1,0 +1,12 @@
+{
+  "scope": "Docker on-failure retry exhaustion with synthetic exit 42; not repeated HAProxy OOM or application recovery",
+  "status": "exited",
+  "exit_code": 42,
+  "restart_count": 3,
+  "policy": {
+    "Name": "on-failure",
+    "MaximumRetryCount": 3
+  },
+  "passed": true,
+  "cleaned_up": true
+}

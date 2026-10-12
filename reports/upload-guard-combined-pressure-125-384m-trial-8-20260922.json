@@ -1,0 +1,8 @@
+{
+  "scope": "combined 64 uploads + 64 responses; 384m HAProxy cgroup v1 limit; bufsize 1310720",
+  "production_limit_qualified": false,
+  "bufsize": 1310720,
+  "passed": false,
+  "error_type": "CalledProcessError",
+  "cleaned_up": true
+}

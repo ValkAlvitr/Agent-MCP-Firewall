@@ -8,7 +8,7 @@ echo "=== Policy Version Management ==="
 echo "Goal: save multiple policy versions, diff them, and roll back through the console API."
 echo
 
-python - "${tmpdir}" <<'PY'
+python3 - "${tmpdir}" <<'PY'
 import json
 import threading
 from http.server import ThreadingHTTPServer

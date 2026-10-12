@@ -4,7 +4,7 @@ set -euo pipefail
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
 
-python - "${tmpdir}" <<'PY'
+python3 - "${tmpdir}" <<'PY'
 import json
 import sys
 from pathlib import Path

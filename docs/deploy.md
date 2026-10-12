@@ -1,5 +1,9 @@
 # TraceGuard-MCP Deployment Guide
 
+Before deploying the HTTP listener, follow [the authenticated session setup and migration requirements](security-boundary-upgrade.md). Credentials and a trusted task scope are mandatory; one worker per listener is required.
+
+For the TLS edge, review [connection budgets and timeout boundaries](nginx-edge-budgets.md), including the remaining absolute upload deadline limitation.
+
 ## Qdrant Recovery Boundary
 
 Installations use the declared `qdrant-client>=1.15,<2` compatibility range;

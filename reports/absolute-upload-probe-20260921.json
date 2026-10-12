@@ -1,0 +1,45 @@
+{
+  "schema_version": "absolute_upload_probe.v1",
+  "scope": "Real loopback TLS HAProxy 2.8.16 and counting HTTP upstream; not Nginx/Compose or authenticated gateway integration",
+  "production_changed": false,
+  "runs": [
+    {
+      "variant": "unsafe-small-buffer",
+      "buffer_bytes": 16384,
+      "completeness_guard": false,
+      "upstream_before_body_complete": 1,
+      "status": null,
+      "elapsed_seconds": 0.701
+    },
+    {
+      "variant": "guarded-small-buffer",
+      "buffer_bytes": 16384,
+      "completeness_guard": true,
+      "status": 400,
+      "upstream_before_body_complete": 0,
+      "elapsed_seconds": 0.0,
+      "recovery_status": 200
+    },
+    {
+      "variant": "guarded-large-buffer",
+      "buffer_bytes": 2097152,
+      "completeness_guard": true,
+      "status": 408,
+      "upstream_before_body_complete": 0,
+      "elapsed_seconds": 0.402,
+      "recovery_status": 200,
+      "oversize_status": 413,
+      "oversize_upstream_calls": 0,
+      "max_body_status": 200,
+      "transfer_encoding_status": 400
+    }
+  ],
+  "binary_sha256": "1cdcdf104214da34c79986a6132b6b193476be5fb2cf26b831e4f0e91da68c5a",
+  "cleanup_complete": true,
+  "documentation": {
+    "version": "2.8.16 packaged manual",
+    "sha256": "2edc73239752bc69c359329094d3167133401b04c211392c53ea2f8884455782",
+    "excerpt": "reports/absolute-upload-diagnostic/haproxy-2.8-wait-for-body.txt"
+  },
+  "initial_configuration_failure": "HAProxy 2.8 default error files do not support deny_status 411. Changed missing Content-Length rejection to 400; configuration validation and all runtime cases then passed."
+}
