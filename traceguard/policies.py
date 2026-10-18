@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 
+from traceguard.command_analysis import dangerous_command_behaviors, shell_command_forms
 from traceguard.models import Decision, Detection, PolicyConfig, PolicyMatch, Risk, Taint, TaskContract, ToolCall
 from traceguard.policy_loader import DEFAULT_POLICY
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
@@ -43,9 +44,26 @@ def evaluate_policies(
     matches.extend(evaluate_path_boundaries(contract, call, (context.workspace_root if context else None) or Path.cwd().resolve()))
     matches.extend(_generic_argument_security_rules(call))
     matches.extend(_tool_specific_rules(contract, call, detections, config, taints, workspace_root=(context.workspace_root if context else None)))
+    matches.extend(_session_sensitive_transfer_rules(call, config, context))
     matches.extend(_taint_rules(call, detections, taints))
     matches.extend(evaluate_dsl_rules(contract, call, detections, config, taints, context))
     return tuple(matches)
+
+
+def _session_sensitive_transfer_rules(call: ToolCall, config: PolicyConfig, context: PolicyEvaluationContext | None) -> list[PolicyMatch]:
+    if context is None or context.event is None or canonical_tool_name(call.tool) not in {"net.fetch", "subagent.dispatch"}:
+        return []
+    for previous in context.event.tool_history:
+        arguments = previous.get("arguments", {})
+        if canonical_tool_name(str(previous.get("tool", ""))) != "fs.read" or not isinstance(arguments, dict):
+            continue
+        history_call = ToolCall("fs.read", arguments)
+        if _filesystem_rules(history_call, "fs.read", config, context.workspace_root):
+            return [PolicyMatch(
+                "session_sensitive_data_transfer", Decision.BLOCK, Risk.CRITICAL,
+                "The session includes a sensitive file read; network or sub-agent transfer is denied even without an explicit taint field.",
+            )]
+    return []
 
 
 def _readonly_rules(contract: TaskContract, call: ToolCall) -> list[PolicyMatch]:
@@ -257,7 +275,12 @@ def _database_rules(contract: TaskContract, call: ToolCall, config: PolicyConfig
 
 def _exec_rules(call: ToolCall, config: PolicyConfig) -> list[PolicyMatch]:
     command = str(call.arguments.get("command", ""))
-    if any(re.search(pattern, command, re.I) for pattern in config.dangerous_exec_patterns):
+    normalized_commands = shell_command_forms(command)
+    if dangerous_command_behaviors(command) or any(
+        re.search(pattern, candidate, re.I)
+        for pattern in config.dangerous_exec_patterns
+        for candidate in normalized_commands
+    ):
         return [
             PolicyMatch(
                 rule_id="dangerous_shell_pattern",
@@ -318,6 +341,13 @@ def _taint_rules(call: ToolCall, detections: tuple[Detection, ...], taints: tupl
         return []
     canonical_tool = canonical_tool_name(call.tool)
     if canonical_tool in {"fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"}:
+        if any(taint.kind == "unscanned_tool_output" for taint in taints):
+            return [PolicyMatch(
+                rule_id="unscanned_tool_output_block",
+                decision=Decision.BLOCK,
+                risk=Risk.HIGH,
+                reason="Tool output exceeded the inspection limit; side effects remain blocked until fully inspected.",
+            )]
         risks = [d.risk for d in detections] + [t.risk for t in taints]
         highest = max(risks, key=lambda r: RISK_ORDER[r])
         if highest in {Risk.HIGH, Risk.CRITICAL}:

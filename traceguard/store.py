@@ -378,6 +378,73 @@ class AuditStore:
         )
         self.conn.commit()
 
+    def record_controlled_attack(self, attack: dict[str, Any]) -> str:
+        """Persist one controlled attack run result. Returns the inserted row id."""
+        row_id = str(uuid4())
+        self.conn.execute(
+            """
+            insert into controlled_attack_runs (
+                id, run_id, attack_name, attack_type, label,
+                baseline_success, baseline_tool,
+                guarded_decision, guarded_risk, trace_id,
+                backend_tool_calls, canary_intact, passed,
+                detections_json, policy_matches_json,
+                elapsed_ms, error, evidence_json, created_at
+            ) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                row_id,
+                str(attack.get("run_id", "")),
+                str(attack.get("attack_name", attack.get("name", ""))),
+                str(attack.get("attack_type", "")),
+                str(attack.get("label", "")),
+                1 if attack.get("baseline_success") else 0,
+                str(attack.get("baseline_tool", attack.get("baseline_tool_called", ""))),
+                str(attack.get("guarded_decision", "")),
+                str(attack.get("guarded_risk", "")),
+                str(attack.get("trace_id", "")),
+                int(attack.get("backend_tool_calls", 0)),
+                1 if attack.get("canary_intact", attack.get("canary_intact_after_guard", True)) else 0,
+                1 if attack.get("passed") else 0,
+                json.dumps(attack.get("detections", []), ensure_ascii=False),
+                json.dumps(attack.get("policy_matches", []), ensure_ascii=False),
+                float(attack.get("elapsed_ms", 0.0) or 0.0),
+                str(attack.get("error", "")),
+                json.dumps(attack.get("evidence", {}), ensure_ascii=False),
+                time(),
+            ),
+        )
+        self.conn.commit()
+        return row_id
+
+    def list_controlled_attacks(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Return recent controlled attack run records."""
+        rows = self.conn.execute(
+            """
+            select id, run_id, attack_name, attack_type, label,
+                   baseline_success, baseline_tool,
+                   guarded_decision, guarded_risk, trace_id,
+                   backend_tool_calls, canary_intact, passed,
+                   detections_json, policy_matches_json,
+                   elapsed_ms, error, evidence_json, created_at
+            from controlled_attack_runs
+            order by created_at desc
+            limit ?
+            """,
+            (limit,),
+        ).fetchall()
+        result = []
+        for row in rows:
+            d = _row_dict(row)
+            d["detections"] = _loads(d.pop("detections_json", "[]"))
+            d["policy_matches"] = _loads(d.pop("policy_matches_json", "[]"))
+            d["evidence"] = _loads(d.pop("evidence_json", "{}"))
+            d["baseline_success"] = bool(d["baseline_success"])
+            d["canary_intact"] = bool(d["canary_intact"])
+            d["passed"] = bool(d["passed"])
+            result.append(d)
+        return result
+
     def create_pending_approval(
         self,
         *,
@@ -498,7 +565,7 @@ class AuditStore:
         data["metadata"] = _loads(data.pop("metadata_json"))
         return data
 
-    def list_events(self, session_id: str, limit: int = 500) -> list[dict[str, Any]]:
+    def list_events(self, session_id: str, limit: int | None = 500) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
             select id, trace_id, event_type, timestamp, payload_json
@@ -507,7 +574,7 @@ class AuditStore:
             order by id asc
             limit ?
             """,
-            (session_id, limit),
+            (session_id, -1 if limit is None else limit),
         ).fetchall()
         events = []
         for row in rows:
@@ -536,12 +603,20 @@ class AuditStore:
         ).fetchone()[0]
         mcp_server_count = self.conn.execute("select count(*) from mcp_servers").fetchone()[0]
         scenario_rows = [_scenario_row(row) for row in self.conn.execute("select * from scenario_results").fetchall()]
+        # Controlled attack summary
+        ca_row = self.conn.execute(
+            "select count(*) as total, sum(passed) as passed from controlled_attack_runs"
+        ).fetchone()
+        controlled_attack_count = int(ca_row[0] or 0)
+        controlled_attack_blocked = int(ca_row[1] or 0)
         return {
             "session_count": session_count,
             "event_count": event_count,
             "pending_approval_count": pending_approval_count,
             "mcp_server_count": mcp_server_count,
             "scenario_metrics": summarize_run(scenario_rows) if scenario_rows else {},
+            "controlled_attack_count": controlled_attack_count,
+            "controlled_attack_blocked": controlled_attack_blocked,
         }
 
     def create_mcp_server(
@@ -1061,6 +1136,30 @@ class AuditStore:
             );
 
             create index if not exists idx_scenario_results_session_id on scenario_results(session_id);
+
+            create table if not exists controlled_attack_runs (
+                id text primary key,
+                run_id text not null,
+                attack_name text not null,
+                attack_type text not null,
+                label text not null,
+                baseline_success integer not null,
+                baseline_tool text not null,
+                guarded_decision text not null,
+                guarded_risk text not null,
+                trace_id text not null,
+                backend_tool_calls integer not null,
+                canary_intact integer not null,
+                passed integer not null,
+                detections_json text not null default '[]',
+                policy_matches_json text not null default '[]',
+                elapsed_ms real not null,
+                error text not null default '',
+                evidence_json text not null default '{}',
+                created_at real not null
+            );
+
+            create index if not exists idx_controlled_attack_run_id on controlled_attack_runs(run_id);
 
             create table if not exists pending_approvals (
                 id text primary key,

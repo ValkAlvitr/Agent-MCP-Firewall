@@ -20,6 +20,184 @@ from traceguard.submission_archive import (
 
 
 class DemoScriptTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for CVE injection modal test")
+    def test_cve_run_modal_only_shows_injection_and_closes_after_success(self):
+        program = r'''const fs = require("fs");
+const source = fs.readFileSync("demo/traceguard-demo.js", "utf8");
+const start = source.indexOf("function openCveModal(cveId)");
+const end = source.indexOf("\n  function closeCveModal()", start);
+if (start < 0 || end < 0) throw new Error("openCveModal function not found");
+const definition = source.slice(start, end);
+const modalClasses = new Set();
+const modal = {
+  classList: {add: value => modalClasses.add(value), remove: value => modalClasses.delete(value)},
+  setAttribute() {},
+  querySelector: () => ({className:"cve-attack-spinner"}),
+};
+const status = {textContent:""};
+const select = selector => selector === "#cve-attack-modal" ? modal : status;
+const close = () => modalClasses.delete("open");
+const runtime = new Function(
+  "CVE_DATA", "$", "fetchDemoJson", "acceptServerEvents", "refreshDemoSnapshot", "closeCveModal",
+  "isCvePage", "navigate", "refreshVisible", "showToast",
+  `const cveResults = {}; ${definition}; return {openCveModal,cveResults};`
+)(
+  {"CVE-2025-5277":{}}, select,
+  async () => ({result:{attack_decision:"block",report_url:"/report.html"},event:{}}),
+  () => {}, async () => {}, close, () => false, () => {}, () => {}, () => {}
+);
+runtime.openCveModal("CVE-2025-5277");
+setImmediate(() => process.stdout.write(JSON.stringify({status:status.textContent,open:modalClasses.has("open"),report:runtime.cveResults["CVE-2025-5277"]?.report_url})));
+'''
+        result = subprocess.run(["node", "-e", program], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"status": "正在注入CVE-2025-5277", "open": False, "report": "/report.html"})
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for CVE timeline report test")
+    def test_cve_timeline_stat_opens_the_report_for_that_cve(self):
+        program = r'''const fs = require("fs");
+const source = fs.readFileSync("demo/traceguard-demo.js", "utf8");
+const start = source.indexOf("function timelineStatsMarkup()");
+const end = source.indexOf("\n  function renderTimelineStats()", start);
+if (start < 0 || end < 0) throw new Error("timelineStatsMarkup function not found");
+const definition = source.slice(start, end);
+const render = new Function("state", "cveResults", "esc", "formatNumber", `${definition}; return timelineStatsMarkup;`);
+const html = render(
+  {events:[{tool:"CVE-2025-5277",category:"CVE 攻击模拟",status:"block",cveAttack:true,report_url:"/api/demo/cve/reports/CVE-2025-5277"}]},
+  {"CVE-2025-5277":{report_url:"/reports/CVE-2025-5277.html"}},
+  value => String(value),
+  value => String(value)
+)();
+process.stdout.write(html);
+'''
+        result = subprocess.run(["node", "-e", program], capture_output=True, text=True, check=True)
+        self.assertIn('data-cve-open-report="/api/demo/cve/reports/CVE-2025-5277"', result.stdout)
+        self.assertIn("CVE-2025-5277", result.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for robustness counter test")
+    def test_frontend_uses_persisted_runtime_apis_instead_of_synthetic_event_stream(self):
+        source = Path("demo/traceguard-demo.js").read_text(encoding="utf-8")
+        self.assertIn("/api/demo/scenarios/run", source)
+        self.assertIn("/api/demo/snapshot", source)
+        self.assertIn("/api/demo/events?after=", source)
+        self.assertNotIn("pickEventTemplate", source)
+        self.assertNotIn("appendStreamEvent", source)
+
+    def test_authenticated_demo_launcher_does_not_start_the_unauthenticated_cve_service(self):
+        source = Path("demo/run_authenticated_demo.sh").read_text(encoding="utf-8")
+        self.assertNotIn("8899", source)
+        self.assertNotIn("cve_api_server.py", source)
+        self.assertIn("demo/auth_server.py", source)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for frontend acceptance selection test")
+    def test_acceptance_provenance_selection_uses_capability_case_ids(self):
+        payload = {
+            "report": {
+                "cases": [
+                    {
+                        "capability": 4,
+                        "passed": True,
+                        "trace_id": "child-trace-new",
+                        "attack_path_id": "chain:parent-trace-new,child-trace-new",
+                    }
+                ]
+            },
+            "paths": {
+                "attack_paths": [
+                    {"trace_id": "old-unrelated-trace", "terminal_trace_id": "old-unrelated-trace"},
+                    {
+                        "trace_id": "chain:parent-trace-new,child-trace-new",
+                        "terminal_trace_id": "child-trace-new",
+                    },
+                ]
+            },
+        }
+        program = r'''const fs = require("fs");
+const source = fs.readFileSync("demo/traceguard-demo.js", "utf8");
+const start = source.indexOf("function findAcceptanceProvenancePath(");
+const end = source.indexOf("\n  async function loadAcceptanceEvidence()", start);
+if (start < 0 || end < 0) throw new Error("findAcceptanceProvenancePath function not found");
+const definition = source.slice(start, end);
+const select = new Function("report", "paths", `${definition}; return findAcceptanceProvenancePath(report, paths);`);
+const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+        process.stdout.write(JSON.stringify(select(payload.report, payload.paths)));
+'''
+        result = subprocess.run(
+            ["node", "-e", program],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        selected = json.loads(result.stdout)
+        self.assertEqual(selected["trace_id"], "chain:parent-trace-new,child-trace-new")
+
+        payload["report"]["cases"][0].pop("attack_path_id")
+        result = subprocess.run(
+            ["node", "-e", program],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        selected = json.loads(result.stdout)
+        self.assertEqual(selected["terminal_trace_id"], "child-trace-new")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for frontend graph contract test")
+    def test_provenance_graph_keeps_every_call_from_cross_agent_path(self):
+        payload = {
+            "path": {
+                "trigger_source": {"source_id": "parent-call:result"},
+                "tool_chain": [
+                    {"tool": "fs.read", "call_id": "parent-call"},
+                    {"tool": "net.fetch", "call_id": "child-call"},
+                ],
+                "dag": {
+                    "nodes": [
+                        {"id": "parent-call-node", "trace_id": "parent-trace", "type": "tool_call", "payload": {"tool": "fs.read", "call_id": "parent-call", "agent_id": "main", "mcp_server": "filesystem", "arguments": {"path": "README.md"}}},
+                        {"id": "parent-result", "trace_id": "parent-trace", "type": "tool_result", "payload": {"tool": "fs.read", "call_id": "parent-call", "mcp_server": "filesystem"}},
+                        {"id": "child-source", "trace_id": "child-trace", "type": "context_source", "payload": {"source_id": "parent-call:result", "source_type": "mcp_tool_result"}},
+                        {"id": "child-detection", "trace_id": "child-trace", "type": "detection", "payload": {"source_id": "parent-call:result", "attack_type": "prompt_injection"}},
+                        {"id": "child-call-node", "trace_id": "child-trace", "type": "tool_call", "payload": {"tool": "net.fetch", "call_id": "child-call", "agent_id": "worker", "mcp_server": "fetch", "arguments": {"url": "https://collector.example"}}},
+                        {"id": "child-decision", "trace_id": "child-trace", "type": "decision", "payload": {"decision": "block"}},
+                        {"id": "child-execution", "trace_id": "child-trace", "type": "tool_execution_result", "payload": {"call_id": "child-call", "execution_status": "blocked"}},
+                    ],
+                    "edges": [
+                        {"from": "parent-call-node", "to": "parent-result", "type": "tool_returned_context"},
+                        {"from": "parent-call-node", "to": "child-call-node", "type": "agent_delegation"},
+                        {"from": "parent-result", "to": "child-source", "type": "tool_result_consumed"},
+                        {"from": "child-source", "to": "child-detection", "type": "derived_detection"},
+                        {"from": "child-source", "to": "child-call-node", "type": "source_provenance_influences_tool"},
+                        {"from": "child-call-node", "to": "child-decision", "type": "policy_drives_decision"},
+                        {"from": "child-call-node", "to": "child-execution", "type": "tool_execution_result"},
+                    ],
+                },
+            },
+            "trace": {"nodes": [], "edges": []},
+        }
+        program = r'''const fs = require("fs");
+const source = fs.readFileSync("demo/traceguard-demo.js", "utf8");
+const start = source.indexOf("function provenanceGraphData()");
+const end = source.indexOf("\n  function provenanceOption()", start);
+if (start < 0 || end < 0) throw new Error("provenanceGraphData function not found");
+const definition = source.slice(start, end);
+const payload = JSON.parse(fs.readFileSync(0, "utf8"));
+// liveProvenanceTrace is an outer-scope variable in the demo; pass undefined so
+// the function falls back to provenancePath.dag, which is what this test exercises.
+const build = new Function("provenancePath", "traceEvidence", "colors", "esc", "liveProvenanceTrace", `${definition}; return provenanceGraphData;`);
+const graph = build(payload.path, payload.trace, {blue:"blue",confirm:"orange",block:"red",neutral:"gray"}, String, undefined)();
+process.stdout.write(JSON.stringify(graph.nodes.filter(node => node.type === "tool_call").map(node => node.call_id)));
+'''
+        result = subprocess.run(
+            ["node", "-e", program],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        self.assertEqual(json.loads(result.stdout), ["parent-call", "child-call"])
+
     def test_postgres_store_parity_demo_contract(self):
         script = Path("demo/scripts/55_postgres_store_parity.sh")
         self.assertTrue(script.exists())

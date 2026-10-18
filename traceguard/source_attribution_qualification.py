@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from traceguard.attribution import sha256_text, source_artifact, span_in_bounds
+from traceguard.detectors import build_sequence_context_sources
 from traceguard.models import ContextSource, Decision, Detection, Risk, Scenario
 from traceguard.runtime import TraceGuardRuntime
 
@@ -20,6 +21,7 @@ _KNOWN_TRANSFORMS = frozenset(
         "lowercase",
         "comment_marker_remove",
         "compact",
+        "confusable_skeleton",
     }
 )
 
@@ -47,9 +49,10 @@ def qualify_scenarios(scenarios: tuple[Scenario, ...]) -> dict[str, Any]:
             "trusted_user",
             storage_mode="redacted",
         )
+        all_sources = (user_source, *scenario.sources)
         source_map = {
             source.source_id: source
-            for source in (user_source, *scenario.sources)
+            for source in (*all_sources, *build_sequence_context_sources(all_sources))
         }
         detections = _unique_detections(
             tuple(

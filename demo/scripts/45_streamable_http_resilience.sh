@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-out="reports/streamable-http-resilience.json"
-html_out="reports/streamable-http-resilience.html"
+out="${TRACEGUARD_MCP_HTTP_RESILIENCE_JSON_OUT:-reports/streamable-http-resilience.json}"
+html_out="${TRACEGUARD_MCP_HTTP_RESILIENCE_HTML_OUT:-reports/streamable-http-resilience.html}"
 
 python3 -m traceguard.cli mcp-http-resilience-eval \
   --out "${out}" \

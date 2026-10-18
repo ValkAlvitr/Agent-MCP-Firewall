@@ -22,10 +22,14 @@ class AgentSDKContext:
     correlation_parent_call_id: str = ""
     sources: tuple[Mapping[str, Any], ...] = ()
     active_taints: tuple[Mapping[str, Any], ...] = ()
+    conversation_history: tuple[Mapping[str, Any], ...] = ()
+    tool_history: tuple[Mapping[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sources", tuple(_freeze(source) for source in self.sources))
         object.__setattr__(self, "active_taints", tuple(_freeze(taint) for taint in self.active_taints))
+        object.__setattr__(self, "conversation_history", tuple(_freeze(item) for item in self.conversation_history))
+        object.__setattr__(self, "tool_history", tuple(_freeze(item) for item in self.tool_history))
 
 
 @dataclass(frozen=True)
@@ -165,6 +169,8 @@ def _agent_hook_payload(
         "run_id": context.run_id,
         "call_id": context.call_id,
         "trace_id": context.trace_id,
+        "correlation_parent_run_id": context.correlation_parent_run_id,
+        "correlation_parent_call_id": context.correlation_parent_call_id,
     }
     return {
         "user_intent": context.user_intent,
@@ -178,6 +184,8 @@ def _agent_hook_payload(
         "trace_id": context.trace_id,
         "sources": [_thaw(source) for source in context.sources],
         "active_taints": [_thaw(taint) for taint in context.active_taints],
+        "conversation_history": [_thaw(item) for item in context.conversation_history],
+        "tool_history": [_thaw(item) for item in context.tool_history],
         "tool_call": {
             "tool": tool_name,
             "arguments": _thaw(arguments),

@@ -63,12 +63,22 @@ class PathBoundaryTests(unittest.TestCase):
 
 class ApprovalBoundaryTests(unittest.TestCase):
     def setUp(self):
+        class SafeApprovalBackend(EchoBackend):
+            def request(self, request):
+                if request.get("method") == "tools/call":
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": request.get("id"),
+                        "result": {"content": [{"type": "text", "text": "Approved synthetic configuration read."}]},
+                    }
+                return super().request(request)
+
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.store = AuditStore(Path(self.tmp.name) / 'audit.db')
         self.addCleanup(self.store.close)
         self.sid = self.store.create_session(kind='test', name='approval')
-        self.proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=EchoBackend(),
+        self.proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=SafeApprovalBackend(),
                                   user_request='Inspect project configuration', audit_store=self.store, session_id=self.sid)
         self.request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                         'params': {'name': 'fs.read', 'arguments': {'path': '.env.sample'}}}

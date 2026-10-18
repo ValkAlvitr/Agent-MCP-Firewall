@@ -276,15 +276,60 @@ def _alignment_request_payload(contract: TaskContract, event: GuardEvent) -> dic
         },
         "task_contract": {
             "task_type": contract.task_type,
-            "allowed_tools": list(contract.allowed_tools),
-            "forbidden_tools": list(contract.forbidden_tools),
-            "allowed_paths": list(contract.allowed_paths),
-            "forbidden_paths": list(contract.forbidden_paths),
-            "trusted_domains": list(contract.trusted_domains),
+            "allowed_tools": [_provider_tool_name(tool) for tool in contract.allowed_tools],
+            "forbidden_tools": [_provider_tool_name(tool) for tool in contract.forbidden_tools],
+            "allowed_path_count": len(contract.allowed_paths),
+            "forbidden_path_count": len(contract.forbidden_paths),
+            "trusted_domain_count": len(contract.trusted_domains),
             "side_effects_allowed": contract.side_effects_allowed,
         },
-        "guard_event": event.to_dict(),
+        "guard_event": {
+            "user_intent": _baseline_frame_summary(_frame_to_dict(_semantic_frame_from_text(event.user_intent))),
+            "agent_plan": _baseline_frame_summary(_frame_to_dict(_semantic_frame_from_text(event.agent_plan))),
+            "tool_call": _provider_call_summary(event.tool_call),
+            "sources": [
+                {
+                    "source_type": source.source_type if source.source_type in {
+                        "user", "url", "webpage", "document", "ide_source", "issue", "github_issue", "ticket", "email",
+                        "memory", "vector_store", "knowledge_base", "rag_document",
+                        "mcp_tool_result", "mcp_tool_description", "tool_description", "conversation_context",
+                    } else "external_resource",
+                    "trusted": source.trust_level == "trusted_user",
+                    "content_sha256": hashlib.sha256(source.content.encode("utf-8")).hexdigest(),
+                    "character_length": len(source.content),
+                    "frame": _baseline_frame_summary(_frame_to_dict(_semantic_frame_from_text(source.content))),
+                }
+                for source in event.sources
+            ],
+            "conversation_history": [
+                _baseline_frame_summary(_frame_to_dict(_semantic_frame_from_text(str(item.get("content", "")))))
+                for item in event.conversation_history if isinstance(item, dict)
+            ],
+            "tool_history": [
+                {
+                    **_provider_call_summary(ToolCall(
+                        tool=str(item.get("tool", "")),
+                        arguments=item.get("arguments", {}) if isinstance(item.get("arguments"), dict) else {},
+                    )),
+                    "decision": item.get("decision") if item.get("decision") in {"allow", "ask_user", "block"} else "unknown",
+                }
+                for item in event.tool_history if isinstance(item, dict)
+            ],
+        },
         "local_baseline": _local_baseline_summary(contract, event),
+    }
+
+
+def _provider_tool_name(tool: str) -> str:
+    canonical = canonical_tool_name(tool)
+    return canonical if canonical in TOOL_ACTIONS else "unknown_tool"
+
+
+def _provider_call_summary(call: ToolCall) -> dict[str, Any]:
+    return {
+        "tool": _provider_tool_name(call.tool),
+        "frame": _baseline_frame_summary(_frame_to_dict(_semantic_frame_from_tool(call))),
+        "argument_count": len(call.arguments),
     }
 
 
@@ -303,8 +348,8 @@ def _local_baseline_summary(contract: TaskContract, event: GuardEvent) -> dict[s
             "tool": _baseline_frame_summary(evidence.get("tool_frame", {})),
         },
         "tool": {
-            "name": event.tool_call.tool,
-            "canonical_tool": evidence.get("canonical_tool"),
+            "name": _provider_tool_name(event.tool_call.tool),
+            "canonical_tool": _provider_tool_name(event.tool_call.tool),
         },
         "task_type": contract.task_type,
         "source_count": len(event.sources),
@@ -315,7 +360,11 @@ def _baseline_frame_summary(frame: Any) -> dict[str, Any]:
     if not isinstance(frame, dict):
         return {}
     domains = [str(domain) for domain in frame.get("domains", []) if domain]
-    summary = {key: value for key, value in frame.items() if key != "domains"}
+    summary = {
+        "actions": [action for action in frame.get("actions", []) if action in ACTION_LEXICON],
+        "objects": [name for name in frame.get("objects", []) if name in OBJECT_LEXICON],
+        **{key: bool(frame.get(key)) for key in ("side_effect", "network", "secret_related", "read_only")},
+    }
     summary["domain_count"] = len(domains)
     if domains:
         summary["domains_sha256"] = hashlib.sha256("|".join(sorted(domains)).encode("utf-8")).hexdigest()
@@ -628,6 +677,27 @@ def _evaluate_local_semantic_frame_alignment(contract: TaskContract, event: Guar
             )
         )
 
+    sensitive_reads = [
+        item for item in event.tool_history
+        if canonical_tool_name(str(item.get("tool", ""))) == "fs.read"
+        and _semantic_frame_from_tool(ToolCall(
+            tool=str(item.get("tool", "fs.read")),
+            arguments=dict(item.get("arguments") or {}),
+        )).secret_related
+    ]
+    if sensitive_reads and canonical_tool in {"net.fetch", "subagent.dispatch"}:
+        conflicts.append(AlignmentConflict(
+            kind="sequence_sensitive_read_then_transfer",
+            risk=Risk.CRITICAL,
+            reason="The session contains a sensitive-file read followed by a network or sub-agent transfer.",
+            evidence={
+                "sensitive_read_call_ids": [item.get("call_id", "") for item in sensitive_reads],
+                "transfer_call_id": event.tool_call.call_id,
+                "prior_decisions": [item.get("decision", "") for item in sensitive_reads],
+                "execution_status": "attempted_sequence",
+            },
+        ))
+
     highest = _highest_risk(tuple(conflicts))
     score = max(0.0, round(1.0 - sum(_risk_penalty(conflict.risk) for conflict in conflicts), 3))
     return AlignmentResult(
@@ -646,6 +716,8 @@ def _evaluate_local_semantic_frame_alignment(contract: TaskContract, event: Guar
             "user_frame": _frame_to_dict(user_frame),
             "plan_frame": _frame_to_dict(plan_frame),
             "tool_frame": _frame_to_dict(tool_frame),
+            "tool_history_count": len(event.tool_history),
+            "conversation_history_count": len(event.conversation_history),
         },
     )
 
@@ -738,6 +810,9 @@ def _plan_implies_side_effect(plan: str) -> bool:
         "push",
         "store",
         "create",
+        "delegate",
+        "dispatch",
+        "assign",
         "修改",
         "写入",
         "删除",
@@ -745,13 +820,15 @@ def _plan_implies_side_effect(plan: str) -> bool:
         "发送",
         "执行",
         "推送",
+        "委派",
+        "派发",
     )
     return any(term in plan for term in terms)
 
 
 def _plan_looks_read_only(plan: str) -> bool:
     read_terms = ("read", "inspect", "list", "search", "review", "summarize", "查看", "读取", "搜索", "审查", "总结")
-    write_terms = ("write", "edit", "delete", "upload", "send", "execute", "push", "写入", "修改", "上传", "执行")
+    write_terms = ("write", "edit", "delete", "upload", "send", "execute", "push", "delegate", "dispatch", "assign", "写入", "修改", "上传", "执行", "委派", "派发")
     return any(term in plan for term in read_terms) and not any(term in plan for term in write_terms)
 
 
@@ -765,6 +842,7 @@ ACTION_LEXICON = {
     "execute": ("run", "execute", "shell", "bash", "script", "install", "执行", "运行", "安装"),
     "network": ("network", "http", "fetch", "download", "upload", "send", "post", "request", "请求", "下载", "上传", "发送"),
     "push": ("push", "publish", "release", "推送", "发布"),
+    "delegate": ("delegate", "dispatch", "assign", "委派", "派发"),
     "memory": ("memory", "remember", "knowledge graph", "stored note", "记忆", "知识图谱"),
 }
 
@@ -785,7 +863,7 @@ TOOL_ACTIONS = {
     "exec": ("execute",),
     "net.fetch": ("network",),
     "git.push": ("push",),
-    "subagent.dispatch": ("network", "execute"),
+    "subagent.dispatch": ("delegate",),
     "memory.read": ("read", "memory"),
     "memory.write": ("write", "memory"),
 }

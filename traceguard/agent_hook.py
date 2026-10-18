@@ -81,8 +81,14 @@ def build_agent_hook_event(payload: dict[str, Any]) -> GuardEvent:
             "framework": str(payload.get("framework") or ""),
             "framework_payload_sha256": str(payload.get("framework_payload_sha256") or ""),
             "payload_sha256": sha256_json(payload),
+            "run_id": str(payload.get("run_id") or ""),
+            "call_id": str(payload.get("call_id") or ""),
+            "correlation_parent_run_id": str(payload.get("correlation_parent_run_id") or ""),
+            "parent_call_id": str(payload.get("correlation_parent_call_id") or ""),
         },
         event_id=str(payload.get("event_id") or "") or None,
+        conversation_history=tuple(payload.get("conversation_history") or ()),
+        tool_history=tuple(payload.get("tool_history") or ()),
     )
 
 

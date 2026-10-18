@@ -156,9 +156,11 @@ export TRACEGUARD_POSTGRES_PASSWORD_FILE=/run/secrets/traceguard-db-password
 The store connects with a bounded 10-second timeout and applies immutable,
 versioned migrations before use. Migration mismatches fail closed. Production
 deployments must provide database backups, restore verification, and a mounted
-password file through the deployment secret mechanism. The full Docker Compose
-Gateway/Control Plane/Worker product stack is planned for Phase 2; the current
-Compose file is an isolated PostgreSQL test service only.
+password file through the deployment secret mechanism. The repository includes
+a multi-service Compose qualification skeleton with the Gateway, Control Plane,
+Worker, PostgreSQL, and TLS edge described below. Its qualification evidence is
+specific to the recorded image and configuration; it is not a general production
+certification.
 
 Run the reproducible parity check from a clean environment:
 
@@ -498,11 +500,12 @@ See `demo/DEMO.md` for expected outcomes.
 
 ## Phase 2 Compose Boundary
 
-The repository now contains a production Compose skeleton in
+The repository contains a multi-service Compose qualification skeleton in
 `docker-compose.yml` with a non-root TraceGuard image, private internal
 services, a TLS reverse proxy, PostgreSQL secrets, and an optional Qdrant
-profile. Copy `.env.example` to deployment configuration and provide a real
-0600 PostgreSQL password file plus TLS files under `deploy/tls/`.
+profile. Provide the required environment values, secret files, and TLS files
+under `deploy/tls/` as described by the Compose configuration and security
+boundary guide.
 
 The image build and Compose configuration have been qualified, but the current
 Worker scheduler is only a polling boundary. SOC retry, retention, evidence,

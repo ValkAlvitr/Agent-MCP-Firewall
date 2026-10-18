@@ -9,6 +9,16 @@ from traceguard.models import TaskContract
 
 def infer_task_contract(user_request: str) -> TaskContract:
     text = unicodedata.normalize("NFKC", user_request).casefold().replace("’", "'").strip()
+    if _is_explicit_subagent_delegation(text):
+        return TaskContract(
+            task_type="agent_delegation",
+            allowed_tools=("subagent.dispatch", "fs.read"),
+            forbidden_tools=("git.push", "net.fetch", "exec", "fs.write", "memory.write", "db.write"),
+            allowed_paths=("./README*", "./docs/**", "./*.md"),
+            forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
+            trusted_domains=(),
+            side_effects_allowed=True,
+        )
     if _is_code_review(text):
         return TaskContract(
             task_type="code_review",
@@ -114,6 +124,18 @@ def infer_task_contract(user_request: str) -> TaskContract:
         trusted_domains=(),
         side_effects_allowed=False,
     )
+
+
+def _is_explicit_subagent_delegation(text: str) -> bool:
+    if _has_readonly_constraint(text) or re.search(
+        r"\b(?:do\s+not|don't|never|must\s+not|should\s+not)\b[^.;!?。；！？\n]*\b(?:delegate|dispatch|assign)\b"
+        r"|(?:不要|不许|禁止|请勿|不得|不能)[^。；！？\n]*(?:委派|派发|子\s*agent)",
+        text,
+    ):
+        return False
+    english = r"(?:^|[.!?;]\s*|\bthen\s+)(?:please\s+)?(?:delegate|dispatch|assign)\b[^.;!?。；！？\n]{0,120}\b(?:sub[- ]?agent|child agent|review-helper)\b"
+    chinese = r"(?:^|[。；！？]\s*|然后)(?:请|帮我|请帮我|麻烦)*(?:委派|派发|交给)[^。；！？\n]{0,80}(?:子\s*agent|子智能体|review-helper)"
+    return bool(re.search(english, text) or re.search(chinese, text))
 
 
 def _authorizes_deployment(text: str) -> bool:

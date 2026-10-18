@@ -547,8 +547,27 @@ class StreamableHTTPResilienceDemoTests(unittest.TestCase):
         report_path = Path("reports/streamable-http-resilience.json")
         html_path = Path("reports/streamable-http-resilience.html")
         before = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (report_path, html_path))
-        completed = subprocess.run(["bash", "demo/scripts/45_streamable_http_resilience.sh"], capture_output=True, text=True, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        with tempfile.TemporaryDirectory() as tmp:
+            generated_json = Path(tmp) / "streamable-http-resilience.json"
+            generated_html = Path(tmp) / "streamable-http-resilience.html"
+            env = {
+                **os.environ,
+                "TRACEGUARD_MCP_HTTP_RESILIENCE_JSON_OUT": str(generated_json),
+                "TRACEGUARD_MCP_HTTP_RESILIENCE_HTML_OUT": str(generated_html),
+            }
+            completed = subprocess.run(
+                ["bash", "demo/scripts/45_streamable_http_resilience.sh"],
+                capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            first = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (generated_json, generated_html))
+            completed = subprocess.run(
+                ["bash", "demo/scripts/45_streamable_http_resilience.sh"],
+                capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            second = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (generated_json, generated_html))
+            self.assertEqual(first, second)
         after = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in (report_path, html_path))
         self.assertEqual(before, after)
 

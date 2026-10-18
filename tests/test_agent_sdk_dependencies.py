@@ -61,6 +61,17 @@ class AgentSdkDependencyTests(unittest.TestCase):
                 installed_version = Version(importlib.metadata.version(distribution))
                 self.assertIn(installed_version, requirement.specifier)
 
+    def test_openai_compatible_demo_client_dependency_is_declared(self):
+        requirements_by_name = {
+            canonicalize_name(requirement.name): requirement
+            for requirement in project_requirements()
+        }
+
+        requirement = requirements_by_name["openai"]
+        self.assertEqual(requirement.specifier, SpecifierSet(">=2.46,<3"))
+        installed_version = Version(importlib.metadata.version("openai"))
+        self.assertIn(installed_version, requirement.specifier)
+
 
 if __name__ == "__main__":
     unittest.main()

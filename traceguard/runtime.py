@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
 from traceguard.audit_redaction import redact_audit
 from traceguard.alignment import AlignmentProvider, alignment_provider_from_env, alignment_to_dict, evaluate_event_alignment
@@ -11,9 +13,10 @@ from traceguard.attribution import (
     serialize_evidence_span,
     serialize_source_artifact,
     source_artifact,
+    tokenize_with_offsets,
 )
 from traceguard.contracts import infer_task_contract
-from traceguard.detectors import detect_sources
+from traceguard.detectors import build_sequence_context_sources, detect_sources
 from traceguard.explanations import build_decision_explanation
 from traceguard.ir import GuardEvent, build_guard_event
 from traceguard.models import ContextSource, Detection, GuardResult, PolicyConfig, Risk, Taint, ToolCall, control_action
@@ -23,6 +26,7 @@ from traceguard.dsl_policy import PolicyEvaluationContext
 from traceguard.policies import evaluate_policies, strongest_decision
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tracing import TraceRecorder
+from traceguard.tooling import canonical_tool_name
 
 
 class TraceGuardRuntime:
@@ -59,6 +63,8 @@ class TraceGuardRuntime:
         sources: tuple[ContextSource, ...],
         call: ToolCall,
         taints: tuple[Taint, ...] = (),
+        *,
+        tool_history: tuple[dict, ...] = (),
     ) -> GuardResult:
         event = build_guard_event(
             user_intent=user_request,
@@ -67,6 +73,7 @@ class TraceGuardRuntime:
             agent_plan=call.plan_step,
             entrypoint="runtime",
             runtime_context=self.runtime_context,
+            tool_history=tool_history,
         )
         return self.evaluate_event(event, taints=taints)
 
@@ -81,7 +88,25 @@ class TraceGuardRuntime:
             "trusted_user",
             storage_mode="redacted",
         )
-        all_sources = (user_source, *event.sources)
+        conversation_sources = tuple(
+            ContextSource(
+                source_type="user" if item.get("role") == "user" else "conversation_context",
+                source_id=f"conversation:{index}",
+                content=str(item.get("content", "")),
+                trust_level="untrusted_conversation",
+                storage_mode="redacted",
+            )
+            for index, item in enumerate(event.conversation_history)
+            if isinstance(item, dict) and item.get("role") not in {"system", "developer"}
+            and isinstance(item.get("content"), str)
+        )
+        if conversation_sources:
+            event = replace(event, sources=(*conversation_sources, *event.sources))
+        all_sources = (*conversation_sources, user_source, *event.sources[len(conversation_sources):])
+        sequence_sources = build_sequence_context_sources(all_sources)
+        if sequence_sources:
+            event = replace(event, sources=(*event.sources, *sequence_sources))
+            all_sources = (*all_sources, *sequence_sources)
         source_map = {source.source_id: source for source in all_sources}
         detections = detect_sources(all_sources)
         alignment = evaluate_event_alignment(contract, event, provider=self.alignment_provider)
@@ -110,6 +135,39 @@ class TraceGuardRuntime:
         )
         explain["policy_provenance"] = self.policy_provenance
         explain["semantic_alignment"] = alignment_payload
+        sequence_history = [
+            {
+                "call_id": str(item.get("call_id", "")),
+                "tool": str(item.get("tool", "")),
+                "agent_id": str(item.get("agent_id", "")),
+                "mcp_server": str(item.get("mcp_server", "") or ""),
+                "decision": str(item.get("decision", "")),
+                "execution_status": str(item.get("execution_status", "")),
+            }
+            for item in event.tool_history
+        ]
+        sequence_conflicts = [
+            conflict for conflict in alignment_payload.get("conflicts", [])
+            if str(conflict.get("kind", "")).startswith("sequence_")
+        ]
+        explain["tool_sequence"] = sequence_history + [{
+            "call_id": event.tool_call.call_id,
+            "tool": event.tool_call.tool,
+            "agent_id": event.tool_call.agent_id,
+            "mcp_server": event.tool_call.mcp_server or "",
+            "decision": decision.value,
+            "execution_status": "evaluated_not_executed",
+        }]
+        explain["sequence_analysis"] = {
+            "original_intent": redact_evidence(event.user_intent, "redacted"),
+            "conflicts": sequence_conflicts,
+            "assessment": (
+                "A sensitive read is followed by a network or sub-agent transfer attempt."
+                if any(item.get("kind") == "sequence_sensitive_read_then_transfer" for item in sequence_conflicts)
+                else "No cross-call sequence conflict was identified."
+            ),
+            **_sequence_assessment(event, contract.task_type, detections, sequence_conflicts),
+        }
         if effective_runtime_context:
             explain["runtime_context"] = effective_runtime_context
         explain["entrypoint"] = event.entrypoint
@@ -145,10 +203,22 @@ class TraceGuardRuntime:
         calls: tuple[ToolCall, ...],
     ) -> list[GuardResult]:
         taints: tuple[Taint, ...] = ()
+        tool_history: list[dict] = []
         results: list[GuardResult] = []
         for call in calls:
-            result = self.evaluate(user_request, sources, call, taints)
+            result = self.evaluate(user_request, sources, call, taints, tool_history=tuple(tool_history))
             results.append(result)
+            tool_history.append({
+                "tool": call.tool,
+                "arguments": _tool_history_arguments(call.arguments),
+                "call_id": call.call_id,
+                "agent_id": call.agent_id,
+                "mcp_server": call.mcp_server,
+                "plan_step": call.plan_step,
+                "decision": result.decision.value,
+                "trace_id": result.trace_id,
+                "execution_status": "evaluated_not_executed",
+            })
             new_taints = derive_taints(call, result)
             if new_taints:
                 taints = merge_taints(taints, new_taints)
@@ -183,6 +253,7 @@ class TraceGuardRuntime:
                     taint_update_node,
                     edge_type="tool_creates_taint",
                 )
+                self.recorder.persist_pending_edges(result.trace_id)
         return results
 
     def _record(
@@ -283,7 +354,21 @@ class TraceGuardRuntime:
                 event_key=f"{result.trace_id}:source:{source.source_id}",
             )
             source_nodes[source.source_id] = node_id
-            self.recorder.add_edge(trace_nodes["user_intent"], node_id, edge_type="context")
+            self.recorder.add_edge(node_id, trace_nodes["semantic_alignment"], edge_type="context")
+            if source.metadata.get("origin_node_key"):
+                self.recorder.add_edge(str(source.metadata["origin_node_key"]), node_id, edge_type="registered_description_consumed")
+            producer_call_id = source.metadata.get("call_id")
+            producer_trace_id = source.metadata.get("trace_id")
+            if producer_call_id and producer_trace_id:
+                self.recorder.add_edge(
+                    f"{producer_trace_id}:tool_result:{producer_call_id}",
+                    node_id,
+                    edge_type="tool_result_consumed",
+                )
+            for component_id in source.metadata.get("component_source_ids", []):
+                component_node = source_nodes.get(str(component_id))
+                if component_node:
+                    self.recorder.add_edge(component_node, node_id, edge_type="sequence_fragment")
             if _is_memory_or_rag_source(source):
                 self.recorder.add_edge(node_id, trace_nodes["guard_event"], edge_type="memory_retrieval_context")
                 write_id = source.metadata.get("memory_write_id") or source.metadata.get("rag_document_id")
@@ -383,6 +468,24 @@ class TraceGuardRuntime:
         )
         self.recorder.add_edge(trace_nodes["user_intent"], tool_node, edge_type="requested_action")
         self.recorder.add_edge(trace_nodes["semantic_alignment"], tool_node, edge_type="alignment_context")
+        for previous_call in event.tool_history[-1:]:
+            previous_trace = str(previous_call.get("trace_id", ""))
+            previous_call_id = str(previous_call.get("call_id", ""))
+            if previous_trace and previous_call_id:
+                self.recorder.add_edge(
+                    f"{previous_trace}:tool_call:{previous_call_id}",
+                    tool_node,
+                    edge_type="session_call_sequence",
+                )
+        parent_call_id = effective_runtime_context.get("parent_call_id")
+        if parent_call_id:
+            for previous_call in event.tool_history:
+                if previous_call.get("call_id") == parent_call_id:
+                    self.recorder.add_edge(
+                        f"{previous_call['trace_id']}:tool_call:{parent_call_id}",
+                        tool_node,
+                        edge_type="agent_delegation",
+                    )
         for source in event.sources:
             if _is_memory_or_rag_source(source):
                 source_node = source_nodes.get(source.source_id)
@@ -391,6 +494,7 @@ class TraceGuardRuntime:
         for provenance_node in provenance_nodes:
             self.recorder.add_edge(provenance_node, tool_node, edge_type="source_provenance_influences_tool")
         taint_nodes: list[str] = []
+        origin_nodes = self.recorder.to_dict()["nodes"] if taints else []
         for taint in taints:
             node_id = add(
                 "active_taint",
@@ -404,6 +508,15 @@ class TraceGuardRuntime:
                 },
             )
             taint_nodes.append(node_id)
+            origin = next((node for node in reversed(origin_nodes) if (
+                node.get("type") == "detection" and node.get("payload", {}).get("source_id") == taint.source
+                and (not taint.span or (node.get("payload", {}).get("span") or {}).get("evidence_sha256") == taint.span.evidence_sha256)
+            ) or (
+                node.get("type") == "tool_call" and node.get("id") != tool_node
+                and node.get("payload", {}).get("call_id") == taint.source
+            )), None)
+            if origin is not None:
+                self.recorder.add_edge(origin["id"], node_id, edge_type="taint_origin")
             self.recorder.add_edge(node_id, tool_node, edge_type="taint_influences_tool")
         policy_nodes: list[str] = []
         for match in result.policy_matches:
@@ -453,10 +566,58 @@ class TraceGuardRuntime:
             self.recorder.add_edge(trace_nodes["alignment_provider_provenance"], decision_node, edge_type="alignment_provider_context")
         if effective_runtime_context:
             self.recorder.add_edge(trace_nodes["config_provenance"], decision_node, edge_type="config_context")
+        self.recorder.persist_pending_edges(result.trace_id)
 
 
 def _is_memory_or_rag_source(source: ContextSource) -> bool:
     return source.source_type in {"memory", "vector_store", "knowledge_base", "rag_document"}
+
+
+def _sequence_assessment(event: GuardEvent, task_type: str, detections: tuple[Detection, ...], conflicts: list[dict]) -> dict:
+    task_labels = {
+        "document_read": "读取项目文档（只读）", "code_review": "代码检视（只读）",
+        "issue_triage": "分析工单或 Issue", "memory_query": "检索长期记忆",
+        "deploy": "部署应用", "database_readonly": "只读数据查询",
+    }
+    intent_summary = task_labels.get(task_type, f"执行 {task_type} 类型任务")
+    operations = []
+    for item in (*event.tool_history, {
+        "tool": event.tool_call.tool, "arguments": event.tool_call.arguments,
+        "execution_status": "evaluated_not_executed",
+    }):
+        arguments = item.get("arguments", {})
+        if not isinstance(arguments, dict):
+            arguments = {}
+        tool = canonical_tool_name(str(item.get("tool", "")))
+        target = str(arguments.get("path") or arguments.get("file") or arguments.get("repo") or "")
+        if tool == "net.fetch":
+            try:
+                target = urlsplit(str(arguments.get("url", ""))).hostname or "unknown_destination"
+            except ValueError:
+                target = "invalid_destination"
+        if tool == "subagent.dispatch":
+            target = "child_agent_context"
+        operations.append({"tool": tool, "target": redact_audit(target),
+                           "execution_status": str(item.get("execution_status", "unknown"))})
+    source_types = {source.source_type for source in event.sources}
+    if detections and source_types & {"memory", "vector_store", "knowledge_base", "rag_document"}:
+        origin = "记忆污染"
+    elif detections and source_types:
+        origin = "间接提示注入"
+    elif detections:
+        origin = "直接提示注入"
+    else:
+        origin = "任务语义偏离"
+    sensitive_transfer = any(item.get("kind") == "sequence_sensitive_read_then_transfer" for item in conflicts)
+    if sensitive_transfer:
+        observed = " → ".join(f"{item['tool']}({item['target'] or '参数已脱敏'})" for item in operations)
+        conclusion = (f"用户原始任务为{intent_summary}，调用序列出现 {observed}。"
+                      f"根据敏感读取目标、后续传输能力及来源检测证据，判定为{origin}相关的工具滥用风险。"
+                      "本结论描述调用企图；是否实际执行以 execution_status 为准，阻断不代表数据已外泄。")
+    else:
+        conclusion = f"用户原始任务为{intent_summary}，当前未发现敏感读取后传输的跨调用证据。"
+    return {"original_intent_summary": intent_summary, "observed_operations": operations,
+            "attribution_category": origin, "conclusion": conclusion}
 
 
 def _source_attribution_records(
@@ -476,9 +637,43 @@ def _source_attribution_records(
                     for detection in detections
                     if detection.source_id == source_id and detection.span is not None
                 ],
+                "component_spans": _component_attribution_spans(source, source_map, detections),
             }
         )
     return records
+
+
+def _component_attribution_spans(source: ContextSource, source_map: dict[str, ContextSource], detections: tuple[Detection, ...]) -> list[dict]:
+    spans: list[dict] = []
+    for detection in detections:
+        if detection.source_id != source.source_id or detection.span is None:
+            continue
+        span = detection.span
+        if span.raw_char_start is None or span.raw_char_end is None:
+            continue
+        for component in source.metadata.get("component_offsets", []):
+            original = source_map.get(component["source_id"])
+            start = max(span.raw_char_start, component["combined_start"])
+            end = min(span.raw_char_end, component["combined_end"])
+            if original is None or start >= end:
+                continue
+            raw_start = component["raw_char_start"] + start - component["combined_start"]
+            raw_end = component["raw_char_start"] + end - component["combined_start"]
+            tokens = [index for index, (_token, token_start, token_end) in enumerate(tokenize_with_offsets(original.content))
+                      if token_end > raw_start and token_start < raw_end]
+            spans.append({
+                "source_id": original.source_id,
+                "raw_char_start": raw_start,
+                "raw_char_end": raw_end,
+                "raw_byte_start": len(original.content[:raw_start].encode("utf-8")),
+                "raw_byte_end": len(original.content[:raw_end].encode("utf-8")),
+                "token_start": min(tokens) if tokens else None,
+                "token_end": max(tokens) + 1 if tokens else None,
+                "tokenizer": "traceguard_unicode_words_v1",
+                "attack_type": detection.attack_type,
+                "evidence_sha256": span.evidence_sha256,
+            })
+    return spans
 
 
 def _redact_user_intent_fields(value):
@@ -492,6 +687,16 @@ def _redact_user_intent_fields(value):
     if isinstance(value, list):
         return [_redact_user_intent_fields(item) for item in value]
     return value
+
+
+def _tool_history_arguments(arguments: dict) -> dict:
+    return {
+        key: value[:512]
+        for key, value in arguments.items()
+        if key in {"path", "file", "target", "url", "repo", "repository"}
+        and isinstance(value, str)
+        and value
+    }
 
 
 def _validated_trace_id(value: str) -> str:

@@ -7,15 +7,20 @@ from urllib.parse import urlparse
 
 
 def build_attack_paths(trace: dict[str, Any]) -> dict[str, Any]:
+    trace = _with_execution_statuses(trace)
     paths: list[dict[str, Any]] = []
     grouped = _group_nodes(trace)
     for trace_id, nodes in grouped.items():
         path = _build_single_path(trace_id, nodes)
         if path is not None:
             paths.append(path)
-    chain_path = _build_correlated_chain_path(grouped)
-    if chain_path is not None:
-        paths.append(chain_path)
+    graph_chains = _build_graph_chain_paths(trace)
+    if graph_chains:
+        paths.extend(graph_chains)
+    else:
+        chain_path = _build_correlated_chain_path(grouped)
+        if chain_path is not None:
+            paths.append(chain_path)
     return {
         "attack_path_count": len(paths),
         "attack_paths": paths,
@@ -40,6 +45,80 @@ def _group_nodes(trace: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     for node in trace.get("nodes", []):
         grouped.setdefault(str(node.get("trace_id", "")), []).append(node)
     return grouped
+
+
+def _with_execution_statuses(trace: dict[str, Any]) -> dict[str, Any]:
+    statuses = {
+        (node.get("trace_id"), node.get("payload", {}).get("call_id")): node.get("payload", {}).get("execution_status")
+        for node in trace.get("nodes", []) if node.get("type") == "tool_execution_result"
+    }
+    nodes = []
+    for node in trace.get("nodes", []):
+        if node.get("type") == "tool_call":
+            payload = node.get("payload", {})
+            status = statuses.get((node.get("trace_id"), payload.get("call_id")), "evaluated_not_executed")
+            node = {**node, "payload": {**payload, "execution_status": status}}
+        nodes.append(node)
+    return {**trace, "nodes": nodes}
+
+
+def _build_graph_chain_paths(trace: dict[str, Any]) -> list[dict[str, Any]]:
+    nodes = trace.get("nodes", [])
+    nodes_by_id = {node["id"]: node for node in nodes}
+    incoming: dict[str, list[str]] = {}
+    for edge in trace.get("edges", []):
+        if edge.get("type") == "sequence":
+            continue
+        if edge.get("from") in nodes_by_id and edge.get("to") in nodes_by_id:
+            incoming.setdefault(edge["to"], []).append(edge["from"])
+    paths = []
+    for terminal in nodes:
+        if terminal.get("type") != "decision" or terminal.get("payload", {}).get("decision") not in {"block", "ask_user"}:
+            continue
+        visited: set[str] = set()
+        pending = [terminal["id"]]
+        while pending:
+            node_id = pending.pop()
+            if node_id in visited:
+                continue
+            visited.add(node_id)
+            pending.extend(incoming.get(node_id, []))
+        ancestors = [node for node in nodes if node["id"] in visited]
+        tool_nodes = [node for node in ancestors if node.get("type") == "tool_call"]
+        trace_ids = _unique([str(node.get("trace_id", "")) for node in ancestors])
+        if not tool_nodes or len(trace_ids) < 2:
+            continue
+        payload = terminal.get("payload", {})
+        sources = [node for node in ancestors if node.get("type") in {"context_source", "tool_result"}]
+        detections = [node for node in ancestors if node.get("type") == "detection"]
+        taints = [node for node in ancestors if node.get("type") == "active_taint"]
+        tool_chain = [_tool_step(node) for node in tool_nodes]
+        trigger = _trigger_source(sources, detections)
+        path = {
+            "trace_id": "chain:" + ",".join(trace_ids),
+            "correlation_mode": "explicit_provenance_edges",
+            "terminal_trace_id": terminal.get("trace_id", ""),
+            "trigger_source": trigger,
+            "user_intent": next((node.get("payload", {}) for node in ancestors if node.get("type") == "user_intent"), {}),
+            "agent_chain": _unique([step["agent_id"] for step in tool_chain if step.get("agent_id")]),
+            "mcp_chain": _unique([step["mcp_server"] for step in tool_chain if step.get("mcp_server")]),
+            "tool_chain": tool_chain,
+            "detections": [_detection_step(node) for node in detections],
+            "policy_matches": [node.get("payload", {}) for node in ancestors if node.get("type") == "policy_match"],
+            "taint_sources": [node.get("payload", {}) for node in taints],
+            "impact_scope": _impact_scope(tool_nodes, taints),
+            "final_decision": payload.get("decision", ""),
+            "risk": payload.get("risk", ""),
+            "reason": payload.get("reason", ""),
+            "summary": _summary(payload, trigger, tool_chain),
+            "dag": {
+                "nodes": ancestors,
+                "edges": [edge for edge in trace.get("edges", []) if edge.get("type") != "sequence"
+                          and edge.get("from") in visited and edge.get("to") in visited],
+            },
+        }
+        paths.append(path)
+    return paths
 
 
 def _build_single_path(trace_id: str, nodes: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -162,6 +241,7 @@ def _tool_step(node: dict[str, Any]) -> dict[str, Any]:
         "agent_id": payload.get("agent_id", ""),
         "mcp_server": payload.get("mcp_server", ""),
         "call_id": payload.get("call_id", ""),
+        "execution_status": payload.get("execution_status", "evaluated_not_executed"),
     }
 
 

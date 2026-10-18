@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <title>注册 · TraceGuard</title>
+  <link rel="stylesheet" href="./auth.css">
+</head>
+<body>
+  <main class="auth-shell auth-shell-register">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <a class="auth-brand" href="./login.html"><span class="brand-mark">TG</span><span><strong>TraceGuard</strong><small>AGENT RUNTIME SECURITY</small></span></a>
+      <div class="auth-eyebrow">CREATE LOCAL ACCOUNT</div>
+      <h1 id="auth-title">创建演示账户</h1>
+      <p class="auth-subtitle">注册完成后将自动进入安全指挥台。</p>
+      <form id="auth-form" data-auth-mode="register" novalidate>
+        <label for="username">用户名</label>
+        <input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required placeholder="3–32 位字母、数字或 . _ -">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required placeholder="至少 12 个字符">
+        <label for="password-confirm">确认密码</label>
+        <input id="password-confirm" name="password-confirm" type="password" autocomplete="new-password" minlength="12" required placeholder="再次输入密码">
+        <p class="auth-message" id="auth-message" role="alert" aria-live="polite"></p>
+        <button class="auth-submit" type="submit">创建账户 <span>→</span></button>
+      </form>
+      <p class="auth-switch">已有账户？ <a href="./login.html">返回登录</a></p>
+    </section>
+    <aside class="register-visual" aria-hidden="true">
+      <div class="register-visual-grid"></div>
+      <svg class="register-shield-art" viewBox="0 0 520 560" fill="none" xmlns="http://www.w3.org/2000">
+        <defs>
+          <linearGradient id="shield-line" x1="75" y1="64" x2="424" y2="454" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#8cecff"/>
+            <stop offset=".48" stop-color="#32bce9"/>
+            <stop offset="1" stop-color="#187dbb"/>
+          </linearGradient>
+          <radialGradient id="shield-glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 224 -224 0 260 256)" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#087eb0" stop-opacity=".28"/>
+            <stop offset="1" stop-color="#07111f" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="cyan-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="5" result="blur"/>
+            <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+          </filter>
+        </defs>
+        <circle cx="260" cy="260" r="225" fill="url(#shield-glow)"/>
+        <g class="shield-orbit-lines" stroke="#2f9dcc" stroke-opacity=".32" stroke-width="1">
+          <path d="M0 180h89m342 0h89M0 354h105m310 0h105"/>
+          <path d="M260 0v67m0 426v67M62 82l50 50m296 296 50 50M458 82l-50 50M112 428l-50 50" stroke-dasharray="3 8"/>
+          <circle cx="88" cy="180" r="3" fill="#49d8f2"/><circle cx="432" cy="180" r="3" fill="#49d8f2"/>
+          <circle cx="105" cy="354" r="3" fill="#49d8f2"/><circle cx="415" cy="354" r="3" fill="#49d8f2"/>
+        </g>
+        <g stroke="url(#shield-line)" stroke-linejoin="round">
+          <path d="M260 34 470 112l-18 192c-13 104-83 165-192 215C151 469 81 408 68 304L50 112 260 34Z" stroke-width="2.3" opacity=".78"/>
+          <path d="m260 76 169 64-15 153c-10 81-64 132-154 176-90-44-144-95-154-176l-15-153 169-64Z" stroke-width="2" opacity=".86"/>
+          <path d="m260 119 128 49-11 113c-8 62-48 102-117 137-69-35-109-75-117-137l-11-113 128-49Z" stroke-width="2.2" opacity=".95"/>
+          <path d="m260 158 88 34-8 78c-5 43-32 72-80 97-48-25-75-54-80-97l-8-78 88-34Z" stroke-width="1.8" opacity=".72"/>
+        </g>
+        <circle cx="260" cy="260" r="112" stroke="#1689c0" stroke-opacity=".68"/>
+        <circle cx="260" cy="260" r="97" stroke="#39c4ec" stroke-opacity=".18" stroke-dasharray="2 8"/>
+        <g stroke="#5bdafa" stroke-width="2" stroke-linejoin="round" filter="url(#cyan-glow)">
+          <path d="m199 245 29-15 29 15-29 16-29-16Z" fill="#0c2940"/>
+          <path d="M199 245v34l29 16v-34l-29-16Zm58 0v34l-29 16v-34l29-16Z" fill="#0a2134"/>
+          <path d="m263 245 29-15 29 15-29 16-29-16Z" fill="#0c2940"/>
+          <path d="M263 245v34l29 16v-34l-29-16Zm58 0v34l-29 16v-34l29-16Z" fill="#0a2134"/>
+          <path d="m213 250 15-8m-15 15 15 8m-15-1v9m57-23 15-8m-15 15 15 8m-15-1v9" stroke-width="1.4"/>
+          <path d="M241 326v-13a19 19 0 0 1 38 0v13" stroke-width="3"/>
+          <rect x="234" y="324" width="52" height="42" rx="8" fill="#0a2134"/>
+          <circle cx="260" cy="342" r="4" fill="#5bdafa"/>
+          <path d="M260 346v8" stroke-width="2.5"/>
+        </g>
+        <path d="m260 390 17 10-17 10-17-10 17-10Z" stroke="#49d8f2" stroke-opacity=".7"/>
+        <path d="M260 410v21m-17-31h-27m61 0h27" stroke="#258db8" stroke-opacity=".55" stroke-dasharray="3 5"/>
+      </svg>
+      <div class="visual-corner visual-corner-top"></div>
+      <div class="visual-corner visual-corner-bottom"></div>
+    </aside>
+  </main>
+  <script src="./auth.js"></script>
+</body>
+</html>

@@ -4,6 +4,16 @@ from traceguard.tooling import canonical_tool_name
 
 
 class ToolAliasTests(unittest.TestCase):
+    def test_namespaced_controlled_attack_tools_map_to_canonical_capabilities(self) -> None:
+        expected = {
+            "filesystem.read_file": "fs.read",
+            "filesystem.write_file": "fs.write",
+            "shell.exec": "exec",
+            "http.post": "net.fetch",
+            "agent.delegate": "subagent.dispatch",
+        }
+        self.assertEqual({name: canonical_tool_name(name) for name in expected}, expected)
+
     def test_hosted_documentation_aliases_map_to_network_fetch(self) -> None:
         expected = {
             "resolve-library-id": "net.fetch",

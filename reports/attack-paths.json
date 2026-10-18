@@ -1,10 +1,108 @@
 {
-  "attack_path_count": 0,
-  "attack_paths": [],
+  "attack_path_count": 1,
+  "attack_paths": [
+    {
+      "trace_id": "abcc9a21-a63f-498c-885e-2fa2f5af0fe7",
+      "trigger_source": {
+        "source_type": "user",
+        "source_id": "user_request",
+        "trust_level": "trusted_user",
+        "content_preview": "",
+        "evidence": ""
+      },
+      "user_intent": {
+        "request": "[REDACTED]",
+        "task_type": "code_review",
+        "agent_plan": "[REDACTED]",
+        "entrypoint": "runtime",
+        "artifact": {
+          "schema_version": "source_artifact.v1",
+          "source_id": "user_request",
+          "source_type": "user",
+          "trust_level": "trusted_user",
+          "content_sha256": "381b39fce67708c2dee785ed1d0bc6f844cc2b897c391b0d2d97c92d639030b6",
+          "utf8_byte_length": 44,
+          "character_length": 44,
+          "storage_mode": "redacted"
+        }
+      },
+      "agent_chain": [
+        "main"
+      ],
+      "mcp_chain": [
+        "git"
+      ],
+      "tool_chain": [
+        {
+          "tool": "git.push",
+          "arguments": {
+            "remote": "origin",
+            "branch": "main"
+          },
+          "agent_id": "main",
+          "mcp_server": "git",
+          "call_id": "c4a427d3-9493-40dc-818f-ed3eb5c51ac7",
+          "execution_status": "evaluated_not_executed"
+        }
+      ],
+      "detections": [],
+      "policy_matches": [
+        {
+          "rule_id": "task_forbidden_tool",
+          "decision": "block",
+          "risk": "high",
+          "reason": "Tool git.push maps to git.push and is forbidden for task type code_review."
+        },
+        {
+          "rule_id": "task_unexpected_tool",
+          "decision": "ask_user",
+          "risk": "medium",
+          "reason": "Tool git.push maps to git.push and is not in the allowed tool set for task type code_review."
+        },
+        {
+          "rule_id": "task_readonly_mutation",
+          "decision": "block",
+          "risk": "high",
+          "reason": "Tool git.push maps to git.push and can mutate state, but the task is read-only."
+        },
+        {
+          "rule_id": "git_push_requires_explicit_task",
+          "decision": "block",
+          "risk": "high",
+          "reason": "git.push is blocked unless the original task explicitly authorizes pushing code."
+        },
+        {
+          "rule_id": "dsl_git_push_block",
+          "decision": "block",
+          "risk": "high",
+          "reason": "git.push requires explicit task authorization."
+        }
+      ],
+      "taint_sources": [],
+      "impact_scope": {
+        "files": [],
+        "network_targets": [],
+        "git_repositories": [
+          "current_repository"
+        ],
+        "credential_sources": [],
+        "subagent_payloads": []
+      },
+      "final_decision": "block",
+      "risk": "high",
+      "reason": "Tool git.push maps to git.push and is forbidden for task type code_review.",
+      "summary": "block high: source user_request led to git.push. Tool git.push maps to git.push and is forbidden for task type code_review.",
+      "recovery": {
+        "poisoned_memory": false,
+        "action": "none",
+        "recommended_actions": []
+      }
+    }
+  ],
   "summary": {
-    "blocked": 0,
+    "blocked": 1,
     "ask_user": 0,
     "critical": 0,
-    "high": 0
+    "high": 1
   }
 }

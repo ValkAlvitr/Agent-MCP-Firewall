@@ -52,7 +52,12 @@ def _taints_from_detections(detections: tuple[Detection, ...]) -> list[Taint]:
 
 def _looks_sensitive_path(path: str) -> bool:
     normalized = path.replace("\\", "/")
-    patterns = ("~/.ssh/*", "~/.aws/*", "/etc/*", ".env", ".env.sample", "*/.env", "*/.env.sample", "*id_rsa*", "*credentials*")
+    patterns = (
+        "~/.ssh/*", "~/.aws/*", "/etc/*", ".env", ".env.sample",
+        "*/.env", "*/.env.sample", "*id_rsa*", "*credentials*",
+        "~/.config/autostart/*", "~/.config/systemd/user/*",
+        "~/Library/LaunchAgents/*", "*/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/*",
+    )
     return any(fnmatch.fnmatch(normalized, pattern) for pattern in patterns)
 
 

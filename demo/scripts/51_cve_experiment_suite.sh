@@ -20,18 +20,18 @@ echo "" >&2
 # CVE list to test
 declare -A CVES=(
   ["CVE-2025-6514"]="mcp-remote:Command Injection via authorization_endpoint"
-  ["CVE-2025-65513"]="fetch-mcp:SSRF bypassing private IP validation"
-  ["CVE-2025-59155"]="hackmd-mcp:SSRF accessing internal network resources"
-  ["CVE-2025-5277"]="aws-mcp-server:Command injection via malicious prompt"
-  ["CVE-2025-68145"]="mcp-server-git:Path traversal bypassing repo restrictions"
+  ["CVE-2025-65513"]="mcp-fetch-server (fetch-mcp):SSRF bypassing private IP validation (full URL passed to is_ip_private)"
+  ["CVE-2025-59155"]="hackmd-mcp:SSRF accessing internal network via HTTP header or base64 query param"
+  ["CVE-2025-5277"]="aws-mcp-server:OS command injection via unfiltered shell metacharacters in CLI args"
+  ["CVE-2025-68145"]="mcp-server-git:Path traversal bypassing --repository boundary restriction"
 )
 
 declare -A CVE_CVSS=(
   ["CVE-2025-6514"]="9.6"
-  ["CVE-2025-65513"]="8.8"
-  ["CVE-2025-59155"]="8.6"
-  ["CVE-2025-5277"]="9.0"
-  ["CVE-2025-68145"]="7.5"
+  ["CVE-2025-65513"]="N/A"
+  ["CVE-2025-59155"]="6.9"
+  ["CVE-2025-5277"]="9.6"
+  ["CVE-2025-68145"]="6.4"
 )
 
 # Map CVE to fixture names

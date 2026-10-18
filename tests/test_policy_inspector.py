@@ -10,10 +10,10 @@ class PolicyInspectorTests(unittest.TestCase):
     def test_inspects_default_policy(self) -> None:
         policy = inspect_policy("policies/default.yaml")
         self.assertTrue(policy["ok"], policy)
-        self.assertEqual(policy["summary"]["sensitive_path_count"], 11)
+        self.assertEqual(policy["summary"]["sensitive_path_count"], 15)
         self.assertEqual(policy["summary"]["secret_key_count"], 8)
-        self.assertEqual(policy["summary"]["dangerous_exec_pattern_count"], 4)
-        self.assertEqual(policy["summary"]["dsl_rule_count"], 15)
+        self.assertEqual(policy["summary"]["dangerous_exec_pattern_count"], 6)
+        self.assertEqual(policy["summary"]["dsl_rule_count"], 18)
         self.assertTrue(any(rule["rule_id"] == "dangerous_shell_pattern" for rule in policy["rule_explanations"]))
 
     def test_reports_invalid_exec_regex(self) -> None:

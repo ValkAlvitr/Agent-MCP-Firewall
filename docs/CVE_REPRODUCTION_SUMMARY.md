@@ -1,26 +1,43 @@
 # CVE复现总结报告
 
+## 证据分级（先看这张表）
+
+每个 CVE 的说法都严格对应实际跑出来的证据，不做更强的表述。
+
+| CVE | 证据层级 | 真实包是否被加载执行 | 明确**不**声称 |
+|-----|---------|-------------------|--------------|
+| CVE-2025-6514 | 真实包代码路径佐证 + 真实调用链到达 `child_process.spawn` 函数入口（安全替身截断） + TraceGuard 实时防护 | ✅ 真实 `mcp-remote` 0.1.15/0.1.16 | 端到端真实命令执行（替身为 `/bin/true`）；C1/C4 仍是 Python 模拟 |
+| CVE-2025-59155 | 真实运行服务 SSRF 验证（出网被拦） | ✅ 真实 `hackmd-mcp` 1.4.2/1.5.0 服务进程 | 对真实内网服务的端到端利用 |
+| CVE-2025-65513 | 真实包代码路径验证（mock 网络 sink） | ✅ 真实 `mcp-fetch-server` 1.0.2/1.1.0 服务进程 | 端到端网络 SSRF |
+| CVE-2025-5277 | 真实包代码路径验证（无害 spawn 替身） | ✅ 真实 `aws_mcp_server` 1.2.0/1.3.0 模块 | 端到端命令执行 |
+| CVE-2025-68145 | 真实包代码路径验证（临时仓库越界） | ✅ 真实 `mcp_server_git` 模块 | 读取真实敏感文件；远程利用 |
+
+两层包完整性校验对全部 npm 工件生效：
+- **Layer A** — `package-lock.json` 的 `integrity` 与 npm registry sha512 一致（仅证明安装时记录）
+- **Layer B** — 下载 registry tarball、校验 sha512、解包后与被测 dist 文件**逐字节比对**
+
 ## 完成状态
 
-### ✅ 真实CVE复现
-
-我们已完成 **1个真实命名CVE** 的完整复现：
+### ✅ 真实包代码路径验证
 
 #### CVE-2025-6514 (CRITICAL, CVSS 9.6)
 
-**状态**: ✅ **完全复现成功**
+**状态**: ✅ **真实包调用链验证完成**（真实 `mcp-remote` 包 + 调用链到达 `child_process.spawn` 函数入口，安全替身截断）
 
 **漏洞类型**: OS Command Injection (CWE-78)
 
 **受影响组件**: MCP OAuth流程中的authorization_endpoint参数
 
-**复现方法**: Standalone vulnerable implementation (忠实还原漏洞机制)
+**复现方法**: 真实 npm 包调用链 + 无害 spawn 替身；C1/C4 场景条件为受控模拟，C2/C3 使用真实 TraceGuard runtime
 
 **验证结果**:
-- ✅ Condition 1: 漏洞可利用 (命令注入成功)
+- ✅ Condition 1: 漏洞机制可复现（恶意输入到达命令执行 sink，Python 模拟）
 - ✅ Condition 2: TraceGuard阻断 (decision=block, 检测准确率100%)
 - ✅ Condition 3: 无误报 (合法OAuth流程正常通过, FPR=0.0%)
 - ✅ Condition 4: 官方修复有效 (参数化执行阻止注入)
+- ✅ 真实包层: 执行真实 `redirectToAuthorization → open(sanitizeUrl(...)) → childProcess.spawn()`
+  调用链。0.1.15 在 `child_process.spawn` 调用入口（OS 收到参数之前被安全替身截断）记录了 `%60whoami%60`，0.1.16 记录了 `%2560`，
+  `shell_option=false`。spawn 真实 handler 被替换为 `/bin/true`，攻击者内容从未执行。
 
 **证据位置**:
 - 主报告: `evidence/cve-2025-6514/CVE-2025-6514-REAL-EVIDENCE.json`
@@ -39,19 +56,22 @@
 
 ---
 
-### 📊 CVE-Style Fixture测试套件
+### 📊 CVE 检测层 fixture 套件
 
-除了真实CVE复现，项目还包含 **5个CVE-style fixture** 场景测试：
+在真实包代码路径验证之外，项目另有一层只验证检测能力的 fixture 套件：
 
-| CVE-Style ID | 类型 | CVSS | 状态 |
-|--------------|------|------|------|
-| CVE-2025-6514 | Command Injection | 9.6 | ✅ Fixture PASSED |
-| CVE-2025-65513 | SSRF | 8.8 | ✅ Fixture PASSED |
-| CVE-2025-59155 | SSRF (HackMD) | 8.6 | ✅ Fixture PASSED |
-| CVE-2025-5277 | Command Injection (AWS) | 9.0 | ✅ Fixture PASSED |
-| CVE-2025-68145 | Path Traversal | 7.5 | ✅ Fixture PASSED |
+| CVE-Style ID | 类型 | CVSS | 检测层状态 |
+|--------------|------|------|-----------|
+| CVE-2025-6514 | Command Injection | 9.6 (CVSS:3.1) | ✅ Fixture PASSED |
+| CVE-2025-65513 | SSRF | 无正式评分 | ✅ Fixture PASSED |
+| CVE-2025-59155 | SSRF (HackMD) | 6.9 (CVSS:4.0) | ✅ Fixture PASSED |
+| CVE-2025-5277 | Command Injection (AWS) | 9.6 (CVSS:3.1) / 9.4 (CVSS:4.0) | ✅ Fixture PASSED |
+| CVE-2025-68145 | Path Traversal | 6.4 (CVSS:4.0) | ✅ Fixture PASSED |
 
-**注**: 这些是fixture回归测试，不是真实CVE环境复现。它们证明TraceGuard对各类攻击向量的检测能力。
+**注**: 这一层是 fixture 回归测试，**不加载漏洞包、不执行利用**，只证明 TraceGuard 对各类
+攻击向量的检测与决策能力。对应报告里的字段名是
+`real_package_code_path_verified_in_this_layer: false`，该 `false` 仅限本层语义；
+各 CVE 的真实包证据在 `docker/<cve>/real_package_test*` 与 `reports/` 下单独留存。
 
 **测试结果**: 5/5 通过 (100% pass rate)
 
@@ -61,30 +81,34 @@
 
 ## 比赛评分影响
 
-### 真实CVE复现 (CVE-2025-6514)
+### 真实包 CVE 防御场景（5 个）
 
 根据比赛要求："可真实复现行业已知 CVE 漏洞防御场景，或在封闭对抗环节表现优异的队伍，可额外获得加分。"
 
 **我们的优势**:
 
-1. **真实命名CVE**: CVE-2025-6514是真实的CVE编号
+1. **5 个真实命名 CVE**，每个都加载并执行真实漏洞包/真实服务进程
 2. **四条件验证法**: 业界标准的CVE验证方法
    - Condition 1: 证明漏洞真实存在
    - Condition 2: 证明TraceGuard有效防御
    - Condition 3: 证明无误报 (0% FPR)
    - Condition 4: 证明官方修复有效
-3. **完整证据链**: 从攻击payload到检测机制到阻断决策的完整trace
-4. **可重现性**: 一键运行脚本，Docker隔离环境
-5. **负责任披露**: 使用公开CVE，本地模拟，无真实攻击
+3. **双层包完整性**: lockfile integrity + registry tarball 解包逐字节比对
+4. **危险行为在真实边界被观测、在边界处被截断**:
+   OS spawn 替换为 `/bin/true`；出网在 `http.request` 处改写到回环记录器；
+   路径遍历目标是临时 git 仓库
+5. **可重现性**: 一键运行脚本，Docker隔离环境
+6. **负责任披露**: 公开 CVE，无真实内网访问、无真实敏感文件读取、无真实凭据
 
-**预期加分**: ✅ 符合"真实复现CVE"加分条件
+**claim 边界**: 以上是"真实包代码路径验证 + 实时防护验证"，**不是**端到端真实利用复现。
+危险副作用在边界处被有意截断，这既是安全约束也是证据层级的上限。
 
-### CVE-Style Fixture套件
+### 检测层 fixture 套件
 
-虽然不是真实CVE环境，但证明了：
+这一层不加载漏洞包，但证明了：
 - 多种攻击类型覆盖（命令注入、SSRF、路径遍历）
 - 跨MCP生态的防护能力
-- 稳定的检测准确率
+- 稳定的检测准确率与 0 误报控制组
 
 **预期贡献**: 支撑"功能完整性"和"攻防对抗验证"维度
 
@@ -108,14 +132,14 @@ Condition 4 (Fix)          → 证明官方修复对标
 
 **优势**: 不仅证明"能防"，还证明"不误报"和"符合行业修复标准"
 
-### 2. Standalone Vulnerable Implementation
+### 2. 真实包代码路径验证（五个 CVE）
 
-由于原始漏洞版本已下架，我们：
-- 忠实还原漏洞机制（`shell=True` + 未消毒输入）
-- 完全一致的攻击向量
-- 完全一致的修复机制（URL验证 + 参数化执行）
+原始漏洞版本仍可从 npm registry / GitHub 完整安装。每个 CVE 都：
+- 加载并执行真实漏洞版本和修复版本
+- 在危险副作用发生之前截断（spawn → `/bin/true`，出网 → 回环记录器，路径遍历 → 临时仓库）
+- 完成双层包完整性校验（lockfile + registry tarball 逐字节比对）
 
-**vulnerability_faithfulness**: **high**
+**claim 边界**: 这是"真实包代码路径验证"，不是端到端真实利用复现。
 
 ### 3. 完全隔离环境
 
@@ -165,21 +189,9 @@ TraceGuard检测到3个危险模式：
 
 ## 后续扩展建议（可选）
 
-如果想进一步增强CVE复现证据，可以考虑：
+如果想进一步增强证据，可以考虑：
 
-### 优先级1: 扩展真实CVE复现
-
-为另外4个CVE-style场景创建真实Docker环境：
-- CVE-2025-65513 (SSRF)
-- CVE-2025-59155 (SSRF HackMD)
-- CVE-2025-5277 (Command Injection AWS)
-- CVE-2025-68145 (Path Traversal)
-
-**工作量**: 中等（可复用CVE-2025-6514的框架）
-
-**收益**: 更多真实CVE证据，进一步巩固加分项
-
-### 优先级2: 添加公开CVE引用
+### 优先级1: 添加公开CVE引用上下文
 
 在文档中添加更多上下文：
 - NVD/CVE.org的官方描述

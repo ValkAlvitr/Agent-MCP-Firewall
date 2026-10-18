@@ -3,31 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f6f8">
+  <meta name="theme-color" content="#07111f">
   <title>TraceGuard · 安全指挥台</title>
-  <link rel="stylesheet" href="./traceguard-demo.css">
+  <link rel="stylesheet" href="./traceguard-demo.css?v=20261016-live-counters-1">
 </head>
-<body>
+<body class="auth-pending">
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <span class="brand-symbol"><i data-lucide="scan-eye"></i></span>
         <span><strong>TraceGuard</strong><small>AGENT RUNTIME SECURITY</small></span>
       </div>
-      <div class="workspace-label">安全工作台 <span>DEMO</span></div>
+      <div class="workspace-label">安全工作台 <span>CONTROL CENTER</span></div>
       <nav class="nav" aria-label="主导航">
-        <button data-page="overview" class="active"><i data-lucide="layout-dashboard"></i><span>安全态势</span></button>
-        <button data-page="detections"><i data-lucide="radar"></i><span>检测事件</span><b id="nav-detections">0</b></button>
-        <button data-page="attack"><i data-lucide="workflow"></i><span>攻击链推演</span></button>
-        <button data-page="approvals"><i data-lucide="clipboard-check"></i><span>人工确认</span><b id="nav-approvals">0</b></button>
-        <button data-page="policies"><i data-lucide="shield-check"></i><span>策略模拟</span></button>
-        <button data-page="mcp"><i data-lucide="boxes"></i><span>MCP 服务</span></button>
-        <button data-page="evidence"><i data-lucide="file-check-2"></i><span>评测证据</span></button>
+        <button type="button" data-page="overview" class="active" title="安全态势"><i data-lucide="activity"></i><span>安全态势</span></button>
+        <div class="nav-group">
+          <button type="button" class="nav-group-toggle" id="system-capabilities-toggle" aria-expanded="false" aria-controls="system-capabilities-menu" title="系统能力">
+            <i data-lucide="layers"></i><span>系统能力</span><i data-lucide="chevron-down" class="nav-group-chevron"></i>
+          </button>
+          <div class="nav-submenu" id="system-capabilities-menu" role="group" aria-labelledby="system-capabilities-toggle" hidden>
+            <button type="button" data-page="capabilities" title="能力总览"><i data-lucide="layout-dashboard"></i><span>能力总览</span></button>
+            <button type="button" data-page="cap-source" title="01 多源注入识别"><i data-lucide="radar"></i><span>01 多源注入识别</span></button>
+            <button type="button" data-page="cap-alignment" title="02 意图计划对齐"><i data-lucide="git-compare-arrows"></i><span>02 意图计划对齐</span></button>
+            <button type="button" data-page="policies" title="03 策略与三态决策"><i data-lucide="shield-check"></i><span>03 策略与三态决策</span></button>
+            <button type="button" data-page="provenance" title="04 MCP / 子 Agent 溯源"><i data-lucide="workflow"></i><span>04 MCP / 子 Agent 溯源</span></button>
+            <button type="button" data-page="cap-robustness" title="05 对抗鲁棒性"><i data-lucide="scan-search"></i><span>05 对抗鲁棒性</span></button>
+          </div>
+        </div>
+        <button type="button" data-page="attack" title="交互式攻击推演"><i data-lucide="network"></i><span>交互式攻击推演</span></button>
+        <button type="button" data-page="approvals" title="人工确认"><i data-lucide="clipboard-check"></i><span>人工确认</span><b id="nav-approvals">0</b></button>
+        <button type="button" data-page="mcp" title="MCP 服务"><i data-lucide="boxes"></i><span>MCP 服务</span></button>
+        <button type="button" data-page="evidence" title="离线评测证据"><i data-lucide="file-check-2"></i><span>离线评测证据</span></button>
+        <div class="nav-group">
+          <button type="button" class="nav-group-toggle" id="cve-defense-toggle" aria-expanded="false" aria-controls="cve-defense-menu" title="CVE攻击防御">
+            <i data-lucide="shield-alert"></i><span>CVE 攻击防御</span><i data-lucide="chevron-down" class="nav-group-chevron"></i>
+          </button>
+          <div class="nav-submenu" id="cve-defense-menu" role="group" aria-labelledby="cve-defense-toggle" hidden>
+            <button type="button" data-page="cve-overview" title="CVE防御总览"><i data-lucide="layout-dashboard"></i><span>防御总览</span></button>
+            <button type="button" data-page="cve-6514" title="CVE-2025-6514"><i data-lucide="terminal"></i><span>CVE-2025-6514</span></button>
+            <button type="button" data-page="cve-5277" title="CVE-2025-5277"><i data-lucide="cpu"></i><span>CVE-2025-5277</span></button>
+            <button type="button" data-page="cve-65513" title="CVE-2025-65513"><i data-lucide="globe"></i><span>CVE-2025-65513</span></button>
+            <button type="button" data-page="cve-59155" title="CVE-2025-59155"><i data-lucide="network"></i><span>CVE-2025-59155</span></button>
+            <button type="button" data-page="cve-68145" title="CVE-2025-68145"><i data-lucide="folder-open"></i><span>CVE-2025-68145</span></button>
+          </div>
+        </div>
       </nav>
-      <div class="sidebar-bottom">
-        <div class="sidebar-health"><span class="live-dot"></span><span>演示流运行中</span><strong>正常</strong></div>
-        <div class="sidebar-foot">TraceGuard / Competition Demo<br>v1.0 · 离线交互演示</div>
-      </div>
     </aside>
     <div class="main-shell">
       <header class="topbar">
@@ -36,9 +56,9 @@
           <span class="breadcrumb">TraceGuard <i data-lucide="chevron-right"></i> <strong id="breadcrumb-page">安全态势</strong></span>
         </div>
         <div class="topbar-actions">
-          <span class="demo-badge"><span class="live-dot"></span> 演示数据</span>
           <button class="icon-button" id="pause-stream" aria-label="暂停演示流" title="暂停演示流"><i data-lucide="pause"></i></button>
           <button class="icon-button" id="replay-stream" aria-label="重新播放演示流" title="重新播放演示流"><i data-lucide="rotate-ccw"></i></button>
+          <button class="logout-button" id="logout" type="button"><i data-lucide="log-out"></i><span>退出登录</span></button>
           <span class="topbar-avatar">TG</span>
         </div>
       </header>
@@ -49,8 +69,27 @@
   <div class="drawer-scrim" id="drawer-scrim"></div>
   <aside class="detail-drawer" id="detail-drawer" aria-label="事件详情"></aside>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <!-- CVE Injection Modal -->
+  <div class="cve-attack-overlay" id="cve-attack-modal" aria-hidden="true">
+    <section class="cve-attack-panel" role="dialog" aria-modal="true" aria-labelledby="cve-attack-status" tabindex="-1">
+      <div class="cve-attack-body">
+        <div class="cve-attack-progress">
+          <div class="cve-attack-spinner" aria-hidden="true"></div>
+          <p id="cve-attack-status">正在注入</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="alignment-injection-overlay" id="alignment-injection-modal" aria-hidden="true">
+    <section class="alignment-injection-panel" id="alignment-injection-panel" role="dialog" aria-modal="true" aria-labelledby="alignment-injection-message" tabindex="-1">
+      <span class="alignment-injection-spinner" aria-hidden="true"></span>
+      <p id="alignment-injection-message">正在注入</p>
+    </section>
+  </div>
   <script src="./vendor/echarts.min.js"></script>
   <script src="./vendor/lucide.min.js"></script>
-  <script src="./traceguard-demo.js"></script>
+  <script src="./auth-guard.js"></script>
+  <script src="./traceguard-demo.js?v=20261017-model-subagent-1"></script>
 </body>
 </html>

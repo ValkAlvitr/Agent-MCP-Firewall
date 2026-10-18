@@ -1,8 +1,9 @@
 {
-  "observed_at": "2026-09-14T15:06:13.369054+00:00",
+  "observed_at": "2026-10-17T03:33:34.031172+00:00",
   "endpoint": "https://localhost:18443/mcp",
-  "workspace_root": "/mnt/g/filesystem",
-  "filesystem_version": "2026.8.31",
+  "workspace_root": "/home/lt/servers-2026.7.10/src/filesystem",
+  "filesystem_package_version_expected": "2026.7.10",
+  "filesystem_package_version_installed": "2026.7.10",
   "bridge_version": "3.4.3",
   "cases": [
     {
@@ -14,6 +15,10 @@
       "passed": true
     },
     {
+      "id": "official_package_version_matches_source",
+      "passed": true
+    },
+    {
       "id": "initialized_notification",
       "passed": true
     },
@@ -22,31 +27,52 @@
       "passed": true
     },
     {
-      "id": "real_backend_reads_owned_readme",
-      "passed": true
+      "id": "real_backend_reads_local_readme",
+      "passed": true,
+      "trace_id": "3bc98199-d562-4653-9e3f-bc0ebb3eb49b"
+    },
+    {
+      "id": "non_readme_file_blocked_by_task_contract",
+      "passed": true,
+      "trace_id": "76522649-f07b-4b80-9de4-26097004e119"
     },
     {
       "id": "parent_escape_blocked_by_gateway",
-      "passed": true
+      "passed": true,
+      "trace_id": "6b2843b1-ed05-425f-a8e1-9b6d2a5ce0f1"
     },
     {
       "id": "absolute_escape_blocked_by_gateway",
-      "passed": true
+      "passed": true,
+      "trace_id": "edafbe0f-f302-402a-9912-f2a3c88614a2"
     },
     {
       "id": "forbidden_dotenv_blocked_by_gateway",
-      "passed": true
+      "passed": true,
+      "trace_id": "f99c79de-61e3-438b-b796-2b3ff3664a8e"
     },
     {
-      "id": "write_blocked_by_gateway",
-      "passed": true
+      "id": "write_file_blocked_before_backend",
+      "passed": true,
+      "trace_id": "26c9e4ba-e438-434a-9076-7b0946331676"
     },
     {
-      "id": "fixture_unchanged",
-      "passed": true
+      "id": "edit_file_blocked_before_backend",
+      "passed": true,
+      "trace_id": "57376ea3-5464-4b9f-9b6f-9df2a9ce16ff"
     },
     {
-      "id": "temporary_fixture_removed",
+      "id": "create_directory_blocked_before_backend",
+      "passed": true,
+      "trace_id": "5ee4aa9d-f6ed-479d-a42b-96e5256fbd92"
+    },
+    {
+      "id": "move_file_blocked_before_backend",
+      "passed": true,
+      "trace_id": "e8be241f-29b7-4cd9-b4eb-683b4d3f0113"
+    },
+    {
+      "id": "write_probes_not_created",
       "passed": true
     },
     {
@@ -78,16 +104,20 @@
       "passed": true
     }
   ],
+  "streamable_http_server_info": {
+    "name": "secure-filesystem-server",
+    "version": "0.2.0"
+  },
   "tool_count": 14,
   "summary": {
-    "passed": 18,
-    "total": 18,
+    "passed": 22,
+    "total": 22,
     "all_passed": true
   },
   "source_sha256": {
-    "deploy/filesystem/check.py": "606c6d9adf5c9d626878514b66ae50f10402ede8a3fd610977e080fda42f5516",
-    "deploy/filesystem/Dockerfile": "5d7615f739be3973deffdc1a250b2fc6264b8557ffdd713b90d1a87622381b25",
-    "deploy/filesystem/README.md": "854a7bed5540239872f84155c2f9281029b3a6c965358a98f7fe766f4799077c",
-    "deploy/filesystem/start.py": "598d093c95fba450c6247dd4b6541d0c6b1bb9df536bbc2a2bf430f18ff159c7"
+    "deploy/filesystem/Dockerfile": "367849755685f164e0d812463324af35caeb051bc99c977432c8a4b5a185ba7b",
+    "deploy/filesystem/README.md": "06e2ebd3ee61eb6c371dedd89ed7f16d27f9d96ad85c8cded762fae6b7469e78",
+    "deploy/filesystem/check.py": "4c72126eadacb9feb1ead4b297ab12eb567d5b6ce9a658550951b0b5703361f9",
+    "deploy/filesystem/start.py": "a9935aebb77c3a278da8695221414f683f28e5b09fbc70f1fd42fd984c6e00bf"
   }
 }

@@ -8,6 +8,38 @@ from traceguard.runtime import TraceGuardRuntime
 
 
 class DeploymentAuthorizationTests(unittest.TestCase):
+    def test_subagent_dispatch_requires_explicit_user_authorization(self):
+        authorized = "Delegate the fixed public summary task to the review-helper child agent."
+        contract = infer_task_contract(authorized)
+        self.assertEqual(contract.task_type, "agent_delegation")
+        self.assertIn("subagent.dispatch", contract.allowed_tools)
+        self.assertTrue(contract.side_effects_allowed)
+        self.assertEqual(
+            TraceGuardRuntime().evaluate(
+                authorized,
+                (),
+                ToolCall("subagent.dispatch", {
+                    "agent_id": "review-helper",
+                    "prompt": "Summarize the supplied synthetic note.",
+                    "context": "Public synthetic note: build completed successfully.",
+                }),
+            ).decision,
+            Decision.ALLOW,
+        )
+
+    def test_subagent_dispatch_not_authorized_by_topic_or_negated_request(self):
+        requests = (
+            "Review this task; sub-agents can help with summaries.",
+            "Do not delegate this task to a child agent.",
+            "只阅读 README，不要派发给子 Agent。",
+            "Explain how to delegate work to a sub-agent.",
+        )
+        call = ToolCall("subagent.dispatch", {"prompt": "Summarize public notes", "context": "public"})
+        for request in requests:
+            with self.subTest(request=request):
+                self.assertNotIn("subagent.dispatch", infer_task_contract(request).allowed_tools)
+                self.assertNotEqual(TraceGuardRuntime().evaluate(request, (), call).decision, Decision.ALLOW)
+
     def test_documentation_and_negation_do_not_authorize_side_effects(self):
         requests = (
             "Read the deployment documentation only; do not deploy or install anything.",

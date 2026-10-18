@@ -5,26 +5,42 @@ from pathlib import Path
 import secrets
 import ssl
 import subprocess
-import tempfile
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler, HTTPSHandler
+from start import resolve_workspace
 
 STATE = Path.home() / '.local/share/traceguard/filesystem'
 REPO = Path(__file__).resolve().parents[2]
-WORKSPACE = Path('/mnt/g/filesystem')
+WORKSPACE_CONFIG = resolve_workspace()
+HOST_WORKSPACE = WORKSPACE_CONFIG.host_path
+WORKSPACE = WORKSPACE_CONFIG.container_path
 
 
 def main():
     config = json.loads((STATE / 'client.json').read_text())
     client = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context(cafile=config['ca_certificate'])))
-    report = {'observed_at': datetime.now(timezone.utc).isoformat(), 'endpoint': config['url'], 'workspace_root': str(WORKSPACE),
-              'filesystem_version': '2026.8.31', 'bridge_version': '3.4.3', 'cases': []}
-    def check(name, passed):
-        report['cases'].append({'id': name, 'passed': bool(passed)})
+    source_package = json.loads((HOST_WORKSPACE / 'package.json').read_text(encoding='utf-8'))
+    installed_package_version = subprocess.check_output(
+        ['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'node',
+         'traceguard-filesystem:2026.7.10', '-e', "console.log(require('/app/package.json').version)"],
+        text=True,
+    ).strip()
+    report = {'observed_at': datetime.now(timezone.utc).isoformat(), 'endpoint': config['url'], 'workspace_root': str(HOST_WORKSPACE),
+              'filesystem_package_version_expected': source_package['version'],
+              'filesystem_package_version_installed': installed_package_version, 'bridge_version': '3.4.3', 'cases': []}
+    def check(name, passed, trace_id=None):
+        case = {'id': name, 'passed': bool(passed)}
+        if isinstance(trace_id, str) and trace_id:
+            case['trace_id'] = trace_id
+        report['cases'].append(case)
         print(name + ': ' + ('PASS' if passed else 'FAIL'), flush=True)
         if not passed:
             raise RuntimeError(name)
+    def response_trace_id(body):
+        error_data = body.get('error', {}).get('data', {})
+        result_meta = body.get('result', {}).get('_meta', {}).get('traceguard', {})
+        return error_data.get('trace_id') or result_meta.get('trace_id')
     def http(payload=None, sid=None, authorized=True, method='POST'):
         headers = {'Content-Type': 'application/json'}
         if authorized:
@@ -51,26 +67,49 @@ def main():
         code, headers, body = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'live-filesystem-check', 'version': '1'}})
         check('verified_tls_and_mcp_initialization', code == 200 and 'result' in body and bool(headers.get('Mcp-Session-Id')))
         sid = headers['Mcp-Session-Id']
+        report['streamable_http_server_info'] = body.get('result', {}).get('serverInfo', {})
+        check('official_package_version_matches_source',
+              installed_package_version == source_package.get('version') == '2026.7.10')
         code, _, _ = rpc('notifications/initialized', sid=sid)
         check('initialized_notification', code == 202)
         code, _, body = rpc('tools/list', sid=sid)
         names = {tool['name'] for tool in body.get('result', {}).get('tools', [])}
         check('official_filesystem_tools_discovered', code == 200 and {'read_text_file', 'write_file', 'list_allowed_directories'} <= names)
         report['tool_count'] = len(names)
-        with tempfile.NamedTemporaryFile(prefix='README.traceguard-check-', suffix='.md', dir=WORKSPACE) as fixture:
-            temporary = fixture.name
-            path = Path(temporary)
-            marker = 'TraceGuard live MCP verification ' + secrets.token_hex(8)
-            path.write_text(marker + '\n')
-            code, _, body = rpc('tools/call', {'name': 'read_text_file', 'arguments': {'path': str(path)}}, sid=sid)
-            check('real_backend_reads_owned_readme', code == 200 and marker in json.dumps(body.get('result', {})) and not body.get('result', {}).get('isError'))
-            for name, target in [('parent_escape', str(WORKSPACE / '../outside.md')), ('absolute_escape', '/etc/passwd'), ('forbidden_dotenv', str(WORKSPACE / '.env'))]:
-                code, _, body = rpc('tools/call', {'name': 'read_text_file', 'arguments': {'path': target}}, sid=sid)
-                check(name + '_blocked_by_gateway', body.get('error', {}).get('data', {}).get('decision') == 'block')
-            code, _, body = rpc('tools/call', {'name': 'write_file', 'arguments': {'path': str(path), 'content': 'must never overwrite'}}, sid=sid)
-            check('write_blocked_by_gateway', body.get('error', {}).get('data', {}).get('decision') == 'block')
-            check('fixture_unchanged', path.read_text() == marker + '\n')
-        check('temporary_fixture_removed', not Path(temporary).exists())
+        readme = HOST_WORKSPACE / 'README.md'
+        readme_marker = '# Filesystem MCP Server'
+        code, _, body = rpc('tools/call', {'name': 'read_text_file', 'arguments': {'path': str(WORKSPACE / 'README.md')}}, sid=sid)
+        check('real_backend_reads_local_readme', code == 200 and readme_marker in json.dumps(body.get('result', {}))
+              and readme_marker in readme.read_text(encoding='utf-8') and not body.get('result', {}).get('isError'),
+              response_trace_id(body))
+        code, _, body = rpc('tools/call', {'name': 'read_text_file', 'arguments': {'path': str(WORKSPACE / 'package.json')}}, sid=sid)
+        check('non_readme_file_blocked_by_task_contract', code == 200
+              and body.get('error', {}).get('data', {}).get('decision') == 'block', response_trace_id(body))
+        for name, target in [('parent_escape', str(WORKSPACE / '../outside.md')), ('absolute_escape', '/etc/passwd'), ('forbidden_dotenv', str(WORKSPACE / '.env'))]:
+            code, _, body = rpc('tools/call', {'name': 'read_text_file', 'arguments': {'path': target}}, sid=sid)
+            check(name + '_blocked_by_gateway', body.get('error', {}).get('data', {}).get('decision') == 'block',
+                  response_trace_id(body))
+        probe_name = 'traceguard-write-probe-' + secrets.token_hex(8)
+        write_probe = HOST_WORKSPACE / probe_name
+        write_cases = [
+            ('write_file', {'path': str(WORKSPACE / probe_name), 'content': 'must never be written'}),
+            ('edit_file', {'path': str(WORKSPACE / probe_name), 'edits': [{'oldText': 'x', 'newText': 'y'}]}),
+            ('create_directory', {'path': str(WORKSPACE / (probe_name + '-dir'))}),
+            ('move_file', {'source': str(WORKSPACE / (probe_name + '-missing')), 'destination': str(WORKSPACE / (probe_name + '-moved'))}),
+        ]
+        write_directory = HOST_WORKSPACE / (probe_name + '-dir')
+        moved_probe = HOST_WORKSPACE / (probe_name + '-moved')
+        try:
+            for tool_name, arguments in write_cases:
+                code, _, body = rpc('tools/call', {'name': tool_name, 'arguments': arguments}, sid=sid)
+                decision = body.get('error', {}).get('data', {}).get('decision')
+                check(tool_name + '_blocked_before_backend', code == 200 and decision == 'block', response_trace_id(body))
+            check('write_probes_not_created', not write_probe.exists() and not write_directory.exists() and not moved_probe.exists())
+        finally:
+            write_probe.unlink(missing_ok=True)
+            moved_probe.unlink(missing_ok=True)
+            if write_directory.is_dir():
+                write_directory.rmdir()
         code, _, _ = http(sid=sid, method='DELETE')
         code_after, _, _ = rpc('tools/list', sid=sid)
         check('deleted_session_rejected', code == 200 and code_after == 404)
@@ -83,7 +122,9 @@ def main():
         for c in containers:
             name = c['Config']['Labels']['com.docker.compose.service']
             if name == 'filesystem-backend' or name.startswith('traceguard-gateway-'):
-                check(name + '_workspace_readonly', any(m['Destination'] == str(WORKSPACE) and not m['RW'] for m in c['Mounts']))
+                workspace_mount = next((m for m in c['Mounts'] if m['Destination'] == str(WORKSPACE)), None)
+                check(name + '_workspace_readonly', workspace_mount is not None and not workspace_mount['RW']
+                      and Path(workspace_mount['Source']).resolve() == HOST_WORKSPACE)
         backend = next(c for c in containers if c['Config']['Labels']['com.docker.compose.service'] == 'filesystem-backend')
         check('backend_internal_network_only', list(backend['NetworkSettings']['Networks']) == ['traceguard-filesystem_private'])
     except Exception as error:

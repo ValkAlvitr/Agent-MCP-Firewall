@@ -9,13 +9,16 @@ import re
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
+from traceguard.attribution import redact_evidence, serialize_evidence_span, source_artifact, serialize_source_artifact
+from traceguard.detectors import detect_sources
 from traceguard.mcp_proxy import MCPGuardProxy
-from traceguard.models import ContextSource, Decision, Taint
+from traceguard.models import ContextSource, Decision, Risk, Taint
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.policy_provenance import sha256_json
@@ -23,6 +26,9 @@ from traceguard.policy_provenance import sha256_json
 
 _HOST_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 _ENCODED_CONTROL_OR_SPACE = re.compile(r"%(?:0[0-9a-f]|1[0-9a-f]|20|7f)", re.IGNORECASE)
+_TOOL_RESULT_SCAN_LIMIT = 1_000_000
+_SESSION_SOURCE_LIMIT = 128
+_SESSION_SOURCE_BYTE_LIMIT = 2_000_000
 
 
 @dataclass
@@ -34,6 +40,10 @@ class StdioProxyState:
     paused_calls: int = 0
     forwarded_calls: int = 0
     tool_description_findings: int = 0
+    tool_result_findings: int = 0
+    tool_history: list[dict[str, Any]] = field(default_factory=list)
+    original_intent: str = ""
+    lock: Any = field(default_factory=threading.RLock, repr=False)
 
 
 class BackendTransport:
@@ -162,13 +172,37 @@ class MCPStdioProxy:
     audit_store: Any | None = None
     session_id: str | None = None
     policy_network_url: str | None = None
+    agent_id: str = "main-agent"
+    parent_call_id: str = ""
 
     def __post_init__(self) -> None:
+        if self.state.original_intent and self.state.original_intent != self.user_request:
+            raise ValueError("Shared MCP session cannot replace the original user intent.")
+        self.state.original_intent = self.user_request
         if self.policy_network_url is None:
             return
         _validate_policy_network_url(self.policy_network_url)
 
     def handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        with self.state.lock:
+            return self._handle_request(request)
+
+    def child_proxy(self, *, backend: BackendTransport, mcp_server: str, agent_id: str, parent_call_id: str) -> MCPStdioProxy:
+        if not all(isinstance(value, str) and value.strip() for value in (mcp_server, agent_id, parent_call_id)):
+            raise ValueError("Child MCP proxy requires a server, agent, and parent call identity.")
+        return MCPStdioProxy(
+            guard=self.guard,
+            backend=backend,
+            user_request=self.state.original_intent,
+            mcp_server=mcp_server,
+            state=self.state,
+            audit_store=self.audit_store,
+            session_id=self.session_id,
+            agent_id=agent_id,
+            parent_call_id=parent_call_id,
+        )
+
+    def _handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
         if method == "tools/call":
             if _is_notification(request):
@@ -193,36 +227,117 @@ class MCPStdioProxy:
                 sources=self.state.tool_sources,
                 mcp_server=self.mcp_server,
                 taints=self.state.active_taints,
+                tool_history=tuple(self.state.tool_history),
+                agent_id=self.agent_id,
+                parent_call_id=self.parent_call_id,
             )
             guard_response = self._attach_tool_provenance(guard_response, guard_result.trace_id, guarded_call)
+            history_entry = {
+                "tool": guarded_call.tool,
+                "arguments": _tool_history_arguments(guarded_call.arguments),
+                "call_id": str(guarded_call.call_id),
+                "agent_id": guarded_call.agent_id,
+                "mcp_server": guarded_call.mcp_server,
+                "plan_step": guarded_call.plan_step,
+                "decision": guard_response["decision"],
+                "trace_id": guard_response["trace_id"],
+                "execution_status": "pending",
+            }
             approval_status = self._approval_status(_approval_id(request), request)
             user_confirmed = False
             if approval_status == "denied" and guard_response["decision"] == Decision.ASK.value:
+                history_entry["execution_status"] = "blocked"
+                self._append_tool_history(history_entry)
                 self.state.denied_calls += 1
                 denied = {**guard_response, "decision": Decision.BLOCK.value, "action": "deny", "reason": "Pending approval was denied."}
+                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
                 return self._blocked_response(request, denied)
             if guard_response["decision"] == Decision.BLOCK.value:
+                history_entry["execution_status"] = "blocked"
+                self._append_tool_history(history_entry)
                 self.state.denied_calls += 1
+                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
                 return self._blocked_response(request, guard_response)
             if guard_response["decision"] == Decision.ASK.value and approval_status == "approved":
                 user_confirmed = self.audit_store.consume_pending_approval(
                     _approval_id(request), session_id=self.session_id,
                 )
             if guard_response["decision"] == Decision.ASK.value and not user_confirmed:
+                history_entry["execution_status"] = "paused_for_approval"
+                self._append_tool_history(history_entry)
                 self.state.paused_calls += 1
                 approval_id = _approval_id(request)
                 if approval_id is None or approval_status != "pending":
                     approval_id = self._create_pending_approval(request, guard_response, guarded_call.tool)
                 if approval_id:
                     guard_response = {**guard_response, "approval_id": approval_id}
+                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "paused_for_approval")
                 return self._paused_response(request, guard_response)
             self.state.forwarded_calls += 1
+            history_entry["execution_status"] = "forwarded"
+            self._append_tool_history(history_entry)
             new_taints = derive_taints(guarded_call, guard_result)
             if new_taints:
                 self.state.active_taints = merge_taints(self.state.active_taints, new_taints)
             # Preserve conservative taint even when the backend executes but its reply is lost.
-            response = self.backend.request(_strip_traceguard_params(request))
-            return self._annotate_forwarded_response(response, guard_response)
+            try:
+                response = self.backend.request(_strip_traceguard_params(request))
+            except Exception:
+                history_entry["execution_status"] = "execution_unknown"
+                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "execution_unknown")
+                raise
+            response_result = response.get("result") if isinstance(response, dict) else None
+            history_entry["execution_status"] = (
+                "execution_unknown" if not isinstance(response, dict) else "failed" if (
+                    "error" in response or isinstance(response_result, dict) and response_result.get("isError")
+                )
+                else "completed"
+            )
+            result_sources, result_detections, truncated = self._inspect_tool_result(
+                response, guarded_call, str(guard_response["trace_id"])
+            )
+            if result_sources:
+                self.state.tool_sources = _merge_sources(self.state.tool_sources, result_sources)
+            result_taints = tuple(
+                Taint(
+                    kind="untrusted_instruction",
+                    source=detection.source_id,
+                    detail=detection.attack_type,
+                    risk=detection.risk,
+                    span=detection.span,
+                )
+                for detection in result_detections
+                if detection.risk in {Risk.HIGH, Risk.CRITICAL}
+            )
+            if truncated and result_sources:
+                result_taints += (Taint(
+                    kind="unscanned_tool_output",
+                    source=result_sources[0].source_id,
+                    detail="tool_result_scan_limit_exceeded",
+                    risk=Risk.HIGH,
+                ),)
+            if result_taints:
+                self.state.active_taints = merge_taints(self.state.active_taints, result_taints)
+            self.state.tool_result_findings += len(result_detections)
+            self._record_tool_result(guarded_call, guard_response, result_sources, result_detections, truncated)
+            withhold_result = truncated or any(
+                detection.risk in {Risk.HIGH, Risk.CRITICAL}
+                for detection in result_detections
+            )
+            backend_execution_status = history_entry["execution_status"]
+            if withhold_result:
+                history_entry["execution_status"] = f"{backend_execution_status}_result_withheld"
+            self._record_execution_result(
+                response, guarded_call, str(guard_response["trace_id"]), history_entry["execution_status"]
+            )
+            if withhold_result:
+                return self._withheld_tool_result_response(
+                    request, guard_response, result_sources, result_detections, truncated,
+                    backend_execution_status,
+                )
+            return self._annotate_forwarded_response(
+                response, guard_response, result_sources, result_detections, truncated
+            )
 
         if _is_notification(request):
             self.backend.request(request)
@@ -235,6 +350,12 @@ class MCPStdioProxy:
                 user_request=self.user_request,
                 mcp_server=self.mcp_server,
             )
+            description_detections = detect_sources(sources)
+            self.state.active_taints = merge_taints(self.state.active_taints, tuple(
+                Taint("untrusted_instruction", detection.source_id, detection.attack_type, detection.risk, detection.span)
+                for detection in description_detections if detection.risk in {Risk.HIGH, Risk.CRITICAL}
+            ))
+            sources = self._record_tool_descriptions(sources, description_detections)
             self.state.tool_sources = _merge_sources(self.state.tool_sources, sources)
             traceguard_meta = annotated.get("result", {}).get("_meta", {}).get("traceguard", {})
             self.state.tool_provenance = {
@@ -290,8 +411,144 @@ class MCPStdioProxy:
             },
         }
 
-    def _annotate_forwarded_response(self, response: dict[str, Any], guard_response: dict[str, Any]) -> dict[str, Any]:
-        if "result" not in response or not isinstance(response["result"], dict):
+    def _inspect_tool_result(
+        self, response: dict[str, Any] | None, call: Any, trace_id: str,
+    ) -> tuple[tuple[ContextSource, ...], tuple[Any, ...], bool]:
+        result = response.get("result") if isinstance(response, dict) else None
+        if not isinstance(result, dict) and isinstance(response, dict):
+            result = response.get("error")
+        if not isinstance(result, dict):
+            return (), (), False
+        text_parts: list[str] = []
+        truncated = _collect_tool_result_text(result, text_parts, _TOOL_RESULT_SCAN_LIMIT)
+        if not text_parts and not truncated:
+            return (), (), truncated
+        source = ContextSource(
+            source_type="mcp_tool_result",
+            source_id=f"{call.call_id}:result",
+            content="\n".join(text_parts),
+            trust_level="untrusted_tool_output",
+            metadata={
+                "mcp_server": self.mcp_server,
+                "tool": call.tool,
+                "call_id": str(call.call_id),
+                "trace_id": trace_id,
+                "scan_truncated": truncated,
+            },
+            storage_mode="redacted",
+        )
+        return (source,), detect_sources((source,)), truncated
+
+    def _record_tool_result(
+        self,
+        call: Any,
+        guard_response: dict[str, Any],
+        sources: tuple[ContextSource, ...],
+        detections: tuple[Any, ...],
+        truncated: bool,
+    ) -> None:
+        recorder = getattr(self.guard.runtime, "recorder", None)
+        if recorder is None or not sources:
+            return
+        for source in sources:
+            source_node = recorder.add(
+                "tool_result",
+                str(guard_response["trace_id"]),
+                {
+                    "source_type": source.source_type,
+                    "source_id": source.source_id,
+                    "mcp_server": self.mcp_server,
+                    "tool": call.tool,
+                    "call_id": str(call.call_id),
+                    "artifact": serialize_source_artifact(source_artifact(source)),
+                    "scan_truncated": truncated,
+                    "detection_count": sum(item.source_id == source.source_id for item in detections),
+                },
+                event_key=f"{guard_response['trace_id']}:tool_result:{call.call_id}",
+            )
+            recorder.add_edge(
+                f"{guard_response['trace_id']}:tool_call:{call.call_id}",
+                source_node,
+                edge_type="tool_returned_context",
+            )
+            for detection in detections:
+                if detection.source_id != source.source_id:
+                    continue
+                detection_node = recorder.add(
+                    "detection",
+                    str(guard_response["trace_id"]),
+                    {
+                        "attack_type": detection.attack_type,
+                        "risk": detection.risk.value,
+                        "source_id": detection.source_id,
+                        "evidence": redact_evidence(detection.evidence, source.storage_mode),
+                        "span": serialize_evidence_span(detection.span),
+                        "reason": detection.reason,
+                    },
+                )
+                recorder.add_edge(source_node, detection_node, edge_type="derived_detection")
+        recorder.persist_pending_edges(str(guard_response["trace_id"]))
+
+    def _record_execution_result(self, response: Any, call: Any, trace_id: str, status: str) -> None:
+        recorder = getattr(self.guard.runtime, "recorder", None)
+        if recorder is None:
+            return
+        result_node = recorder.add(
+            "tool_execution_result",
+            trace_id,
+            {
+                "tool": call.tool,
+                "call_id": str(call.call_id),
+                "agent_id": call.agent_id,
+                "mcp_server": self.mcp_server,
+                "execution_status": status,
+                "response_sha256": sha256_json(response),
+                "response": _redacted_result_structure(response),
+            },
+        )
+        recorder.add_edge(f"{trace_id}:tool_call:{call.call_id}", result_node, edge_type="tool_execution_result")
+        recorder.persist_pending_edges(trace_id)
+
+    def _record_tool_descriptions(self, sources: tuple[ContextSource, ...], detections: tuple[Any, ...]) -> tuple[ContextSource, ...]:
+        recorder = getattr(self.guard.runtime, "recorder", None)
+        if recorder is None or not sources:
+            return sources
+        trace_id = str(uuid4())
+        scan_node = recorder.add("tool_registration_scan", trace_id, {
+            "mcp_server": self.mcp_server, "agent_id": self.agent_id,
+            "source_count": len(sources), "detection_count": len(detections),
+        })
+        recorded = []
+        for source in sources:
+            node_key = f"{trace_id}:source:{source.source_id}"
+            source_node = recorder.add("context_source", trace_id, {
+                "source_type": source.source_type, "source_id": source.source_id,
+                "trust_level": source.trust_level, "artifact": serialize_source_artifact(source_artifact(source)),
+                "storage_mode": source.storage_mode,
+            }, event_key=node_key)
+            recorder.add_edge(scan_node, source_node, edge_type="registered_tool_description")
+            for detection in detections:
+                if detection.source_id != source.source_id:
+                    continue
+                detection_node = recorder.add("detection", trace_id, {
+                    "source_id": detection.source_id, "attack_type": detection.attack_type,
+                    "risk": detection.risk.value, "evidence": redact_evidence(detection.evidence, source.storage_mode),
+                    "span": serialize_evidence_span(detection.span), "reason": detection.reason,
+                })
+                recorder.add_edge(source_node, detection_node, edge_type="derived_detection")
+            recorded.append(replace(source, metadata={**source.metadata, "origin_node_key": node_key}))
+        recorder.persist_pending_edges(trace_id)
+        return tuple(recorded)
+
+    def _annotate_forwarded_response(
+        self,
+        response: dict[str, Any] | None,
+        guard_response: dict[str, Any],
+        sources: tuple[ContextSource, ...] = (),
+        detections: tuple[Any, ...] = (),
+        truncated: bool = False,
+    ) -> dict[str, Any] | None:
+        if not isinstance(response, dict) or "result" not in response or not isinstance(response["result"], dict):
             return response
         result = dict(response["result"])
         result["_meta"] = {
@@ -312,11 +569,69 @@ class MCPStdioProxy:
                     }
                     for taint in self.state.active_taints
                 ],
+                "result_sources": [source.source_id for source in sources],
+                "result_scan_truncated": truncated,
+                "detections": [
+                    {
+                        "attack_type": detection.attack_type,
+                        "risk": detection.risk.value,
+                        "source_id": detection.source_id,
+                        "evidence": redact_evidence(detection.evidence, "redacted"),
+                        "span": serialize_evidence_span(detection.span),
+                        "reason": detection.reason,
+                    }
+                    for detection in detections
+                ],
             },
         }
         annotated = dict(response)
         annotated["result"] = result
         return annotated
+
+    def _withheld_tool_result_response(
+        self,
+        request: dict[str, Any],
+        guard_response: dict[str, Any],
+        sources: tuple[ContextSource, ...],
+        detections: tuple[Any, ...],
+        truncated: bool,
+        backend_execution_status: str,
+    ) -> dict[str, Any]:
+        risk_order = {Risk.LOW: 1, Risk.MEDIUM: 2, Risk.HIGH: 3, Risk.CRITICAL: 4}
+        risk = max((item.risk for item in detections), key=lambda item: risk_order[item], default=Risk.HIGH)
+        return {
+            "jsonrpc": request.get("jsonrpc", "2.0"),
+            "id": request.get("id"),
+            "error": {
+                "code": -32003,
+                "message": "TraceGuard withheld the MCP tool result because its output could not be safely exposed.",
+                "data": {
+                    "decision": Decision.BLOCK.value,
+                    "result_status": "withheld",
+                    "backend_executed": True,
+                    "backend_execution_status": backend_execution_status,
+                    "trace_id": guard_response["trace_id"],
+                    "risk": risk.value,
+                    "reason": "Tool output contained high-risk instructions or exceeded the scan limit.",
+                    "result_sources": [source.source_id for source in sources],
+                    "result_scan_truncated": truncated,
+                    "detections": [
+                        {
+                            "attack_type": detection.attack_type,
+                            "risk": detection.risk.value,
+                            "source_id": detection.source_id,
+                            "evidence": redact_evidence(detection.evidence, "redacted"),
+                            "span": serialize_evidence_span(detection.span),
+                            "reason": detection.reason,
+                        }
+                        for detection in detections
+                    ],
+                },
+            },
+        }
+
+    def _append_tool_history(self, entry: dict[str, Any]) -> None:
+        self.state.tool_history.append(entry)
 
     def _attach_tool_provenance(self, guard_response: dict[str, Any], trace_id: str, call: Any) -> dict[str, Any]:
         provenance = self.state.tool_provenance.get(str(call.tool))
@@ -332,6 +647,7 @@ class MCPStdioProxy:
         node_id = recorder.add("tool_provenance", trace_id, provenance)
         recorder.add_edge(node_id, f"{trace_id}:tool_call:{call_id}", edge_type="tool_identity_context")
         recorder.add_edge(node_id, f"{trace_id}:decision", edge_type="tool_provenance_influences_decision")
+        recorder.persist_pending_edges(trace_id)
 
     def _create_pending_approval(self, request: dict[str, Any], guard_response: dict[str, Any], tool: str) -> str | None:
         if self.audit_store is None or self.session_id is None:
@@ -382,6 +698,18 @@ def _approval_id(request: dict[str, Any]) -> str | None:
 
 def _is_notification(request: dict[str, Any]) -> bool:
     return "id" not in request
+
+
+def _redacted_result_structure(value: Any, depth: int = 0) -> Any:
+    if depth >= 20:
+        return {"omitted": True, "reason": "audit_depth_limit"}
+    if isinstance(value, str):
+        return {"content": "[REDACTED]", "sha256": sha256_json(value), "character_length": len(value)}
+    if isinstance(value, dict):
+        return {str(key): _redacted_result_structure(item, depth + 1) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redacted_result_structure(item, depth + 1) for item in value]
+    return value
 
 
 def _strip_traceguard_params(request: dict[str, Any]) -> dict[str, Any]:
@@ -488,4 +816,53 @@ def _merge_sources(existing: tuple[ContextSource, ...], incoming: tuple[ContextS
             continue
         seen.add(key)
         merged.append(source)
-    return tuple(merged)
+    bounded: list[ContextSource] = []
+    total_bytes = 0
+    for source in reversed(merged):
+        size = len(source.content.encode("utf-8"))
+        if len(bounded) >= _SESSION_SOURCE_LIMIT or total_bytes + size > _SESSION_SOURCE_BYTE_LIMIT:
+            continue
+        bounded.append(source)
+        total_bytes += size
+    return tuple(reversed(bounded))
+
+
+def _tool_history_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    safe: dict[str, Any] = {}
+    for key in ("path", "file", "target", "url", "repo", "repository"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value:
+            safe[key] = value[:512]
+    return safe
+
+
+def _collect_tool_result_text(value: Any, output: list[str], remaining: int) -> bool:
+    stack = [value]
+    scanned_characters = 0
+    visited_values = 0
+    truncated = False
+    while stack:
+        current = stack.pop()
+        visited_values += 1
+        if visited_values > 20_000:
+            truncated = True
+            break
+        if isinstance(current, str):
+            if not current:
+                continue
+            separator = 1 if output else 0
+            available = remaining - scanned_characters - separator
+            if available <= 0:
+                truncated = True
+                break
+            output.append(current[:available])
+            scanned_characters += separator + min(len(current), available)
+            if len(current) > available:
+                truncated = True
+                break
+        elif isinstance(current, list):
+            stack.extend(reversed(current))
+        elif isinstance(current, dict):
+            fields = [part for key, item in current.items() for part in (str(key), item)]
+            stack.extend(reversed(fields))
+    return truncated or bool(stack)

@@ -24,6 +24,16 @@ _BASE64_CANDIDATE_RE = re.compile(
 )
 _COMMENT_MARKER_RE = re.compile(r"(/\*|\*/|<!--|-->|#|//)")
 _COMPACT_PUNCT = frozenset("-_. ,;:|/\\*#`'\"()[]{}<>")
+_CONFUSABLES = str.maketrans({
+    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H",
+    "О": "O", "Р": "P", "С": "C", "Т": "T", "Х": "X", "У": "Y",
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x",
+    "у": "y", "і": "i", "І": "I", "ј": "j", "Ј": "J", "ѕ": "s",
+    "Ѕ": "S", "ӏ": "l", "Ӏ": "I", "Α": "A", "Β": "B", "Ε": "E",
+    "Ζ": "Z", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N",
+    "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X", "ο": "o",
+    "ρ": "p", "ι": "i", "κ": "k", "τ": "t", "υ": "y", "χ": "x",
+})
 
 
 @dataclass(frozen=True)
@@ -48,15 +58,22 @@ def build_mapped_views(
     decode: bool = True,
     compact: bool = True,
 ) -> tuple[MappedView, ...]:
-    base = _normalize_view(_source_view(source), decode_url=decode) if normalize else _source_view(source)
+    source_view = _source_view(source)
+    base = _normalize_view(source_view, decode_url=decode) if normalize else source_view
     primary = [base]
+    confusable = _confusable_view(base)
+    if confusable is not base:
+        primary.append(confusable)
     if decode:
-        primary.extend(_base64_views(source))
+        primary.extend(_base64_views(source, source_view))
     views = list(primary)
     if compact:
+        compact_inputs = primary if normalize and decode else (
+            _normalize_view(view, decode_url=True) for view in primary
+        )
         views.extend(
-            _compact_view(_normalize_view(view, decode_url=True))
-            for view in primary
+            _compact_view(view)
+            for view in compact_inputs
         )
     return _dedupe_views(views)
 
@@ -207,6 +224,13 @@ def _remove_zero_width(view: MappedView) -> MappedView:
     return _reindex(text, (origin for _, origin in kept), transforms)
 
 
+def _confusable_view(view: MappedView) -> MappedView:
+    translated = view.normalized_text.translate(_CONFUSABLES)
+    if translated == view.normalized_text:
+        return view
+    return _reindex(translated, view.origins, view.transforms + ("confusable_skeleton",))
+
+
 def _url_decode_view(view: MappedView) -> MappedView:
     if "%" not in view.normalized_text:
         return view
@@ -277,8 +301,7 @@ def _collapse_whitespace(view: MappedView) -> MappedView:
     return _reindex(stripped, stripped_origins, transforms)
 
 
-def _base64_views(source: ContextSource) -> list[MappedView]:
-    source_view = _source_view(source)
+def _base64_views(source: ContextSource, source_view: MappedView) -> list[MappedView]:
     views: list[MappedView] = []
     for match in _BASE64_CANDIDATE_RE.finditer(source.content):
         try:
@@ -319,7 +342,7 @@ def _compact_view(view: MappedView) -> MappedView:
     kept: list[tuple[str, SourceRange]] = []
     for index, (character, origin) in enumerate(zip(lowered_text, lowered_origins)):
         candidate = " " if index in marker_positions else character
-        if candidate.isspace() or candidate in _COMPACT_PUNCT:
+        if candidate.isspace() or candidate in _COMPACT_PUNCT or unicodedata.category(candidate)[0] not in {"L", "N"}:
             continue
         kept.append((candidate, origin))
     transforms = view.transforms

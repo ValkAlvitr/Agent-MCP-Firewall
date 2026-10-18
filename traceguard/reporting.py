@@ -37,12 +37,27 @@ def write_html_report(
             )
         sections.append(
             f"<section><h2>Trace {html.escape(trace_id)}</h2>"
-            f"{_render_flow(trace_nodes)}"
+            f"{_render_sequence_diagram(trace_nodes)}"
             f"{_render_provenance_dag(trace_nodes, trace_edges)}"
             f"{_render_source_attribution(trace_nodes)}"
             f"{_render_decision_explanation(trace_nodes)}"
             "<table><thead><tr><th>Event</th><th>Payload</th></tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table></section>"
+        )
+
+    cross_trace_edges = [
+        edge for edge in trace.get("edges", [])
+        if edge.get("type") in {
+            "session_call_sequence", "tool_returned_context", "tool_result_consumed", "sequence_fragment", "agent_delegation",
+            "registered_description_consumed", "taint_origin",
+        }
+    ]
+    if cross_trace_edges:
+        sections.append(
+            "<section><h2>Cross-Agent Session Trace</h2>"
+            f"{_render_sequence_diagram(nodes)}"
+            f"{_render_provenance_dag(nodes, trace.get('edges', []))}"
+            "</section>"
         )
 
     document = f"""<!doctype html>
@@ -84,6 +99,19 @@ def write_html_report(
     .dag {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #ffffff; margin: 12px 0 16px; }}
     .dag h3 {{ margin: 0 0 8px; font-size: 15px; }}
     .dag-summary {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }}
+    .dag-canvas {{ overflow: auto; max-width: 100%; background: #07111f; border-radius: 8px; }}
+    .dag-graph {{ display: block; min-width: 600px; }}
+    .dag-edge {{ fill: none; stroke: #38bdf8; stroke-width: 1.8; opacity: .8; }}
+    .dag-node rect {{ fill: #0f2033; stroke: #2563eb; stroke-width: 1.4; }}
+    .dag-node text {{ fill: #dbeafe; font-size: 11px; font-family: Arial, sans-serif; }}
+    .dag-node-type {{ fill: #67e8f9 !important; font-weight: 700; }}
+    .dag-node-status {{ fill: #fb923c !important; }}
+    .sequence-diagram {{ border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin: 12px 0; background: #f8fafc; }}
+    .sequence-diagram h3 {{ margin: 0 0 8px; font-size: 15px; }}
+    .sequence-row {{ display: grid; grid-template-columns: 36px minmax(100px, 180px) minmax(120px, 190px) minmax(220px, 1fr); gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid #e2e8f0; }}
+    .sequence-index {{ color: #2563eb; font-weight: 700; }}
+    .sequence-actor {{ color: #0f172a; font-weight: 700; }}
+    .sequence-row time {{ color: #64748b; font-size: 11px; }}
     .edge-pill {{ border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 8px; background: #f8fafc; font-size: 12px; }}
     .edge-pill.policy_drives_decision, .edge-pill.detection_influences_policy, .edge-pill.taint_influences_policy {{ background: #fff7ed; border-color: #fdba74; }}
     .edge-pill.tool_creates_taint {{ background: #fef2f2; border-color: #fca5a5; }}
@@ -392,6 +420,23 @@ def _render_decision_explanation(trace_nodes: list[dict[str, Any]]) -> str:
     policy_matches = explain.get("policy_matches", [])
     factors = explain.get("key_factors", [])
     memory_recovery = explain.get("memory_recovery", {})
+    sequence = explain.get("sequence_analysis", {})
+    sequence_html = ""
+    if sequence.get("conclusion"):
+        operation_rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(str(item.get('tool', '')))}</td>"
+            f"<td>{html.escape(str(item.get('target', '')))}</td>"
+            f"<td>{html.escape(str(item.get('execution_status', '')))}</td>"
+            "</tr>"
+            for item in sequence.get("observed_operations", [])
+        )
+        sequence_html = (
+            "<div class='explain'><h3>会话语义研判 / Sequence Assessment</h3>"
+            f"<p>{html.escape(str(sequence.get('conclusion', '')))}</p>"
+            "<table><thead><tr><th>工具能力</th><th>操作目标</th><th>执行状态</th></tr></thead>"
+            f"<tbody>{operation_rows}</tbody></table></div>"
+        )
     factor_html = "".join(f"<span class='factor'>{html.escape(str(factor))}</span>" for factor in factors) or "<span class='muted'>none</span>"
     policy_rows = "".join(
         "<tr>"
@@ -416,6 +461,7 @@ def _render_decision_explanation(trace_nodes: list[dict[str, Any]]) -> str:
         "</div>"
         f"<div><strong>Key Factors</strong><div>{factor_html}</div></div>"
         f"{_render_memory_recovery(memory_recovery)}"
+        f"{sequence_html}"
         "<table><thead><tr><th>Rule</th><th>Decision</th><th>Risk</th><th>Reason</th></tr></thead>"
         f"<tbody>{policy_rows}</tbody></table>"
         "</div>"
@@ -453,6 +499,14 @@ def _render_provenance_dag(trace_nodes: list[dict[str, Any]], trace_edges: list[
     if not provenance_edges:
         return ""
     nodes_by_id = {str(node.get("id", "")): node for node in trace_nodes}
+    connected_ids = {
+        str(endpoint)
+        for edge in provenance_edges
+        for endpoint in (edge.get("from", ""), edge.get("to", ""))
+        if str(endpoint) in nodes_by_id
+    }
+    if not connected_ids:
+        return ""
     type_counts: dict[str, int] = {}
     for edge in provenance_edges:
         edge_type = str(edge.get("type", "provenance"))
@@ -461,32 +515,116 @@ def _render_provenance_dag(trace_nodes: list[dict[str, Any]], trace_edges: list[
         f"<span class='edge-pill {html.escape(edge_type)}'>{html.escape(edge_type)}: {count}</span>"
         for edge_type, count in sorted(type_counts.items())
     )
-    rows = []
-    for edge in provenance_edges[:40]:
-        from_node = nodes_by_id.get(str(edge.get("from", "")), {})
-        to_node = nodes_by_id.get(str(edge.get("to", "")), {})
-        edge_type = str(edge.get("type", "provenance"))
-        rows.append(
-            "<tr>"
-            f"<td><span class='edge-pill {html.escape(edge_type)}'>{html.escape(edge_type)}</span></td>"
-            f"<td>{html.escape(_edge_node_label(from_node))}</td>"
-            f"<td>{html.escape(_edge_node_label(to_node))}</td>"
-            "</tr>"
+    layers, order = _dag_layers(connected_ids, provenance_edges, nodes_by_id)
+    layer_rows: dict[int, list[str]] = {}
+    for node_id in order:
+        layer_rows.setdefault(layers[node_id], []).append(node_id)
+    column_width = 300
+    row_height = 100
+    margin = 36
+    width = max(600, margin * 2 + (max(layers.values(), default=0) + 1) * column_width)
+    height = max(180, margin * 2 + max((len(items) for items in layer_rows.values()), default=1) * row_height)
+    positions: dict[str, tuple[int, int]] = {}
+    for layer, node_ids in layer_rows.items():
+        for row, node_id in enumerate(node_ids):
+            positions[node_id] = (margin + layer * column_width, margin + row * row_height)
+    svg_parts = [
+        f"<svg class='dag-graph' role='img' aria-label='TraceGuard provenance directed acyclic graph' viewBox='0 0 {width} {height}' width='{width}' height='{height}'>",
+        "<defs><marker id='traceguard-dag-arrow' markerWidth='8' markerHeight='8' refX='7' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#38bdf8'/></marker></defs>",
+    ]
+    for edge in provenance_edges:
+        from_id, to_id = str(edge.get("from", "")), str(edge.get("to", ""))
+        if from_id not in positions or to_id not in positions:
+            continue
+        from_x, from_y = positions[from_id]
+        to_x, to_y = positions[to_id]
+        start_x, start_y = from_x + 220, from_y + 32
+        end_x, end_y = to_x, to_y + 32
+        edge_label = html.escape(str(edge.get("type", "provenance")))
+        svg_parts.append(
+            f"<path class='dag-edge' d='M{start_x} {start_y} C{start_x + 35} {start_y}, {end_x - 35} {end_y}, {end_x} {end_y}' marker-end='url(#traceguard-dag-arrow)'><title>{edge_label}</title></path>"
         )
-    if len(provenance_edges) > 40:
-        rows.append(
-            "<tr>"
-            f"<td colspan='3' class='muted'>Showing 40 of {len(provenance_edges)} provenance edges.</td>"
-            "</tr>"
+    for node_id in order:
+        node = nodes_by_id[node_id]
+        x, y = positions[node_id]
+        payload = node.get("payload", {})
+        label = _edge_node_label(node)
+        node_type = html.escape(str(node.get("type", "event")))
+        node_label = html.escape(label[:48])
+        decision = html.escape(str(payload.get("decision", payload.get("risk", ""))))
+        svg_parts.append(
+            f"<g class='dag-node'><title>{html.escape(label)}</title><rect x='{x}' y='{y}' width='220' height='64' rx='9'/><text x='{x + 12}' y='{y + 24}' class='dag-node-type'>{node_type}</text><text x='{x + 12}' y='{y + 46}' class='dag-node-label'>{node_label}</text><text x='{x + 206}' y='{y + 24}' text-anchor='end' class='dag-node-status'>{decision}</text></g>"
         )
+    svg_parts.append("</svg>")
     return (
         "<div class='dag'>"
         "<h3>Provenance DAG</h3>"
         f"<div class='dag-summary'>{summary}</div>"
-        "<table><thead><tr><th>Edge</th><th>From</th><th>To</th></tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody></table>"
+        f"<div class='dag-canvas'>{''.join(svg_parts)}</div>"
         "</div>"
     )
+
+
+def _dag_layers(
+    node_ids: set[str],
+    edges: list[dict[str, Any]],
+    nodes_by_id: dict[str, dict[str, Any]],
+) -> tuple[dict[str, int], list[str]]:
+    indegree = {node_id: 0 for node_id in node_ids}
+    outgoing = {node_id: [] for node_id in node_ids}
+    for edge in edges:
+        from_id, to_id = str(edge.get("from", "")), str(edge.get("to", ""))
+        if from_id in node_ids and to_id in node_ids:
+            outgoing[from_id].append(to_id)
+            indegree[to_id] += 1
+    pending = sorted((node_id for node_id, degree in indegree.items() if degree == 0), key=lambda item: _node_order(nodes_by_id[item]))
+    layers = {node_id: 0 for node_id in pending}
+    order: list[str] = []
+    while pending:
+        node_id = pending.pop(0)
+        order.append(node_id)
+        for target in outgoing[node_id]:
+            layers[target] = max(layers.get(target, 0), layers[node_id] + 1)
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                pending.append(target)
+                pending.sort(key=lambda item: (layers[item], _node_order(nodes_by_id[item])))
+    for node_id in sorted(node_ids - set(order), key=lambda item: _node_order(nodes_by_id[item])):
+        layers[node_id] = max(layers.values(), default=0) + 1
+        order.append(node_id)
+    return layers, order
+
+
+def _node_order(node: dict[str, Any]) -> tuple[float, str]:
+    try:
+        timestamp = float(node.get("timestamp", 0))
+    except (TypeError, ValueError):
+        timestamp = 0.0
+    return timestamp, str(node.get("id", ""))
+
+
+def _render_sequence_diagram(trace_nodes: list[dict[str, Any]]) -> str:
+    selected = [
+        node for node in trace_nodes
+        if node.get("type") in {"tool_call", "tool_result", "tool_execution_result", "context_source", "detection", "decision"}
+    ]
+    selected.sort(key=_node_order)
+    if not selected:
+        return ""
+    rows = []
+    for index, node in enumerate(selected, start=1):
+        payload = node.get("payload", {})
+        event_type = str(node.get("type", "event"))
+        actor = str(payload.get("agent_id") or payload.get("mcp_server") or ("MCP" if event_type == "tool_result" else "TraceGuard"))
+        label = _edge_node_label(node)
+        timestamp = node.get("timestamp", "")
+        rows.append(
+            f"<div class='sequence-row'><span class='sequence-index'>{index:02d}</span>"
+            f"<span class='sequence-actor'>{html.escape(actor)}</span>"
+            f"<time>{html.escape(str(timestamp))}</time>"
+            f"<span class='sequence-event'>{html.escape(event_type)} · {html.escape(label)}</span></div>"
+        )
+    return f"<div class='sequence-diagram'><h3>Tool / Agent Sequence</h3>{''.join(rows)}</div>"
 
 
 def _render_source_attribution(trace_nodes: list[dict[str, Any]]) -> str:
@@ -528,6 +666,17 @@ def _render_source_attribution(trace_nodes: list[dict[str, Any]]) -> str:
                 f"tokens {html.escape(str(span.get('token_start')))}-{html.escape(str(span.get('token_end')))}</td>"
                 f"<td>{html.escape(', '.join(str(value) for value in span.get('transforms', []))) or '-'}</td>"
                 f"<td>{highlight}</td>"
+                "</tr>"
+            )
+        for span in item.get("component_spans", []):
+            rows.append(
+                "<tr>"
+                f"<td>{html.escape(str(span.get('source_id', '')))}</td>"
+                f"<td>{html.escape(storage_mode)}</td><td>available</td><td>sequence_fragment</td>"
+                f"<td>raw bytes {html.escape(str(span.get('raw_byte_start')))}-{html.escape(str(span.get('raw_byte_end')))}<br>"
+                f"raw chars {html.escape(str(span.get('raw_char_start')))}-{html.escape(str(span.get('raw_char_end')))}<br>"
+                f"tokens {html.escape(str(span.get('token_start')))}-{html.escape(str(span.get('token_end')))}</td>"
+                f"<td>{html.escape(str(span.get('tokenizer', '')))}</td><td>[REDACTED]</td>"
                 "</tr>"
             )
     if not rows:

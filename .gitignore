@@ -5,6 +5,8 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
+/build/
+/*.egg-info/
 .env
 .env.*
 !.env.sample
@@ -14,3 +16,6 @@ venv/
 *.tmp
 *.swp
 .worktrees/
+
+# Local, timestamped demo runs. Committed evaluation evidence stays visible.
+/reports/manual-demo/

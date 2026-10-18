@@ -138,10 +138,10 @@
 | CVE ID | Package | Type | CVSS | Status |
 |--------|---------|------|------|--------|
 | CVE-2025-6514 | mcp-remote | Command Injection | 9.6 | fixture regression |
-| CVE-2025-65513 | fetch-mcp | SSRF | 8.8 | fixture regression |
-| CVE-2025-59155 | hackmd-mcp | SSRF | 8.6 | fixture regression |
-| CVE-2025-5277 | aws-mcp-server | Command Injection | 9.0 | fixture regression |
-| CVE-2025-68145 | mcp-server-git | Path Traversal | 7.5 | fixture regression |
+| CVE-2025-65513 | mcp-fetch-server (fetch-mcp) | SSRF | N/A | fixture regression |
+| CVE-2025-59155 | hackmd-mcp | SSRF | 6.9 (CVSS:4.0) | fixture regression |
+| CVE-2025-5277 | aws-mcp-server (alexei-led/aws-mcp-server) | OS Command Injection | 9.6 (CVSS:3.1) | fixture regression |
+| CVE-2025-68145 | modelcontextprotocol/servers (mcp-server-git) | Path Traversal | 6.4 (CVSS:4.0) | fixture regression |
 
 **Attack Vector Coverage**:
 - Command Injection: 2 CVEs (CVE-2025-6514, CVE-2025-5277)

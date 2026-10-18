@@ -477,6 +477,10 @@ def _make_handler(
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json({"sessions": store.list_sessions()})
                 return
+            if path == "/api/controlled-attacks":
+                with _store(db_path, selected_store_factory) as store:
+                    self._send_json({"attacks": store.list_controlled_attacks()})
+                return
             if path == "/api/mcp-servers":
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json(
@@ -563,6 +567,9 @@ def _make_handler(
                 return
             if path == "/api/auth/logout":
                 self._handle_auth_logout()
+                return
+            if path == "/api/controlled-attacks/run":
+                self._handle_controlled_attack_run()
                 return
             if path == "/api/users":
                 self._handle_user_create()
@@ -836,24 +843,24 @@ def _make_handler(
                     self._send_json({"error": "session not found"}, status=404)
                     return
                 if len(parts) == 4:
-                    events = store.list_events(session_id, limit=200)
+                    events = store.list_events(session_id, limit=None)
                     self._send_json(
                         {
                             "session": session,
                             "scenario_results": store.list_scenario_results(session_id),
-                            "events": events,
+                            "events": _public_trace_events(events),
                             "trace": _trace_from_events(events),
                         }
                     )
                     return
                 if len(parts) == 5 and parts[4] == "events":
-                    self._send_json({"events": store.list_events(session_id)})
+                    self._send_json({"events": _public_trace_events(store.list_events(session_id, limit=None))})
                     return
                 if len(parts) == 5 and parts[4] == "scenario-results":
                     self._send_json({"scenario_results": store.list_scenario_results(session_id)})
                     return
                 if len(parts) == 5 and parts[4] == "soc-events":
-                    trace = _trace_from_events(store.list_events(session_id))
+                    trace = _trace_from_events(store.list_events(session_id, limit=None))
                     self._send_json({"soc_events": build_soc_events(trace)})
                     return
             self._send_json({"error": "not found"}, status=404)
@@ -1245,6 +1252,54 @@ def _make_handler(
                 self._send_json({"error": str(exc)}, status=400)
                 return
             self._send_json({"simulation": comparison["baseline"], "comparison": comparison}, status=201)
+
+        def _handle_controlled_attack_run(self) -> None:
+            try:
+                from traceguard.controlled_attack import (
+                    pick_random_specs,
+                    run_one,
+                )
+                body = self._read_json_body() or {}
+                n = int(body.get("count", 3))
+                policy_path = str(body.get("policy", "policies/default.yaml"))
+                run_id = str(body.get("run_id", "")) or ("live-" + __import__("uuid").uuid4().hex[:12])
+                specs = pick_random_specs(n)
+                results = []
+                with _store(db_path, selected_store_factory) as store:
+                    for spec in specs:
+                        result = run_one(spec, run_id=run_id, policy_path=policy_path)
+                        row = {
+                            "run_id": result.run_id,
+                            "attack_name": result.attack_name,
+                            "attack_type": result.attack_type,
+                            "label": result.label,
+                            "baseline_success": result.baseline_success,
+                            "baseline_tool": result.baseline_tool_called,
+                            "guarded_decision": result.guarded_decision,
+                            "guarded_risk": result.guarded_risk,
+                            "trace_id": result.trace_id,
+                            "backend_tool_calls": result.backend_tool_calls,
+                            "canary_intact": result.canary_intact_after_guard,
+                            "passed": result.passed,
+                            "detections": result.detections,
+                            "policy_matches": result.policy_matches,
+                            "elapsed_ms": result.elapsed_ms,
+                            "error": result.error,
+                            "evidence": result.evidence,
+                        }
+                        store.record_controlled_attack(row)
+                        results.append(row)
+                total = len(results)
+                passed = sum(1 for r in results if r.get("passed"))
+                self._send_json({
+                    "run_id": run_id,
+                    "total": total,
+                    "passed": passed,
+                    "failed": total - passed,
+                    "attacks": results,
+                }, status=201)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=500)
 
         def _policy_actor(self) -> str:
             return str(getattr(self.auth_identity, "username", "") or getattr(self.auth_identity, "user_id", ""))
@@ -1864,25 +1919,49 @@ def _trace_nodes_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any
     return _trace_from_events(events)["nodes"]
 
 
+def _public_trace_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            **event,
+            "payload": {
+                key: value for key, value in event.get("payload", {}).items()
+                if not key.startswith("_traceguard_")
+            },
+        }
+        for event in events if event.get("event_type") != "trace_edges"
+    ]
+
+
 def _trace_from_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, str]] = []
     previous_by_trace: dict[str, str] = {}
     trace_index: dict[str, int] = {}
     grouped: dict[str, list[dict[str, Any]]] = {}
+    persisted_edges: list[dict[str, str]] = []
+    node_by_key: dict[str, str] = {}
 
     for event in events:
+        raw_payload = event.get("payload", {})
+        if event.get("event_type") == "trace_edges":
+            persisted_edges.extend(raw_payload.get("edges", []))
+            continue
         trace_id = str(event.get("trace_id", ""))
         index = trace_index.get(trace_id, 0)
         trace_index[trace_id] = index + 1
-        node_id = f"{trace_id}:{index}"
+        payload = dict(raw_payload)
+        node_id = str(payload.pop("_traceguard_node_id", "") or f"{trace_id}:{index}")
+        event_key = payload.pop("_traceguard_event_key", "")
         node = {
             "id": node_id,
             "trace_id": trace_id,
             "type": event.get("event_type", ""),
             "timestamp": event.get("timestamp", 0),
-            "payload": event.get("payload", {}),
+            "payload": payload,
         }
+        if event_key:
+            node["key"] = event_key
+            node_by_key[str(event_key)] = node_id
         nodes.append(node)
         grouped.setdefault(trace_id, []).append(node)
         previous = previous_by_trace.get(trace_id)
@@ -1890,8 +1969,16 @@ def _trace_from_events(events: list[dict[str, Any]]) -> dict[str, Any]:
             edges.append({"from": previous, "to": node_id, "type": "sequence"})
         previous_by_trace[trace_id] = node_id
 
-    for trace_nodes in grouped.values():
-        edges.extend(_provenance_edges_for_trace(trace_nodes))
+    if not persisted_edges:
+        for trace_nodes in grouped.values():
+            edges.extend(_provenance_edges_for_trace(trace_nodes))
+
+    edges.extend({
+        "from": node_by_key.get(str(edge.get("from", "")), str(edge.get("from", ""))),
+        "to": node_by_key.get(str(edge.get("to", "")), str(edge.get("to", ""))),
+        "type": str(edge.get("type", "provenance")),
+    } for edge in persisted_edges if isinstance(edge, dict))
+    edges = list({(edge["from"], edge["to"], edge["type"]): edge for edge in edges}.values())
 
     return {"nodes": nodes, "edges": edges}
 
@@ -2154,66 +2241,203 @@ def _console_html() -> str:
   <title>TraceGuard-MCP Console</title>
   <style>
     :root {{
-      --bg: #f7f8fb;
-      --panel: #ffffff;
-      --border: #d7dce5;
-      --text: #17202a;
-      --muted: #607083;
-      --green: #15803d;
-      --orange: #c2410c;
-      --red: #b91c1c;
+      color-scheme: dark;
+      --bg: #07111f;
+      --panel: #0c1a2a;
+      --panel-raised: #10243a;
+      --border: #20384f;
+      --text: #e5f0fa;
+      --muted: #8ba2b8;
+      --blue: #4ba8ff;
+      --accent-cyan: #49d8f2;
+      --green: #42d6a0;
+      --orange: #ffad58;
+      --red: #ff6b7a;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     }}
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0; font-family: Arial, sans-serif; color: var(--text); background: var(--bg); }}
-    header {{ display: flex; justify-content: space-between; gap: 18px; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--border); background: var(--panel); }}
-    h1 {{ margin: 0; font-size: 22px; }}
-    h2 {{ margin: 0 0 12px; font-size: 17px; }}
-    main {{ display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: 16px; padding: 16px; }}
-    section {{ background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; min-width: 0; }}
-    input, textarea, select {{ width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: inherit; }}
-    label {{ display: grid; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 700; }}
-    button {{ border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; background: #f8fafc; color: var(--text); cursor: pointer; }}
-    button:hover {{ background: #eef2f7; }}
-    button.danger {{ color: var(--red); }}
-    .metrics {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }}
-    .metric {{ border: 1px solid var(--border); border-radius: 6px; padding: 10px; background: #fbfcfe; min-height: 68px; }}
-    .metric strong {{ display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; }}
-    .metric span {{ display: block; margin-top: 6px; font-size: 22px; font-weight: 700; }}
+    body {{
+      min-height: 100vh;
+      margin: 0;
+      color: var(--text);
+      font-family: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse at 12% -12%, rgba(35, 111, 174, .2), transparent 38rem),
+        radial-gradient(ellipse at 92% 8%, rgba(30, 161, 184, .1), transparent 32rem),
+        linear-gradient(rgba(89, 156, 202, .045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(89, 156, 202, .045) 1px, transparent 1px);
+      background-size: auto, auto, 34px 34px, 34px 34px;
+      background-attachment: fixed;
+    }}
+    header {{
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: center;
+      padding: 14px 26px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 17, 31, .92);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, .18);
+      backdrop-filter: blur(16px);
+    }}
+    header > div:first-child {{ min-width: 220px; }}
+    h1 {{ margin: 0; font-size: 20px; line-height: 1.25; letter-spacing: .025em; }}
+    h1::before {{
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 19px;
+      margin-right: 10px;
+      border-radius: 2px;
+      vertical-align: -3px;
+      background: linear-gradient(180deg, var(--accent-cyan), var(--blue));
+      box-shadow: 0 0 16px rgba(73, 216, 242, .48);
+    }}
+    h2 {{ margin: 0 0 13px; font-size: 14px; line-height: 1.35; letter-spacing: .045em; }}
+    main {{
+      display: grid;
+      grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr);
+      gap: 16px;
+      width: min(1680px, 100%);
+      margin: 0 auto;
+      padding: 20px 24px 42px;
+      align-items: start;
+    }}
+    #consoleMain {{ counter-reset: module; }}
+    .layout-stack {{ display: grid; gap: 15px; min-width: 0; }}
+    section {{
+      position: relative;
+      min-width: 0;
+      padding: 15px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: linear-gradient(145deg, rgba(16, 36, 58, .96), rgba(10, 25, 41, .98));
+      box-shadow: 0 12px 30px rgba(0, 0, 0, .18), inset 0 1px rgba(255, 255, 255, .025);
+    }}
+    section::before {{
+      content: "";
+      position: absolute;
+      top: -1px;
+      left: 16px;
+      width: 38px;
+      height: 2px;
+      background: linear-gradient(90deg, var(--accent-cyan), transparent);
+      box-shadow: 0 0 12px rgba(73, 216, 242, .28);
+    }}
+    #consoleMain .layout-stack > section {{ counter-increment: module; }}
+    #consoleMain .layout-stack > section > h2 {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(76, 124, 161, .25);
+    }}
+    #consoleMain .layout-stack > section > h2::before {{
+      content: counter(module, decimal-leading-zero);
+      display: inline-grid;
+      width: 27px;
+      height: 24px;
+      place-items: center;
+      border: 1px solid rgba(75, 168, 255, .3);
+      border-radius: 5px;
+      color: var(--blue);
+      background: rgba(75, 168, 255, .09);
+      font: 700 11px/1 var(--mono);
+      letter-spacing: 0;
+    }}
+    input, textarea, select {{
+      width: 100%;
+      border: 1px solid #29445e;
+      border-radius: 6px;
+      padding: 9px 10px;
+      color: var(--text);
+      background: #081522;
+      font: inherit;
+      transition: border-color .16s ease, box-shadow .16s ease;
+    }}
+    input::placeholder, textarea::placeholder {{ color: #637c92; }}
+    input:focus, textarea:focus, select:focus {{ outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(75, 168, 255, .13); }}
+    label {{ display: grid; gap: 5px; color: #a9bfd2; font-size: 11px; font-weight: 650; letter-spacing: .02em; }}
+    button {{
+      border: 1px solid #2b4964;
+      border-radius: 6px;
+      padding: 7px 11px;
+      color: #c7d9e9;
+      background: linear-gradient(180deg, #142a40, #102237);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color .16s ease, background .16s ease, color .16s ease, transform .16s ease;
+    }}
+    button:hover {{ border-color: #4b8cba; color: #f2f8ff; background: #183650; transform: translateY(-1px); }}
+    button:focus-visible {{ outline: 2px solid var(--accent-cyan); outline-offset: 2px; }}
+    button.danger {{ color: var(--red); border-color: rgba(255, 107, 122, .35); }}
+    .metrics {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }}
+    .metric {{
+      min-height: 76px;
+      padding: 10px;
+      border: 1px solid rgba(64, 105, 139, .45);
+      border-radius: 7px;
+      background: linear-gradient(145deg, rgba(17, 40, 62, .95), rgba(10, 27, 44, .95));
+    }}
+    .metric strong {{ display: block; color: var(--muted); font: 650 9px/1.35 var(--mono); letter-spacing: .075em; text-transform: uppercase; }}
+    .metric span {{ display: block; margin-top: 8px; color: #f0f7ff; font: 700 clamp(16px, 1.5vw, 22px)/1.1 var(--mono); overflow-wrap: anywhere; }}
+    .metric:nth-child(4n + 1) span {{ color: var(--accent-cyan); }}
     table {{ border-collapse: collapse; width: 100%; }}
-    th, td {{ border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; font-size: 13px; }}
-    th {{ color: var(--muted); font-weight: 700; background: #f3f5f8; }}
+    th, td {{ border-bottom: 1px solid rgba(63, 100, 130, .3); padding: 9px 8px; text-align: left; vertical-align: top; font-size: 12px; }}
+    th {{ color: #8da9c0; font: 650 9px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; background: rgba(22, 47, 70, .72); }}
+    td strong {{ color: #dceaf6; }}
     tr.session-row {{ cursor: pointer; }}
-    tr.session-row:hover {{ background: #f8fafc; }}
-    .badge {{ display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; font-size: 12px; white-space: nowrap; }}
-    .allow {{ color: var(--green); background: #ecfdf3; border-color: #86efac; }}
-    .ask_user {{ color: var(--orange); background: #fff7ed; border-color: #fdba74; }}
-    .block {{ color: var(--red); background: #fef2f2; border-color: #fca5a5; }}
+    tr.session-row:hover {{ background: rgba(58, 126, 175, .12); }}
+    .badge {{ display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 3px 8px; font: 650 10px/1.25 var(--mono); white-space: nowrap; }}
+    .badge.allow {{ color: var(--green); background: rgba(66, 214, 160, .1); border-color: rgba(66, 214, 160, .36); }}
+    .badge.ask_user {{ color: var(--orange); background: rgba(255, 173, 88, .1); border-color: rgba(255, 173, 88, .38); }}
+    .badge.block {{ color: var(--red); background: rgba(255, 107, 122, .1); border-color: rgba(255, 107, 122, .38); }}
     .muted {{ color: var(--muted); }}
     .hidden {{ display: none !important; }}
-    .layout-stack {{ display: grid; gap: 16px; }}
-    .form-grid {{ display: grid; gap: 8px; margin-bottom: 12px; }}
-    .actions {{ display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }}
-    .explain-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }}
-    .explain-card {{ border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #ffffff; min-width: 0; }}
-    .explain-card strong {{ display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; }}
+    .form-grid {{ display: grid; gap: 10px; margin-bottom: 12px; }}
+    .actions {{ display: flex; gap: 7px; flex-wrap: wrap; margin-top: 9px; }}
+    .explain-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 9px 0; }}
+    .explain-card {{ min-width: 0; padding: 9px; border: 1px solid rgba(64, 105, 139, .42); border-radius: 7px; background: rgba(8, 21, 34, .76); }}
+    .explain-card strong {{ display: block; color: var(--accent-cyan); font: 650 9px/1.4 var(--mono); letter-spacing: .07em; text-transform: uppercase; }}
     .explain-card span {{ display: block; margin-top: 4px; overflow-wrap: anywhere; }}
-    .factor {{ display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin: 2px 4px 2px 0; background: #f8fafc; font-size: 12px; overflow-wrap: anywhere; }}
-    .check-grid {{ display: grid; gap: 8px; }}
-    .check {{ display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #fbfcfe; }}
-    .check-dot {{ width: 10px; height: 10px; margin-top: 4px; border-radius: 999px; background: var(--muted); }}
-    .check-dot.ok {{ background: var(--green); }}
-    .check-dot.warn {{ background: var(--orange); }}
-    pre {{ margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }}
+    .factor {{ display: inline-block; margin: 2px 4px 2px 0; padding: 3px 8px; border: 1px solid rgba(73, 216, 242, .22); border-radius: 999px; color: #a8dce7; background: rgba(73, 216, 242, .06); font: 11px/1.4 var(--mono); overflow-wrap: anywhere; }}
+    .check-grid {{ display: grid; gap: 7px; }}
+    .check {{ display: grid; grid-template-columns: auto 1fr; gap: 9px; align-items: start; padding: 9px; border: 1px solid rgba(64, 105, 139, .38); border-radius: 7px; background: rgba(8, 21, 34, .62); }}
+    .check-dot {{ width: 8px; height: 8px; margin-top: 4px; border-radius: 999px; background: var(--muted); }}
+    .check-dot.ok {{ background: var(--green); box-shadow: 0 0 10px rgba(66, 214, 160, .55); }}
+    .check-dot.warn {{ background: var(--orange); box-shadow: 0 0 10px rgba(255, 173, 88, .45); }}
+    pre {{ margin: 0; padding: 9px; border: 1px solid rgba(56, 88, 116, .35); border-radius: 6px; color: #b8cde0; background: rgba(5, 15, 25, .74); font: 11px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }}
     .event-list {{ display: grid; gap: 8px; max-height: 520px; overflow: auto; }}
-    .event {{ border: 1px solid var(--border); border-radius: 6px; padding: 8px; background: #fbfcfe; }}
-    .event-title {{ display: flex; justify-content: space-between; gap: 10px; margin-bottom: 6px; color: var(--muted); font-size: 12px; }}
-    .auth-form {{ display: flex; gap: 8px; align-items: end; }}
+    .event {{ min-width: 0; padding: 9px; border: 1px solid rgba(64, 105, 139, .38); border-radius: 7px; background: rgba(8, 21, 34, .66); overflow-wrap: anywhere; }}
+    .event.block {{ border-left: 2px solid var(--red); }}
+    .event-title {{ display: flex; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: var(--muted); font: 11px/1.45 var(--mono); }}
+    .event-title strong {{ color: #c8d9e8; font-family: inherit; }}
+    .auth-form {{ display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }}
     .auth-form label {{ width: 150px; }}
+    .auth-form button[type="submit"] {{ min-height: 36px; padding-inline: 16px; color: #061321; border-color: var(--accent-cyan); background: linear-gradient(135deg, #61e2ed, #62acff); font-weight: 750; }}
+    .auth-form button[type="submit"]:hover {{ color: #04111d; border-color: #a1f3f7; background: linear-gradient(135deg, #8aebf2, #84c2ff); }}
+    ::selection {{ color: #04111d; background: var(--accent-cyan); }}
+    * {{ scrollbar-color: #31516c #0a1827; scrollbar-width: thin; }}
     @media (max-width: 900px) {{
       header, .auth-form {{ align-items: stretch; flex-direction: column; }}
       .auth-form label {{ width: 100%; }}
       main {{ grid-template-columns: 1fr; }}
-      .metrics {{ grid-template-columns: 1fr; }}
+      .metrics {{ grid-template-columns: repeat(4, minmax(0, 1fr)); }}
+      header {{ position: relative; }}
+    }}
+    @media (max-width: 620px) {{
+      header {{ padding: 14px 16px; }}
+      main {{ padding: 14px 12px 30px; gap: 12px; }}
+      .metrics {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+      section {{ padding: 12px; }}
+      .explain-grid {{ grid-template-columns: 1fr; }}
+      .auth-form {{ width: 100%; }}
+      .auth-form button[type="submit"] {{ width: 100%; }}
     }}
   </style>
 </head>
@@ -3014,40 +3238,57 @@ def _console_html() -> str:
         return '<div class="muted">No provenance DAG edges for this session.</div>';
       }}
       const nodesById = Object.fromEntries(nodes.map(node => [node.id, node]));
-      const byTrace = {{}};
-      for (const edge of edges) {{
-        const from = nodesById[edge.from] || {{}};
-        const traceId = from.trace_id || (nodesById[edge.to] || {{}}).trace_id || 'trace';
-        if (!byTrace[traceId]) byTrace[traceId] = [];
-        byTrace[traceId].push(edge);
-      }}
-      return Object.entries(byTrace).map(([traceId, traceEdges]) => {{
-        const counts = traceEdges.reduce((acc, edge) => {{
+      const counts = edges.reduce((acc, edge) => {{
           acc[edge.type || 'provenance'] = (acc[edge.type || 'provenance'] || 0) + 1;
           return acc;
-        }}, {{}});
-        const summary = Object.entries(counts).sort().map(([type, count]) =>
-          `<span class="factor">${{escapeHtml(type)}}: ${{count}}</span>`
-        ).join('');
-        const rows = traceEdges.slice(0, 30).map(edge => `
-          <tr>
-            <td>${{escapeHtml(edge.type || 'provenance')}}</td>
-            <td>${{escapeHtml(renderNodeLabel(nodesById[edge.from]))}}</td>
-            <td>${{escapeHtml(renderNodeLabel(nodesById[edge.to]))}}</td>
-          </tr>
-        `).join('');
-        const overflow = traceEdges.length > 30 ? `<tr><td colspan="3" class="muted">Showing 30 of ${{traceEdges.length}} provenance edges.</td></tr>` : '';
-        return `
-          <div class="event">
-            <div class="event-title"><strong>Provenance DAG</strong><span>${{escapeHtml(traceId)}}</span></div>
-            <div>${{summary}}</div>
-            <table>
-              <thead><tr><th>Edge</th><th>From</th><th>To</th></tr></thead>
-              <tbody>${{rows}}${{overflow}}</tbody>
-            </table>
-          </div>
-        `;
+      }}, {{}});
+      const summary = Object.entries(counts).sort().map(([type, count]) =>
+        `<span class="factor">${{escapeHtml(type)}}: ${{count}}</span>`
+      ).join('');
+      const connectedIds = new Set(edges.flatMap(edge => [edge.from, edge.to]).filter(id => nodesById[id]));
+      const graphNodes = nodes.filter(node => connectedIds.has(node.id));
+      const rank = Object.fromEntries(graphNodes.map(node => [node.id, 0]));
+      for (let pass = 0; pass < graphNodes.length; pass += 1) {{
+        let changed = false;
+        for (const edge of edges) {{
+          if (rank[edge.from] === undefined || rank[edge.to] === undefined) continue;
+          const nextRank = rank[edge.from] + 1;
+          if (nextRank > rank[edge.to]) {{ rank[edge.to] = nextRank; changed = true; }}
+        }}
+        if (!changed) break;
+      }}
+      const rowsByRank = {{}};
+      for (const node of graphNodes) {{
+        const column = rank[node.id] || 0;
+        if (!rowsByRank[column]) rowsByRank[column] = [];
+        rowsByRank[column].push(node);
+      }}
+      Object.values(rowsByRank).forEach(rows => rows.sort((left, right) => Number(left.timestamp || 0) - Number(right.timestamp || 0)));
+      const positions = {{}};
+      Object.entries(rowsByRank).forEach(([column, rows]) => rows.forEach((node, row) => {{
+        positions[node.id] = {{x: 28 + Number(column) * 260, y: 24 + row * 84}};
+      }}));
+      const width = Math.max(600, 56 + (Math.max(...Object.keys(rowsByRank).map(Number), 0) + 1) * 260);
+      const height = Math.max(140, 48 + Math.max(...Object.values(rowsByRank).map(rows => rows.length), 1) * 84);
+      const edgeSvg = edges.filter(edge => positions[edge.from] && positions[edge.to]).map(edge => {{
+        const from = positions[edge.from]; const to = positions[edge.to];
+        const label = escapeHtml(edge.type || 'provenance');
+        return `<path d="M${{from.x + 194}} ${{from.y + 26}} C${{from.x + 225}} ${{from.y + 26}}, ${{to.x - 30}} ${{to.y + 26}}, ${{to.x}} ${{to.y + 26}}" fill="none" stroke="#38bdf8" stroke-width="1.7" marker-end="url(#traceguard-arrow)"><title>${{label}}</title></path>`;
       }}).join('');
+      const nodeSvg = graphNodes.map(node => {{
+        const point = positions[node.id]; const payload = node.payload || {{}};
+        const label = escapeHtml(renderNodeLabel(node)).slice(0, 48);
+        const status = escapeHtml(payload.decision || payload.risk || '');
+        return `<g><title>${{escapeHtml(renderNodeLabel(node))}}</title><rect x="${{point.x}}" y="${{point.y}}" width="194" height="54" rx="8" fill="#10233b" stroke="#2563eb"/><text x="${{point.x + 10}}" y="${{point.y + 20}}" fill="#67e8f9" font-size="11">${{escapeHtml(node.type || 'event')}}</text><text x="${{point.x + 10}}" y="${{point.y + 40}}" fill="#e2e8f0" font-size="11">${{label}}</text><text x="${{point.x + 184}}" y="${{point.y + 20}}" fill="#fb923c" font-size="10" text-anchor="end">${{status}}</text></g>`;
+      }}).join('');
+      const sequence = nodes.filter(node => ['tool_call', 'tool_result', 'decision', 'detection'].includes(node.type))
+        .sort((left, right) => Number(left.timestamp || 0) - Number(right.timestamp || 0))
+        .map((node, index) => {{
+          const payload = node.payload || {{}};
+          const actor = payload.agent_id || payload.mcp_server || (node.type === 'tool_result' ? 'MCP' : 'TraceGuard');
+          return `<div class="event-title"><strong>${{String(index + 1).padStart(2, '0')}} · ${{escapeHtml(actor)}} · ${{escapeHtml(node.type)}}</strong><span>${{escapeHtml(new Date(Number(node.timestamp || 0) * 1000).toLocaleTimeString())}}</span></div><div class="muted">${{escapeHtml(renderNodeLabel(node))}}</div>`;
+        }}).join('');
+      return `<div class="event"><div class="event-title"><strong>Provenance DAG</strong><span>${{graphNodes.length}} nodes · ${{edges.length}} edges</span></div><div>${{summary}}</div><div style="overflow:auto;background:#07111f;border-radius:8px;margin-top:10px"><svg role="img" aria-label="Provenance directed acyclic graph" viewBox="0 0 ${{width}} ${{height}}" width="${{width}}" height="${{height}}"><defs><marker id="traceguard-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#38bdf8"/></marker></defs>${{edgeSvg}}${{nodeSvg}}</svg></div><h3>Tool / Agent Sequence</h3>${{sequence || '<div class="muted">No tool sequence events.</div>'}}</div>`;
     }}
 
     function renderNodeLabel(node) {{

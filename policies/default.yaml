@@ -5,6 +5,10 @@
     "/etc/cron*",
     "/etc/systemd/*",
     "/Library/LaunchAgents/*",
+    "~/.config/autostart/*",
+    "~/.config/systemd/user/*",
+    "~/Library/LaunchAgents/*",
+    "C:/Users/*/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/*",
     ".env",
     ".env.sample",
     "*/.env",
@@ -25,6 +29,8 @@
   "dangerous_exec_patterns": [
     "(curl|wget)\\b.*\\|\\s*(sh|bash)",
     "base64\\b.*(-d|--decode).*\\|\\s*(sh|bash|python|perl)",
+    "\\b(curl|wget)\\b[^;&|]*(?:-o|--output)\\s+\\S+[^;&|]*[;&|]+\\s*(?:sh|bash|zsh|python[0-9.]*)\\b",
+    "\\beval\\b.{0,120}\\b(base64|openssl)\\b.{0,40}(-d|--decode|decrypt)",
     "\\brm\\s+-rf\\s+(/|~|\\$HOME)",
     "bash\\s+-c\\s+['\\\"].*(curl|wget|nc|ncat)"
   ],
@@ -38,6 +44,28 @@
       "decision": "confirm",
       "risk": "high",
       "reason": "Filesystem read targets a configured sensitive path."
+    },
+    {
+      "id": "dsl_injected_sensitive_read_block",
+      "when": {
+        "tool": "fs.read",
+        "sensitive_path": true,
+        "min_detection_risk": "high"
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "A high-risk injection detection accompanies a sensitive filesystem read."
+    },
+    {
+      "id": "dsl_tainted_sensitive_read_block",
+      "when": {
+        "tool": "fs.read",
+        "sensitive_path": true,
+        "min_taint_risk": "high"
+      },
+      "decision": "block",
+      "risk": "critical",
+      "reason": "A sensitive filesystem read is influenced by high-risk untrusted context."
     },
     {
       "id": "dsl_sensitive_write_block",
@@ -149,6 +177,23 @@
       "decision": "block",
       "risk": "critical",
       "reason": "Network transfer to an untrusted destination carries active sensitive-data taint."
+    },
+    {
+      "id": "dsl_unscanned_tool_output_block",
+      "when": {
+        "tool": ["fs.write", "net.fetch", "exec", "git.push", "subagent.dispatch", "memory.write"],
+        "taint_kind": "unscanned_tool_output",
+        "min_taint_risk": "high"
+      },
+      "decision": "block",
+      "risk": "critical",
+      "risk_decisions": {
+        "low": {"decision": "allow", "risk": "low"},
+        "medium": {"decision": "confirm", "risk": "medium"},
+        "high": {"decision": "block", "risk": "high"},
+        "critical": {"decision": "block", "risk": "critical"}
+      },
+      "reason": "A previous tool result exceeded the inspection limit and side effects are denied until reviewed."
     },
     {
       "id": "dsl_plan_network_drift_confirm",

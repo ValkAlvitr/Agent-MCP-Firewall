@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
@@ -56,6 +57,8 @@ class GuardEvent:
     source_provenance: tuple[SourceProvenance, ...] = ()
     entrypoint: str = "runtime"
     runtime_context: dict[str, Any] = field(default_factory=dict)
+    conversation_history: tuple[dict[str, Any], ...] = ()
+    tool_history: tuple[dict[str, Any], ...] = ()
     schema_version: str = GUARD_EVENT_SCHEMA_VERSION
 
     def to_dict(self, *, storage_safe: bool = False) -> dict[str, Any]:
@@ -97,6 +100,23 @@ class GuardEvent:
                 for provenance in self.source_provenance
             ],
             "runtime_context": self.runtime_context,
+            "conversation_history": [
+                {
+                    "role": str(item.get("role", "")),
+                    "source_id": str(item.get("source_id", "")),
+                    "content_sha256": sha256(str(item.get("content", "")).encode("utf-8")).hexdigest(),
+                    "character_length": len(str(item.get("content", ""))),
+                }
+                for item in self.conversation_history
+            ] if storage_safe else list(self.conversation_history),
+            "tool_history": [
+                {
+                    key: item.get(key)
+                    for key in ("call_id", "tool", "agent_id", "mcp_server", "decision", "trace_id", "execution_status")
+                    if key in item
+                }
+                for item in self.tool_history
+            ] if storage_safe else list(self.tool_history),
         }
         return redact_audit(payload) if storage_safe else payload
 
@@ -111,6 +131,8 @@ def build_guard_event(
     entrypoint: str = "runtime",
     runtime_context: dict[str, Any] | None = None,
     event_id: str | None = None,
+    conversation_history: tuple[dict[str, Any], ...] = (),
+    tool_history: tuple[dict[str, Any], ...] = (),
 ) -> GuardEvent:
     provenance = source_provenance if source_provenance is not None else tuple(_provenance_from_sources(sources))
     return GuardEvent(
@@ -122,6 +144,8 @@ def build_guard_event(
         source_provenance=provenance,
         entrypoint=entrypoint,
         runtime_context=dict(runtime_context or {}),
+        conversation_history=conversation_history,
+        tool_history=tool_history,
     )
 
 

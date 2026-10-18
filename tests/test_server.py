@@ -284,6 +284,8 @@ class ConsoleServerTests(unittest.TestCase):
     def test_console_html_contains_control_views(self) -> None:
         html = render_console_html_for_test()
         self.assertIn("TraceGuard-MCP Console", html)
+        self.assertIn("--accent-cyan: #49d8f2", html)
+        self.assertIn("counter(module, decimal-leading-zero)", html)
         self.assertIn("Sessions", html)
         self.assertIn("Pending Approvals", html)
         self.assertIn("MCP Servers", html)

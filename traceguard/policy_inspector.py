@@ -323,6 +323,17 @@ def _validate_dsl_rules(value: Any, errors: list[str]) -> None:
         risk = rule.get("risk", "medium")
         if risk not in RISK_VALUES:
             errors.append(f"dsl_rules[{index}].risk must be low, medium, high, or critical.")
+        risk_decisions = rule.get("risk_decisions")
+        if risk_decisions is not None:
+            if not isinstance(risk_decisions, dict) or set(risk_decisions) != set(RISK_VALUES):
+                errors.append(f"dsl_rules[{index}].risk_decisions must define low, medium, high, and critical.")
+            else:
+                for level, action in risk_decisions.items():
+                    selected = action if isinstance(action, dict) else {"decision": action}
+                    if selected.get("decision") not in DECISION_VALUES:
+                        errors.append(f"dsl_rules[{index}].risk_decisions.{level}.decision is invalid.")
+                    if selected.get("risk", level) not in RISK_VALUES:
+                        errors.append(f"dsl_rules[{index}].risk_decisions.{level}.risk is invalid.")
 
 
 def _validate_dsl_when(index: int, when: dict[str, Any], errors: list[str]) -> None:

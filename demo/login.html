@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <title>登录 · TraceGuard</title>
+  <link rel="stylesheet" href="./auth.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <a class="auth-brand" href="./login.html"><span class="brand-mark">TG</span><span><strong>TraceGuard</strong><small>AGENT RUNTIME SECURITY</small></span></a>
+      <div class="auth-eyebrow">LOCAL SECURITY DEMO</div>
+      <h1 id="auth-title">欢迎回来</h1>
+      <p class="auth-subtitle">登录后进入 TraceGuard 安全指挥台。</p>
+      <form id="auth-form" data-auth-mode="login" novalidate>
+        <label for="username">用户名</label>
+        <input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" required placeholder="输入用户名">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="输入密码">
+        <p class="auth-message" id="auth-message" role="alert" aria-live="polite"></p>
+        <button class="auth-submit" type="submit">登录 <span>→</span></button>
+      </form>
+      <p class="auth-switch">还没有账户？ <a href="./register.html">创建账户</a></p>
+    </section>
+    <aside class="auth-aside" aria-hidden="true">
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+      <div class="shield"><span>✓</span></div>
+      <div class="aside-caption"><small>RUNTIME GUARD ACTIVE</small><strong>在每一次工具调用之前<br>建立安全边界</strong></div>
+      <div class="aside-grid"></div>
+    </aside>
+  </main>
+  <script src="./auth.js"></script>
+</body>
+</html>

@@ -87,6 +87,7 @@ and status 2 if that package is missing. Dependency declarations remain in
 
 ```bash
 python -m traceguard.cli list-scenarios
+python demo/run_competition_acceptance.py
 python -m traceguard.cli scenario-coverage
 python -m traceguard.cli agent-hook path/to/hook-payload.json
 python -m traceguard.cli agent-framework-hook langchain path/to/langchain-hook.json
@@ -112,6 +113,12 @@ bash demo/optional/real_memory_mcp_smoke.sh
 ```
 
 Trace JSON is written to `reports/trace.json` or `reports/trace-all.json`.
+
+The five-capability competition gate runs actual offline guard evaluations,
+cross-MCP child-agent correlation, specialized regression tests, and all current
+fixtures. Open `reports/competition-acceptance/report.html` for screenshot-ready
+DAG and timeline evidence; see `docs/competition_completion.md` for integration
+contracts, privacy limits, and the distinction from full SDK/infrastructure tests.
 High-risk traces are also aggregated into attack-path reports such as
 `reports/attack-paths-all.json`; the HTML dashboard includes an Attack Paths
 section with trigger source, Agent/MCP chain, tool chain, decision, and impact

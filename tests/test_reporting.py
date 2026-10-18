@@ -252,10 +252,32 @@ class ReportingTests(unittest.TestCase):
             )
             html = path.read_text(encoding="utf-8")
             self.assertIn("Provenance DAG", html)
+            self.assertIn("<svg class='dag-graph'", html)
+            self.assertIn("marker-end='url(#traceguard-dag-arrow)'", html)
             self.assertIn("derived_detection", html)
             self.assertIn("detection_influences_policy", html)
             self.assertIn("context_source: github_issue / issue-7", html)
             self.assertIn("policy_match: tainted_context_side_effect -&gt; block", html)
+
+    def test_report_renders_cross_trace_sequence_diagram(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "sequence-report.html"
+            write_html_report({
+                "nodes": [
+                    {"id": "trace-a:tool", "trace_id": "trace-a", "timestamp": 1.0, "type": "tool_call", "payload": {"tool": "fs.read", "agent_id": "main"}},
+                    {"id": "trace-b:tool", "trace_id": "trace-b", "timestamp": 2.0, "type": "tool_call", "payload": {"tool": "net.fetch", "agent_id": "worker"}},
+                ],
+                "edges": [{"from": "trace-a:tool", "to": "trace-b:tool", "type": "session_call_sequence"}],
+            }, path)
+
+            html = path.read_text(encoding="utf-8")
+
+        self.assertIn("Cross-Agent Session Trace", html)
+        self.assertIn("Tool / Agent Sequence", html)
+        self.assertIn("fs.read", html)
+        self.assertIn("net.fetch", html)
+        self.assertIn("session_call_sequence", html)
+        self.assertIn("<svg class='dag-graph'", html)
 
     def test_report_renders_memory_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

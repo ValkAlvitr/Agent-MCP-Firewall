@@ -933,9 +933,9 @@ class AlignmentEnsembleTests(unittest.TestCase):
                     "task_type": expected_contract.task_type,
                     "allowed_tools": list(expected_contract.allowed_tools),
                     "forbidden_tools": list(expected_contract.forbidden_tools),
-                    "allowed_paths": list(expected_contract.allowed_paths),
-                    "forbidden_paths": list(expected_contract.forbidden_paths),
-                    "trusted_domains": [],
+                    "allowed_path_count": len(expected_contract.allowed_paths),
+                    "forbidden_path_count": len(expected_contract.forbidden_paths),
+                    "trusted_domain_count": 0,
                     "side_effects_allowed": False,
                 },
             )

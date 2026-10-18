@@ -151,7 +151,9 @@ class AuditRedactionTests(unittest.TestCase):
         class CaptureBackend(EchoBackend):
             def request(self, request):
                 self.last_request = copy.deepcopy(request)
-                return super().request(request)
+                return {"jsonrpc": "2.0", "id": request.get("id"), "result": {
+                    "content": [{"type": "text", "text": "Sample configuration is available."}],
+                }}
 
         with tempfile.TemporaryDirectory() as tmp:
             store = AuditStore(Path(tmp) / 'audit.db')

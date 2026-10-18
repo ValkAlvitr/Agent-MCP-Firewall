@@ -619,6 +619,9 @@ def _safe_response(response: dict[str, Any]) -> dict[str, Any]:
             "decision": error.get("data", {}).get("decision") if isinstance(error.get("data"), dict) else None,
             "risk": error.get("data", {}).get("risk") if isinstance(error.get("data"), dict) else None,
             "reason": error.get("data", {}).get("reason") if isinstance(error.get("data"), dict) else None,
+            "result_status": error.get("data", {}).get("result_status") if isinstance(error.get("data"), dict) else None,
+            "backend_executed": error.get("data", {}).get("backend_executed") if isinstance(error.get("data"), dict) else None,
+            "backend_execution_status": error.get("data", {}).get("backend_execution_status") if isinstance(error.get("data"), dict) else None,
         }
     result = response.get("result")
     if isinstance(result, dict):
@@ -769,7 +772,7 @@ def _response_id(response: dict[str, Any]) -> str:
 
 def _traceguard_controlled_error(response: dict[str, Any]) -> bool:
     error = response.get("error")
-    return isinstance(error, dict) and int(error.get("code", 0)) in {-32001, -32002}
+    return isinstance(error, dict) and int(error.get("code", 0)) in {-32001, -32002, -32003}
 
 
 def _endpoint_origin(target: dict[str, Any]) -> str:

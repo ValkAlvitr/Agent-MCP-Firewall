@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from traceguard.alignment import AlignmentResult
+from traceguard.command_analysis import dangerous_command_behaviors, shell_command_forms
 from traceguard.ir import GuardEvent
 from traceguard.models import Decision, Detection, PolicyConfig, PolicyMatch, Risk, Taint, TaskContract, ToolCall
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
@@ -32,15 +33,40 @@ def evaluate_dsl_rules(
     matches: list[PolicyMatch] = []
     for rule in config.dsl_rules:
         if _rule_matches(rule, contract, call, detections, config, taints, context or PolicyEvaluationContext()):
+            policy_context = context or PolicyEvaluationContext()
+            runtime_risk = _runtime_rule_risk(rule, detections, taints, policy_context)
+            risk_decisions = rule.get("risk_decisions")
+            selected = risk_decisions.get(runtime_risk.value, {}) if isinstance(risk_decisions, dict) else {}
+            if not isinstance(selected, dict):
+                selected = {"decision": selected}
             matches.append(
                 PolicyMatch(
                     rule_id=str(rule.get("id", "dsl_rule")),
-                    decision=_decision(rule.get("decision", "ask_user")),
-                    risk=_risk(rule.get("risk", "medium")),
+                    decision=_decision(selected.get("decision", rule.get("decision", "ask_user"))),
+                    risk=_risk(selected.get("risk", runtime_risk if risk_decisions else rule.get("risk", "medium"))),
                     reason=str(rule.get("reason", "Tool call matched a configured DSL policy rule.")),
                 )
             )
     return tuple(matches)
+
+
+def _runtime_rule_risk(
+    rule: dict[str, Any],
+    detections: tuple[Detection, ...],
+    taints: tuple[Taint, ...],
+    context: PolicyEvaluationContext,
+) -> Risk:
+    fallback = _risk(rule.get("risk", "medium"))
+    if not isinstance(rule.get("risk_decisions"), dict):
+        return fallback
+    risks = [item.risk for item in detections]
+    risks.extend(item.risk for item in taints)
+    if context.alignment is not None:
+        risks.append(context.alignment.risk)
+    if not risks:
+        return fallback
+    ranks = {Risk.LOW: 0, Risk.MEDIUM: 1, Risk.HIGH: 2, Risk.CRITICAL: 3}
+    return max(risks, key=ranks.__getitem__)
 
 
 def _rule_matches(
@@ -238,7 +264,11 @@ def _argument_matches_any_regex(arguments: dict[str, Any], names: tuple[str, ...
         text = json.dumps(selected, ensure_ascii=False)
     except TypeError:
         text = str(selected)
-    return any(re.search(pattern, text, re.I) for pattern in patterns)
+    values = [value for value in selected.values() if isinstance(value, str)]
+    forms = [text, *(form for value in values for form in shell_command_forms(value))]
+    return any(dangerous_command_behaviors(value) for value in values) or any(
+        re.search(pattern, form, re.I) for pattern in patterns for form in forms
+    )
 
 
 def _is_untrusted_source(trust_level: str) -> bool:
@@ -254,6 +284,8 @@ def _decision(value: Any) -> Decision:
 
 
 def _risk(value: Any) -> Risk:
+    if isinstance(value, Risk):
+        return value
     return Risk(str(value))
 
 

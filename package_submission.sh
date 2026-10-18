@@ -200,6 +200,7 @@ archive_roots=(
   tests
   demo
   docs
+  docker
   evidence
   reports/report-all.html
   reports/trace-all.json
@@ -246,6 +247,10 @@ archive_roots=(
   reports/phase6-fault-injection-partial.json
   reports/phase6-soc-receiver-qualification.json
   reports/phase6-alignment-provider-qualification.json
+  reports/cve-2025-6514-real
+  reports/cve-2025-59155-real
+  reports/cve-2025-65513-real
+  reports/cve-experiment-suite
 )
 
 forbidden_entries="$(python - "${archive_roots[@]}" <<'PY'

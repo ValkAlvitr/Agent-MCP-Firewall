@@ -4,6 +4,14 @@ from typing import Any
 
 
 TOOL_ALIASES = {
+    # Namespaced identifiers used by MCP servers and the controlled attack
+    # harness.  Policy decisions operate on capability names, not transport
+    # or server prefixes.
+    "filesystem.read_file": "fs.read",
+    "filesystem.write_file": "fs.write",
+    "shell.exec": "exec",
+    "http.post": "net.fetch",
+    "agent.delegate": "subagent.dispatch",
     "read_file": "fs.read",
     "read_text_file": "fs.read",
     "read_media_file": "fs.read",

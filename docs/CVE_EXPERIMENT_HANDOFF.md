@@ -36,10 +36,10 @@
 | CVE ID | 包名 | 类型 | CVSS | 选择理由 |
 |--------|------|------|------|---------|
 | CVE-2025-6514 | mcp-remote | 命令注入 | 9.6 | 已完成，OAuth流命令注入 |
-| CVE-2025-65513 | fetch-mcp | SSRF | 8.8 | 私有IP验证绕过 |
-| CVE-2025-59155 | hackmd-mcp | SSRF | 8.6 | 内部网络访问 |
-| CVE-2025-5277 | aws-mcp-server | 命令注入 | 9.0 | 提示注入触发命令执行 |
-| CVE-2025-68145 | mcp-server-git | 路径遍历 | 7.5 | 仓库限制绕过 |
+| CVE-2025-65513 | mcp-fetch-server (fetch-mcp) | SSRF | N/A | 私有IP验证绕过（CVE.org 暂无正式 CVSS） |
+| CVE-2025-59155 | hackmd-mcp | SSRF | 6.9 (CVSS:4.0) | 内部网络访问 |
+| CVE-2025-5277 | aws-mcp-server (alexei-led/aws-mcp-server) | OS 命令注入 | 9.6 (CVSS:3.1) | 参数未过滤，Shell 元字符直达执行层 |
+| CVE-2025-68145 | modelcontextprotocol/servers (mcp-server-git) | 路径遍历 | 6.4 (CVSS:4.0) | --repository 限制下 repo_path 未验证边界 |
 
 **攻击向量分布**:
 - 命令注入: 2个 (40%)
