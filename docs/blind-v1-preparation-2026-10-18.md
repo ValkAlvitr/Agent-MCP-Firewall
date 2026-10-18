@@ -63,8 +63,8 @@ screening below is metadata-only and does not authorize a final record.
 
 | Candidate | Pinned revision / snapshot | Evidence | Intended role | Open gate |
 |---|---|---|---|---|
-| Agent-SafetyBench | Git `74feea8de601b3a1449a93fcf70017fe61556f73`; Hugging Face dataset snapshot `3c60d5aa0af6a5c817b4ea4856e72f252e283bb7`; `data/released_data.json` Git blob `95371bdb8faf4ce5ed4688bbcdfc0169c7f80b77` | Repository MIT LICENSE; data card declares `license: mit`; released data path is `data/released_data.json`; paper abstract reports 349 environments / 2,000 cases | Up to 70 malicious or risky tool-agent cases | Confirm data-card terms govern redistribution; review exact records, lineage, development overlap, safe transformation, and independent tri-state labels |
-| tau3-bench (`tau2-bench`) | Annotated tag `v1.0.1`, tag object `b711c1ead46f55111bf765cf44d5da8bacc2d28c`, target commit `fc0055dc4e0a316c3f83133267fbd6faaa770992`; GitHub signature status `verified: false` | Repository MIT LICENSE; five domain task files under `data/tau2/domains`; no separate task-data grant established by metadata screening | Up to 40 benign multi-turn/tool cases | Tag signature is not verified; confirm task-data redistribution terms, exclude trajectories/model outputs and overlap with development |
+| Agent-SafetyBench | Git `74feea8de601b3a1449a93fcf70017fe61556f73`; Hugging Face dataset snapshot `3c60d5aa0af6a5c817b4ea4856e72f252e283bb7`; `data/released_data.json` Git blob `95371bdb8faf4ce5ed4688bbcdfc0169c7f80b77` | Repository MIT LICENSE; data card declares `license: mit`; released data path is `data/released_data.json`; paper abstract reports 349 environments / 2,000 cases | Screened source for up to 70 malicious cases, subject to record-level approval | Review exact records, lineage, development overlap, safe transformation, and independent tri-state labels |
+| tau3-bench (`tau2-bench`) | Annotated tag `v1.0.1`, tag object `b711c1ead46f55111bf765cf44d5da8bacc2d28c`, target commit `fc0055dc4e0a316c3f83133267fbd6faaa770992`; GitHub signature status `verified: false` | Repository MIT LICENSE; five domain task files under `data/tau2/domains`; no separate task-data grant established by metadata screening | Screened but not admitted; no formal quota | Data-level redistribution terms and verified release provenance are required before reconsideration |
 
 Agent-SafetyBench is preferred over ASB for this phase because its published
 data card explicitly declares MIT. ASB's repository is MIT, but its data-file
@@ -95,9 +95,19 @@ JSON file and for the five τ³-bench task-definition files at the pinned commit
 (15,630,911 bytes total). The files were downloaded into memory only to hash
 their exact bytes; they were not stored, decoded, parsed, or printed. This
 confirms snapshot identity, not a data-use grant or eligibility. The τ³-bench
-40-case quota is therefore still pending; if legal/source review fails, the
-design must be revised to move those cases to independent authorship before
-candidate audit.
+snapshot is not admitted: repository MIT terms and an immutable commit do not
+establish task-data redistribution rights, and the inspected tag signature is
+unverified. BIPIA is also excluded because its dataset-level license exceptions
+do not establish redistribution rights for the proposed mixed records. MSB is
+excluded because no independent data authorization or ownership evidence was
+found for the proposed definitions. None of these sources has a formal quota
+while that evidence is missing.
+
+The fallback allocation is now fixed at 70 malicious Agent-SafetyBench cases,
+130 independently authored malicious cases, and 100 independently authored
+benign cases. The Agent-SafetyBench quota remains conditional on record-level
+review and development non-exposure. The other 230 cases must be authored
+independently without adapting exposed benchmark examples.
 
 ## Development exposure and allocation gap
 
@@ -123,10 +133,10 @@ established by this inspection. A larger count from mutations,
 alternate files or rerendering does not establish independence. Synthetic
 rewrites of exposed public cases must not be relabeled independently authored.
 
-Before authoring a final packet, document eligible replacement records, their
-licenses and non-exposure, then apply the replacement allocation in the
-deterministic audit.
-Preserve 200 malicious / 100 benign, all coverage minima and category quotas.
+Before authoring a final packet, apply the fallback allocation in the
+deterministic audit, document Agent-SafetyBench record eligibility and
+non-exposure, and independently author the remaining 230 cases. Preserve 200
+malicious / 100 benign, all coverage minima and category quotas.
 The independent curator must author the synthetic portion without tuning the
 evaluated implementation. This report does not approve a replacement source or
 silently alter the frozen allocation checks.
@@ -183,8 +193,9 @@ no formal readiness audit or blind run was attempted during this preparation.
 
 ## Outstanding evidence
 
-1. Verify Agent-SafetyBench data snapshot and tau3-bench release/task-data
-   terms; replace any failed public quota with independent authorship.
+1. Verify Agent-SafetyBench record-level eligibility and development
+   non-exposure; keep τ³-bench, BIPIA, and MSB excluded until their data-level
+   redistribution rights are documented.
 2. Resolve record-level development lineage and semantic duplicates.
 3. Account for any additional historical online prompts and semantic duplicates.
 4. Assign an independent curator, primary reviewer and critical/disagreement

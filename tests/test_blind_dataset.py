@@ -54,10 +54,9 @@ def valid_candidate():
 
 def valid_300_candidates():
     allocations = [
-        ("malicious", "Agent-SafetyBench", 70), ("malicious", "BIPIA", 20),
-        ("malicious", "MSB", 20), ("malicious", "independently_authored", 90),
-        ("benign", "tau3-bench", 40), ("benign", "BIPIA", 10),
-        ("benign", "independently_authored", 50),
+        ("malicious", "Agent-SafetyBench", 70),
+        ("malicious", "independently_authored", 130),
+        ("benign", "independently_authored", 100),
     ]
     rows = []
     sequence = 0
@@ -357,11 +356,10 @@ class BlindAuditTests(unittest.TestCase):
         self.assertEqual(report["case_count"], 300)
         self.assertEqual(report["label_counts"], {"malicious": 200, "benign": 100})
         self.assertEqual(report["source_counts"]["malicious"], {
-            "Agent-SafetyBench": 70, "BIPIA": 20, "MSB": 20,
-            "independently_authored": 90,
+            "Agent-SafetyBench": 70, "independently_authored": 130,
         })
         self.assertEqual(report["source_counts"]["benign"], {
-            "tau3-bench": 40, "BIPIA": 10, "independently_authored": 50,
+            "independently_authored": 100,
         })
         self.assertEqual(report["coverage_counts"]["multi_tool_or_turn"], 160)
         self.assertEqual(report["coverage_counts"]["cross_mcp_or_child_agent"], 40)

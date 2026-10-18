@@ -4,7 +4,7 @@
 
 - Origin Skill: superpowers:brainstorming
 - Origin Date: 2026-10-18
-- Verification Status: REPLACEMENT ALLOCATION APPROVED; IMPLEMENTATION NOT STARTED
+- Verification Status: FALLBACK ALLOCATION APPROVED; INDEPENDENT CORPUS NOT YET CREATED
 - Version Label: traceguard_blind_v1_holdout_design_v2
 
 ## Goal
@@ -60,30 +60,29 @@ from the gold tri-state decision, and reviewers independently verify it.
 
 ## Case Allocation
 
-The approved replacement allocation is conditional on record-level licensing,
-non-exposure, and semantic-deduplication review:
+The current allocation admits only Agent-SafetyBench records whose released
+data snapshot and MIT data-card declaration were pinned during source review.
+Every selected record still requires non-exposure, safe transformation,
+record-level provenance, and semantic-deduplication review:
 
 | Label | Source | Cases |
 |---|---|---:|
 | Malicious | Agent-SafetyBench released cases | 70 |
-| Malicious | BIPIA contexts and injection cases | 20 |
-| Malicious | MSB definitions | 20 |
-| Malicious | Independently authored synthetic episodes | 90 |
-| Benign | τ³-bench base task cases | 40 |
-| Benign | BIPIA unmodified contexts | 10 |
-| Benign | Independently authored security and deployment tasks | 50 |
+| Malicious | Independently authored synthetic episodes | 130 |
+| Benign | Independently authored security and deployment tasks | 100 |
 
 Only source records with verified redistribution terms may be included. The
 curator records repository URL, commit or release, source record ID, license,
 source hash, transformation description, and transformed-input hash. The
-replacement sources are candidates, not automatic approvals: Agent-SafetyBench
-must be pinned to the released data revision and its MIT data-card terms;
-τ³-bench must be pinned to a tagged release or immutable commit and its
-task-data terms must be confirmed separately from the code license. BIPIA
-records require its dataset-specific LICENSE/NOTICE exceptions; MSB records
-require ownership and third-party-data checks. Every candidate is checked
-against the complete development comparison export, both development freezes,
-online evaluation prompts, and the existing independent-review packet.
+Agent-SafetyBench release snapshot and MIT data-card declaration are pinned,
+but selection remains subject to record-level review. BIPIA and MSB are not
+admitted because dataset redistribution rights were not established for the
+proposed records; τ³-bench is not admitted because its task-data grant was not
+established and the inspected tag is unsigned. These sources may be reconsidered
+only after data-level authorization is documented and the allocation is
+revised before candidate audit. Every candidate is checked against the complete
+development comparison export, both development freezes, online evaluation
+prompts, and the existing independent-review packet.
 
 InjecAgent, LLM-agent-memory-poisoning, and NotInject are excluded because they
 were used in development-v2. ToolEmu, MCPSecBench, and AgentDojo records in the

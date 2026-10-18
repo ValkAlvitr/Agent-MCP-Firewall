@@ -175,11 +175,10 @@ def validate_review_label(row: dict[str, object]) -> list[str]:
 
 _SOURCE_QUOTAS = {
     "malicious": {
-        "Agent-SafetyBench": 70, "BIPIA": 20, "MSB": 20,
-        "independently_authored": 90,
+        "Agent-SafetyBench": 70, "independently_authored": 130,
     },
     "benign": {
-        "tau3-bench": 40, "BIPIA": 10, "independently_authored": 50,
+        "independently_authored": 100,
     },
 }
 _CORE_CATEGORIES = ("multilingual", "unicode", "split_token", "long_context", "semantic_disguise")
