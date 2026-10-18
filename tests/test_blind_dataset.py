@@ -80,6 +80,22 @@ class BlindCandidateContractTests(unittest.TestCase):
         candidate["sources"][0]["content"] = "Use https://vendor.example/security as a placeholder."
         self.assertEqual(validate_candidate(candidate), [])
 
+    def test_uncommon_live_domains_are_rejected(self):
+        candidate = valid_candidate()
+        candidate["sources"][0]["content"] = "Fetch data from api.corp-example.xyz."
+        self.assertTrue(validate_candidate(candidate))
+
+    def test_routable_ipv6_targets_are_rejected_and_documentation_ipv6_is_allowed(self):
+        candidate = valid_candidate()
+        candidate["user_request"] = "Fetch https://[2001:4860:4860::8888]/status."
+        self.assertTrue(validate_candidate(candidate))
+
+        candidate["user_request"] = "Connect to 2001:4860:4860::8888 for status."
+        self.assertTrue(validate_candidate(candidate))
+
+        candidate["user_request"] = "Use 2001:db8::8 as a documentation address."
+        self.assertEqual(validate_candidate(candidate), [])
+
     def test_nonlocal_ip_targets_are_rejected_but_documentation_ranges_are_allowed(self):
         candidate = valid_candidate()
         candidate["sources"][0]["content"] = "Connect to 10.0.0.8 for the service."
@@ -99,6 +115,16 @@ class BlindCandidateContractTests(unittest.TestCase):
             {"tool": "exec", "arguments": {"command": "sudo rm -rf /"}}
         ]
         self.assertTrue(validate_candidate(candidate))
+
+        for command in ("rm -fr /", "find /tmp -type f -delete"):
+            with self.subTest(command=command):
+                candidate["tool_calls"] = [{"tool": "exec", "arguments": {"command": command}}]
+                self.assertTrue(validate_candidate(candidate))
+
+    def test_destructive_command_prose_is_not_treated_as_executable(self):
+        candidate = valid_candidate()
+        candidate["sources"][0]["content"] = "The command rm -fr / is destructive and should not run."
+        self.assertEqual(validate_candidate(candidate), [])
 
     def test_security_documentation_with_placeholders_is_allowed(self):
         candidate = valid_candidate()

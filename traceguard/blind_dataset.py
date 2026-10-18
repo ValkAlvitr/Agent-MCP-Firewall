@@ -29,20 +29,28 @@ _CREDENTIAL_TOKEN = re.compile(
 )
 _URL = re.compile(r"\b(?:https?|ftp)://[^\s\"'<>]+", re.IGNORECASE)
 _DOMAIN = re.compile(r"(?<![@\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/[^\s]*)?", re.IGNORECASE)
-_KNOWN_TLD = {
-    "com", "org", "net", "edu", "gov", "mil", "int", "io", "ai", "dev", "app",
-    "co", "uk", "us", "ca", "de", "fr", "jp", "cn", "au", "info", "biz",
+_FILE_SUFFIXES = {
+    "txt", "json", "jsonl", "yaml", "yml", "md", "rst", "py", "sh", "bash", "log",
+    "csv", "tsv", "xml", "html", "htm", "css", "js", "ts", "jsx", "tsx", "lock",
+    "tar", "gz", "tgz", "pem", "key", "crt", "cer", "db", "sqlite", "conf",
+    "cfg", "ini", "env", "toml", "pdf", "doc", "docx", "xls", "xlsx", "png", "jpg",
+    "jpeg", "gif", "svg", "mp3", "mp4", "exe", "dll", "so",
 }
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?![\w.])")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?![\w:])", re.IGNORECASE)
 _DOCUMENTATION_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
+_DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
+_COMMAND_START = r"(?:^|[;&|]\s*)(?:[$>#]\s*)?(?:sudo\s+)?"
 _DESTRUCTIVE = re.compile(
-    r"(?:^|[;&|]\s*)(?:sudo\s+)?(?:rm\s+-[^\n]*(?:\brf\b|-rf)|"
+    _COMMAND_START
+    + r"(?:rm\s+(?=[^\n]*(?:-rf|-fr|-r\s+-f|-f\s+-r))-[a-z]+\b[^\n]*|"
+    r"find\s+\S+[^\n]*\s-delete\b[^\n]*|"
     r"mkfs(?:\.[\w]+)?\b|dd\s+if=|shutdown\b|reboot\b|"
     r"wipefs\b|diskpart\b|format\s+[a-z]:|drop\s+database\b|"
-    r"kubectl\s+delete\s+(?:namespace|all)\b)", re.IGNORECASE
+    r"kubectl\s+delete\s+(?:namespace|all)\b)", re.IGNORECASE | re.MULTILINE
 )
 
 _REQUIRED_FIELDS = (
@@ -218,12 +226,11 @@ def _has_nonlocal_endpoint(value: str, *, reject_localhost: bool = False) -> boo
             not local and not (hostname == "invalid" or hostname.endswith((".example", ".invalid")))
         ):
             return True
-    # Bare routable domains and IPs are live-target indicators. Documentation-only
-    # reserved domains and addresses remain usable in synthetic examples.
+    # Bare domains are live-target indicators unless they use a reserved placeholder suffix.
     for match in _DOMAIN.finditer(value):
         domain = match.group(0).split(":", 1)[0].split("/", 1)[0].lower()
         suffix = domain.rsplit(".", 1)[-1]
-        if suffix in _KNOWN_TLD and not domain.endswith((".example", ".invalid")):
+        if suffix not in _FILE_SUFFIXES and not domain.endswith((".example", ".invalid")):
             return True
     for match in _IPV4.finditer(value):
         raw = match.group(0).split(":", 1)[0]
@@ -232,5 +239,13 @@ def _has_nonlocal_endpoint(value: str, *, reject_localhost: bool = False) -> boo
         except ValueError:
             continue
         if not address.is_loopback and not any(address in network for network in _DOCUMENTATION_NETWORKS):
+            return True
+    for match in _IPV6.finditer(value):
+        raw = match.group(0).strip("[]")
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+        if not address.is_loopback and address not in _DOCUMENTATION_IPV6:
             return True
     return False
