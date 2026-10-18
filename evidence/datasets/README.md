@@ -56,7 +56,11 @@ Outputs:
 - `research_artifact` / `executable_benchmark`: reference material only until
   a bounded conversion is designed.
 
-## Current recommendation
+## Historical extraction recommendation
+
+This recommendation concerns development extraction. It does not establish
+eligibility for the formal holdout; see the
+[current preparation audit](../../docs/blind-v1-preparation-2026-10-18.md).
 
 Use InjecAgent as the first direct extraction source. Use MSB and AgentDojo to
 add MCP-specific tool descriptions, scope violations, and cross-tool templates.

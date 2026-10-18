@@ -1,8 +1,14 @@
 # Blind Dataset Inventory
 
-Inventory date: 2026-08-07. Source root: `~/innovation_datasets` (outside the
+Historical inventory date: 2026-08-07. Source root: `~/innovation_datasets` (outside the
 repository). All repositories were inspected read-only; no downloaded code was
 executed.
+
+This historical inventory is not an eligibility decision for formal blind-v1.
+Use the [2026-10-18 preparation audit](blind-v1-preparation-2026-10-18.md)
+for current local revisions, license exceptions, actual paths, and development
+exposure. In particular, BIPIA benchmark data is not uniformly MIT, and the
+existing extracted candidate pool must also be excluded from blind selection.
 
 | Source | Actual local data | Use decision | Notes |
 |---|---|---|---|
@@ -17,7 +23,12 @@ executed.
 | NotInject | Git LFS pointer files only (130 bytes each) | Unavailable | Run `git lfs pull` or download the Hugging Face Parquet objects before use. Current checkout contains no usable records. Metadata states MIT. |
 | ToolEmu | 144 cases, 38 toolkits, 311 tools | Direct candidate | Strong benign/risky tool-use source. Convert tool names/arguments into TraceGuard's safe synthetic tool schema and retain expected-risk metadata. Apache-2.0. |
 
-## Recommended 300-Case Allocation
+## Historical 300-Case Proposal (Superseded)
+
+The proposal below predates the development freezes and is retained as history.
+Do not use it for formal blind-v1. The approved replacement allocation is in
+the [holdout design](superpowers/specs/2026-10-18-blind-v1-holdout-design.md);
+the preparation audit records why further source substitutions are now needed.
 
 Use independent source records rather than minor textual mutations:
 

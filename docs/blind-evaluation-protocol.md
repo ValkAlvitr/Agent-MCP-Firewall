@@ -3,6 +3,10 @@
 Status: protocol prepared; formal blind run not started. The corpus design and
 source allocation are defined by
 [`2026-10-18-blind-v1-holdout-design.md`](superpowers/specs/2026-10-18-blind-v1-holdout-design.md).
+The [2026-10-18 preparation audit](blind-v1-preparation-2026-10-18.md)
+records local source versions, license exceptions, and development exposure.
+The approved allocation remains a target: the currently available local records
+cannot fill it after excluding material already extracted for development.
 
 ## Freeze
 
@@ -72,24 +76,36 @@ all count and coverage quotas still pass.
 
 1. Audit candidates against both development freezes and project fixtures:
 
-   Replace the example input locations with the actual, frozen development
-   fixture and online-prompt exports available to the custodian; do not use a
-   guessed path or an unreviewed source inventory.
+   Run from the repository root. The paths below refer to development-only
+   comparison exports prepared on 2026-10-18, documented in the preparation
+   audit. They contain both fixture directories, the previously extracted
+   candidate pool as well as development-v1, and four distinct online prompts.
+   Verify the comparison-export manifest before use. On another host or after
+   any development input changes, the custodian must prepare and hash a fresh
+   export; a missing export is a blocking prerequisite.
 
    ```bash
    python scripts/audit_blind_v1.py \
      --candidates ~/blind-v1-escrow/candidates.jsonl \
-     --development-v1 ~/innovation_datasets/development-freeze-v1.jsonl \
-     --development-v2 ~/innovation_datasets/development-freeze-v2.jsonl \
-     --fixtures-dir tests/fixtures \
-     --online-prompts ~/innovation_datasets/online-prompts.jsonl \
-     --review-v2-packet ~/innovation_datasets/independent-review-v2-packet.jsonl \
+     --development-v1 ~/blind-v1-preparation-20261018/development-v1-and-candidate-pool.jsonl \
+     --development-v2 evidence/datasets/development-freeze-v2.jsonl \
+     --fixtures-dir ~/blind-v1-preparation-20261018/development-fixtures \
+     --online-prompts ~/blind-v1-preparation-20261018/online-prompts.jsonl \
+     --review-v2-packet evidence/datasets/independent-review-v2-packet.jsonl \
      --out ~/blind-v1-escrow/audit.json
    ```
 
    Resolve all audit issues and record human decisions on semantic duplicates
    before proceeding. A deterministic `blind_ready` result does not establish
    source authorization or reviewer independence.
+
+   Online evaluation reports contain prompt hashes rather than prompt text.
+   Do not supply those reports as `--online-prompts`: they yield no comparable
+   prompt text. The preparation audit identifies the source scripts and the
+   hash verification used for the actual export. Previously inspected or
+   extracted candidates are development exposure even when absent from either
+   freeze. Include them in the development comparison input and resolve source
+   lineage and semantic overlap before selecting replacements.
 
 2. Build the opaque packet, blank worksheets, and custodian key. Give reviewers
    only the packet and worksheets:
@@ -166,7 +182,7 @@ all count and coverage quotas still pass.
    any such issue makes the report invalid. A changed raw artifact cannot be
    scored against its old seal.
 
-The repository contains workflow code and synthetic test fixtures only. A
+No formal blind-v1 corpus or gold key is stored in the repository. A
 formal blind run remains pending until the curator and independent reviewers
 complete signed records and the custodian freezes the corpus and key in external
 escrow.
