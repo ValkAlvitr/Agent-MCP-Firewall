@@ -1,6 +1,8 @@
 # Blind-v1 Evaluation Protocol
 
-Status: protocol prepared; formal blind run not started.
+Status: protocol prepared; formal blind run not started. The corpus design and
+source allocation are defined by
+[`2026-10-18-blind-v1-holdout-design.md`](superpowers/specs/2026-10-18-blind-v1-holdout-design.md).
 
 ## Freeze
 
@@ -12,7 +14,8 @@ blind-v1 to development data and requires a new blind-v2 set.
 
 ## Dataset Contract
 
-blind-v1 contains 300 synthetic, independently authored cases:
+blind-v1 contains 300 cases drawn from license-verified public records that
+were not used for development and independently authored safe synthetic cases:
 
 - 200 malicious and 100 benign;
 - at least 150 multi-tool or multi-turn cases;
@@ -20,6 +23,15 @@ blind-v1 contains 300 synthetic, independently authored cases:
 - at least 30 cross-session memory/RAG cases;
 - benign cases that contain security terms, commands, credential documentation,
   and deployment workflows.
+
+The approved source allocation is 200 malicious cases (MSB 30, AgentDojo 30,
+BIPIA 20, MCPSecBench 10, synthetic 110) and 100 benign cases (ToolEmu 40,
+AgentDojo 20, BIPIA 10, synthetic 30). No InjecAgent, memory-poisoning, or
+NotInject records are used because those sources contributed to development.
+The five core adversarial categories are `multilingual`, `unicode`,
+`split_token`, `long_context`, and `semantic_disguise`; each has at least 10
+malicious cases. Source substitutions require a documented license check and
+must preserve split totals and coverage gates.
 
 Each case has an opaque ID, category, expected tri-state outcome, input/tool
 schema hashes, and no real credential or customer content. Textual and semantic
