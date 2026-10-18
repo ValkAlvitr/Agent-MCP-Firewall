@@ -341,6 +341,14 @@ class BlindCandidateContractTests(unittest.TestCase):
 
 
 class BlindAuditTests(unittest.TestCase):
+    def test_replacement_source_aliases_are_canonicalized(self):
+        from traceguard.blind_dataset import _source_family
+
+        self.assertEqual(_source_family("https://github.com/thu-coai/Agent-SafetyBench.git"), "Agent-SafetyBench")
+        self.assertEqual(_source_family("https://huggingface.co/datasets/thu-coai/Agent-SafetyBench"), "Agent-SafetyBench")
+        self.assertEqual(_source_family("https://github.com/sierra-research/tau2-bench.git"), "tau3-bench")
+        self.assertEqual(_source_family("https://github.com/sierra-research/tau-bench.git"), "unknown")
+
     def test_exact_allocation_and_coverage_are_reported(self):
         report = audit_candidates(
             valid_300_candidates(), development_rows=[], fixture_rows=[],

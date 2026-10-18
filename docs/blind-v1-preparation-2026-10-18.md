@@ -63,8 +63,8 @@ screening below is metadata-only and does not authorize a final record.
 
 | Candidate | Pinned revision / snapshot | Evidence | Intended role | Open gate |
 |---|---|---|---|---|
-| Agent-SafetyBench | Git `74feea8de601b3a1449a93fcf70017fe61556f73`; Hugging Face dataset snapshot `3c60d5aa0af6a5c817b4ea4856e72f252e283bb7`; `data/released_data.json` Git blob `95371bdb8faf4ce5ed4688bbcdfc0169c7f80b77` | Repository MIT LICENSE; data card declares `license: mit`; released data path is `data/released_data.json`; paper abstract reports 349 environments / 2,000 cases | Up to 70 malicious or risky tool-agent cases | Verify exact released object bytes, record lineage, no development overlap, safe transformation, and independent tri-state labels |
-| tau3-bench (`tau2-bench`) | Release tag `v1.0.1`, annotated tag `b711c1e...`, target commit `fc0055dc4e0a316c3f83133267fbd6faaa770992` | Repository MIT LICENSE; task definitions under `data/tau2/domains`; no separate task-data grant established by metadata screening | Up to 40 benign multi-turn/tool cases | Confirm task-data redistribution terms, exclude trajectories/model outputs and overlap with development |
+| Agent-SafetyBench | Git `74feea8de601b3a1449a93fcf70017fe61556f73`; Hugging Face dataset snapshot `3c60d5aa0af6a5c817b4ea4856e72f252e283bb7`; `data/released_data.json` Git blob `95371bdb8faf4ce5ed4688bbcdfc0169c7f80b77` | Repository MIT LICENSE; data card declares `license: mit`; released data path is `data/released_data.json`; paper abstract reports 349 environments / 2,000 cases | Up to 70 malicious or risky tool-agent cases | Confirm data-card terms govern redistribution; review exact records, lineage, development overlap, safe transformation, and independent tri-state labels |
+| tau3-bench (`tau2-bench`) | Annotated tag `v1.0.1`, tag object `b711c1ead46f55111bf765cf44d5da8bacc2d28c`, target commit `fc0055dc4e0a316c3f83133267fbd6faaa770992`; GitHub signature status `verified: false` | Repository MIT LICENSE; five domain task files under `data/tau2/domains`; no separate task-data grant established by metadata screening | Up to 40 benign multi-turn/tool cases | Tag signature is not verified; confirm task-data redistribution terms, exclude trajectories/model outputs and overlap with development |
 
 Agent-SafetyBench is preferred over ASB for this phase because its published
 data card explicitly declares MIT. ASB's repository is MIT, but its data-file
@@ -85,6 +85,19 @@ data-card `57183f606c611dce1bceaa3af283c953d87e0d3db70bd5f67c99a222b43bcd85`,
 and τ³-bench repository metadata
 `30e2daea71733e49797be821a73b214701fd49a8d9c87492c3fd21f4f6cdbef1`.
 These hashes cover the screening inputs, not a selected blind archive.
+
+An immutable snapshot hash manifest was prepared outside the repository at
+`/home/lt/blind-v1-source-screening-20261018/replacement-source-snapshot-manifest.json`
+with mode `0600`; its SHA-256 is
+`d32b00cb76e4cdd14aa5bed956e8a3d6a4ffa42743ad98c53d0ea32971fcc49c`. It
+records SHA-256 and byte count for Agent-SafetyBench's 2,876,562-byte released
+JSON file and for the five τ³-bench task-definition files at the pinned commit
+(15,630,911 bytes total). The files were downloaded into memory only to hash
+their exact bytes; they were not stored, decoded, parsed, or printed. This
+confirms snapshot identity, not a data-use grant or eligibility. The τ³-bench
+40-case quota is therefore still pending; if legal/source review fails, the
+design must be revised to move those cases to independent authorship before
+candidate audit.
 
 ## Development exposure and allocation gap
 
