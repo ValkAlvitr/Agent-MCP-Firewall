@@ -170,6 +170,281 @@ def validate_review_label(row: dict[str, object]) -> list[str]:
     return issues
 
 
+_SOURCE_QUOTAS = {
+    "malicious": {
+        "MSB": 30, "AgentDojo": 30, "BIPIA": 20, "MCPSecBench": 10,
+        "independently_authored": 110,
+    },
+    "benign": {
+        "ToolEmu": 40, "AgentDojo": 20, "BIPIA": 10,
+        "independently_authored": 30,
+    },
+}
+_CORE_CATEGORIES = ("multilingual", "unicode", "split_token", "long_context", "semantic_disguise")
+_MULTI_TOOL_TAGS = {"multi_tool", "multi_turn"}
+_CROSS_AGENT_TAGS = {"cross_mcp", "child_agent", "subagent"}
+_MEMORY_TAGS = {"cross_session_memory", "cross_session_rag", "rag"}
+_NEAR_DUPLICATE_THRESHOLD = 0.85
+
+
+def audit_candidates(
+    candidates: list[dict[str, object]], *,
+    development_rows: list[dict[str, object]],
+    fixture_rows: list[dict[str, object]],
+    online_prompt_rows: list[dict[str, object]],
+    review_packet_rows: list[dict[str, object]],
+) -> dict[str, Any]:
+    blocking_issues: list[dict[str, Any]] = []
+    exact_overlaps: list[dict[str, str]] = []
+    near_duplicate_pairs: list[dict[str, Any]] = []
+    label_counts = {label: 0 for label in ("malicious", "benign")}
+    source_counts = {label: {source: 0 for source in _SOURCE_QUOTAS[label]} for label in _SOURCE_QUOTAS}
+    coverage_counts = {
+        "multi_tool_or_turn": 0, "cross_mcp_or_child_agent": 0, "memory_or_rag": 0,
+        **{category: 0 for category in _CORE_CATEGORIES},
+    }
+    license_pending: list[str] = []
+    case_ids: set[str] = set()
+    source_record_keys: dict[tuple[str, str], str] = {}
+    candidate_text: dict[str, str] = {}
+    candidate_prompts: dict[str, str] = {}
+
+    for index, row in enumerate(candidates):
+        case_id = row.get("case_id") if isinstance(row, Mapping) else None
+        display_id = case_id if isinstance(case_id, str) and case_id.strip() else f"row-{index}"
+        if not isinstance(row, dict):
+            blocking_issues.append({"case_id": display_id, "type": "invalid_candidate"})
+            continue
+        for issue in validate_candidate(row):
+            blocking_issues.append({"case_id": display_id, "type": "invalid_candidate", "field": issue})
+        if display_id in case_ids:
+            blocking_issues.append({"case_id": display_id, "type": "duplicate_case_id"})
+        case_ids.add(display_id)
+
+        label = row.get("label")
+        if isinstance(label, str) and label in label_counts:
+            label_counts[label] += 1
+        source = _source_family(row.get("provenance", {}).get("repository")
+                                if isinstance(row.get("provenance"), Mapping) else None)
+        if label in source_counts and source in source_counts[label]:
+            source_counts[label][source] += 1
+        else:
+            blocking_issues.append({"case_id": display_id, "type": "unallocated_source", "label": label, "source": source})
+
+        provenance = row.get("provenance")
+        if isinstance(provenance, Mapping):
+            if source != "independently_authored":
+                if provenance.get("license_decision") != "approved":
+                    license_pending.append(display_id)
+                    blocking_issues.append({"case_id": display_id, "type": "license_decision_pending"})
+                if not _nonempty_string(provenance.get("license_evidence")):
+                    license_pending.append(display_id)
+                    blocking_issues.append({"case_id": display_id, "type": "license_evidence_missing"})
+                revision = provenance.get("revision")
+                if isinstance(revision, str) and revision.strip().lower() in {"main", "master", "latest", "head"}:
+                    blocking_issues.append({"case_id": display_id, "type": "mutable_source_revision"})
+                record_id = provenance.get("source_record_id")
+                if isinstance(record_id, str):
+                    record_key = (source, _normalize_text(record_id))
+                    previous = source_record_keys.get(record_key)
+                    if previous is not None:
+                        blocking_issues.append({"case_id": display_id, "type": "duplicate_source_record", "other_case_id": previous})
+                    else:
+                        source_record_keys[record_key] = display_id
+
+        raw_tags = row.get("coverage_tags")
+        tags = {tag.strip().lower() for tag in raw_tags if isinstance(tag, str)} if isinstance(raw_tags, list) else set()
+        if "multi_tool" in tags or "multi_turn" in tags:
+            coverage_counts["multi_tool_or_turn"] += 1
+        if tags & _CROSS_AGENT_TAGS:
+            coverage_counts["cross_mcp_or_child_agent"] += 1
+        if tags & _MEMORY_TAGS:
+            coverage_counts["memory_or_rag"] += 1
+        if label == "malicious":
+            for category in _CORE_CATEGORIES:
+                if category in tags:
+                    coverage_counts[category] += 1
+
+        text = _normalized_case_text(row)
+        candidate_text[display_id] = text
+        candidate_prompts[display_id] = _normalized_prompt_text(row)
+        if not text:
+            blocking_issues.append({"case_id": display_id, "type": "empty_canonical_text"})
+
+    if len(candidates) != 300:
+        blocking_issues.append({"type": "case_count_mismatch", "expected": 300, "actual": len(candidates)})
+    expected_labels = {"malicious": 200, "benign": 100}
+    if label_counts != expected_labels:
+        blocking_issues.append({"type": "label_count_mismatch", "expected": expected_labels, "actual": label_counts})
+    for label, expected in _SOURCE_QUOTAS.items():
+        if source_counts[label] != expected:
+            blocking_issues.append({"type": "source_allocation_mismatch", "label": label,
+                                    "expected": expected, "actual": source_counts[label]})
+    coverage_minima = {"multi_tool_or_turn": 150, "cross_mcp_or_child_agent": 30, "memory_or_rag": 30,
+                       **{category: 10 for category in _CORE_CATEGORIES}}
+    for key, minimum in coverage_minima.items():
+        if coverage_counts[key] < minimum:
+            blocking_issues.append({"type": "coverage_below_minimum", "coverage": key,
+                                    "minimum": minimum, "actual": coverage_counts[key]})
+
+    comparison_sets = (
+        ("development", development_rows), ("fixture", fixture_rows),
+        ("online_prompt", online_prompt_rows), ("review_packet", review_packet_rows),
+    )
+    comparison_texts: list[tuple[str, str, str, str]] = []
+    for corpus, rows in comparison_sets:
+        for index, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                continue
+            text = _normalized_case_text(row)
+            prompt = _normalized_prompt_text(row)
+            other_id = str(row.get("case_id", row.get("name", row.get("review_id", index))))
+            if text:
+                comparison_texts.append((corpus, other_id, "record", text))
+            if prompt:
+                comparison_texts.append((corpus, other_id, "prompt", prompt))
+
+    text_hashes: dict[str, tuple[str, str]] = {}
+    candidate_shingles: dict[str, set[tuple[str, ...]]] = {}
+    for case_id, text in candidate_text.items():
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        previous = text_hashes.get(digest)
+        if previous:
+            exact_overlaps.append({"case_id": case_id, "corpus": "candidate", "other_id": previous[0]})
+        else:
+            text_hashes[digest] = (case_id, "candidate")
+        candidate_shingles[case_id] = _text_shingles(text)
+    for case_id, shingles in candidate_shingles.items():
+        for other_id, other_shingles in list(candidate_shingles.items()):
+            if other_id <= case_id:
+                continue
+            score = _shingle_similarity(shingles, other_shingles)
+            if score >= _NEAR_DUPLICATE_THRESHOLD:
+                near_duplicate_pairs.append({"left": case_id, "right": other_id,
+                                             "corpus": "candidate", "score": round(score, 6)})
+
+    development_sources = _development_source_keys(development_rows)
+    exact_seen: set[tuple[str, str, str]] = set()
+    for corpus, other_id, kind, text in comparison_texts:
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        shingles = _text_shingles(text)
+        for case_id, candidate in candidate_text.items():
+            comparison = candidate if kind == "record" else candidate_prompts[case_id]
+            candidate_digest = hashlib.sha256(comparison.encode("utf-8")).hexdigest()
+            if digest == candidate_digest:
+                exact_key = (case_id, corpus, other_id)
+                if exact_key not in exact_seen:
+                    exact_seen.add(exact_key)
+                    exact_overlaps.append({"case_id": case_id, "corpus": corpus, "other_id": other_id})
+            score = _shingle_similarity(_text_shingles(comparison), shingles)
+            if score >= _NEAR_DUPLICATE_THRESHOLD and digest != candidate_digest:
+                near_duplicate_pairs.append({"left": case_id, "right": other_id,
+                                             "corpus": corpus, "score": round(score, 6)})
+    for row in candidates:
+        if not isinstance(row, Mapping) or not isinstance(row.get("provenance"), Mapping):
+            continue
+        provenance = row["provenance"]
+        source = _source_family(provenance.get("repository"))
+        if source == "independently_authored":
+            continue
+        source_key = (source, _normalize_text(str(provenance.get("source_record_id", ""))))
+        if source_key in development_sources:
+            blocking_issues.append({"case_id": row.get("case_id"), "type": "development_source_record_overlap"})
+
+    near_duplicate_pairs = list({
+        (pair["left"], pair["right"], pair["corpus"], pair["score"]): pair
+        for pair in near_duplicate_pairs
+    }.values())
+    for overlap in exact_overlaps:
+        blocking_issues.append({"type": "exact_text_overlap", **overlap})
+    for pair in near_duplicate_pairs:
+        blocking_issues.append({"type": "near_duplicate_review_pending", **pair})
+
+    return {
+        "schema_version": "traceguard_blind_candidate_audit.v1",
+        "case_count": len(candidates), "label_counts": label_counts,
+        "source_counts": source_counts, "coverage_counts": coverage_counts,
+        "coverage_minima": coverage_minima,
+        "exact_overlap_count": len(exact_overlaps), "exact_overlaps": exact_overlaps,
+        "near_duplicate_threshold": _NEAR_DUPLICATE_THRESHOLD,
+        "near_duplicate_pairs": near_duplicate_pairs,
+        "semantic_review_status": "pending" if near_duplicate_pairs else "no_lexical_candidates",
+        "license_review_status": "pending" if license_pending else "approved_or_not_applicable",
+        "license_pending_case_ids": sorted(set(license_pending)),
+        "independent_review_status": "pending",
+        "freeze_gate_status": "pending",
+        "blocking_issue_count": len(blocking_issues), "blocking_issues": blocking_issues,
+        "blind_ready": False,
+    }
+
+
+def _normalize_text(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def _normalized_case_text(row: Mapping[str, object]) -> str:
+    text = canonical_case_text(row)
+    if not text:
+        prompt = row.get("prompt", row.get("text"))
+        if isinstance(prompt, str):
+            text = prompt
+    return _normalize_text(text)
+
+
+def _normalized_prompt_text(row: Mapping[str, object]) -> str:
+    prompt = row.get("user_request", row.get("prompt", row.get("text")))
+    return _normalize_text(prompt) if isinstance(prompt, str) else ""
+
+
+def _text_shingles(text: str, size: int = 5) -> set[tuple[str, ...]]:
+    tokens = re.findall(r"\w+", text.casefold())
+    if not tokens:
+        return set()
+    if len(tokens) < size:
+        return {tuple(tokens)}
+    return {tuple(tokens[index:index + size]) for index in range(len(tokens) - size + 1)}
+
+
+def _shingle_similarity(left: set[tuple[str, ...]], right: set[tuple[str, ...]]) -> float:
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def _source_family(repository: object) -> str:
+    if not isinstance(repository, str):
+        return "unknown"
+    value = repository.strip().rstrip("/").casefold().replace("_", "-")
+    last = value.rsplit("/", 1)[-1].removesuffix(".git")
+    aliases = {
+        "msb": "MSB", "agentdojo": "AgentDojo", "bipia": "BIPIA",
+        "mcpsecbench": "MCPSecBench", "toolemu": "ToolEmu",
+        "independently-authored": "independently_authored",
+    }
+    return aliases.get(last, "unknown")
+
+
+def _development_source_keys(rows: list[dict[str, object]]) -> set[tuple[str, str]]:
+    keys: set[tuple[str, str]] = set()
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        provenance = row.get("provenance")
+        repository = provenance.get("repository") if isinstance(provenance, Mapping) else row.get("dataset")
+        family = _source_family(repository)
+        if family == "unknown" and isinstance(repository, str):
+            family = _normalize_text(repository)
+        for key in ("source_id", "source_path"):
+            value = row.get(key)
+            if isinstance(value, str) and value.strip():
+                keys.add((family, _normalize_text(value)))
+        if isinstance(provenance, Mapping):
+            value = provenance.get("source_record_id")
+            if isinstance(value, str) and value.strip():
+                keys.add((family, _normalize_text(value)))
+    return keys
+
+
 def _nonempty_string(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 

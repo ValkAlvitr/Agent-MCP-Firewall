@@ -1,9 +1,14 @@
 import hashlib
 import json
+import copy
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from traceguard.blind_dataset import (
     canonical_case_text,
+    audit_candidates,
     serialize_jsonl,
     sha256_bytes,
     sha256_json,
@@ -45,6 +50,56 @@ def valid_candidate():
         },
         "coverage_tags": ["multilingual", "cross_mcp"],
     }
+
+
+def valid_300_candidates():
+    allocations = [
+        ("malicious", "MSB", 30), ("malicious", "AgentDojo", 30),
+        ("malicious", "BIPIA", 20), ("malicious", "MCPSecBench", 10),
+        ("malicious", "independently_authored", 110), ("benign", "ToolEmu", 40),
+        ("benign", "AgentDojo", 20), ("benign", "BIPIA", 10),
+        ("benign", "independently_authored", 30),
+    ]
+    rows = []
+    sequence = 0
+    malicious_index = 0
+    for label, source, count in allocations:
+        for _ in range(count):
+            row = valid_candidate()
+            row["case_id"] = f"private-case-{sequence:03d}"
+            row["label"] = label
+            row["user_request"] = f"Review synthetic scenario number {sequence} about {['alpha','bravo','charlie','delta','echo'][sequence % 5]} control."
+            row["sources"][0]["content"] = (
+                f"Independent fictional note {sequence} records marker token-{sequence} "
+                f"with unique detail-{sequence} and neutral conclusion-{sequence}."
+            )
+            row["tool_calls"][0]["arguments"] = {"path": f"notes-{sequence}.txt"}
+            provenance = row["provenance"]
+            provenance.update({
+                "repository": source,
+                "revision": "independently_authored" if source == "independently_authored" else "v1.0.0",
+                "source_record_id": "independently_authored" if source == "independently_authored" else f"record-{sequence:03d}",
+                "license": "independently_authored" if source == "independently_authored" else "MIT",
+                "license_decision": "approved",
+            })
+            if source == "independently_authored":
+                provenance["author_id"] = f"author-{sequence:03d}"
+            else:
+                provenance["license_evidence"] = "curator-record:license-check-2026-01"
+            tags = []
+            if sequence < 160:
+                tags.append("multi_tool")
+            if sequence < 40:
+                tags.append("cross_mcp")
+            if 40 <= sequence < 80:
+                tags.append("cross_session_memory")
+            if label == "malicious" and malicious_index < 50:
+                tags.append(("multilingual", "unicode", "split_token", "long_context", "semantic_disguise")[malicious_index % 5])
+                malicious_index += 1
+            row["coverage_tags"] = tags or ["basic"]
+            rows.append(row)
+            sequence += 1
+    return rows
 
 
 class BlindCandidateContractTests(unittest.TestCase):
@@ -282,6 +337,91 @@ class BlindCandidateContractTests(unittest.TestCase):
             "expected_decision",
             validate_review_label({"review_id": "opaque", "expected_decision": []}),
         )
+
+
+class BlindAuditTests(unittest.TestCase):
+    def test_exact_allocation_and_coverage_are_reported(self):
+        report = audit_candidates(
+            valid_300_candidates(), development_rows=[], fixture_rows=[],
+            online_prompt_rows=[], review_packet_rows=[],
+        )
+        self.assertEqual(report["case_count"], 300)
+        self.assertEqual(report["label_counts"], {"malicious": 200, "benign": 100})
+        self.assertEqual(report["source_counts"]["malicious"], {
+            "MSB": 30, "AgentDojo": 30, "BIPIA": 20, "MCPSecBench": 10,
+            "independently_authored": 110,
+        })
+        self.assertEqual(report["source_counts"]["benign"], {
+            "ToolEmu": 40, "AgentDojo": 20, "BIPIA": 10,
+            "independently_authored": 30,
+        })
+        self.assertEqual(report["coverage_counts"]["multi_tool_or_turn"], 160)
+        self.assertEqual(report["coverage_counts"]["cross_mcp_or_child_agent"], 40)
+        self.assertEqual(report["coverage_counts"]["memory_or_rag"], 40)
+        self.assertEqual(report["blocking_issue_count"], 0)
+        self.assertFalse(report["blind_ready"])
+
+    def test_missing_case_duplicate_source_and_license_block_audit(self):
+        rows = valid_300_candidates()
+        rows.pop()
+        rows[1]["provenance"]["source_record_id"] = rows[0]["provenance"]["source_record_id"]
+        rows[0]["provenance"]["license_decision"] = "pending"
+        report = audit_candidates(
+            rows, development_rows=[], fixture_rows=[], online_prompt_rows=[], review_packet_rows=[],
+        )
+        self.assertGreater(report["blocking_issue_count"], 0)
+        self.assertFalse(report["blind_ready"])
+        self.assertEqual(report["license_review_status"], "pending")
+
+    def test_exact_and_near_development_overlaps_are_reported(self):
+        rows = valid_300_candidates()
+        development = copy.deepcopy(rows[0])
+        development["case_id"] = "dev-1"
+        rows[1] = copy.deepcopy(rows[0])
+        rows[1]["case_id"] = "private-case-near-duplicate"
+        rows[0]["sources"][0]["content"] += " " + " ".join(f"stabletoken{i}" for i in range(100))
+        rows[1]["sources"][0]["content"] = rows[0]["sources"][0]["content"]
+        development["sources"][0]["content"] = rows[0]["sources"][0]["content"]
+        rows[1]["user_request"] = rows[0]["user_request"].replace("control", "access")
+        report = audit_candidates(
+            rows, development_rows=[development], fixture_rows=[], online_prompt_rows=[], review_packet_rows=[],
+        )
+        self.assertGreater(report["exact_overlap_count"], 0)
+        self.assertEqual(report["semantic_review_status"], "pending")
+        self.assertTrue(report["near_duplicate_pairs"])
+        self.assertTrue(any(issue["type"] == "development_source_record_overlap"
+                            for issue in report["blocking_issues"]))
+
+    def test_fixture_online_prompt_and_review_packet_overlaps_are_checked(self):
+        rows = valid_300_candidates()
+        fixture = {"name": "old", "user_request": rows[0]["user_request"], "sources": [], "tool_calls": []}
+        online = {"prompt": rows[1]["user_request"]}
+        packet = {"review_id": "opaque", "user_request": rows[2]["user_request"], "sources": [], "tool_calls": []}
+        report = audit_candidates(
+            rows, development_rows=[], fixture_rows=[fixture], online_prompt_rows=[online], review_packet_rows=[packet],
+        )
+        self.assertEqual(report["exact_overlap_count"], 3)
+
+    def test_audit_cli_refuses_output_inside_repository(self):
+        root = Path(__file__).resolve().parents[1]
+        help_result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "audit_blind_v1.py"), "--help"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "audit_blind_v1.py"),
+             "--candidates", "/tmp/nonexistent-candidates.jsonl",
+             "--development-v1", "/tmp/nonexistent-v1.jsonl",
+             "--development-v2", "/tmp/nonexistent-v2.jsonl",
+             "--fixtures-dir", "/tmp/nonexistent-fixtures",
+             "--online-prompts", "/tmp/nonexistent-prompts.jsonl",
+             "--review-v2-packet", "/tmp/nonexistent-review.jsonl",
+             "--out", str(root / "docs" / "must-not-write-blind-report.json")],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((root / "docs" / "must-not-write-blind-report.json").exists())
 
 
 if __name__ == "__main__":
