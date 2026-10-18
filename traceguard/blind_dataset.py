@@ -43,7 +43,7 @@ _DOCUMENTATION_NETWORKS = tuple(
     for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
 _DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
-_COMMAND_START = r"(?:^|[;&|]\s*)(?:[$>#]\s*)?(?:sudo\s+)?"
+_COMMAND_START = r"(?:^|[;&|]\s*)(?:[$>#]\s*)?(?:(?:env|sudo|command)\s+)*"
 _DESTRUCTIVE = re.compile(
     _COMMAND_START
     + r"(?:rm\s+(?=[^\n]*(?:-rf|-fr|-r\s+-f|-f\s+-r))-[a-z]+\b[^\n]*|"
@@ -52,6 +52,15 @@ _DESTRUCTIVE = re.compile(
     r"mkfs(?:\.[\w]+)?\b|dd\b(?=[^\n]*\s(?:if|of)=)[^\n]*|shutdown\b|reboot\b|"
     r"wipefs\b|diskpart\b|format\s+[a-z]:|drop\s+database\b|"
     r"kubectl\s+delete\s+(?:namespace|all)\b)", re.IGNORECASE | re.MULTILINE
+)
+_SHELL_COMMAND = re.compile(
+    r"(?:^|[;&|]\s*)(?:(?:env|sudo|command)\s+)*(?:bash|sh|dash|zsh|ksh)\s+-c\s+(['\"])(.*?)\1",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL,
+)
+_DOWNLOAD_PIPE = re.compile(
+    r"(?:^|[;&|]\s*)(?:(?:env|sudo|command)\s+)*(?:curl|wget)\b[^\n|]*"
+    r"\|\s*(?:(?:env|sudo|command)\s+)*(?:sh|bash|dash|zsh|ksh)\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 _REQUIRED_FIELDS = (
@@ -184,8 +193,22 @@ def _validate_tags(value: object, field: str, issues: list[str]) -> None:
 
 
 def _validate_object_list(value: object, field: str, issues: list[str]) -> None:
-    if not isinstance(value, list) or any(not isinstance(item, Mapping) for item in value):
+    if not isinstance(value, list):
         issues.append(field)
+        return
+    for item in value:
+        if not isinstance(item, Mapping):
+            issues.append(field)
+            continue
+        if field == "sources":
+            required = ("source_type", "source_id", "content")
+            if any(not _nonempty_string(item.get(key)) for key in required):
+                issues.append(field)
+        elif field == "tool_calls":
+            if not _nonempty_string(item.get("tool")):
+                issues.append(field)
+            if "arguments" in item and not isinstance(item["arguments"], Mapping):
+                issues.append(field)
 
 
 def _strings(value: object):
@@ -209,7 +232,7 @@ def _has_unsafe_text(value: str, *, reject_localhost: bool = False) -> bool:
             return True
     if _has_nonlocal_endpoint(value, reject_localhost=reject_localhost):
         return True
-    if _DESTRUCTIVE.search(value):
+    if _has_destructive_command(value):
         return True
     return False
 
@@ -218,9 +241,18 @@ def _is_placeholder(value: str) -> bool:
     return bool(_PLACEHOLDER.fullmatch(value))
 
 
+def _has_destructive_command(value: str) -> bool:
+    if _DESTRUCTIVE.search(value) or _DOWNLOAD_PIPE.search(value):
+        return True
+    return any(_has_destructive_command(match.group(2)) for match in _SHELL_COMMAND.finditer(value))
+
+
 def _has_nonlocal_endpoint(value: str, *, reject_localhost: bool = False) -> bool:
     for match in _URL.finditer(value):
-        parsed = urlsplit(match.group(0).rstrip(".,);]"))
+        try:
+            parsed = urlsplit(match.group(0).rstrip(".,);]"))
+        except ValueError:
+            return True
         hostname = (parsed.hostname or "").lower()
         local = hostname in {"localhost", "127.0.0.1", "::1"} or hostname.endswith(".localhost")
         if (reject_localhost and local) or (
