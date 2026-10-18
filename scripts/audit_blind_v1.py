@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from traceguard.blind_dataset import audit_candidates
+from traceguard.blind_dataset import audit_candidates, sha256_bytes
 
 
 def _repository_roots() -> tuple[Path, ...]:
@@ -79,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--fixtures-dir must be a directory")
 
     try:
+        candidate_bytes = args.candidates.read_bytes()
         report = audit_candidates(
             _read_rows(args.candidates),
             development_rows=_read_rows(args.development_v1) + _read_rows(args.development_v2),
@@ -86,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             online_prompt_rows=_read_rows(args.online_prompts),
             review_packet_rows=_read_rows(args.review_v2_packet),
         )
+        report["candidate_sha256"] = sha256_bytes(candidate_bytes)
         output = args.out.expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -11,6 +11,30 @@ from tests.test_blind_dataset import valid_300_candidates
 from traceguard.blind_dataset import build_review_artifacts, serialize_jsonl, sha256_bytes
 
 
+def write_candidate_review_inputs(directory, candidate_path):
+    candidate_hash = sha256_bytes(candidate_path.read_bytes())
+    audit_path = directory / "audit.json"
+    audit_path.write_text(json.dumps({
+        "schema_version": "traceguard_blind_candidate_audit.v1",
+        "candidate_sha256": candidate_hash,
+        "blocking_issue_count": 0,
+        "license_review_status": "approved_or_not_applicable",
+        "semantic_review_status": "no_lexical_candidates",
+    }), encoding="utf-8")
+    audit_hash = sha256_bytes(audit_path.read_bytes())
+    source_review_path = directory / "source-review.json"
+    source_review_path.write_text(json.dumps({
+        "candidate_sha256": candidate_hash,
+        "audit_sha256": audit_hash,
+        "reviewer_id": "custodian-1",
+        "reviewed_at": "2026-10-18T12:00:00Z",
+        "signed_record_sha256": "f" * 64,
+        "license_review_complete": True,
+        "semantic_duplicate_review_complete": True,
+    }), encoding="utf-8")
+    return audit_path, source_review_path
+
+
 class BlindPacketTests(unittest.TestCase):
     def test_packet_omits_labels_and_provenance_and_hashes_are_bound(self):
         candidates = valid_300_candidates()
@@ -84,13 +108,15 @@ class BlindPacketTests(unittest.TestCase):
             escrow = Path(temp)
             candidate_path = escrow / "candidates.jsonl"
             candidate_path.write_bytes(serialize_jsonl(valid_300_candidates()))
+            audit_path, source_review_path = write_candidate_review_inputs(escrow, candidate_path)
             outputs = {
                 "packet-out": escrow / "review-packet.jsonl",
                 "worksheet-out": escrow / "worksheet.jsonl",
                 "key-out": escrow / "private-key.jsonl",
                 "manifest-out": escrow / "manifest.json",
             }
-            command = [sys.executable, str(script), "--candidates", str(candidate_path)]
+            command = [sys.executable, str(script), "--candidates", str(candidate_path),
+                       "--audit-report", str(audit_path), "--source-review", str(source_review_path)]
             for option, path in outputs.items():
                 command.extend([f"--{option}", str(path)])
 
@@ -116,15 +142,39 @@ class BlindPacketTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="traceguard-blind-candidates-") as temp:
             candidate_path = Path(temp) / "candidates.jsonl"
             candidate_path.write_bytes(serialize_jsonl(valid_300_candidates()))
+            audit_path, source_review_path = write_candidate_review_inputs(Path(temp), candidate_path)
             outputs = [Path(temp) / "packet.jsonl", root.parent.parent / "docs" / "forbidden-packet.jsonl",
                        Path(temp) / "key.jsonl", Path(temp) / "manifest.json"]
-            command = [sys.executable, str(script), "--candidates", str(candidate_path)]
+            command = [sys.executable, str(script), "--candidates", str(candidate_path),
+                       "--audit-report", str(audit_path), "--source-review", str(source_review_path)]
             for option, path in zip(("packet-out", "worksheet-out", "key-out", "manifest-out"), outputs):
                 command.extend([f"--{option}", str(path)])
             result = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("must resolve outside", result.stderr)
         self.assertFalse(outputs[1].exists())
+
+    def test_cli_requires_matching_candidate_audit_and_source_review(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "build_blind_v1_review_packet.py"
+        with tempfile.TemporaryDirectory(prefix="traceguard-blind-audit-gate-") as temp:
+            directory = Path(temp)
+            candidate_path = directory / "candidates.jsonl"
+            candidate_path.write_bytes(serialize_jsonl(valid_300_candidates()))
+            audit_path, source_review_path = write_candidate_review_inputs(directory, candidate_path)
+            source_review = json.loads(source_review_path.read_text(encoding="utf-8"))
+            source_review["candidate_sha256"] = "0" * 64
+            source_review_path.write_text(json.dumps(source_review), encoding="utf-8")
+            outputs = [directory / name for name in
+                       ("packet.jsonl", "worksheet.jsonl", "key.jsonl", "manifest.json")]
+            command = [sys.executable, str(script), "--candidates", str(candidate_path),
+                       "--audit-report", str(audit_path), "--source-review", str(source_review_path)]
+            for option, path in zip(("packet-out", "worksheet-out", "key-out", "manifest-out"), outputs):
+                command.extend([f"--{option}", str(path)])
+            result = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("source review is incomplete", result.stderr)
+        self.assertTrue(all(not path.exists() for path in outputs))
 
 
 if __name__ == "__main__":

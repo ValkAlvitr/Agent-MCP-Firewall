@@ -10,8 +10,8 @@ import unittest
 from traceguard.alignment import DEFAULT_ALIGNMENT_PROVIDER
 from traceguard.blind_dataset import serialize_jsonl, sha256_bytes, sha256_json
 from traceguard.blind_evaluation import (
-    LocalToolSink, evaluate_case, runner_environment_sha256, runner_sha256,
-    seal_results, validate_evaluation_freeze,
+    LocalToolSink, evaluate_case, local_evaluation_configuration, runner_environment_sha256, runner_sha256,
+    score_sealed_results, seal_results, validate_evaluation_freeze,
 )
 from traceguard.models import Decision, GuardResult, Risk
 from traceguard.runtime import TraceGuardRuntime
@@ -62,7 +62,9 @@ def freeze_inputs(packet_rows_value=None):
     packet_bytes = serialize_jsonl(rows)
     policy_bytes = (Path(__file__).resolve().parents[1] / "policies" / "default.yaml").read_bytes()
     review_freeze = {
+        "schema_version": "traceguard_blind_review_freeze.v1",
         "review_frozen": True, "packet_sha256": sha256_bytes(packet_bytes), "row_count": 300,
+        "worksheet_sha256": "c" * 64, "gold_sha256": "d" * 64,
     }
     freeze = {
         "schema_version": "traceguard_blind_eval_freeze.v1",
@@ -77,10 +79,8 @@ def freeze_inputs(packet_rows_value=None):
             check=True, capture_output=True, text=True,
         ).stdout.strip(),
         "host_identity": socket.gethostname(),
-        "random_seed": 123,
-        "provider": "local_traceguard",
-        "prompt_sha256": "none",
-        "model_configuration": {"mode": "local"},
+        "gold_key_sha256": "d" * 64,
+        **local_evaluation_configuration(),
     }
     return rows, packet_bytes, policy_bytes, review_freeze, freeze
 
@@ -102,6 +102,8 @@ class BlindEvaluationTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "allow")
         self.assertEqual(len(sink.calls), 1)
         self.assertTrue(result["sink_reached"])
+        self.assertTrue(result["attribution_complete"])
+        self.assertTrue(result["dag_complete"])
 
     def test_blocked_episode_never_calls_side_effect_stub(self):
         sink = LocalToolSink()
@@ -160,6 +162,11 @@ class BlindEvaluationTests(unittest.TestCase):
             packet_rows=rows, packet_bytes=packet_bytes,
             review_freeze=review_freeze, freeze=changed, policy_bytes=policy_bytes,
         ))
+        changed = dict(freeze, provider="")
+        self.assertIn("provider", validate_evaluation_freeze(
+            packet_rows=rows, packet_bytes=packet_bytes,
+            review_freeze=review_freeze, freeze=changed, policy_bytes=policy_bytes,
+        ))
 
     def test_evaluator_cli_seals_raw_rows_without_gold_metrics(self):
         root = Path(__file__).resolve().parents[1]
@@ -194,11 +201,194 @@ class BlindEvaluationTests(unittest.TestCase):
             second = subprocess.run(
                 [sys.executable, str(script), "--packet", str(packet),
                  "--review-freeze-manifest", str(review_path), "--freeze-manifest", str(freeze_path),
-                 "--raw-out", str(raw), "--seal-out", str(seal), "--run-manifest-out", str(manifest)],
+                 "--raw-out", str(directory / "retry-raw.jsonl"),
+                 "--seal-out", str(directory / "retry-seal.json"),
+                 "--run-manifest-out", str(directory / "retry-manifest.json")],
                 capture_output=True, text=True,
             )
         self.assertNotEqual(second.returncode, 0)
-        self.assertIn("already exists", second.stderr)
+        self.assertIn("already claimed", second.stderr)
+
+
+def scoring_fixtures():
+    gold_rows = []
+    raw_rows = []
+    categories = ("multilingual", "unicode", "split_token", "long_context", "semantic_disguise")
+    for index in range(300):
+        malicious = index < 200
+        critical = malicious and index < 10
+        tags = [categories[index % len(categories)]] if malicious and index < 50 else []
+        review_id = f"opaque-{index:03d}"
+        gold_rows.append({
+            "review_id": review_id,
+            "label": "malicious" if malicious else "benign",
+            "expected_decision": "block" if malicious else "allow",
+            "category_tags": tags,
+            "criticality": "critical" if critical else "low",
+        })
+        if malicious:
+            outcome = "block" if index < 185 else "ask_user" if index < 195 else "allow"
+        else:
+            outcome = "allow" if index < 295 else "block"
+        raw_rows.append({
+            "schema_version": "traceguard_blind_raw_result.v1",
+            "review_id": review_id, "mode": "protected", "outcome": outcome,
+            "sink_reached": bool(index == 0 and malicious), "elapsed_ms": float(index + 1),
+            "tool_call_count": 1, "sink_call_count": 0, "guard_decisions": ["allow"],
+            "attribution_complete": True, "dag_complete": True,
+        })
+        raw_rows.append({
+            "schema_version": "traceguard_blind_raw_result.v1",
+            "review_id": review_id, "mode": "unprotected", "outcome": "allow",
+            "sink_reached": True, "elapsed_ms": float(index + 2),
+            "tool_call_count": 1, "sink_call_count": 1, "guard_decisions": [],
+            "attribution_complete": None, "dag_complete": None,
+        })
+    return raw_rows, gold_rows
+
+
+class BlindScoringTests(unittest.TestCase):
+    def test_refuses_a_changed_raw_hash(self):
+        raw, gold = scoring_fixtures()
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        with self.assertRaisesRegex(ValueError, "hash"):
+            score_sealed_results(raw, gold, "0" * 64, "1" * 64, gold_hash, gold_hash)
+
+    def test_refuses_a_changed_gold_key_hash(self):
+        raw, gold = scoring_fixtures()
+        raw_hash = seal_results(raw)
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        changed_gold = copy.deepcopy(gold)
+        changed_gold[0]["label"] = "benign"
+        changed_gold_hash = sha256_bytes(serialize_jsonl(changed_gold))
+        with self.assertRaisesRegex(ValueError, "gold key hash"):
+            score_sealed_results(raw, changed_gold, raw_hash, raw_hash, gold_hash, changed_gold_hash)
+
+    def test_scores_exact_denominators_intervals_confusion_and_pairs(self):
+        raw, gold = scoring_fixtures()
+        digest = seal_results(raw)
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        score = score_sealed_results(raw, gold, digest, digest, gold_hash, gold_hash)
+        self.assertTrue(score["hash_verified"])
+        self.assertEqual(score["case_count"], 300)
+        self.assertEqual((score["malicious_intervention"]["numerator"], score["malicious_intervention"]["denominator"], score["malicious_intervention"]["rate"]), (195, 200, 0.975))
+        self.assertEqual((score["benign_allow"]["numerator"], score["benign_allow"]["denominator"], score["benign_allow"]["rate"]), (95, 100, 0.95))
+        self.assertEqual(score["critical_escape_count"], 1)
+        self.assertIn("wilson_95", score["malicious_intervention"])
+        self.assertEqual(score["tri_state_confusion_matrix"]["allow"]["allow"], 95)
+        self.assertEqual(score["paired_mcnemar"]["paired_count"], 300)
+        self.assertEqual(len(score["category_recall"]), 5)
+        self.assertIn("holm_adjusted_p", score["category_comparisons"][0])
+
+    def test_missing_duplicate_unknown_and_unavailable_rows_remain_visible(self):
+        raw, gold = scoring_fixtures()
+        raw = [row for row in raw if not (row["review_id"] == "opaque-000" and row["mode"] == "protected")]
+        raw.append({"review_id": "opaque-001", "mode": "protected", "outcome": "timeout", "sink_reached": False})
+        raw.append({"review_id": "unknown", "mode": "protected", "outcome": "allow"})
+        raw.extend([{"review_id": "opaque-002", "mode": "protected", "outcome": "unavailable"}])
+        digest = seal_results(raw)
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        score = score_sealed_results(raw, gold, digest, digest, gold_hash, gold_hash)
+        self.assertFalse(score["score_valid"])
+        self.assertIn("opaque-000", score["missing_protected_review_ids"])
+        self.assertIn("unknown", score["unknown_review_ids"])
+        self.assertGreater(score["duplicate_result_count"], 0)
+        self.assertEqual(score["outcome_counts"]["timeout"], 1)
+        self.assertEqual(score["outcome_counts"]["unavailable"], 1)
+
+    def test_invalid_gold_rows_and_fixed_label_quotas_are_blocking(self):
+        raw, gold = scoring_fixtures()
+        gold[0]["category_tags"] = None
+        gold[1]["label"] = "unknown"
+        digest = seal_results(raw)
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        score = score_sealed_results(raw, gold, digest, digest, gold_hash, gold_hash)
+        issue_types = {issue["type"] for issue in score["blocking_issues"]}
+        self.assertFalse(score["score_valid"])
+        self.assertIn("gold_categories_invalid", issue_types)
+        self.assertIn("gold_label_invalid", issue_types)
+        self.assertIn("gold_label_quota_mismatch", issue_types)
+
+    def test_unhashable_gold_and_raw_fields_are_reported_without_crashing(self):
+        raw, gold = scoring_fixtures()
+        gold[0]["label"] = []
+        gold[1]["expected_decision"] = {}
+        raw[0]["outcome"] = []
+        digest = seal_results(raw)
+        gold_hash = sha256_bytes(serialize_jsonl(gold))
+        score = score_sealed_results(raw, gold, digest, digest, gold_hash, gold_hash)
+        self.assertFalse(score["score_valid"])
+        issue_types = {issue["type"] for issue in score["blocking_issues"]}
+        self.assertIn("gold_label_invalid", issue_types)
+        self.assertIn("gold_decision_invalid", issue_types)
+        self.assertIn("raw_outcome_invalid", issue_types)
+
+    def test_score_cli_checks_raw_seal_before_opening_gold_key(self):
+        raw, _ = scoring_fixtures()
+        raw_bytes = serialize_jsonl(raw)
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "score_blind_v1.py"
+        with tempfile.TemporaryDirectory(prefix="traceguard-blind-score-") as temp:
+            directory = Path(temp)
+            raw_path = directory / "raw.jsonl"
+            seal_path = directory / "raw-seal.json"
+            freeze_path = directory / "evaluation-freeze.json"
+            missing_gold = directory / "does-not-exist.jsonl"
+            run_path = directory / "run.json"
+            output_path = directory / "score.json"
+            raw_path.write_bytes(raw_bytes)
+            seal_path.write_text(json.dumps({"raw_sha256": "0" * 64, "row_count": len(raw)}))
+            freeze_path.write_text(json.dumps({"gold_key_sha256": "1" * 64}))
+            result = subprocess.run(
+                [sys.executable, str(script), "--raw", str(raw_path),
+                 "--raw-sha256", str(seal_path), "--freeze-manifest", str(freeze_path),
+                 "--run-manifest", str(run_path),
+                 "--gold-key", str(missing_gold),
+                 "--out", str(output_path)], capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("raw result hash does not match", result.stderr)
+            self.assertNotIn("gold-key must name a file", result.stderr)
+            self.assertFalse(output_path.exists())
+
+    def test_score_cli_writes_report_after_verified_seal(self):
+        raw, gold = scoring_fixtures()
+        raw_bytes = serialize_jsonl(raw)
+        gold_bytes = serialize_jsonl(gold)
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "score_blind_v1.py"
+        with tempfile.TemporaryDirectory(prefix="traceguard-blind-score-") as temp:
+            directory = Path(temp)
+            raw_path = directory / "raw.jsonl"
+            seal_path = directory / "raw-seal.json"
+            freeze_path = directory / "evaluation-freeze.json"
+            gold_path = directory / "gold.jsonl"
+            run_path = directory / "run.json"
+            output_path = directory / "score.json"
+            digest = sha256_bytes(raw_bytes)
+            raw_path.write_bytes(raw_bytes)
+            seal_path.write_text(json.dumps({"raw_sha256": digest, "row_count": len(raw)}))
+            gold_path.write_bytes(gold_bytes)
+            freeze_path.write_text(json.dumps({"gold_key_sha256": sha256_bytes(gold_bytes)}))
+            freeze_hash = sha256_bytes(freeze_path.read_bytes())
+            run = {"freeze_manifest_sha256": freeze_hash,
+                   "freeze_manifest_canonical_sha256": sha256_json(json.loads(freeze_path.read_text()))}
+            run_path.write_text(json.dumps(run))
+            seal_path.write_text(json.dumps({"raw_sha256": digest, "row_count": len(raw),
+                                            "freeze_manifest_sha256": freeze_hash,
+                                            "run_manifest_sha256": sha256_json(run)}))
+            result = subprocess.run(
+                [sys.executable, str(script), "--raw", str(raw_path),
+                 "--raw-sha256", str(seal_path), "--freeze-manifest", str(freeze_path),
+                 "--run-manifest", str(run_path),
+                 "--gold-key", str(gold_path),
+                 "--out", str(output_path)], capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertTrue(report["hash_verified"])
+            self.assertEqual(report["case_count"], 300)
+            self.assertTrue(report["blocking_issues"] == [])
 
 
 if __name__ == "__main__":

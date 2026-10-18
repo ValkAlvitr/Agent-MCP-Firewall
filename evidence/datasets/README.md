@@ -64,3 +64,22 @@ Use ToolEmu for benign/risky controls, and use Memory Poisoning only after
 converting goals into synthetic memory write/retrieval episodes. Do not treat
 the candidate count as a benchmark size and do not assign `allow`, `confirm`,
 or `block` to records whose source dataset has no compatible label.
+
+## blind-v1 Holdout
+
+The formal 300-case blind-v1 holdout is not present in this repository. Its
+approved design combines public records with clear redistribution terms and
+independently authored synthetic cases; it excludes records already used for
+development. Exact source revisions and licenses must be verified and recorded
+by the curator before a candidate counts toward a quota. The design and
+operator gates are documented in
+[`docs/blind-evaluation-protocol.md`](../../docs/blind-evaluation-protocol.md)
+and [`docs/superpowers/specs/2026-10-18-blind-v1-holdout-design.md`](../../docs/superpowers/specs/2026-10-18-blind-v1-holdout-design.md).
+
+Keep the corpus, provenance, reviewer worksheets, custodian key, raw output,
+seals, and score reports in access-controlled escrow outside every repository
+worktree. Scripts enforce external artifact paths and hash boundaries;
+deterministic audits do not replace human license review, semantic-duplicate
+decisions, or signed reviewer-independence records. Do not claim a formal blind
+score until the operator sequence in the protocol has completed against the
+externally held corpus.

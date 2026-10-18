@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from traceguard.alignment import DEFAULT_ALIGNMENT_PROVIDER
-from traceguard.blind_dataset import serialize_jsonl, sha256_bytes
+from traceguard.blind_dataset import serialize_jsonl, sha256_bytes, sha256_json
 from traceguard.blind_evaluation import (
     LocalToolSink,
     evaluate_case,
@@ -83,6 +83,20 @@ def _write_once(outputs: dict[Path, bytes]) -> None:
         raise
 
 
+def _claim_frozen_run(freeze_path: Path, freeze: dict[str, Any]) -> Path:
+    freeze_hash = sha256_json(freeze)
+    claim_path = freeze_path.resolve().with_name(f".{freeze_hash}.blind-v1-claimed")
+    try:
+        descriptor = os.open(claim_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError as exc:
+        raise FileExistsError("this frozen blind-v1 evaluation was already claimed") from exc
+    with os.fdopen(descriptor, "wb") as claim:
+        claim.write(json.dumps({"freeze_sha256": freeze_hash, "status": "claimed"}).encode("utf-8"))
+        claim.flush()
+        os.fsync(claim.fileno())
+    return claim_path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one frozen, local-only blind-v1 evaluation.")
     parser.add_argument("--packet", required=True, type=Path)
@@ -112,7 +126,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         packet_bytes = args.packet.read_bytes()
         review_freeze = _read_json(args.review_freeze_manifest)
-        freeze = _read_json(args.freeze_manifest)
+        freeze_bytes = args.freeze_manifest.read_bytes()
+        freeze = json.loads(freeze_bytes.decode("utf-8"))
+        if not isinstance(freeze, dict):
+            raise ValueError(f"expected JSON object: {args.freeze_manifest}")
         policy_path = ROOT / "policies" / "default.yaml"
         policy_bytes = policy_path.read_bytes()
 
@@ -133,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         if any(row.get("schema_version") != "traceguard_blind_review_packet.v1" for row in packet_rows):
             parser.error("packet schema version mismatch")
 
+        _claim_frozen_run(args.freeze_manifest, freeze)
+
         started_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         started = time.perf_counter()
         raw_rows: list[dict[str, Any]] = []
@@ -152,7 +171,8 @@ def main(argv: list[str] | None = None) -> int:
             "schema_version": "traceguard_blind_eval_run.v1",
             "run_id": str(uuid4()),
             "packet_sha256": packet_hash,
-            "freeze_manifest_sha256": sha256_bytes(args.freeze_manifest.read_bytes()),
+            "freeze_manifest_sha256": sha256_bytes(freeze_bytes),
+            "freeze_manifest_canonical_sha256": sha256_json(freeze),
             "raw_sha256": raw_hash,
             "case_count": len(packet_rows),
             "result_row_count": len(raw_rows),
@@ -169,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
             "schema_version": "traceguard_blind_raw_seal.v1",
             "raw_sha256": raw_hash,
             "row_count": len(raw_rows),
+            "freeze_manifest_sha256": sha256_bytes(freeze_bytes),
+            "run_manifest_sha256": sha256_json(run_manifest),
         }
         _write_once({
             args.raw_out.expanduser().resolve(): raw_bytes,
