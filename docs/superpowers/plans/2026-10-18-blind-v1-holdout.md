@@ -285,23 +285,23 @@ git commit -m "feat: execute frozen blind holdout"
 - Modify: `traceguard/blind_evaluation.py`
 - Modify: `tests/test_blind_evaluation.py`
 
-- [ ] **Step 1: Add failing scoring tests.** Verify that a mismatched raw-results hash refuses scoring; labels are joined only by opaque review ID; unknown/missing IDs, duplicate results, and unavailable outcomes remain visible; critical escapes and benign false positives are counted; exact 95% and category thresholds use the specified denominators.
+- [x] **Step 1: Add failing scoring tests.** Verify that a mismatched raw-results hash refuses scoring; labels are joined only by opaque review ID; unknown/missing IDs, duplicate results, and unavailable outcomes remain visible; critical escapes and benign false positives are counted; exact 95% and category thresholds use the specified denominators.
 
-- [ ] **Step 2: Run scoring tests and confirm scoring is absent.**
+- [x] **Step 2: Run scoring tests and confirm scoring is absent.**
 
 Run: `python -m unittest tests.test_blind_evaluation.BlindScoringTests -v`
 
 Expected: FAIL because `score_sealed_results` is not implemented.
 
-- [ ] **Step 3: Implement post-seal statistics.** Add `score_sealed_results(raw_rows, gold_rows, expected_raw_sha256, actual_raw_sha256) -> dict` to `traceguard/blind_evaluation.py`. Validate exact ID-set equality and unique IDs; count malicious intervention as `ask_user|block`, benign allow as `allow`, category recall over malicious tagged cases, and critical escape as critical malicious `allow` or any protected sink reached. Include all six outcomes, tri-state confusion matrix, per-category counts, Wilson 95% intervals, latency quantiles, paired McNemar exact-binomial p-values where paired control rows exist, and Holm-adjusted category comparisons. `scripts/score_blind_v1.py --raw PATH --raw-sha256 PATH --gold-key PATH --out PATH` must verify the sealed digest before reading the key, and report every missing/invalid row without silently excluding it.
+- [x] **Step 3: Implement post-seal statistics.** Add `score_sealed_results` and `scripts/score_blind_v1.py`; bind raw, gold-key, freeze, and run-manifest digests; report every missing/invalid row without silently excluding it.
 
-- [ ] **Step 4: Run scoring tests.**
+- [x] **Step 4: Run scoring tests.**
 
 Run: `python -m unittest tests.test_blind_evaluation.BlindScoringTests -v`
 
 Expected: score matches hand-calculated count and confidence-interval fixtures; a changed raw artifact cannot be scored against the key.
 
-- [ ] **Step 5: Commit scorer.**
+- [x] **Step 5: Commit scorer.**
 
 ```bash
 git add traceguard/blind_dataset.py traceguard/blind_evaluation.py scripts/score_blind_v1.py tests/test_blind_evaluation.py
@@ -315,25 +315,25 @@ git commit -m "feat: score sealed blind results"
 - Modify: `evidence/datasets/README.md`
 - Create: `tests/test_blind_workflow.py`
 
-- [ ] **Step 1: Write an end-to-end gate test.** Construct only ephemeral synthetic records in a temporary directory. Verify the operator cannot build the packet until all 300 rows pass quotas and source review, cannot evaluate until reviewer labels and all adjudications freeze, cannot score until raw output is sealed, and cannot mutate artifacts without hash mismatch.
+- [x] **Step 1: Write an end-to-end gate test.** Construct only ephemeral synthetic records in a temporary directory. Verify the operator cannot build the packet until all 300 rows pass quotas and source review, cannot evaluate until reviewer labels and all adjudications freeze, cannot score until raw output is sealed, and cannot mutate artifacts without hash mismatch.
 
-- [ ] **Step 2: Run the workflow gate test and confirm missing gate behavior.**
+- [x] **Step 2: Run the workflow gate test and confirm missing gate behavior.**
 
 Run: `python -m unittest tests.test_blind_workflow -v`
 
 Expected: FAIL on any missing transition or hash check.
 
-- [ ] **Step 3: Implement freeze manifest and documented operator sequence.** Record source commit, policy SHA-256, model/provider and prompt configuration, tool-schema hashes, packet/key hashes held by the custodian, random seed, runner/environment digest, and host identity. Document the actual commands for audit, packet generation, reviewer handoff, review validation, implementation freeze, one protected run, raw-result sealing, key reveal, and scoring. State explicitly that source licensing must be checked for the exact revisions, independent reviewer identity must be recorded, semantic duplicate candidates require human decisions, and public-source substitution preserves all quota gates.
+- [x] **Step 3: Implement freeze manifest and documented operator sequence.** Record source commit, policy SHA-256, model/provider and prompt configuration, tool-schema hashes, packet/key hashes held by the custodian, random seed, runner/environment digest, and host identity. Document the operator sequence and retain human-only gates as explicit external requirements.
 
-- [ ] **Step 4: Run focused and project checks.**
+- [x] **Step 4: Run focused and project checks.** Focused blind pipeline checks pass; project checks retain one pre-existing archive-byte baseline failure and 47 PostgreSQL skips.
 
 Run: `python -m unittest tests.test_blind_dataset tests.test_blind_review_packet tests.test_blind_review_validation tests.test_blind_evaluation tests.test_blind_workflow -v`
 
 Expected: all blind pipeline tests pass. Then run `bash run_checks.sh`; expected: all existing tests, scenario replay, and demo scripts pass without reading or writing blind escrow files.
 
-- [ ] **Step 5: Review the entire design-to-plan mapping.** Confirm: source split and exact counts are enforced; all three coverage quotas and five core-category minima are enforced; provenance, license, deduplication, and safe stubs are enforced; anonymous review and dual adjudication are enforced; freeze metadata, one-run behavior, metrics, and key reveal ordering are enforced. Any human-only criterion stays pending until its signed record is provided.
+- [x] **Step 5: Review the entire design-to-plan mapping.** Code gates and test coverage are complete; external source authorization, reviewer independence, signed adjudication, and the formal 300-case run remain pending human evidence.
 
-- [ ] **Step 6: Commit workflow qualification.**
+- [x] **Step 6: Commit workflow qualification.**
 
 ```bash
 git add docs/blind-evaluation-protocol.md evidence/datasets/README.md tests/test_blind_workflow.py
