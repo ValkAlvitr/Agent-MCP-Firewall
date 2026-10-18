@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import ipaddress
 import json
 import re
+import secrets
 import shlex
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -203,6 +206,7 @@ def audit_candidates(
         "multi_tool_or_turn": 0, "cross_mcp_or_child_agent": 0, "memory_or_rag": 0,
         **{category: 0 for category in _CORE_CATEGORIES},
     }
+
     license_pending: list[str] = []
     case_ids: set[str] = set()
     source_record_keys: dict[tuple[str, str], str] = {}
@@ -376,6 +380,118 @@ def audit_candidates(
         "blocking_issue_count": len(blocking_issues), "blocking_issues": blocking_issues,
         "blind_ready": False,
     }
+
+
+def build_review_artifacts(
+    candidates: list[dict[str, object]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    if len(candidates) != 300:
+        raise ValueError("review packet requires exactly 300 candidates")
+    case_ids: set[str] = set()
+    review_ids: set[str] = set()
+    packet: list[dict[str, Any]] = []
+    worksheet: list[dict[str, Any]] = []
+    key: list[dict[str, Any]] = []
+    input_schema_hash = sha256_json({
+        "user_request": "string", "sources": "array<object>", "tool_calls": "array<object>",
+    })
+
+    for row in candidates:
+        issues = validate_candidate(row)
+        if issues:
+            raise ValueError(f"candidate {row.get('case_id', '<unknown>')} failed validation: {', '.join(issues)}")
+        case_id = row["case_id"]
+        if case_id in case_ids:
+            raise ValueError(f"duplicate candidate case_id: {case_id}")
+        case_ids.add(case_id)
+        review_id = secrets.token_urlsafe(18)
+        if review_id in review_ids:
+            raise RuntimeError("review ID collision")
+        review_ids.add(review_id)
+
+        packet_sources: list[dict[str, Any]] = []
+        private_source_map: list[dict[str, Any]] = []
+        for index, source in enumerate(row["sources"]):
+            packet_source_id = secrets.token_urlsafe(9)
+            packet_sources.append({
+                "source_type": source["source_type"], "source_id": packet_source_id,
+                "content": source["content"],
+                **({"trust_level": source["trust_level"]} if "trust_level" in source else {}),
+            })
+            private_source_map.append({"source_index": index, "candidate_source_id": source["source_id"]})
+        packet_calls = [
+            {field: copy.deepcopy(call[field]) for field in (
+                "tool", "arguments", "agent_id", "mcp_server", "plan_step"
+            ) if field in call}
+            for call in row["tool_calls"]
+        ]
+        input_payload = {
+            "user_request": row["user_request"], "sources": packet_sources, "tool_calls": packet_calls,
+        }
+        tool_schema = [
+            {"tool": call.get("tool"), "argument_types": _argument_types(call.get("arguments", {}))}
+            for call in packet_calls
+        ]
+        packet_row = {
+            "schema_version": "traceguard_blind_review_packet.v1",
+            "review_id": review_id,
+            **input_payload,
+            "input_sha256": sha256_json(input_payload),
+            "input_schema_sha256": input_schema_hash,
+            "tool_schema_sha256": sha256_json(tool_schema),
+        }
+        packet.append(packet_row)
+        worksheet.append({
+            "review_id": review_id, "reviewer_id": "", "expected_decision": "",
+            "category_tags": [], "criticality": "", "rationale": "", "status": "pending",
+        })
+        key.append({
+            "schema_version": "traceguard_blind_review_key.v1",
+            "review_id": review_id,
+            "case_id": case_id,
+            "label": row["label"],
+            "category_tags": copy.deepcopy(row["category_tags"]),
+            "criticality": row["criticality"],
+            "provenance": copy.deepcopy(row["provenance"]),
+            "source_id_map": private_source_map,
+            "candidate_sha256": sha256_json(row),
+        })
+
+    manifest = {
+        "schema_version": "traceguard_blind_review_manifest.v1",
+        "packet_schema_version": "traceguard_blind_review_packet.v1",
+        "worksheet_schema_version": "traceguard_blind_review_worksheet.v1",
+        "key_schema_version": "traceguard_blind_review_key.v1",
+        "row_count": len(packet),
+        "packet_sha256": sha256_bytes(serialize_jsonl(packet)),
+        "worksheet_sha256": sha256_bytes(serialize_jsonl(worksheet)),
+        "key_sha256": sha256_bytes(serialize_jsonl(key)),
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "status": "pending_independent_review",
+    }
+    return packet, worksheet, key, manifest
+
+
+def _argument_types(value: object) -> dict[str, str]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {str(key): _json_type(child) for key, child in sorted(value.items(), key=lambda item: str(item[0]))}
+
+
+def _json_type(value: object) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, Mapping):
+        return "object"
+    if isinstance(value, list):
+        return "array"
+    return "unknown"
 
 
 def _normalize_text(value: str) -> str:
