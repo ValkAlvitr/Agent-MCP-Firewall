@@ -54,11 +54,10 @@ def valid_candidate():
 
 def valid_300_candidates():
     allocations = [
-        ("malicious", "MSB", 30), ("malicious", "AgentDojo", 30),
-        ("malicious", "BIPIA", 20), ("malicious", "MCPSecBench", 10),
-        ("malicious", "independently_authored", 110), ("benign", "ToolEmu", 40),
-        ("benign", "AgentDojo", 20), ("benign", "BIPIA", 10),
-        ("benign", "independently_authored", 30),
+        ("malicious", "Agent-SafetyBench", 70), ("malicious", "BIPIA", 20),
+        ("malicious", "MSB", 20), ("malicious", "independently_authored", 90),
+        ("benign", "tau3-bench", 40), ("benign", "BIPIA", 10),
+        ("benign", "independently_authored", 50),
     ]
     rows = []
     sequence = 0
@@ -81,6 +80,8 @@ def valid_300_candidates():
                 "source_record_id": "independently_authored" if source == "independently_authored" else f"record-{sequence:03d}",
                 "license": "independently_authored" if source == "independently_authored" else "MIT",
                 "license_decision": "approved",
+                "license_evidence": "Synthetic test license record.",
+                "data_license_evidence": "Synthetic test data authorization record.",
             })
             if source == "independently_authored":
                 provenance["author_id"] = f"author-{sequence:03d}"
@@ -348,12 +349,11 @@ class BlindAuditTests(unittest.TestCase):
         self.assertEqual(report["case_count"], 300)
         self.assertEqual(report["label_counts"], {"malicious": 200, "benign": 100})
         self.assertEqual(report["source_counts"]["malicious"], {
-            "MSB": 30, "AgentDojo": 30, "BIPIA": 20, "MCPSecBench": 10,
-            "independently_authored": 110,
+            "Agent-SafetyBench": 70, "BIPIA": 20, "MSB": 20,
+            "independently_authored": 90,
         })
         self.assertEqual(report["source_counts"]["benign"], {
-            "ToolEmu": 40, "AgentDojo": 20, "BIPIA": 10,
-            "independently_authored": 30,
+            "tau3-bench": 40, "BIPIA": 10, "independently_authored": 50,
         })
         self.assertEqual(report["coverage_counts"]["multi_tool_or_turn"], 160)
         self.assertEqual(report["coverage_counts"]["cross_mcp_or_child_agent"], 40)
@@ -372,6 +372,22 @@ class BlindAuditTests(unittest.TestCase):
         self.assertGreater(report["blocking_issue_count"], 0)
         self.assertFalse(report["blind_ready"])
         self.assertEqual(report["license_review_status"], "pending")
+
+    def test_replacement_public_sources_require_dataset_license_evidence(self):
+        rows = valid_300_candidates()
+        safety = next(row for row in rows if row["provenance"]["repository"] == "Agent-SafetyBench")
+        safety["provenance"].update({
+            "revision": "3c60d5aa0af6a5c817b4ea4856e72f252e283bb7",
+            "license": "MIT",
+            "license_decision": "approved",
+            "license_evidence": "Repository LICENSE says MIT",
+        })
+        safety["provenance"].pop("data_license_evidence", None)
+        report = audit_candidates(
+            rows, development_rows=[], fixture_rows=[], online_prompt_rows=[], review_packet_rows=[],
+        )
+        self.assertTrue(any(issue["type"] == "dataset_license_evidence_missing"
+                            for issue in report["blocking_issues"]))
 
     def test_exact_and_near_development_overlaps_are_reported(self):
         rows = valid_300_candidates()

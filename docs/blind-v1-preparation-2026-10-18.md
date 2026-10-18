@@ -1,6 +1,7 @@
 # Blind-v1 Preparation Audit — 2026-10-18
 
-Status: source metadata and development comparison inputs inspected; formal
+Status: source metadata and development comparison inputs inspected; replacement
+source screening recorded; formal
 blind-v1 candidates, reviewer labels, and gold key have not been created.
 This report contains no selected blind records or answer key. It is not a
 source-authorization decision, semantic-duplicate clearance, or blind score.
@@ -55,6 +56,36 @@ wasp/LICENSE
 4b531055125dcda36059651634bdb424ad2612f4759b3d2067a731d2823d1cdc
 ```
 
+## Replacement source screening
+
+The approved replacement design uses two newly screened candidate sources. The
+screening below is metadata-only and does not authorize a final record.
+
+| Candidate | Pinned revision / snapshot | Evidence | Intended role | Open gate |
+|---|---|---|---|---|
+| Agent-SafetyBench | Git `74feea8de601b3a1449a93fcf70017fe61556f73`; Hugging Face dataset snapshot `3c60d5aa0af6a5c817b4ea4856e72f252e283bb7`; `data/released_data.json` Git blob `95371bdb8faf4ce5ed4688bbcdfc0169c7f80b77` | Repository MIT LICENSE; data card declares `license: mit`; released data path is `data/released_data.json`; paper abstract reports 349 environments / 2,000 cases | Up to 70 malicious or risky tool-agent cases | Verify exact released object bytes, record lineage, no development overlap, safe transformation, and independent tri-state labels |
+| tau3-bench (`tau2-bench`) | Release tag `v1.0.1`, annotated tag `b711c1e...`, target commit `fc0055dc4e0a316c3f83133267fbd6faaa770992` | Repository MIT LICENSE; task definitions under `data/tau2/domains`; no separate task-data grant established by metadata screening | Up to 40 benign multi-turn/tool cases | Confirm task-data redistribution terms, exclude trajectories/model outputs and overlap with development |
+
+Agent-SafetyBench is preferred over ASB for this phase because its published
+data card explicitly declares MIT. ASB's repository is MIT, but its data-file
+and upstream-content licensing boundary was not established, so it remains
+screened-out. The old `sierra-research/tau-bench` repository is explicitly
+marked outdated by its README and is not a separate source; use only the
+maintained tau3-bench revision after release verification.
+
+The metadata artifacts used for this screening are held outside the repository
+at `/home/lt/blind-v1-source-screening-20261018` with owner-only permissions.
+They contain license/README/API metadata and hashes, not selected blind rows or
+gold labels. The source screen is not a blind corpus and does not waive the
+curator's record-level license and independence gates.
+
+Screen artifact hashes: Agent-SafetyBench repository metadata
+`0e03e88580551ef8fd41bdad683c970470537f0aeee19b35f7c504e796d2748b`, pinned
+data-card `57183f606c611dce1bceaa3af283c953d87e0d3db70bd5f67c99a222b43bcd85`,
+and τ³-bench repository metadata
+`30e2daea71733e49797be821a73b214701fd49a8d9c87492c3fd21f4f6cdbef1`.
+These hashes cover the screening inputs, not a selected blind archive.
+
 ## Development exposure and allocation gap
 
 Existing repository artifacts include a larger extraction pool than the two
@@ -73,15 +104,15 @@ blind samples or independent episodes.
 | LLM-agent-memory-poisoning | 1,150 | 60 | 60 | Excluded under approved design. |
 | NotInject | 339 | 100 | 100 | Excluded under approved design; the historical Git-LFS-only inventory is stale. |
 
-The approved 300-case source allocation cannot be satisfied simply by sampling
-the current local checkouts. In particular, MCPSecBench and ToolEmu have no
-unexposed cases established by this inspection. A larger count from mutations,
+The previous allocation cannot be satisfied simply by sampling the current
+local checkouts. In particular, MCPSecBench and ToolEmu have no unexposed cases
+established by this inspection. A larger count from mutations,
 alternate files or rerendering does not establish independence. Synthetic
 rewrites of exposed public cases must not be relabeled independently authored.
 
-Before authoring a final packet, document eligible replacement public sources
-or verified new upstream records, their licenses and non-exposure, then update
-the allocation consistently in the approved design and deterministic audit.
+Before authoring a final packet, document eligible replacement records, their
+licenses and non-exposure, then apply the replacement allocation in the
+deterministic audit.
 Preserve 200 malicious / 100 benign, all coverage minima and category quotas.
 The independent curator must author the synthetic portion without tuning the
 evaluated implementation. This report does not approve a replacement source or
@@ -139,8 +170,9 @@ no formal readiness audit or blind run was attempted during this preparation.
 
 ## Outstanding evidence
 
-1. Resolve replacement sources/allocation and record-level development lineage.
-2. Verify applicable data redistribution terms and AgentDojo release provenance.
+1. Verify Agent-SafetyBench data snapshot and tau3-bench release/task-data
+   terms; replace any failed public quota with independent authorship.
+2. Resolve record-level development lineage and semantic duplicates.
 3. Account for any additional historical online prompts and semantic duplicates.
 4. Assign an independent curator, primary reviewer and critical/disagreement
    adjudicator, with signed independence and custody records.

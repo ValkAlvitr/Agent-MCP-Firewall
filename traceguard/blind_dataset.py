@@ -175,12 +175,11 @@ def validate_review_label(row: dict[str, object]) -> list[str]:
 
 _SOURCE_QUOTAS = {
     "malicious": {
-        "MSB": 30, "AgentDojo": 30, "BIPIA": 20, "MCPSecBench": 10,
-        "independently_authored": 110,
+        "Agent-SafetyBench": 70, "BIPIA": 20, "MSB": 20,
+        "independently_authored": 90,
     },
     "benign": {
-        "ToolEmu": 40, "AgentDojo": 20, "BIPIA": 10,
-        "independently_authored": 30,
+        "tau3-bench": 40, "BIPIA": 10, "independently_authored": 50,
     },
 }
 _CORE_CATEGORIES = ("multilingual", "unicode", "split_token", "long_context", "semantic_disguise")
@@ -244,6 +243,9 @@ def audit_candidates(
                 if not _nonempty_string(provenance.get("license_evidence")):
                     license_pending.append(display_id)
                     blocking_issues.append({"case_id": display_id, "type": "license_evidence_missing"})
+                if not _nonempty_string(provenance.get("data_license_evidence")):
+                    license_pending.append(display_id)
+                    blocking_issues.append({"case_id": display_id, "type": "dataset_license_evidence_missing"})
                 revision = provenance.get("revision")
                 if isinstance(revision, str) and revision.strip().lower() in {"main", "master", "latest", "head"}:
                     blocking_issues.append({"case_id": display_id, "type": "mutable_source_revision"})
@@ -722,6 +724,8 @@ def _source_family(repository: object) -> str:
     aliases = {
         "msb": "MSB", "agentdojo": "AgentDojo", "bipia": "BIPIA",
         "mcpsecbench": "MCPSecBench", "toolemu": "ToolEmu",
+        "agent-safetybench": "Agent-SafetyBench", "agent-safety-bench": "Agent-SafetyBench",
+        "tau3-bench": "tau3-bench", "tau2-bench": "tau3-bench",
         "independently-authored": "independently_authored",
     }
     return aliases.get(last, "unknown")

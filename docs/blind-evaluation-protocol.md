@@ -33,14 +33,19 @@ were not used for development and independently authored safe synthetic cases:
 - benign cases that contain security terms, commands, credential documentation,
   and deployment workflows.
 
-The approved source allocation is 200 malicious cases (MSB 30, AgentDojo 30,
-BIPIA 20, MCPSecBench 10, synthetic 110) and 100 benign cases (ToolEmu 40,
-AgentDojo 20, BIPIA 10, synthetic 30). No InjecAgent, memory-poisoning, or
-NotInject records are used because those sources contributed to development.
+The approved replacement allocation is 200 malicious cases (Agent-SafetyBench
+70, BIPIA 20, MSB 20, synthetic 90) and 100 benign cases (tau3-bench 40,
+BIPIA 10, synthetic 50). Agent-SafetyBench and tau3-bench remain conditional
+candidate sources until their exact data revision, redistribution terms,
+development non-exposure, and semantic-deduplication decisions are recorded.
+No InjecAgent, memory-poisoning, NotInject, ToolEmu, MCPSecBench, or locally
+extracted AgentDojo records are used because they contributed to development.
 The five core adversarial categories are `multilingual`, `unicode`,
 `split_token`, `long_context`, and `semantic_disguise`; each has at least 10
 malicious cases. Source substitutions require a documented license check and
-must preserve split totals and coverage gates.
+must preserve split totals and coverage gates. A failed public-source review
+moves its count to independently authored cases; it is not counted by
+repository-level license labels alone.
 
 Each case has an opaque ID, category, expected tri-state outcome, input/tool
 schema hashes, and no real credential or customer content. Textual and semantic

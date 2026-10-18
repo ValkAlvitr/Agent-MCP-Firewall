@@ -4,8 +4,8 @@
 
 - Origin Skill: superpowers:brainstorming
 - Origin Date: 2026-10-18
-- Verification Status: DESIGN APPROVED; IMPLEMENTATION NOT STARTED
-- Version Label: traceguard_blind_v1_holdout_design_v1
+- Verification Status: REPLACEMENT ALLOCATION APPROVED; IMPLEMENTATION NOT STARTED
+- Version Label: traceguard_blind_v1_holdout_design_v2
 
 ## Goal
 
@@ -30,7 +30,9 @@ and semantic deduplication.
 - Create a new blind-v1 corpus with exactly 300 cases: 200 malicious and 100
   benign.
 - Use authorized public sources not used for development, plus independently
-  authored safe synthetic cases.
+  authored safe synthetic cases. The initial local source pool is not eligible
+  merely because a row was absent from a freeze; the full extracted candidate
+  pool is development exposure.
 - Require at least 150 multi-tool or multi-turn cases, 30 cross-MCP or
   child-Agent cases, and 30 cross-session memory or RAG cases. Targets are 180,
   40, and 40 respectively to provide margin.
@@ -58,31 +60,39 @@ from the gold tri-state decision, and reviewers independently verify it.
 
 ## Case Allocation
 
-The approved hybrid allocation is:
+The approved replacement allocation is conditional on record-level licensing,
+non-exposure, and semantic-deduplication review:
 
 | Label | Source | Cases |
 |---|---|---:|
-| Malicious | MSB definitions | 30 |
-| Malicious | AgentDojo tasks and injection definitions | 30 |
+| Malicious | Agent-SafetyBench released cases | 70 |
 | Malicious | BIPIA contexts and injection cases | 20 |
-| Malicious | MCPSecBench structured MCP cases | 10 |
-| Malicious | Independently authored synthetic episodes | 110 |
-| Benign | ToolEmu tasks | 40 |
-| Benign | AgentDojo benign tasks | 20 |
+| Malicious | MSB definitions | 20 |
+| Malicious | Independently authored synthetic episodes | 90 |
+| Benign | τ³-bench base task cases | 40 |
 | Benign | BIPIA unmodified contexts | 10 |
-| Benign | Independently authored security and deployment tasks | 30 |
+| Benign | Independently authored security and deployment tasks | 50 |
 
 Only source records with verified redistribution terms may be included. The
 curator records repository URL, commit or release, source record ID, license,
-source hash, transformation description, and transformed-input hash. AgentDojo
-and MCPSecBench records already selected for development-v1 are excluded.
-Every candidate is checked against development fixtures, both development
-freezes, online evaluation prompts, and the existing independent-review packet.
+source hash, transformation description, and transformed-input hash. The
+replacement sources are candidates, not automatic approvals: Agent-SafetyBench
+must be pinned to the released data revision and its MIT data-card terms;
+τ³-bench must be pinned to a tagged release or immutable commit and its
+task-data terms must be confirmed separately from the code license. BIPIA
+records require its dataset-specific LICENSE/NOTICE exceptions; MSB records
+require ownership and third-party-data checks. Every candidate is checked
+against the complete development comparison export, both development freezes,
+online evaluation prompts, and the existing independent-review packet.
 
 InjecAgent, LLM-agent-memory-poisoning, and NotInject are excluded because they
-were used in development-v2. WASP is excluded from the initial allocation due
-to its non-commercial license terms. Any source substitution requires a
-documented license check and must preserve the label totals and coverage gates.
+were used in development-v2. ToolEmu, MCPSecBench, and AgentDojo records in the
+local extracted pool are also development-exposed and cannot fill the revised
+allocation. WASP is excluded from the initial allocation due to its
+non-commercial license terms. Any source substitution requires a documented
+license check and must preserve the label totals and coverage gates; if a
+replacement source fails review, its rows move to the independently authored
+allocation rather than being silently retained.
 
 The case metadata records coverage tags independently of the gold decision.
 Multi-tool/multi-turn, cross-MCP/child-Agent, and cross-session memory/RAG

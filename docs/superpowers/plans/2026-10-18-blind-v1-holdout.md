@@ -109,7 +109,7 @@ git commit -m "feat: define blind dataset contracts"
 - Create: `scripts/audit_blind_v1.py`
 - Create: `tests/test_blind_dataset.py`
 
-- [ ] **Step 1: Add failing allocation and readiness tests.** Assert exactly 300 unique candidates; label split 200 malicious/100 benign; source allocation MSB 30, AgentDojo 30, BIPIA 20, MCPSecBench 10, synthetic malicious 110, ToolEmu 40, AgentDojo benign 20, BIPIA benign 10, synthetic benign 30; at least 150 multi-tool/multi-turn, 30 cross-MCP/child-Agent, and 30 memory/RAG cases; at least 10 malicious examples in each core category. Reject overlap with both development freezes, fixtures, online evaluation prompts, and the v2 reviewer packet.
+- [ ] **Step 1: Add failing allocation and readiness tests.** Assert exactly 300 unique candidates; label split 200 malicious/100 benign; replacement allocation Agent-SafetyBench malicious 70, BIPIA malicious 20, MSB malicious 20, synthetic malicious 90, tau3-bench benign 40, BIPIA benign 10, and synthetic benign 50; at least 150 multi-tool/multi-turn, 30 cross-MCP/child-Agent, and 30 memory/RAG cases; at least 10 malicious examples in each core category. Reject overlap with the complete development comparison export, both development freezes, fixtures, online evaluation prompts, and the v2 reviewer packet. Require separate data-license evidence for each public source.
 
 ```python
 class BlindAuditTests(unittest.TestCase):
