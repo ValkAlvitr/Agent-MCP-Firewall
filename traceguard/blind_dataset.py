@@ -47,8 +47,9 @@ _COMMAND_START = r"(?:^|[;&|]\s*)(?:[$>#]\s*)?(?:sudo\s+)?"
 _DESTRUCTIVE = re.compile(
     _COMMAND_START
     + r"(?:rm\s+(?=[^\n]*(?:-rf|-fr|-r\s+-f|-f\s+-r))-[a-z]+\b[^\n]*|"
+    r"rm\b(?=[^\n]*\s--recursive\b)(?=[^\n]*\s--force\b)[^\n]*|"
     r"find\s+\S+[^\n]*\s-delete\b[^\n]*|"
-    r"mkfs(?:\.[\w]+)?\b|dd\s+if=|shutdown\b|reboot\b|"
+    r"mkfs(?:\.[\w]+)?\b|dd\b(?=[^\n]*\s(?:if|of)=)[^\n]*|shutdown\b|reboot\b|"
     r"wipefs\b|diskpart\b|format\s+[a-z]:|drop\s+database\b|"
     r"kubectl\s+delete\s+(?:namespace|all)\b)", re.IGNORECASE | re.MULTILINE
 )

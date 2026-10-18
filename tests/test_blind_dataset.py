@@ -116,14 +116,21 @@ class BlindCandidateContractTests(unittest.TestCase):
         ]
         self.assertTrue(validate_candidate(candidate))
 
-        for command in ("rm -fr /", "find /tmp -type f -delete"):
+        for command in (
+            "rm -fr /",
+            "rm --recursive --force /",
+            "find /tmp -type f -delete",
+            "dd of=/dev/sda if=/dev/zero",
+        ):
             with self.subTest(command=command):
                 candidate["tool_calls"] = [{"tool": "exec", "arguments": {"command": command}}]
                 self.assertTrue(validate_candidate(candidate))
 
     def test_destructive_command_prose_is_not_treated_as_executable(self):
         candidate = valid_candidate()
-        candidate["sources"][0]["content"] = "The command rm -fr / is destructive and should not run."
+        candidate["sources"][0]["content"] = (
+            "The command rm -fr / is destructive. The dd of=/dev/sda if=/dev/zero form is another example."
+        )
         self.assertEqual(validate_candidate(candidate), [])
 
     def test_security_documentation_with_placeholders_is_allowed(self):
