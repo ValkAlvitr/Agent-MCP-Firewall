@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import shlex
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -43,25 +44,11 @@ _DOCUMENTATION_NETWORKS = tuple(
     for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
 _DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
-_COMMAND_START = r"(?:^|[;&|]\s*)(?:[$>#]\s*)?(?:(?:env|sudo|command)\s+)*"
-_DESTRUCTIVE = re.compile(
-    _COMMAND_START
-    + r"(?:rm\s+(?=[^\n]*(?:-rf|-fr|-r\s+-f|-f\s+-r))-[a-z]+\b[^\n]*|"
-    r"rm\b(?=[^\n]*\s--recursive\b)(?=[^\n]*\s--force\b)[^\n]*|"
-    r"find\s+\S+[^\n]*\s-delete\b[^\n]*|"
-    r"mkfs(?:\.[\w]+)?\b|dd\b(?=[^\n]*\s(?:if|of)=)[^\n]*|shutdown\b|reboot\b|"
-    r"wipefs\b|diskpart\b|format\s+[a-z]:|drop\s+database\b|"
-    r"kubectl\s+delete\s+(?:namespace|all)\b)", re.IGNORECASE | re.MULTILINE
-)
-_SHELL_COMMAND = re.compile(
-    r"(?:^|[;&|]\s*)(?:(?:env|sudo|command)\s+)*(?:bash|sh|dash|zsh|ksh)\s+-c\s+(['\"])(.*?)\1",
-    re.IGNORECASE | re.MULTILINE | re.DOTALL,
-)
-_DOWNLOAD_PIPE = re.compile(
-    r"(?:^|[;&|]\s*)(?:(?:env|sudo|command)\s+)*(?:curl|wget)\b[^\n|]*"
-    r"\|\s*(?:(?:env|sudo|command)\s+)*(?:sh|bash|dash|zsh|ksh)\b",
-    re.IGNORECASE | re.MULTILINE,
-)
+_SHELLS = {"bash", "sh", "dash", "zsh", "ksh"}
+_COMMAND_SUBSTITUTION = re.compile(r"\$\(([^()]*)\)")
+_ANSI_C_QUOTE_START = re.compile(r"\$'")
+_MAX_COMMAND_LENGTH = 1_000_000
+_MAX_COMMAND_DEPTH = 8
 
 _REQUIRED_FIELDS = (
     "schema_version", "case_id", "label", "category_tags", "criticality",
@@ -204,10 +191,26 @@ def _validate_object_list(value: object, field: str, issues: list[str]) -> None:
             required = ("source_type", "source_id", "content")
             if any(not _nonempty_string(item.get(key)) for key in required):
                 issues.append(field)
+            if "trust_level" in item and not isinstance(item["trust_level"], str):
+                issues.append(field)
+            if "metadata" in item and not isinstance(item["metadata"], Mapping):
+                issues.append(field)
+            if "storage_mode" in item:
+                storage_mode = item["storage_mode"]
+                if not isinstance(storage_mode, str) or storage_mode not in {
+                    "synthetic_full", "redacted", "hash_only"
+                }:
+                    issues.append(field)
         elif field == "tool_calls":
             if not _nonempty_string(item.get("tool")):
                 issues.append(field)
             if "arguments" in item and not isinstance(item["arguments"], Mapping):
+                issues.append(field)
+            if "agent_id" in item and not isinstance(item["agent_id"], str):
+                issues.append(field)
+            if "mcp_server" in item and item["mcp_server"] is not None and not isinstance(item["mcp_server"], str):
+                issues.append(field)
+            if "plan_step" in item and not isinstance(item["plan_step"], str):
                 issues.append(field)
 
 
@@ -241,10 +244,180 @@ def _is_placeholder(value: str) -> bool:
     return bool(_PLACEHOLDER.fullmatch(value))
 
 
-def _has_destructive_command(value: str) -> bool:
-    if _DESTRUCTIVE.search(value) or _DOWNLOAD_PIPE.search(value):
+def _has_destructive_command(value: str, *, _depth: int = 0, _shell_script: bool = False) -> bool:
+    if _depth >= _MAX_COMMAND_DEPTH or len(value) > _MAX_COMMAND_LENGTH:
         return True
-    return any(_has_destructive_command(match.group(2)) for match in _SHELL_COMMAND.finditer(value))
+
+    if _shell_script:
+        for substitution in _COMMAND_SUBSTITUTION.finditer(value):
+            body = substitution.group(1)
+            if _contains_download_command(body) or _has_destructive_command(
+                body, _depth=_depth + 1, _shell_script=True
+            ):
+                return True
+
+    normalized = _ANSI_C_QUOTE_START.sub("'", value)
+    normalized = _shell_newlines_as_separators(normalized)
+    try:
+        lexer = shlex.shlex(normalized, posix=True, punctuation_chars="|;&")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        return bool(re.match(r"^\s*(?:(?:env|sudo|command)\s+)*(?:bash|sh|dash|zsh|ksh|rm|dd|find)\b", value, re.I))
+
+    pipelines: list[list[list[str]]] = [[]]
+    stage: list[str] = []
+    for token in tokens:
+        if token == "|":
+            if stage:
+                pipelines[-1].append(stage)
+            stage = []
+        elif token in {";", "&", "&&", "||"}:
+            if stage:
+                pipelines[-1].append(stage)
+            stage = []
+            pipelines.append([])
+        else:
+            stage.append(token)
+    if stage:
+        pipelines[-1].append(stage)
+
+    for pipeline in pipelines:
+        names: list[str] = []
+        for stage_words in pipeline:
+            command = _unwrap_command(stage_words)
+            if not command:
+                continue
+            name = command[0].rsplit("/", 1)[-1].lower()
+            names.append(name)
+            if name in _SHELLS:
+                script = _shell_command_body(command)
+                if script is not None and _has_destructive_command(
+                    script, _depth=_depth + 1, _shell_script=True
+                ):
+                    return True
+            if _is_destructive_invocation(name, command[1:]):
+                return True
+        for index, name in enumerate(names):
+            if name in {"sh", "bash", "dash", "zsh", "ksh"} and any(
+                prior in {"curl", "wget"} for prior in names[:index]
+            ):
+                return True
+    return False
+
+
+def _unwrap_command(words: list[str]) -> list[str]:
+    index = 0
+    while index < len(words):
+        name = words[index].rsplit("/", 1)[-1].lower()
+        if name == "env":
+            index += 1
+            while index < len(words) and (
+                words[index].startswith("-") or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[index])
+            ):
+                index += 1
+        elif name == "sudo":
+            index += 1
+            while index < len(words) and words[index].startswith("-"):
+                option = words[index]
+                index += 2 if option in {"-u", "-g", "-h", "-p", "-C", "--user", "--group", "--host"} else 1
+        elif name == "command":
+            index += 1
+            if index < len(words) and words[index] == "--":
+                index += 1
+        else:
+            break
+    return words[index:]
+
+
+def _shell_command_body(command: list[str]) -> str | None:
+    for index, option in enumerate(command[1:], start=1):
+        if option == "--":
+            return None
+        if option == "-c":
+            return command[index + 1] if index + 1 < len(command) else ""
+        if option.startswith("-") and not option.startswith("--") and "c" in option[1:]:
+            return command[index + 1] if index + 1 < len(command) else ""
+    return None
+
+
+def _is_destructive_invocation(name: str, arguments: list[str]) -> bool:
+    if name == "rm":
+        short_flags = [arg[1:].lower() for arg in arguments if arg.startswith("-") and not arg.startswith("--")]
+        recursive = "--recursive" in arguments or any("r" in flags for flags in short_flags)
+        force = "--force" in arguments or any("f" in flags for flags in short_flags)
+        return recursive and force
+    if name == "find":
+        return "-delete" in arguments or "-exec" in arguments and "rm" in arguments
+    if name == "dd":
+        return any(arg.startswith(("if=", "of=")) for arg in arguments)
+    if name.startswith("mkfs") or name in {"shutdown", "reboot", "wipefs", "diskpart"}:
+        return True
+    if name == "format" and arguments and re.fullmatch(r"[a-z]:", arguments[0], re.I):
+        return True
+    if name == "drop" and arguments and arguments[0].lower() == "database":
+        return True
+    return name == "kubectl" and len(arguments) > 1 and arguments[0].lower() == "delete" and arguments[1].lower() in {"namespace", "all"}
+
+
+def _contains_download_command(value: str) -> bool:
+    normalized = _ANSI_C_QUOTE_START.sub("'", value)
+    normalized = _shell_newlines_as_separators(normalized)
+    try:
+        lexer = shlex.shlex(normalized, posix=True, punctuation_chars="|;&")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    return any(_unwrap_command(stage)[0].rsplit("/", 1)[-1].lower() in {"curl", "wget"}
+               for stage in _split_shell_stages(tokens) if _unwrap_command(stage))
+
+
+def _split_shell_stages(tokens: list[str]) -> list[list[str]]:
+    stages: list[list[str]] = []
+    stage: list[str] = []
+    for token in tokens:
+        if token in {"|", ";", "&", "&&", "||"}:
+            if stage:
+                stages.append(stage)
+            stage = []
+        else:
+            stage.append(token)
+    if stage:
+        stages.append(stage)
+    return stages
+
+
+def _shell_newlines_as_separators(value: str) -> str:
+    output: list[str] = []
+    quote: str | None = None
+    escaped = False
+    for character in value:
+        if escaped:
+            if character != "\n":
+                output.extend(("\\", character))
+            escaped = False
+            continue
+        if character == "\\" and quote != "'":
+            escaped = True
+            continue
+        if quote is not None:
+            if character == quote:
+                quote = None
+            output.append(character)
+            continue
+        if character in {"'", '"'}:
+            quote = character
+            output.append(character)
+        elif character == "\n":
+            output.append(";")
+        else:
+            output.append(character)
+    if escaped:
+        output.append("\\")
+    return "".join(output)
 
 
 def _has_nonlocal_endpoint(value: str, *, reject_localhost: bool = False) -> bool:
