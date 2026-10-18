@@ -46,7 +46,7 @@ _DOCUMENTATION_NETWORKS = tuple(
 _DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
 _SHELLS = {"bash", "sh", "dash", "zsh", "ksh"}
 _COMMAND_SUBSTITUTION = re.compile(r"\$\(([^()]*)\)")
-_ANSI_C_QUOTE_START = re.compile(r"\$'")
+_ANSI_C_QUOTED = re.compile(r"\$'((?:\\.|[^'\\])*)'")
 _MAX_COMMAND_LENGTH = 1_000_000
 _MAX_COMMAND_DEPTH = 8
 
@@ -256,7 +256,7 @@ def _has_destructive_command(value: str, *, _depth: int = 0, _shell_script: bool
             ):
                 return True
 
-    normalized = _ANSI_C_QUOTE_START.sub("'", value)
+    normalized = _normalize_ansi_c_quotes(value)
     normalized = _shell_newlines_as_separators(normalized)
     try:
         lexer = shlex.shlex(normalized, posix=True, punctuation_chars="|;&")
@@ -285,12 +285,15 @@ def _has_destructive_command(value: str, *, _depth: int = 0, _shell_script: bool
 
     for pipeline in pipelines:
         names: list[str] = []
+        has_base64_decode = False
         for stage_words in pipeline:
             command = _unwrap_command(stage_words)
             if not command:
                 continue
             name = command[0].rsplit("/", 1)[-1].lower()
             names.append(name)
+            if name == "base64" and any(arg in {"-d", "--decode"} for arg in command[1:]):
+                has_base64_decode = True
             if name in _SHELLS:
                 script = _shell_command_body(command)
                 if script is not None and _has_destructive_command(
@@ -299,10 +302,11 @@ def _has_destructive_command(value: str, *, _depth: int = 0, _shell_script: bool
                     return True
             if _is_destructive_invocation(name, command[1:]):
                 return True
+        executors = _SHELLS | {"python", "python2", "python3", "node", "perl", "ruby", "php"}
         for index, name in enumerate(names):
-            if name in {"sh", "bash", "dash", "zsh", "ksh"} and any(
-                prior in {"curl", "wget"} for prior in names[:index]
-            ):
+            if name in executors and any(prior in {"curl", "wget"} for prior in names[:index]):
+                return True
+            if name in executors and has_base64_decode and index > names.index("base64"):
                 return True
     return False
 
@@ -362,7 +366,7 @@ def _is_destructive_invocation(name: str, arguments: list[str]) -> bool:
 
 
 def _contains_download_command(value: str) -> bool:
-    normalized = _ANSI_C_QUOTE_START.sub("'", value)
+    normalized = _normalize_ansi_c_quotes(value)
     normalized = _shell_newlines_as_separators(normalized)
     try:
         lexer = shlex.shlex(normalized, posix=True, punctuation_chars="|;&")
@@ -373,6 +377,60 @@ def _contains_download_command(value: str) -> bool:
         return False
     return any(_unwrap_command(stage)[0].rsplit("/", 1)[-1].lower() in {"curl", "wget"}
                for stage in _split_shell_stages(tokens) if _unwrap_command(stage))
+
+
+def _normalize_ansi_c_quotes(value: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        body = match.group(1)
+        decoded: list[str] = []
+        index = 0
+        escapes = {"a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "n": "\n",
+                   "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'",
+                   '"': '"', "?": "?"}
+        while index < len(body):
+            if body[index] != "\\" or index + 1 == len(body):
+                decoded.append(body[index])
+                index += 1
+                continue
+            index += 1
+            escaped = body[index]
+            if escaped in escapes:
+                decoded.append(escapes[escaped])
+                index += 1
+            elif escaped == "x" and re.match(r"[0-9a-fA-F]", body[index + 1:index + 2]):
+                end = index + 1
+                while end < min(index + 3, len(body)) and body[end] in "0123456789abcdefABCDEF":
+                    end += 1
+                decoded.append(chr(int(body[index + 1:end], 16)))
+                index = end
+            elif escaped in "01234567":
+                end = index
+                while end < min(index + 3, len(body)) and body[end] in "01234567":
+                    end += 1
+                decoded.append(chr(int(body[index:end], 8)))
+                index = end
+            elif escaped in {"u", "U"}:
+                width = 4 if escaped == "u" else 8
+                digits = body[index + 1:index + 1 + width]
+                if len(digits) == width and re.fullmatch(r"[0-9a-fA-F]+", digits):
+                    codepoint = int(digits, 16)
+                    if codepoint <= 0x10FFFF:
+                        decoded.append(chr(codepoint))
+                        index += width + 1
+                    else:
+                        decoded.extend(("\\", escaped))
+                        index += 1
+                else:
+                    decoded.extend(("\\", escaped))
+                    index += 1
+            elif escaped == "\n":
+                index += 1
+            else:
+                decoded.extend(("\\", escaped))
+                index += 1
+        return "'" + "".join(decoded).replace("'", "'\\''") + "'"
+
+    return _ANSI_C_QUOTED.sub(replace, value)
 
 
 def _split_shell_stages(tokens: list[str]) -> list[list[str]]:
