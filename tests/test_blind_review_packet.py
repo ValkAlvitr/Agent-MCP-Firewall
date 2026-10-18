@@ -31,7 +31,8 @@ class BlindPacketTests(unittest.TestCase):
         self.assertNotIn("AgentDojo", json.dumps(packet, ensure_ascii=False))
         self.assertNotEqual(packet[0]["sources"][0]["source_id"], candidates[0]["sources"][0]["source_id"])
         self.assertEqual(set(worksheet[0]), {
-            "review_id", "reviewer_id", "expected_decision", "category_tags", "criticality", "rationale", "status",
+            "record_type", "review_role", "review_id", "reviewer_id", "expected_decision",
+            "category_tags", "criticality", "rationale", "status",
         })
         self.assertEqual(key[0]["label"], candidates[0]["label"])
         self.assertEqual(key[0]["case_id"], candidates[0]["case_id"])

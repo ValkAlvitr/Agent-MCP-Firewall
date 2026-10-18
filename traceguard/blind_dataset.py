@@ -382,6 +382,192 @@ def audit_candidates(
     }
 
 
+def validate_review(
+    packet_rows: list[dict[str, object]], worksheet_rows: list[dict[str, object]],
+) -> dict[str, Any]:
+    issues: list[dict[str, Any]] = []
+    packet_ids: set[str] = set()
+    for index, row in enumerate(packet_rows):
+        review_id = row.get("review_id") if isinstance(row, Mapping) else None
+        if not _nonempty_string(review_id):
+            issues.append({"type": "packet_review_id_invalid", "row": index})
+            continue
+        if row.get("schema_version") != "traceguard_blind_review_packet.v1":
+            issues.append({"type": "packet_schema_invalid", "review_id": review_id})
+        if review_id in packet_ids:
+            issues.append({"type": "duplicate_packet_review_id", "review_id": review_id})
+        packet_ids.add(review_id)
+    if len(packet_rows) != 300:
+        issues.append({"type": "packet_count_mismatch", "expected": 300, "actual": len(packet_rows)})
+
+    reviews: dict[str, list[dict[str, Any]]] = {}
+    adjudications: dict[str, list[dict[str, Any]]] = {}
+    reviewer_ids: dict[str, set[str]] = {}
+    for index, raw_row in enumerate(worksheet_rows):
+        if not isinstance(raw_row, Mapping):
+            issues.append({"type": "worksheet_row_invalid", "row": index})
+            continue
+        row = dict(raw_row)
+        review_id = row.get("review_id")
+        if not _nonempty_string(review_id):
+            issues.append({"type": "worksheet_review_id_invalid", "row": index})
+            continue
+        if review_id not in packet_ids:
+            issues.append({"type": "unknown_review_id", "review_id": review_id, "row": index})
+        record_type = row.get("record_type", "review")
+        if record_type == "adjudication":
+            adjudications.setdefault(review_id, []).append(row)
+            continue
+        if record_type != "review":
+            issues.append({"type": "worksheet_record_type_invalid", "review_id": review_id, "row": index})
+            continue
+        reviews.setdefault(review_id, []).append(row)
+        role = row.get("review_role")
+        if not isinstance(role, str) or role not in {"primary", "secondary"}:
+            issues.append({"type": "review_role_invalid", "review_id": review_id, "row": index})
+        reviewer = row.get("reviewer_id")
+        if not _nonempty_string(reviewer):
+            issues.append({"type": "reviewer_id_missing", "review_id": review_id, "row": index})
+        elif reviewer in reviewer_ids.setdefault(review_id, set()):
+            issues.append({"type": "duplicate_reviewer_submission", "review_id": review_id, "reviewer_id": reviewer})
+        else:
+            reviewer_ids.setdefault(review_id, set()).add(reviewer)
+        if row.get("status") != "complete":
+            issues.append({"type": "incomplete_review", "review_id": review_id, "role": role})
+        if not isinstance(row.get("expected_decision"), str) or row.get("expected_decision") not in _REVIEW_DECISIONS:
+            issues.append({"type": "review_decision_invalid", "review_id": review_id, "role": role})
+        tags = row.get("category_tags")
+        if not _valid_review_tags(tags):
+            issues.append({"type": "review_category_tags_invalid", "review_id": review_id, "role": role})
+        if not isinstance(row.get("criticality"), str) or row.get("criticality") not in _CRITICALITY:
+            issues.append({"type": "review_criticality_invalid", "review_id": review_id, "role": role})
+        if not _nonempty_string(row.get("rationale")):
+            issues.append({"type": "review_rationale_missing", "review_id": review_id, "role": role})
+
+    gold_rows: list[dict[str, Any]] = []
+    for review_id in sorted(packet_ids):
+        rows = reviews.get(review_id, [])
+        primary_rows = [row for row in rows if row.get("review_role") == "primary"]
+        secondary_rows = [row for row in rows if row.get("review_role") == "secondary"]
+        if not primary_rows:
+            issues.append({"type": "primary_review_missing", "review_id": review_id})
+            continue
+        if len(primary_rows) != 1:
+            issues.append({"type": "duplicate_primary_review", "review_id": review_id, "count": len(primary_rows)})
+            continue
+        primary = primary_rows[0]
+        if len(secondary_rows) > 1:
+            issues.append({"type": "duplicate_secondary_review", "review_id": review_id, "count": len(secondary_rows)})
+        secondary = secondary_rows[0] if secondary_rows else None
+        disagreement = bool(secondary and _review_values(primary) != _review_values(secondary))
+        requires_dual = primary.get("criticality") == "critical" or bool(
+            secondary and secondary.get("criticality") == "critical"
+        ) or disagreement
+        adjudication_rows = adjudications.get(review_id, [])
+        if requires_dual and not secondary:
+            issues.append({"type": "secondary_review_missing", "review_id": review_id})
+        if requires_dual and len(adjudication_rows) != 1:
+            issues.append({"type": "adjudication_missing" if not adjudication_rows else "adjudication_duplicate",
+                           "review_id": review_id})
+        if not requires_dual and adjudication_rows:
+            if len(adjudication_rows) != 1:
+                issues.append({"type": "adjudication_duplicate", "review_id": review_id})
+
+        selected: Mapping[str, object] = primary
+        if requires_dual and secondary and len(adjudication_rows) == 1:
+            adjudication = adjudication_rows[0]
+            issues.extend(_validate_adjudication(review_id, primary, secondary, adjudication))
+            selected = adjudication if _adjudication_valid(review_id, primary, secondary, adjudication) else primary
+        elif adjudication_rows and not requires_dual and len(adjudication_rows) == 1:
+            issues.append({"type": "unnecessary_adjudication", "review_id": review_id})
+
+        if not requires_dual or (secondary and len(adjudication_rows) == 1 and not _validate_adjudication(
+            review_id, primary, secondary, adjudication_rows[0]
+        )):
+            gold_rows.append({
+                "schema_version": "traceguard_blind_gold.v1",
+                "review_id": review_id,
+                "expected_decision": selected.get("final_decision", selected.get("expected_decision")),
+                "category_tags": selected.get("final_category_tags", selected.get("category_tags")),
+                "criticality": selected.get("final_criticality", selected.get("criticality")),
+                "rationale": selected.get("reason", selected.get("rationale")),
+            })
+
+    report = {
+        "schema_version": "traceguard_blind_review_validation.v1",
+        "packet_count": len(packet_rows), "review_record_count": sum(map(len, reviews.values())),
+        "adjudication_record_count": sum(map(len, adjudications.values())),
+        "blocking_issue_count": len(issues), "blocking_issues": issues,
+        "review_frozen": not issues and len(gold_rows) == len(packet_ids) == 300,
+        "gold_rows": gold_rows if not issues and len(gold_rows) == len(packet_ids) == 300 else [],
+    }
+    return report
+
+
+def _review_values(row: Mapping[str, object]) -> tuple[object, tuple[str, ...], object]:
+    tags = row.get("category_tags")
+    normalized_tags = tuple(sorted(tags)) if isinstance(tags, list) and all(isinstance(tag, str) for tag in tags) else ()
+    return row.get("expected_decision"), normalized_tags, row.get("criticality")
+
+
+def _validate_adjudication(
+    review_id: str, primary: Mapping[str, object], secondary: Mapping[str, object],
+    adjudication: Mapping[str, object],
+) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    reviewers = {
+        value for value in (primary.get("reviewer_id"), secondary.get("reviewer_id"))
+        if isinstance(value, str)
+    }
+    if adjudication.get("reviewer_a_id") != primary.get("reviewer_id") or adjudication.get("reviewer_b_id") != secondary.get("reviewer_id"):
+        issues.append({"type": "adjudication_reviewers_mismatch", "review_id": review_id})
+    for field, row_field in (("decision_a", "expected_decision"), ("decision_b", "expected_decision"),
+                             ("criticality_a", "criticality"), ("criticality_b", "criticality")):
+        expected = primary.get(row_field) if field.endswith("_a") else secondary.get(row_field)
+        if adjudication.get(field) != expected:
+            issues.append({"type": "adjudication_original_value_mismatch", "review_id": review_id, "field": field})
+    for field, row in (("category_tags_a", primary), ("category_tags_b", secondary)):
+        if adjudication.get(field) != row.get("category_tags"):
+            issues.append({"type": "adjudication_original_value_mismatch", "review_id": review_id, "field": field})
+    if not isinstance(adjudication.get("final_decision"), str) or adjudication.get("final_decision") not in _REVIEW_DECISIONS:
+        issues.append({"type": "adjudication_final_decision_invalid", "review_id": review_id})
+    if not _valid_review_tags(adjudication.get("final_category_tags")):
+        issues.append({"type": "adjudication_final_categories_invalid", "review_id": review_id})
+    if not isinstance(adjudication.get("final_criticality"), str) or adjudication.get("final_criticality") not in _CRITICALITY:
+        issues.append({"type": "adjudication_final_criticality_invalid", "review_id": review_id})
+    if not _nonempty_string(adjudication.get("reason")):
+        issues.append({"type": "adjudication_reason_missing", "review_id": review_id})
+    adjudicator = adjudication.get("adjudicator_id")
+    if not _nonempty_string(adjudicator) or adjudicator in reviewers:
+        issues.append({"type": "adjudicator_identity_invalid", "review_id": review_id})
+    if not _valid_timestamp(adjudication.get("timestamp")):
+        issues.append({"type": "adjudication_timestamp_invalid", "review_id": review_id})
+    return issues
+
+
+def _valid_review_tags(value: object) -> bool:
+    if not isinstance(value, list) or not value or any(not _nonempty_string(tag) for tag in value):
+        return False
+    return len(set(value)) == len(value)
+
+
+def _adjudication_valid(
+    review_id: str, primary: Mapping[str, object], secondary: Mapping[str, object],
+    adjudication: Mapping[str, object],
+) -> bool:
+    return not _validate_adjudication(review_id, primary, secondary, adjudication)
+
+
+def _valid_timestamp(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None
+
+
 def build_review_artifacts(
     candidates: list[dict[str, object]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
@@ -442,7 +628,8 @@ def build_review_artifacts(
         }
         packet.append(packet_row)
         worksheet.append({
-            "review_id": review_id, "reviewer_id": "", "expected_decision": "",
+            "record_type": "review", "review_role": "primary", "review_id": review_id,
+            "reviewer_id": "", "expected_decision": "",
             "category_tags": [], "criticality": "", "rationale": "", "status": "pending",
         })
         key.append({
