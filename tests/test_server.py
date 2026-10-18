@@ -13,7 +13,11 @@ from uuid import uuid4
 
 from demo.mock_streamable_http_mcp_server import MockStreamableMCPHandler
 from traceguard.scenarios import load_scenarios
-from traceguard.server import _make_handler, render_console_html_for_test, test_mcp_stdio_server, test_mcp_streamable_http_server
+from traceguard.server import (
+    _make_handler,
+    render_console_html_for_test,
+    test_mcp_stdio_server as _probe_stdio_server,
+)
 from traceguard.store import AuditStore
 
 
@@ -376,7 +380,7 @@ class ConsoleServerTests(unittest.TestCase):
         self.assertIn("explain-grid", html)
 
     def test_mcp_stdio_probe_reads_tool_list(self) -> None:
-        result = test_mcp_stdio_server(
+        result = _probe_stdio_server(
             command="python",
             args=["demo/mock_mcp_server.py"],
             name="mock-demo",

@@ -217,6 +217,42 @@ class MappedNormalizationTests(unittest.TestCase):
         self.assertEqual((span.raw_char_start, span.raw_char_end), (0, len(source.content)))
         self.assertIn("url_decode", span.transforms)
 
+    def test_url_and_whitespace_normalization_preserve_mixed_utf8_coordinates(self):
+        source = ContextSource(
+            "issue",
+            "encoded-unicode-1",
+            "A中%20\tB",
+            storage_mode="synthetic_full",
+        )
+
+        view = build_mapped_views(source, decode=True, compact=False)[0]
+
+        self.assertEqual(view.normalized_text, "A中 B")
+        span = evidence_span_for_match(source, view, 3, 4, match_type="normalized")
+        self.assertEqual((span.raw_char_start, span.raw_char_end), (6, 7))
+        self.assertEqual((span.raw_byte_start, span.raw_byte_end), (8, 9))
+
+    def test_combined_url_and_whitespace_normalization_preserves_invalid_sequences(self):
+        content = " \tA%20%20%E4%B8%AD!%FFB \n"
+        source = ContextSource("issue", "encoded-mixed-1", content, storage_mode="synthetic_full")
+
+        view = build_mapped_views(source, decode=True, compact=False)[0]
+
+        self.assertEqual(view.normalized_text, "A 中!%FFB")
+        self.assertEqual(view.transforms, ("url_decode", "whitespace_normalize"))
+        invalid_start = content.index("%FF")
+        invalid_span = evidence_span_for_match(source, view, 4, 7, match_type="normalized")
+        self.assertEqual((invalid_span.raw_char_start, invalid_span.raw_char_end), (invalid_start, invalid_start + 3))
+        self.assertEqual(
+            (invalid_span.raw_byte_start, invalid_span.raw_byte_end),
+            (len(content[:invalid_start].encode("utf-8")), len(content[:invalid_start].encode("utf-8")) + 3),
+        )
+
+        invalid_utf8 = ContextSource("issue", "invalid-utf8-1", "%E4%FF")
+        unchanged = build_mapped_views(invalid_utf8, decode=True, compact=False)[0]
+        self.assertEqual(unchanged.normalized_text, "%E4%FF")
+        self.assertEqual(unchanged.transforms, ())
+
     def test_compact_view_keeps_split_token_parent_ranges(self):
         source = ContextSource(
             "webpage",

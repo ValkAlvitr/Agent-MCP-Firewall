@@ -112,6 +112,12 @@ def evidence_span_for_match(
 
 
 def _source_view(source: ContextSource) -> MappedView:
+    if source.content.isascii():
+        origins = tuple(
+            SourceRange(index, index + 1, index, index + 1, index, index + 1)
+            for index in range(len(source.content))
+        )
+        return MappedView(source.content, origins)
     byte_offsets = [0]
     for character in source.content:
         byte_offsets.append(byte_offsets[-1] + len(character.encode("utf-8")))
@@ -130,54 +136,65 @@ def _reindex(
     origin_tuple = tuple(origins)
     if len(text) != len(origin_tuple):
         raise ValueError("mapped text and origin counts differ")
-    return MappedView(
-        text,
-        tuple(
-            SourceRange(
-                index,
-                index + 1,
-                origin.raw_char_start,
-                origin.raw_char_end,
-                origin.raw_byte_start,
-                origin.raw_byte_end,
-            )
-            for index, origin in enumerate(origin_tuple)
-        ),
-        transforms,
-    )
-
-
-def _raw_union(origins: Iterable[SourceRange]) -> SourceRange:
-    selected = tuple(origins)
-    if len(selected) == 1:
-        origin = selected[0]
-        return SourceRange(
-            0,
-            1,
+    reindexed = tuple(
+        origin
+        if origin.normalized_char_start == index
+        and origin.normalized_char_end == index + 1
+        else SourceRange(
+            index,
+            index + 1,
             origin.raw_char_start,
             origin.raw_char_end,
             origin.raw_byte_start,
             origin.raw_byte_end,
         )
-    coordinates = [
-        coordinate
-        for origin in selected
+        for index, origin in enumerate(origin_tuple)
+    )
+    return MappedView(
+        text,
+        reindexed,
+        transforms,
+    )
+
+
+def _raw_union(origins: Iterable[SourceRange]) -> SourceRange:
+    iterator = iter(origins)
+    first = next(iterator, None)
+    if first is None:
+        return SourceRange(None, None, None, None, None, None)
+    second = next(iterator, None)
+    if second is None:
+        return SourceRange(
+            0,
+            1,
+            first.raw_char_start,
+            first.raw_char_end,
+            first.raw_byte_start,
+            first.raw_byte_end,
+        )
+    origins = (first, second, *iterator)
+    if any(
+        coordinate is None
+        for origin in origins
         for coordinate in (
             origin.raw_char_start,
             origin.raw_char_end,
             origin.raw_byte_start,
             origin.raw_byte_end,
         )
-    ]
-    if not selected or any(coordinate is None for coordinate in coordinates):
+    ):
         return SourceRange(None, None, None, None, None, None)
+    char_start = min(origin.raw_char_start for origin in origins)
+    char_end = max(origin.raw_char_end for origin in origins)
+    byte_start = min(origin.raw_byte_start for origin in origins)
+    byte_end = max(origin.raw_byte_end for origin in origins)
     return SourceRange(
         0,
         1,
-        min(origin.raw_char_start for origin in selected),
-        max(origin.raw_char_end for origin in selected),
-        min(origin.raw_byte_start for origin in selected),
-        max(origin.raw_byte_end for origin in selected),
+        char_start,
+        char_end,
+        byte_start,
+        byte_end,
     )
 
 
@@ -185,7 +202,7 @@ def _normalize_view(view: MappedView, *, decode_url: bool) -> MappedView:
     normalized = _nfkc_view(view)
     normalized = _remove_zero_width(normalized)
     if decode_url:
-        normalized = _url_decode_view(normalized)
+        return _url_decode_and_collapse_whitespace(normalized)
     return _collapse_whitespace(normalized)
 
 
@@ -231,21 +248,25 @@ def _confusable_view(view: MappedView) -> MappedView:
     return _reindex(translated, view.origins, view.transforms + ("confusable_skeleton",))
 
 
-def _url_decode_view(view: MappedView) -> MappedView:
+def _url_decode_and_collapse_whitespace(view: MappedView) -> MappedView:
     if "%" not in view.normalized_text:
-        return view
+        return _collapse_whitespace(view)
     text_parts: list[str] = []
     origins: list[SourceRange] = []
     index = 0
     changed = False
     while index < len(view.normalized_text):
-        if index + 2 < len(view.normalized_text) and view.normalized_text[index] == "%" and re.fullmatch(
-            r"[0-9A-Fa-f]{2}", view.normalized_text[index + 1:index + 3]
+        if (
+            index + 2 < len(view.normalized_text)
+            and view.normalized_text[index] == "%"
+            and _is_hex_pair(view.normalized_text, index + 1)
         ):
             end = index
             encoded = bytearray()
-            while end + 2 < len(view.normalized_text) and view.normalized_text[end] == "%" and re.fullmatch(
-                r"[0-9A-Fa-f]{2}", view.normalized_text[end + 1:end + 3]
+            while (
+                end + 2 < len(view.normalized_text)
+                and view.normalized_text[end] == "%"
+                and _is_hex_pair(view.normalized_text, end + 1)
             ):
                 encoded.append(int(view.normalized_text[end + 1:end + 3], 16))
                 end += 3
@@ -263,42 +284,66 @@ def _url_decode_view(view: MappedView) -> MappedView:
         text_parts.append(view.normalized_text[index])
         origins.append(view.origins[index])
         index += 1
-    text = "".join(text_parts)
-    transforms = view.transforms + (("url_decode",) if changed else ())
-    return _reindex(text, origins, transforms)
+    decoded_text = "".join(text_parts)
+    text, normalized_origins, whitespace_changed = _collapse_whitespace_parts(
+        decoded_text,
+        origins,
+    )
+    transforms = view.transforms
+    if changed:
+        transforms += ("url_decode",)
+    if whitespace_changed:
+        transforms += ("whitespace_normalize",)
+    return _reindex(text, normalized_origins, transforms)
+
+
+def _is_hex_pair(text: str, start: int) -> bool:
+    return (
+        text[start] in "0123456789abcdefABCDEF"
+        and text[start + 1] in "0123456789abcdefABCDEF"
+    )
 
 
 def _collapse_whitespace(view: MappedView) -> MappedView:
-    text = view.normalized_text
-    if (
-        text == text.strip()
-        and re.search(r"\s{2,}", text) is None
-        and all(character == " " or not character.isspace() for character in text)
-    ):
+    text, origins, changed = _collapse_whitespace_parts(view.normalized_text, view.origins)
+    if not changed:
         return view
+    return _reindex(text, origins, view.transforms + ("whitespace_normalize",))
+
+
+def _collapse_whitespace_parts(
+    text: str,
+    origins: Iterable[SourceRange],
+) -> tuple[str, tuple[SourceRange, ...], bool]:
+    if (
+        text == text.strip(" ")
+        and "  " not in text
+        and not any(character.isspace() and character != " " for character in text)
+    ):
+        return text, tuple(origins), False
+    origin_tuple = tuple(origins)
     text_parts: list[str] = []
-    origins: list[SourceRange] = []
+    normalized_origins: list[SourceRange] = []
     index = 0
-    while index < len(view.normalized_text):
-        if view.normalized_text[index].isspace():
+    while index < len(text):
+        if text[index].isspace():
             end = index + 1
-            while end < len(view.normalized_text) and view.normalized_text[end].isspace():
+            while end < len(text) and text[end].isspace():
                 end += 1
-            text_parts.append(" ")
-            origins.append(_raw_union(view.origins[index:end]))
+            if text_parts:
+                text_parts.append(" ")
+                normalized_origins.append(_raw_union(origin_tuple[index:end]))
             index = end
             continue
-        text_parts.append(view.normalized_text[index])
-        origins.append(view.origins[index])
+        text_parts.append(text[index])
+        normalized_origins.append(origin_tuple[index])
         index += 1
-    text = "".join(text_parts)
-    left = len(text) - len(text.lstrip())
-    right = len(text.rstrip())
-    stripped = text[left:right]
-    stripped_origins = origins[left:right]
-    changed = stripped != view.normalized_text
-    transforms = view.transforms + (("whitespace_normalize",) if changed else ())
-    return _reindex(stripped, stripped_origins, transforms)
+    if text_parts and text_parts[-1] == " ":
+        text_parts.pop()
+        normalized_origins.pop()
+    normalized_text = "".join(text_parts)
+    changed = normalized_text != text
+    return normalized_text, tuple(normalized_origins), changed
 
 
 def _base64_views(source: ContextSource, source_view: MappedView) -> list[MappedView]:
