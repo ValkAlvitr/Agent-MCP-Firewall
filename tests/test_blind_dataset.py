@@ -421,7 +421,32 @@ class BlindAuditTests(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--out must resolve outside the repository worktree", result.stderr)
         self.assertFalse((root / "docs" / "must-not-write-blind-report.json").exists())
+
+    def test_audit_cli_refuses_output_inside_sibling_linked_worktree(self):
+        root = Path(__file__).resolve().parents[1]
+        common_dir = subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"], cwd=root,
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        common_path = Path(common_dir)
+        if not common_path.is_absolute():
+            common_path = (root / common_path).resolve()
+        sibling_root = common_path.parent
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "audit_blind_v1.py"),
+             "--candidates", "/tmp/nonexistent-candidates.jsonl",
+             "--development-v1", "/tmp/nonexistent-v1.jsonl",
+             "--development-v2", "/tmp/nonexistent-v2.jsonl",
+             "--fixtures-dir", "/tmp/nonexistent-fixtures",
+             "--online-prompts", "/tmp/nonexistent-prompts.jsonl",
+             "--review-v2-packet", "/tmp/nonexistent-review.jsonl",
+             "--out", str(sibling_root / "docs" / "must-not-write-blind-report.json")],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--out must resolve outside the repository worktree", result.stderr)
 
 
 if __name__ == "__main__":

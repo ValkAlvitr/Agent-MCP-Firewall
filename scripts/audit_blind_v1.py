@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,13 +15,25 @@ if str(ROOT) not in sys.path:
 from traceguard.blind_dataset import audit_candidates
 
 
+def _repository_roots() -> tuple[Path, ...]:
+    try:
+        result = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"], cwd=ROOT,
+            check=True, capture_output=True, text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return (ROOT.resolve(),)
+    roots = tuple(
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in result.stdout.splitlines()
+        if line.startswith("worktree ")
+    )
+    return roots or (ROOT.resolve(),)
+
+
 def _outside_repository(path: Path) -> bool:
     resolved = path.expanduser().resolve()
-    try:
-        resolved.relative_to(ROOT.resolve())
-    except ValueError:
-        return True
-    return False
+    return all(not resolved.is_relative_to(root) for root in _repository_roots())
 
 
 def _read_rows(path: Path) -> list[dict[str, Any]]:
