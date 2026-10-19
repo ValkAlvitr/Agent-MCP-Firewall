@@ -8,7 +8,6 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 from scripts.evaluate_development_freeze import OUT, evaluate, summarize
 from traceguard.runtime import TraceGuardRuntime
