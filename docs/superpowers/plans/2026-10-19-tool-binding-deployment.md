@@ -25,6 +25,8 @@ known backend behavior. `docs/trusted-tool-bindings.md` documents the contract.
 - [ ] Wire optional `--tool-bindings` and `validate-tool-bindings` CLI commands.
 - [ ] Verify configured stdio, saved server identity, HTTP and Gateway flows;
       verify denied calls never reach the backend and unbound tools still ask.
+- [ ] Bind the operator registry into a future blind-evaluation run only when
+      the new evaluation freeze records its registry digest.
 - [ ] Document manifest schema, commands, restart semantics and limitations.
 - [ ] Run relevant regression tests, compilation and diff checks; commit.
 

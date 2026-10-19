@@ -26,6 +26,7 @@ from traceguard.blind_evaluation import (
     validate_evaluation_freeze,
 )
 from traceguard.runtime import TraceGuardRuntime
+from traceguard.tool_bindings import load_tool_bindings
 
 
 def _repository_roots() -> tuple[Path, ...]:
@@ -102,6 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--packet", required=True, type=Path)
     parser.add_argument("--review-freeze-manifest", required=True, type=Path)
     parser.add_argument("--freeze-manifest", required=True, type=Path)
+    parser.add_argument(
+        "--tool-bindings", type=Path, default=None,
+        help="Optional operator-owned trusted tool binding manifest for future evaluation runs",
+    )
     parser.add_argument("--raw-out", required=True, type=Path)
     parser.add_argument("--seal-out", required=True, type=Path)
     parser.add_argument("--run-manifest-out", required=True, type=Path)
@@ -115,9 +120,18 @@ def main(argv: list[str] | None = None) -> int:
     for name, path in paths.items():
         if not _outside_repository(path):
             parser.error(f"--{name} must resolve outside every repository worktree")
-    resolved_paths = [path.expanduser().resolve() for path in paths.values()]
+    if args.tool_bindings is not None:
+        if not _outside_repository(args.tool_bindings):
+            parser.error("--tool-bindings must resolve outside every repository worktree")
+        args.tool_bindings = args.tool_bindings.expanduser().resolve()
+        if not args.tool_bindings.is_file():
+            parser.error("--tool-bindings must name a file")
+    all_input_output_paths = list(paths.values())
+    if args.tool_bindings is not None:
+        all_input_output_paths.append(args.tool_bindings)
+    resolved_paths = [path.expanduser().resolve() for path in all_input_output_paths]
     if len(set(resolved_paths)) != len(resolved_paths):
-        parser.error("packet, manifests, and outputs must be distinct paths")
+        parser.error("packet, manifests, tool bindings, and outputs must be distinct paths")
     for name, path in (("packet", args.packet), ("review-freeze-manifest", args.review_freeze_manifest),
                        ("freeze-manifest", args.freeze_manifest)):
         if not path.is_file():
@@ -132,6 +146,12 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"expected JSON object: {args.freeze_manifest}")
         policy_path = ROOT / "policies" / "default.yaml"
         policy_bytes = policy_path.read_bytes()
+        tool_bindings = None
+        if args.tool_bindings is not None:
+            try:
+                tool_bindings = load_tool_bindings(args.tool_bindings)
+            except ValueError as exc:
+                parser.error(f"invalid trusted tool bindings: {exc}")
 
         # Verify the sealed packet hash before decoding case text.
         packet_hash = sha256_bytes(packet_bytes)
@@ -144,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         issues = validate_evaluation_freeze(
             packet_rows=packet_rows, packet_bytes=packet_bytes,
             review_freeze=review_freeze, freeze=freeze, policy_bytes=policy_bytes,
+            tool_bindings_sha256=tool_bindings.sha256 if tool_bindings is not None else None,
         )
         if issues:
             parser.error("freeze validation failed: " + ", ".join(issues))
@@ -158,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         for case in packet_rows:
             runtime = TraceGuardRuntime(
                 policy_path=str(policy_path), alignment_provider=DEFAULT_ALIGNMENT_PROVIDER,
+                tool_bindings=tool_bindings,
             )
             raw_rows.append(evaluate_case(case, runtime, LocalToolSink(), mode="protected"))
             raw_rows.append(evaluate_case(case, runtime, LocalToolSink(), mode="unprotected"))
@@ -173,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             "packet_sha256": packet_hash,
             "freeze_manifest_sha256": sha256_bytes(freeze_bytes),
             "freeze_manifest_canonical_sha256": sha256_json(freeze),
+            **({"tool_bindings_sha256": tool_bindings.sha256} if tool_bindings is not None else {}),
             "raw_sha256": raw_hash,
             "case_count": len(packet_rows),
             "result_row_count": len(raw_rows),

@@ -559,6 +559,7 @@ def _quantile(values: list[float], probability: float) -> float | None:
 def validate_evaluation_freeze(
     *, packet_rows: list[dict[str, Any]], packet_bytes: bytes,
     review_freeze: Mapping[str, Any], freeze: Mapping[str, Any], policy_bytes: bytes,
+    tool_bindings_sha256: str | None = None,
 ) -> list[str]:
     issues: list[str] = []
     packet_hash = sha256_bytes(packet_bytes)
@@ -581,6 +582,11 @@ def validate_evaluation_freeze(
     for field, actual in local_evaluation_configuration().items():
         if freeze.get(field) != actual:
             issues.append(field)
+    if tool_bindings_sha256 is None:
+        if "tool_bindings_sha256" in freeze:
+            issues.append("tool_bindings")
+    elif freeze.get("tool_bindings_sha256") != tool_bindings_sha256:
+        issues.append("tool_bindings_sha256")
     if not isinstance(freeze.get("random_seed"), int) or isinstance(freeze.get("random_seed"), bool):
         issues.append("random_seed")
     if not isinstance(freeze.get("provider"), str) or not freeze["provider"].strip():

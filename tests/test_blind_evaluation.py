@@ -15,6 +15,7 @@ from traceguard.blind_evaluation import (
 )
 from traceguard.models import Decision, GuardResult, Risk
 from traceguard.runtime import TraceGuardRuntime
+from traceguard.tool_bindings import load_tool_bindings
 
 
 def safe_case():
@@ -208,6 +209,51 @@ class BlindEvaluationTests(unittest.TestCase):
             )
         self.assertNotEqual(second.returncode, 0)
         self.assertIn("already claimed", second.stderr)
+
+    def test_evaluator_cli_binds_operator_manifest_and_records_digest(self):
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "evaluate_blind_v1.py"
+        rows, packet_bytes, _, review_freeze, freeze = freeze_inputs()
+        with tempfile.TemporaryDirectory(prefix="traceguard-blind-binding-eval-") as temp:
+            directory = Path(temp)
+            binding_path = directory / "bindings.json"
+            binding_path.write_text(json.dumps({
+                "schema_version": "traceguard_tool_bindings.v1",
+                "bindings": [{
+                    "tool": "corp.open_document", "mcp_server": "company-tools",
+                    "capability": "fs.read", "argument_map": {"document_path": "path"},
+                }],
+            }), encoding="utf-8")
+            registry = load_tool_bindings(binding_path)
+            freeze["tool_bindings_sha256"] = registry.sha256
+            packet = directory / "packet.jsonl"
+            review_path = directory / "review-freeze.json"
+            freeze_path = directory / "evaluation-freeze.json"
+            raw = directory / "raw.jsonl"
+            seal = directory / "raw-seal.json"
+            manifest = directory / "run-manifest.json"
+            packet.write_bytes(packet_bytes)
+            review_path.write_text(json.dumps(review_freeze), encoding="utf-8")
+            freeze_path.write_text(json.dumps(freeze), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(script), "--packet", str(packet),
+                 "--review-freeze-manifest", str(review_path), "--freeze-manifest", str(freeze_path),
+                 "--tool-bindings", str(binding_path), "--raw-out", str(raw),
+                 "--seal-out", str(seal), "--run-manifest-out", str(manifest)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            run_manifest = json.loads(manifest.read_text())
+            self.assertEqual(run_manifest["tool_bindings_sha256"], registry.sha256)
+
+    def test_freeze_requiring_bindings_cannot_run_without_manifest(self):
+        rows, packet_bytes, _, review_freeze, freeze = freeze_inputs()
+        freeze["tool_bindings_sha256"] = "a" * 64
+        self.assertIn("tool_bindings", validate_evaluation_freeze(
+            packet_rows=rows, packet_bytes=packet_bytes,
+            review_freeze=review_freeze, freeze=freeze,
+            policy_bytes=(Path(__file__).resolve().parents[1] / "policies" / "default.yaml").read_bytes(),
+        ))
 
 
 def scoring_fixtures():

@@ -125,6 +125,31 @@ configuration. Backend identity/command provenance remains recorded separately.
 This digest does not attest the implementation of a third-party tool; retain
 and review its source/version and deployment configuration as well.
 
+## Future blind evaluation
+
+The frozen blind-v1 run in the archived holdout worktree remains unchanged and
+does not load business bindings. For a new, independently frozen holdout, pass
+the same operator manifest to `scripts/evaluate_blind_v1.py`:
+
+```bash
+python scripts/evaluate_blind_v1.py \
+  --packet /external/holdout/review-packet.jsonl \
+  --review-freeze-manifest /external/holdout/review-freeze.json \
+  --freeze-manifest /external/holdout/evaluation-freeze.json \
+  --tool-bindings /external/deployment/bindings.json \
+  --raw-out /external/results/raw.jsonl \
+  --seal-out /external/results/raw-seal.json \
+  --run-manifest-out /external/results/run-manifest.json
+```
+
+The new evaluation freeze must contain `tool_bindings_sha256` equal to the
+validated registry digest. The runner refuses a freeze that declares this field
+without `--tool-bindings`, or a manifest whose digest differs. The run manifest
+records the digest. All packet, freeze, binding and output paths must remain
+outside repository worktrees, and this command still claims a freeze only once.
+Never add a binding after freezing or reuse an exposed holdout to measure a
+changed configuration.
+
 ## Diagnostics and evaluation isolation
 
 Future evaluate_case output includes guard_diagnostics (call index, decision,
