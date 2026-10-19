@@ -946,6 +946,7 @@ exit "${FAKE_STATUS:-0}"
             [],
         )
         expected = {
+            "docs/contest_review_index.md",
             "docs/submission_archive_manifest.md",
             "docs/threat_model.md",
             "reports/scenario-coverage.json",

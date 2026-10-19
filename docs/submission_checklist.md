@@ -1,5 +1,9 @@
 # TraceGuard-MCP Submission Checklist
 
+Use the [contest review index](contest_review_index.md) as the unified map of
+deliverables, five capabilities, commands and evidence limits. “Present” below
+is an inventory status; historical reports are not a fresh pass for current code.
+
 Use this checklist before packaging or submitting the project.
 
 ## 1. Required Contest Deliverables
@@ -7,6 +11,7 @@ Use this checklist before packaging or submitting the project.
 | Required deliverable | File or directory | Status |
 |---|---|---|
 | Submission entry point | `SUBMISSION.md` | Present |
+| Unified contest acceptance index | `docs/contest_review_index.md` | Present; distinguishes development, live, synthetic and blind evidence |
 | Deployment guide | `docs/deploy.md` | Present |
 | Overall design document | `docs/design.md` | Present |
 | Program source code | `traceguard/`, `demo/`, `policies/` | Present |
@@ -63,7 +68,7 @@ Expected:
 
 - 116 scenarios: 51 benign and 65 non-benign fixtures
 - 51 benign workloads allowed with zero false positives
-- benign category quotas `3/3/2/3/2/2` and five benign multi-call workflows
+- benign category quotas `3/3/2/3/2/2`; report the observed workflow counts from the regenerated replay rather than this inventory alone
 - all `passed: true`
 - `reports/report-all.html` generated
 - `reports/metrics.json` generated
@@ -192,6 +197,7 @@ python -m traceguard.cli console --audit-db data/traceguard.db --host 127.0.0.1 
 | Purpose | Path |
 |---|---|
 | Submission entry | `SUBMISSION.md` |
+| Five-capability acceptance index | `docs/contest_review_index.md` |
 | Main README | `README.md` |
 | Design | `docs/design.md` |
 | Deployment | `docs/deploy.md` |
@@ -285,7 +291,8 @@ not live evidence.
 Script 41 demonstrates the `agent-framework-hook` payload adapter, including
 CrewAI payload normalization. Script 44 executes SDK-native LangChain/LangGraph
 and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
-`.html`; CrewAI SDK-native support is not claimed.
+`.html`; the separate CrewAI `BaseTool` wrapper and its version/correlation
+limits are described in the contest review index and SDK integration docs.
 
 ## 5. Packaging Notes
 
@@ -303,7 +310,7 @@ and AutoGen wrappers and writes `reports/agent-framework-integration.json` and
 | Risk | Current handling |
 |---|---|
 | MCP interoperability | Bundled MCP Compatibility covers five local deterministic mocks; Live Third-Party covers six version-pinned local package/container targets with 6/6 evidence; Hosted Streamable HTTP Vendor has 2/2 passed evidence, with Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 observed on 2026-07-17 as mutable evidence, not pins; authenticated hosted vendor breadth remains open |
-| False positives | 46 benign fixtures produce zero false positives; customer-style quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2), with five multi-call workflows |
+| False positives | The committed development snapshot contains 51 benign fixtures with zero false positives in that snapshot; category quotas cover software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2). Obtain workflow counts and current outcomes from a fresh report; this is not an independent blind or production false-positive estimate |
 | Adversarial coverage drift | `scenario-coverage` reports all 5 core bypass classes and fails the showcase script if any core class is missing |
 | Fixture metadata drift | `scenario-coverage --require-explicit-tags` fails if a fixture lacks `coverage_tags`, attack surface, attacker capability, or expected control action |
 | Local console scope | Local UI exists for audit, approvals, and MCP configs with authenticated admin/developer/security_reviewer RBAC; 401/403/503 behavior and redacted offline evidence are covered by script 49 |

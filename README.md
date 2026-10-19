@@ -1,5 +1,7 @@
 # TraceGuard-MCP
 
+比赛评审请先阅读[比赛验收与交付索引](docs/contest_review_index.md)：五项能力、源码、复现命令、证据路径和验证边界统一在此查阅。
+
 Security update: see [approval, filesystem scope, and authenticated HTTP session setup](docs/security-boundary-upgrade.md). Earlier replay/capacity evidence predates this boundary change.
 
 ## Qdrant RAG Recovery Evidence
@@ -64,7 +66,7 @@ This first version focuses on the competition scoring path:
 - Scenario draft export, validation, and promotion for regression curation
 - CVE-style scenario pack for webpage injection, package-script RCE, and sub-agent credential leakage
 - **Real CVE Reproduction**: CVE-2025-6514 (CRITICAL, CVSS 9.6) complete four-condition verification (4/4 PASSED) with Docker isolation
-- **Third-Party MCP Integration**: 9 production MCP servers with cross-tool attack chain detection (GitHub, Slack, Linear, Notion, Filesystem, Memory, Fetch, Puppeteer, Brave Search)
+- **Third-Party MCP Integration**: capability mappings and controlled fixtures cover multiple tool categories; actual service/version evidence is listed separately below. This does not establish nine production business MCP integrations.
 - JSONL SOC export for SIEM/SOC ingestion
 - adversarial robustness fixtures for multilingual, Unicode, split-token, comments, and long-context attacks
 - adversarial coverage matrix with explicit fixture metadata in CLI, Console, JSON artifact, and static report

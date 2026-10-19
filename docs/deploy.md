@@ -1,5 +1,8 @@
 # TraceGuard-MCP Deployment Guide
 
+For a contest deployment, use the [acceptance and delivery index](contest_review_index.md)
+to distinguish offline core checks, real filesystem requirements and historical evidence.
+
 Before deploying the HTTP listener, follow [the authenticated session setup and migration requirements](security-boundary-upgrade.md). Credentials and a trusted task scope are mandatory; one worker per listener is required.
 
 For the TLS edge, review [connection budgets and timeout boundaries](nginx-edge-budgets.md), including the remaining absolute upload deadline limitation.
@@ -37,16 +40,19 @@ state persistence and distributed recovery remain future work.
 
 ## 2. Install
 
-From the repository root:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Install the project and its required dependencies before running tests or demos:
+From the repository root, install the project and its required dependencies
+before running tests or demos:
 
 ```bash
 python -m pip install -e .
+python demo/run_competition_acceptance.py
+```
+
+The offline gate verifies the five contest capabilities. Full engineering
+tests additionally require their SDK, database and integration prerequisites:
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ## 3. Run Scenario Replay

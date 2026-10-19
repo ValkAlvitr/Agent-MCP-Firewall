@@ -159,6 +159,7 @@ REQUIRED_ARCHIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "reports/qdrant-rag-recovery-eval.html",
     ),
     "docs": (
+        "docs/contest_review_index.md",
         "docs/design.md",
         "docs/deploy.md",
         "docs/test_flow.md",

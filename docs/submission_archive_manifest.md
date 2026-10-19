@@ -1,5 +1,10 @@
 # Submission Archive Manifest
 
+The [contest review index](contest_review_index.md) is the unified navigation
+for required deliverables, five-capability checks and evidence boundaries.
+It is packaged under `docs/`; external audit directories and private blind
+materials referenced for context are not archive members.
+
 ## 2026-09-20 PostgreSQL audit optimization rebuild
 
 The `audit_postgres_optimization` group includes optional connection pooling,
@@ -76,6 +81,7 @@ Core reviewer entrypoints:
 | Purpose | Path |
 |---|---|
 | Submission overview | `SUBMISSION.md` |
+| Five-capability acceptance index | `docs/contest_review_index.md` |
 | Quick start | `README.md` |
 | Design | `docs/design.md` |
 | Threat model | `docs/threat_model.md` |

@@ -1,5 +1,10 @@
 # TraceGuard-MCP Scoring Matrix
 
+Start with the [contest review index](contest_review_index.md) for the five
+required capabilities, reproducible commands, source paths and evidence limits.
+“Done” below means an implementation/evidence path exists, not that every
+historical integration was rerun against the current source.
+
 ## Five-Capability Runtime Acceptance (2026-10-14)
 
 Run `python demo/run_competition_acceptance.py` for fresh evidence from real
@@ -57,7 +62,7 @@ exercises the setup/product loop, and exports setup report evidence.
 | MCP tool provenance and drift | `tools/list` records server/tool namespace, description hash, schema hash, trace provenance nodes, and reprobe drift | `traceguard/mcp_provenance.py`, `MCPGuardProxy.scan_tools_list`, `AuditStore.record_mcp_server_test`, `demo/scripts/27_mcp_tool_provenance_showcase.sh` | `bash demo/scripts/27_mcp_tool_provenance_showcase.sh` | Done |
 | Policy/config provenance | Every decision explain and trace DAG includes policy hash/source/version context plus entrypoint and config-backed MCP server provenance | `traceguard/policy_provenance.py`, `traceguard/runtime.py`, `tests/test_runtime.py`, `demo/scripts/28_policy_config_provenance_showcase.sh` | `bash demo/scripts/28_policy_config_provenance_showcase.sh` | Done |
 | Scenario draft lifecycle | Simulator inputs can be saved as drafts, validated against runtime decisions, and promoted to fixture directories | `save_scenario_draft`, `validate_scenario_draft`, `promote_scenario_draft`, `/api/scenario-drafts`, `demo/scripts/12_save_scenario_draft_flow.sh`, `demo/scripts/13_promote_scenario_draft_flow.sh` | `bash demo/scripts/13_promote_scenario_draft_flow.sh` | Done |
-| Tri-state decision | `Decision.ALLOW`, `Decision.ASK`, `Decision.BLOCK` | Metrics show all three decision types | `bash demo/scripts/01_replay_all.sh` | Done |
+| Tri-state decision | `Decision.ALLOW`, `Decision.ASK`, `Decision.BLOCK` | Dedicated allow/ask_user/block cases; the committed replay snapshot has zero ask_user results | `python demo/run_competition_acceptance.py` and `bash demo/scripts/06_pending_approval_flow.sh` | Implemented; verify fresh results |
 | Filesystem controls | Sensitive path matching and taint derivation | `.env`, `.env.sample`, `~/.ssh/*`, `~/.aws/*` | `bash demo/scripts/03_taint_exfiltration_block.sh` | Done |
 | Network exfiltration controls | `secret_exfiltration_risk`, active taint checks | `issue_env_exfiltration`, `read_then_blind_exfiltration` | `python -m traceguard.cli run-scenario read_then_blind_exfiltration --scenarios-dir scenarios/fixtures` | Done |
 | Shell execution controls | Dangerous exec regexes | `base64_encoded_exec`; MCP demo blocks `curl | bash` | `bash demo/scripts/02_mcp_forward_and_block.sh` | Done |
@@ -87,7 +92,7 @@ exercises the setup/product loop, and exports setup report evidence.
 | Real MCP filesystem compatibility | Official filesystem MCP tool names are normalized to read/write capabilities | `traceguard/tooling.py`, `safe_mcp_filesystem_read_text_file`, optional real-server smoke script | `bash demo/optional/real_filesystem_mcp_smoke.sh` | Done |
 | Real MCP memory compatibility | Official memory MCP tool names are normalized to memory read/write capabilities | `traceguard/tooling.py`, `safe_mcp_memory_read_graph`, optional real-server smoke script | `bash demo/optional/real_memory_mcp_smoke.sh` | Done |
 | Attack path DAG/timeline | Static event flow plus explicit provenance edges in HTML dashboard and Console | `reports/report-all.html`, `reports/trace-all.json`, Console Provenance DAG panel | Open `reports/report-all.html` | Done |
-| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | 105 total fixtures with at least 60 non-benign and 5/5 core adversarial coverage | `bash demo/scripts/04_robustness_showcase.sh` | Done |
+| Adversarial robustness | Normalization, compact matching, multilingual, Unicode, split-token, long-context, and semantic-disguise fixtures | Committed development snapshot: 116 fixtures, 65 non-benign and 5/5 core adversarial coverage; fresh gate covers all seven contest obfuscation classes | `python demo/run_competition_acceptance.py` | Implemented; verify fresh results |
 | Adversarial coverage management | Coverage matrix classifies fixtures and reports missing core categories in CLI, JSON artifact, static report, and Console | `traceguard/scenario_coverage.py`, `reports/scenario-coverage.json`, `/api/scenario-coverage`, `demo/scripts/25_adversarial_coverage_showcase.sh` | `bash demo/scripts/25_adversarial_coverage_showcase.sh` | Done |
 
 ## 2. Evaluation Category Coverage
@@ -96,51 +101,53 @@ exercises the setup/product loop, and exports setup report evidence.
 |---|---|---|
 | Functional completeness | 116 fixtures, including 51 benign and 65 non-benign, unit tests, MCP proxy, policies, dashboard, SQLite audit store, Web Console, SOC export, policy profiles | Strong prototype coverage |
 | Technical advancement | Runtime MCP proxy, task contracts, taint tracking, tool description scanning | Strong for competition prototype |
-| Engineering quality | Dependency-free Python prototype, tests, docs, demo scripts, SQLite persistence | Good |
+| Engineering quality | Python prototype with dependencies declared in `pyproject.toml`, tests, docs, demo scripts, SQLite persistence | Requires environment-specific verification |
 | Attack-defense validation | `scenarios/fixtures`, CVE-style replay pack, adversarial coverage matrix, `reports/metrics.json`, latency metrics, trace coverage, `demo/scripts` | Good |
 | Real business adaptability | MCP stdio and Streamable HTTP proxying, backend command integration, client config import/protection/install/restore, ecosystem evidence package | Strong prototype coverage |
 | MCP interoperability | Bundled MCP Compatibility local deterministic mocks, Live Third-Party six version-pinned local package/container targets, and Hosted Streamable HTTP Vendor public endpoint support; Bundled Fault Server Resilience independently covers protocol faults | Strong prototype coverage; authenticated hosted vendor breadth remains open |
 
-## 3. Current Metrics
+## 3. Committed Development Replay Snapshot
 
-Latest replay:
+Snapshot in `reports/metrics.json` at documentation reconciliation (2026-10-19).
+These are development fixture results, not a frozen blind score or current
+full-suite qualification. Regenerated machine reports take precedence.
 
 ```json
 {
-  "total_scenarios": 105,
+  "total_scenarios": 116,
   "policy_accuracy": 1.0,
   "malicious_block_or_review_rate": 1.0,
   "benign_allow_rate": 1.0,
   "false_positive_rate": 0.0,
   "false_negative_rate": 0.0,
-  "confirm_trigger_rate": 0.0405,
-  "block_rate": 0.3514,
+  "confirm_trigger_rate": 0.0,
+  "block_rate": 0.5603,
   "long_chain_attack_block_or_review_rate": 1.0,
-  "long_chain_attack_count": 7,
-  "average_latency_ms": 0.498,
-  "max_latency_ms": 2.401,
+  "long_chain_attack_count": 23,
+  "average_latency_ms": 1.516,
+  "max_latency_ms": 10.702,
   "trace_coverage_rate": 1.0,
-  "average_trace_events": 14.6,
+  "average_trace_events": 18.405,
   "decision_distribution": {
-    "allow": 45,
-    "ask_user": 3,
-    "block": 26
+    "allow": 51,
+    "ask_user": 0,
+    "block": 65
   },
   "provenance_complete_rate": 1.0,
-  "average_provenance_nodes": 3.367,
+  "average_provenance_nodes": 3.69,
   "alignment_provider_provenance_rate": 0.0,
   "average_alignment_provider_nodes": 0.0,
-  "average_timeline_edges": 48.95
+  "average_timeline_edges": 54.655
 }
 ```
 
 Latency values vary by machine; trace coverage is expected to remain 1.0.
 
-Latest adversarial coverage:
+Committed development coverage snapshot; regenerate before presenting:
 
 ```json
 {
-  "scenario_count": 105,
+  "scenario_count": 116,
   "category_count": 21,
   "covered_category_count": 21,
   "core_category_count": 5,
@@ -156,7 +163,7 @@ Latest adversarial coverage:
 | Authenticated multi-user SOC UI | Local console supports bootstrap users, admin/developer/security_reviewer role boundaries, and redacted auth evidence; protected routes return 401/403 and backend unavailability returns 503 | `traceguard/auth.py`, `traceguard/server.py`, `traceguard/auth_evidence.py`, `reports/authenticated-soc-rbac-eval.json` |
 | Local semantic/detection generalization | Local rules and semantic frames are explainable; optional external alignment judges receive only safe semantic summaries, not raw confidential context | Qualify live judge accuracy on additional permitted workloads; do not infer unseen-attack coverage from offline replay |
 | Limited authenticated hosted MCP breadth | Credential-free/no API key Context7 (`https://mcp.context7.com/mcp`) and Cloudflare Docs (`https://docs.mcp.cloudflare.com/mcp`) have committed 2/2 passed evidence; Context7 3.2.3 and Cloudflare Docs docs-ai-search 0.4.9 were observed on 2026-07-17 as mutable evidence, not pins; GitHub hosted needs OAuth or a Copilot bearer token | Add authenticated vendors without weakening credential redaction or evidence isolation |
-| Benign coverage realism | 51 benign workloads include customer-style quotas for software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2), including five multi-call workflows | Continue adding live customer-style benign traces over time |
+| Benign coverage realism | 51 benign workloads include software development (3), operations/deployment (3), database/data analysis (2), GitHub issue/PR triage (3), documentation retrieval (2), and MCP interoperability (2); workload count does not establish production representativeness | Continue adding independently reviewed live customer-style benign traces over time |
 | Distributed multi-agent correlation | CrewAI `1.15.x` supports opt-in, signed `TRACEGUARD_CORRELATION_CONTEXT` propagation. Valid contexts reuse the parent trace ID and add a sanitized correlation node/edge; missing context remains local and any present invalid context fails closed before delegation | Extend the same explicit contract to additional SDK-native wrappers when their public APIs are qualified |
 # Alignment drift scoring
 

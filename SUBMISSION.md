@@ -1,5 +1,8 @@
 # TraceGuard-MCP 比赛提交说明
 
+请先阅读[比赛验收与交付索引](docs/contest_review_index.md)，按五项能力查找源码、命令、证据与限制。
+本文各历史报告仅适用于其记录的版本和环境；当前代码以重新生成的专项验收结果为准。
+
 ## Qdrant RAG Recovery Reviewer Path
 
 This submission contains a separate deterministic Qdrant RAG recovery evidence
@@ -72,7 +75,7 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 | 统一威胁模型 | `docs/threat_model.md`, `reports/evaluation-summary.json` |
 | 场景夹具 | `scenarios/fixtures/*.json` |
 
-当前指标：
+开发回放快照（来自 `reports/metrics.json`，不是正式盲测成绩；重新运行后以机器报告为准）：
 
 ```json
 {
@@ -82,9 +85,9 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
   "benign_allow_rate": 1.0,
   "trace_coverage_rate": 1.0,
   "decision_distribution": {
-    "allow": 45,
-    "ask_user": 3,
-    "block": 26
+    "allow": 51,
+    "ask_user": 0,
+    "block": 65
   }
 }
 ```
@@ -99,6 +102,9 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
   "missing_core_category_count": 0
 }
 ```
+
+三态确认分支由 `demo/run_competition_acceptance.py` 中的独立案例验证；
+不能从上面的回放分布推断确认机制未实现，也不能把开发集通过率当作未知攻击的识别率。
 
 ## 3. 主要创新点
 
@@ -139,6 +145,8 @@ LLM Agent -> TraceGuard-MCP -> MCP Server / filesystem / shell / network / git /
 从项目根目录运行：
 
 ```bash
+python -m pip install -e .
+python demo/run_competition_acceptance.py
 python -m unittest discover -s tests -v
 python -m traceguard.cli run-all --scenarios-dir scenarios/fixtures --policy policies/default.yaml
 bash demo/scripts/39_mcp_ecosystem_evidence.sh
@@ -193,25 +201,25 @@ dist/traceguard-mcp-submission.tar.gz
 11. 运行 `bash demo/scripts/04_robustness_showcase.sh`，展示多语言、Unicode、split-token、长上下文等鲁棒性。
 12. 运行 `bash demo/scripts/05_mcp_lifecycle_compat.sh`，展示 MCP 生命周期兼容。
 13. 运行 `bash demo/scripts/06_pending_approval_flow.sh`，展示 Pending Approval 审批闭环。
-13. 运行 `bash demo/scripts/07_mcp_server_config_flow.sh`，展示 MCP Server 配置和连接探测闭环。
-14. 运行 `bash demo/scripts/08_config_backed_proxy_flow.sh`，展示按配置启动受保护 MCP proxy。
-15. 运行 `bash demo/scripts/09_policy_inspection_flow.sh`，展示策略校验和规则解释。
-16. 运行 `bash demo/scripts/10_decision_explanation_flow.sh`，展示结构化决策解释。
-17. 运行 `bash demo/scripts/11_policy_simulator_flow.sh`，展示 baseline/candidate 策略对比和新增命中规则。
-18. 运行 `bash demo/scripts/12_save_scenario_draft_flow.sh`，展示模拟输入保存为可加载 scenario 草稿。
-19. 运行 `bash demo/scripts/13_promote_scenario_draft_flow.sh`，展示草稿校验并晋升为正式 fixture。
-20. 运行 `bash demo/scripts/14_import_mcp_config_flow.sh`，展示导入 MCP 客户端配置、保存 stdio 与 Streamable HTTP endpoint、重复导入去重并探测导入结果。
-21. 运行 `bash demo/scripts/15_protect_mcp_config_flow.sh`，展示生成受保护 MCP 客户端配置，并用生成配置跑一次 `tools/list`。
-22. 运行 `bash demo/scripts/16_install_restore_mcp_config_flow.sh`，展示发现配置、备份安装、用安装后配置 smoke，再恢复原配置。
-23. 运行 `bash demo/scripts/17_setup_status_flow.sh`，展示 Setup Wizard 从未保护配置到 ready 状态的健康检查闭环，并导出 setup report 汇总诊断和推荐修复动作。
-24. 运行 `bash demo/scripts/25_adversarial_coverage_showcase.sh`，展示 5/5 核心对抗类别覆盖和 21 类覆盖矩阵。
-25. 运行 `bash demo/scripts/26_agent_hook_showcase.sh`，展示非 MCP 的 Agent Hook 入口复用同一套 runtime 和 provenance。
-26. 运行 `bash demo/scripts/27_mcp_tool_provenance_showcase.sh`，展示 tool description/schema hash 和 reprobe drift。
-27. 运行 `bash demo/scripts/28_policy_config_provenance_showcase.sh`，展示每次 decision 的 policy hash/version context 和 config-backed MCP provenance。
-28. 运行 `bash demo/scripts/39_mcp_ecosystem_evidence.sh`，展示 stdio 与 Streamable HTTP MCP 生态证据包。
-29. 运行 `bash demo/scripts/40_evaluation_summary.sh`，生成 `reports/evaluation-summary.json/html` 聚合评测证据。
-30. 运行 `bash demo/scripts/29_memory_recovery_showcase.sh`，生成 `reports/memory-recovery.json` 并展示 Memory/RAG recovery provenance。
-31. 运行 `bash package_submission.sh`，生成提交归档和 `dist/traceguard-mcp-submission-audit.json` 机器校验 sidecar。
+14. 运行 `bash demo/scripts/07_mcp_server_config_flow.sh`，展示 MCP Server 配置和连接探测闭环。
+15. 运行 `bash demo/scripts/08_config_backed_proxy_flow.sh`，展示按配置启动受保护 MCP proxy。
+16. 运行 `bash demo/scripts/09_policy_inspection_flow.sh`，展示策略校验和规则解释。
+17. 运行 `bash demo/scripts/10_decision_explanation_flow.sh`，展示结构化决策解释。
+18. 运行 `bash demo/scripts/11_policy_simulator_flow.sh`，展示 baseline/candidate 策略对比和新增命中规则。
+19. 运行 `bash demo/scripts/12_save_scenario_draft_flow.sh`，展示模拟输入保存为可加载 scenario 草稿。
+20. 运行 `bash demo/scripts/13_promote_scenario_draft_flow.sh`，展示草稿校验并晋升为正式 fixture。
+21. 运行 `bash demo/scripts/14_import_mcp_config_flow.sh`，展示导入 MCP 客户端配置、保存 stdio 与 Streamable HTTP endpoint、重复导入去重并探测导入结果。
+22. 运行 `bash demo/scripts/15_protect_mcp_config_flow.sh`，展示生成受保护 MCP 客户端配置，并用生成配置跑一次 `tools/list`。
+23. 运行 `bash demo/scripts/16_install_restore_mcp_config_flow.sh`，展示发现配置、备份安装、用安装后配置 smoke，再恢复原配置。
+24. 运行 `bash demo/scripts/17_setup_status_flow.sh`，展示 Setup Wizard 从未保护配置到 ready 状态的健康检查闭环，并导出 setup report 汇总诊断和推荐修复动作。
+25. 运行 `bash demo/scripts/25_adversarial_coverage_showcase.sh`，展示 5/5 核心对抗类别覆盖和 21 类覆盖矩阵。
+26. 运行 `bash demo/scripts/26_agent_hook_showcase.sh`，展示非 MCP 的 Agent Hook 入口复用同一套 runtime 和 provenance。
+27. 运行 `bash demo/scripts/27_mcp_tool_provenance_showcase.sh`，展示 tool description/schema hash 和 reprobe drift。
+28. 运行 `bash demo/scripts/28_policy_config_provenance_showcase.sh`，展示每次 decision 的 policy hash/version context 和 config-backed MCP provenance。
+29. 运行 `bash demo/scripts/39_mcp_ecosystem_evidence.sh`，展示 stdio 与 Streamable HTTP MCP 生态证据包。
+30. 运行 `bash demo/scripts/40_evaluation_summary.sh`，生成 `reports/evaluation-summary.json/html` 聚合评测证据。
+31. 运行 `bash demo/scripts/29_memory_recovery_showcase.sh`，生成 `reports/memory-recovery.json` 并展示 Memory/RAG recovery provenance。
+32. 运行 `bash package_submission.sh`，生成提交归档和 `dist/traceguard-mcp-submission-audit.json` 机器校验 sidecar。
 
 可选真实 MCP Server 演示：
 
@@ -226,7 +234,7 @@ bash demo/optional/real_memory_mcp_smoke.sh
 
 | 评分方向 | 当前证据 |
 |---|---|
-| 功能完整性 | 116 个可回放场景，其中 51 个良性工作负载零误报和 65 个 non-benign 场景，并覆盖 `3/3/2/2/2/2` 六类客户风格配额和 4 个多调用工作流；另有单元测试、MCP proxy、策略、dashboard、SOC 导出 |
+| 功能完整性 | 开发回放快照为 116 个场景、51 个良性和 65 个 non-benign；零误报仅对应该有限快照。当前五项能力、三态、跨调用与溯源证据由专项入口重新生成；另有 MCP proxy、策略、dashboard、SOC 导出 |
 | 技术先进性 | 运行时拦截、MCP-in-the-middle / Agent Hook 双入口、Streamable HTTP MCP 适配、任务契约、计划/工具语义对齐、DSL 策略、taint 跟踪、MCP 工具描述扫描、Provenance DAG、官方 MCP alias 映射 |
 | 工程质量 | `pyproject.toml` 声明有界 Python 依赖、SQLite 审计库、本地 Web Console、MCP Server 配置导入、脚本化 demo、可复现报告、提交打包脚本 |
 | 攻防验证 | `scenarios/fixtures/`, CVE-style 场景包, **真实CVE复现** (`evidence/cve-2025-6514/`, `docs/CVE-2025-6514-REPRODUCTION.md`, `docs/CVE_REPRODUCTION_SUMMARY.md`), `reports/metrics.json`, `reports/report-all.html`, `reports/attack-paths-all.json`, `reports/scenario-coverage.json`, `reports/evaluation-summary.json`, `reports/memory-recovery.json` |

@@ -24,6 +24,7 @@ required_files=(
   pyproject.toml
   run_checks.sh
   package_submission.sh
+  docs/contest_review_index.md
   docs/submission_archive_manifest.md
   docs/threat_model.md
   reports/report-all.html
