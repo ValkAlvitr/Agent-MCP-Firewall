@@ -110,6 +110,9 @@ This is development feedback only. The output records corpus, policy, schema,
 and binding digests. It does not qualify a new blind holdout or establish an
 independently audited accuracy claim.
 
+The real local filesystem MCP smoke result and its adapter limitations are
+documented in [Filesystem MCP Live Validation](filesystem-mcp-live-validation-2026-10-19.md).
+
 Manifest format (illustrative schema; verify your backend before using it):
 
 ```json
