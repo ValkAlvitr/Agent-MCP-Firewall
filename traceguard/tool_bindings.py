@@ -127,12 +127,18 @@ class ToolBindingRegistry:
         return BindingResolution(replace(call, tool=spec.capability, arguments=args), "bound", spec)
 
 
-def load_tool_bindings(path: str | Path) -> ToolBindingRegistry:
+def load_tool_bindings(path: str | Path | bytes) -> ToolBindingRegistry:
     """Read a trusted local startup snapshot, never a tool-supplied document."""
-    try:
-        raw = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        raise ValueError("Cannot read trusted tool bindings as UTF-8.") from None
+    if isinstance(path, bytes):
+        try:
+            raw = path.decode("utf-8")
+        except UnicodeError:
+            raise ValueError("Cannot read trusted tool bindings as UTF-8.") from None
+    else:
+        try:
+            raw = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            raise ValueError("Cannot read trusted tool bindings as UTF-8.") from None
     try:
         document = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (ValueError, RecursionError):

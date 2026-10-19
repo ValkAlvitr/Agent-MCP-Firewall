@@ -1,0 +1,26 @@
+{
+  "schema_version": "traceguard_development_tool_schemas.v1",
+  "notice": "Synthetic development contracts for local wiring tests only; these are not vendor MCP schemas or attestations.",
+  "servers": {
+    "company-docs": [
+      {"name": "corp.open_document", "inputSchema": {"type": "object", "properties": {"document_path": {"type": "string"}}}},
+      {"name": "corp.save_document", "inputSchema": {"type": "object", "properties": {"file": {"type": "string"}, "text": {"type": "string"}}}}
+    ],
+    "company-memory": [
+      {"name": "corp.find_knowledge", "inputSchema": {"type": "object", "properties": {"search": {"type": "string"}, "space": {"type": "string"}, "top_k": {"type": "integer"}}}},
+      {"name": "corp.remember_note", "inputSchema": {"type": "object", "properties": {"note": {"type": "string"}, "space": {"type": "string"}}}}
+    ],
+    "company-data": [
+      {"name": "corp.run_query", "inputSchema": {"type": "object", "properties": {"statement": {"type": "string"}}}}
+    ],
+    "company-network": [
+      {"name": "corp.http_request", "inputSchema": {"type": "object", "properties": {"target": {"type": "string"}, "verb": {"type": "string"}, "payload": {"type": "string"}}}}
+    ],
+    "company-ops": [
+      {"name": "corp.execute_task", "inputSchema": {"type": "object", "properties": {"shell_command": {"type": "string"}}}}
+    ],
+    "company-agents": [
+      {"name": "corp.assign_helper", "inputSchema": {"type": "object", "properties": {"instructions": {"type": "string"}, "context": {"type": "string"}, "helper": {"type": "string"}}}}
+    ]
+  }
+}

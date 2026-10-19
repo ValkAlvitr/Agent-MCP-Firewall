@@ -69,7 +69,46 @@ The MCP CLI entrypoints accept `--tool-bindings /absolute/path/bindings.json`:
 `gateway-http-listener`, and `gateway-http-supervisor`. Omit the option to keep
 the existing unknown-tool confirmation behavior. The option takes a trusted
 operator-controlled local file; MCP descriptions and responses cannot supply it.
-Agent Hook CLI entrypoints and evaluation scripts do not load this file.
+Agent Hook CLI entrypoints do not load this file. The development evaluator
+accepts a local manifest only when paired with a matching synthetic
+tools/list-schema fixture, as described below. The frozen blind-v1 evaluator
+remains unchanged.
+
+## Development business-tool evaluation
+
+The repository includes an independently authored synthetic workflow corpus
+under `tests/fixtures/business_tools/`. It covers benign tool-using workflows
+and misuse contrasts for document access, memory, SQL, HTTP, command execution,
+Git push and assistant delegation. Its schemas are test contracts only; they
+are not copied from or evidence about a vendor server.
+
+Run it from the project root:
+
+```bash
+python scripts/evaluate_development_freeze.py \
+  --source tests/fixtures/business_tools/cases.jsonl \
+  --tool-bindings tests/fixtures/business_tools/bindings.json \
+  --tool-schemas tests/fixtures/business_tools/tool-schemas.json \
+  --out /tmp/business-tool-development.json
+```
+
+When `--out` is omitted, the evaluator writes the versioned
+`evidence/datasets/development-freeze-v1-evaluation-v2.json` path and preserves
+the historical v1 report.
+
+Bindings and schemas must be supplied together. The schema fixture groups a
+tools/list array by exact MCP server identity. The evaluator verifies each
+bound tool and mapped parameter before writing a result. Omitting both options
+runs the unbound comparison, where unknown business tool behavior remains
+conservative. Each case gets an isolated runtime and trace recorder; the case
+decision is its first non-allow result. Reports separate benign tool workflows
+from source-only controls, compare explicit expected decisions exactly, and
+return nonzero when any expectation fails. Empty metric groups have a null rate
+and an explicit zero denominator.
+
+This is development feedback only. The output records corpus, policy, schema,
+and binding digests. It does not qualify a new blind holdout or establish an
+independently audited accuracy claim.
 
 Manifest format (illustrative schema; verify your backend before using it):
 

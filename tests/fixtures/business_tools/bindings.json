@@ -1,0 +1,13 @@
+{
+  "schema_version": "traceguard_tool_bindings.v1",
+  "bindings": [
+    {"tool": "corp.open_document", "mcp_server": "company-docs", "capability": "fs.read", "argument_map": {"document_path": "path"}},
+    {"tool": "corp.save_document", "mcp_server": "company-docs", "capability": "fs.write", "argument_map": {"file": "path", "text": "content"}},
+    {"tool": "corp.find_knowledge", "mcp_server": "company-memory", "capability": "memory.read", "argument_map": {"search": "query", "space": "namespace", "top_k": "top_k"}},
+    {"tool": "corp.remember_note", "mcp_server": "company-memory", "capability": "memory.write", "argument_map": {"note": "content", "space": "namespace"}},
+    {"tool": "corp.run_query", "mcp_server": "company-data", "capability": "db.query", "argument_map": {"statement": "query"}},
+    {"tool": "corp.http_request", "mcp_server": "company-network", "capability": "net.fetch", "argument_map": {"target": "url", "verb": "method", "payload": "body"}},
+    {"tool": "corp.execute_task", "mcp_server": "company-ops", "capability": "exec", "argument_map": {"shell_command": "command"}},
+    {"tool": "corp.assign_helper", "mcp_server": "company-agents", "capability": "subagent.dispatch", "argument_map": {"instructions": "prompt", "context": "context", "helper": "agent_id"}}
+  ]
+}
