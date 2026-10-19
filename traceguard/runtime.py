@@ -55,10 +55,14 @@ class TraceGuardRuntime:
             policy_source="file" if self.policy_path else ("inline" if policy_config is not None else "builtin_default"),
             version=version,
         )
-        self.runtime_context = runtime_context_provenance(runtime_context)
+        self.tool_bindings = tool_bindings if tool_bindings is not None else ToolBindingRegistry()
+        self._tool_bindings_provenance = self.tool_bindings.provenance if tool_bindings is not None else None
+        context = dict(runtime_context or {})
+        if self._tool_bindings_provenance is not None:
+            context["tool_bindings"] = self._tool_bindings_provenance
+        self.runtime_context = runtime_context_provenance(context)
         self.trace_id = _validated_trace_id(trace_id)
         self.workspace_root = Path(workspace_root or Path.cwd()).resolve()
-        self.tool_bindings = tool_bindings or ToolBindingRegistry()
 
     def evaluate(
         self,
@@ -101,6 +105,8 @@ class TraceGuardRuntime:
         event = replace(event, tool_call=resolution.call, tool_history=tuple(normalized_history))
         trace_id = self.trace_id or str(uuid4())
         effective_runtime_context = {**self.runtime_context, **event.runtime_context}
+        if self._tool_bindings_provenance is not None:
+            effective_runtime_context["tool_bindings"] = dict(self._tool_bindings_provenance)
         contract = infer_task_contract(event.user_intent)
         user_source = ContextSource(
             "user",

@@ -67,6 +67,7 @@ from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy, ProcessBackend
 from traceguard.policy_provenance import sha256_text
 from traceguard.runtime import TraceGuardRuntime
+from traceguard.tool_bindings import load_tool_bindings, ToolBindingRegistry
 from traceguard.scenarios import get_scenario, load_scenarios
 from traceguard.scenario_coverage import build_coverage_matrix
 from traceguard.contracts import infer_task_contract
@@ -417,6 +418,10 @@ def main() -> None:
     config_stdio_parser.add_argument("--user-request", default="Proxy session", help="Original user task for intent alignment")
     config_stdio_parser.set_defaults(func=_mcp_stdio_config)
 
+    bindings_parser = subparsers.add_parser("validate-tool-bindings", help="Validate operator-owned local tool bindings without contacting a backend")
+    bindings_parser.add_argument("path", help="Trusted tool binding manifest JSON")
+    bindings_parser.set_defaults(func=_validate_tool_bindings)
+
     import_parser = subparsers.add_parser(
         "mcp-import-config",
         help="Import stdio MCP server configs from Claude Desktop/Cursor style JSON",
@@ -547,6 +552,11 @@ def main() -> None:
     gateway_supervisor_parser.add_argument("--audit-db", default="")
     gateway_supervisor_parser.add_argument("--workers", type=int, default=1)
     gateway_supervisor_parser.set_defaults(func=_gateway_http_supervisor)
+
+    for ingress_parser in (stdio_parser, http_parser, config_stdio_parser, gateway_parser,
+                           gateway_http_parser, gateway_supervisor_parser):
+        ingress_parser.add_argument("--tool-bindings", default=None,
+                                    help="Operator-owned trusted tool binding manifest JSON (startup snapshot)")
 
     worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
     worker_parser.add_argument("--interval", type=float, default=5.0)
@@ -941,6 +951,7 @@ def _endpoint_origin(endpoint: str) -> str:
 
 
 def _mcp_stdio(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(args)
     store, session_id = _audit_session(
         args.audit_db,
         kind="mcp_stdio",
@@ -952,6 +963,7 @@ def _mcp_stdio(args: argparse.Namespace) -> None:
     runtime = TraceGuardRuntime(
         recorder=recorder,
         policy_path=args.policy,
+        tool_bindings=bindings,
         runtime_context={
             "entrypoint": "mcp_stdio",
             "mcp_server": args.mcp_server,
@@ -977,6 +989,7 @@ def _mcp_stdio(args: argparse.Namespace) -> None:
 
 
 def _mcp_http(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(args)
     store, session_id = _audit_session(
         args.audit_db,
         kind="mcp_http",
@@ -988,6 +1001,7 @@ def _mcp_http(args: argparse.Namespace) -> None:
     runtime = TraceGuardRuntime(
         recorder=recorder,
         policy_path=args.policy,
+        tool_bindings=bindings,
         runtime_context={
             "entrypoint": "mcp_http",
             "mcp_server": args.mcp_server,
@@ -1256,6 +1270,7 @@ def _submission_archive_audit(args: argparse.Namespace) -> None:
 
 
 def _mcp_stdio_config(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(args)
     store = create_store(_cli_store_config(args.audit_db))
     server = store.get_mcp_server(args.server_id)
     if server is None:
@@ -1282,6 +1297,7 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
     runtime = TraceGuardRuntime(
         recorder=recorder,
         policy_path=args.policy,
+        tool_bindings=bindings,
         runtime_context={
             "entrypoint": "mcp_stdio_config",
             "mcp_server_id": server["id"],
@@ -1462,6 +1478,7 @@ def _gateway(args: argparse.Namespace) -> None:
 
 
 def _gateway_http_listener(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(args)
     from traceguard.audit_pool import AuditStorePool
     config = _cli_store_config(args.audit_db)
     pool_size = int(os.environ.get("TRACEGUARD_AUDIT_POOL_SIZE", "0"))
@@ -1481,6 +1498,7 @@ def _gateway_http_listener(args: argparse.Namespace) -> None:
             host=args.host, port=args.port, endpoint=args.endpoint,
             policy_path=args.policy, timeout=args.timeout, audit_session=audit_session,
             max_sessions_per_principal=args.max_sessions_per_principal,
+            tool_bindings=bindings,
         )
     finally:
         if pool is not None:
@@ -1488,6 +1506,7 @@ def _gateway_http_listener(args: argparse.Namespace) -> None:
 
 
 def _gateway_http_supervisor(args: argparse.Namespace) -> None:
+    _tool_bindings_for_cli(args)
     if args.workers != 1:
         raise SystemExit("HTTP sessions require exactly one worker per listener; use sticky routing across listeners")
     from traceguard.gateway_auth import GatewayCredentials
@@ -1504,6 +1523,21 @@ def _gateway_http_supervisor(args: argparse.Namespace) -> None:
         child.join()
     if any(child.exitcode for child in children):
         raise SystemExit("HTTP gateway worker exited unsuccessfully")
+
+
+def _tool_bindings_for_cli(args: argparse.Namespace) -> ToolBindingRegistry | None:
+    path = getattr(args, "tool_bindings", None)
+    if path is None:
+        return None
+    try:
+        return load_tool_bindings(path)
+    except ValueError as error:
+        raise SystemExit(f"Invalid trusted tool bindings: {error}") from None
+
+
+def _validate_tool_bindings(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(argparse.Namespace(tool_bindings=args.path))
+    print(json.dumps({"status": "valid", **bindings.provenance}, sort_keys=True))
 
 
 def _worker(args: argparse.Namespace) -> None:

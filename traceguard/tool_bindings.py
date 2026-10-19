@@ -5,12 +5,16 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
 from traceguard.models import ToolCall
 from traceguard.tooling import TOOL_ALIASES
+
+
+TOOL_BINDINGS_SCHEMA = "traceguard_tool_bindings.v1"
 
 
 _FIELDS = {
@@ -87,6 +91,22 @@ class ToolBindingRegistry:
         self._entries = MappingProxyType(entries)
         self._tools = frozenset(item.tool for item in entries.values())
 
+    @property
+    def binding_count(self) -> int:
+        return len(self._entries)
+
+    @property
+    def sha256(self) -> str:
+        # Hash validated semantics, independent of file formatting and entry order.
+        payload = {"schema_version": TOOL_BINDINGS_SCHEMA,
+                   "bindings": sorted(item.sha256 for item in self._entries.values())}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    @property
+    def provenance(self) -> dict[str, Any]:
+        return {"schema_version": TOOL_BINDINGS_SCHEMA,
+                "registry_sha256": self.sha256, "binding_count": self.binding_count}
+
     def resolve(self, call: ToolCall) -> BindingResolution:
         spec = self._entries.get((call.mcp_server, call.tool))
         if spec is None:
@@ -100,6 +120,46 @@ class ToolBindingRegistry:
         if not _valid_arguments(spec.capability, args):
             return BindingResolution(call, "invalid", spec, "Required canonical arguments are missing or invalid.")
         return BindingResolution(replace(call, tool=spec.capability, arguments=args), "bound", spec)
+
+
+def load_tool_bindings(path: str | Path) -> ToolBindingRegistry:
+    """Read a trusted local startup snapshot, never a tool-supplied document."""
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        raise ValueError("Cannot read trusted tool bindings as UTF-8.") from None
+    try:
+        document = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    except (ValueError, RecursionError):
+        raise ValueError("Trusted tool bindings must be unambiguous standard JSON.") from None
+    if not isinstance(document, dict) or set(document) != {"schema_version", "bindings"}:
+        raise ValueError("Tool binding manifest requires exactly schema_version and bindings.")
+    if document["schema_version"] != TOOL_BINDINGS_SCHEMA or not isinstance(document["bindings"], list):
+        raise ValueError("Unsupported tool binding schema or bindings must be an array.")
+    bindings = []
+    for entry in document["bindings"]:
+        if not isinstance(entry, dict) or set(entry) != {"tool", "mcp_server", "capability", "argument_map"}:
+            raise ValueError("Each binding requires exactly tool, mcp_server, capability and argument_map.")
+        if not isinstance(entry["argument_map"], dict):
+            raise ValueError("Binding argument_map must be an object.")
+        bindings.append(ToolBinding(
+            tool=entry["tool"], mcp_server=entry["mcp_server"], capability=entry["capability"],
+            argument_map=tuple(entry["argument_map"].items()),
+        ))
+    return ToolBindingRegistry(tuple(bindings))
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON keys are forbidden.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str) -> None:
+    raise ValueError("Non-JSON numeric constants are forbidden.")
 
 
 def _valid_arguments(capability: str, args: dict[str, Any]) -> bool:

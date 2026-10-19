@@ -62,6 +62,69 @@ negations, and conflicting read-only constraints do not grant delegation.
 This remains a conservative parser; arbitrary business workflows require a
 separately reviewed authorization design.
 
+## Deploying a local manifest
+
+The MCP CLI entrypoints accept `--tool-bindings /absolute/path/bindings.json`:
+`mcp-stdio`, `mcp-stdio-config`, `mcp-http`, `gateway stdio`, `gateway http`,
+`gateway-http-listener`, and `gateway-http-supervisor`. Omit the option to keep
+the existing unknown-tool confirmation behavior. The option takes a trusted
+operator-controlled local file; MCP descriptions and responses cannot supply it.
+Agent Hook CLI entrypoints and evaluation scripts do not load this file.
+
+Manifest format (illustrative schema; verify your backend before using it):
+
+```json
+{
+  "schema_version": "traceguard_tool_bindings.v1",
+  "bindings": [
+    {
+      "tool": "corp.open_document",
+      "mcp_server": "company-tools",
+      "capability": "fs.read",
+      "argument_map": {"document_path": "path"}
+    }
+  ]
+}
+```
+
+All shown fields are required. Extra fields, duplicate JSON keys, duplicate
+tool/server pairs, unsupported capabilities and invalid argument mappings fail
+validation. An explicit empty bindings array is valid and grants no bindings.
+The loader reads once at startup; later file edits require a process restart.
+An invalid or unreadable manifest stops startup before opening a database,
+launching a subprocess or connecting to an HTTP backend.
+
+After saving the manifest above as `/tmp/traceguard-example-bindings.json`, run
+these commands from the project root:
+
+```bash
+python -m traceguard.cli validate-tool-bindings /tmp/traceguard-example-bindings.json
+python -m traceguard.cli mcp-stdio \
+  --tool-bindings /tmp/traceguard-example-bindings.json \
+  --mcp-server company-tools --user-request 'Read README.md.' <<'JSONL'
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"corp.open_document","arguments":{"document_path":"README.md"}}}
+JSONL
+```
+
+This stdio command uses the local EchoBackend and demonstrates authorization and
+original-argument forwarding; it echoes the request without reading the file.
+For a real stdio server, set `--backend-cmd` to its verified launch command. For
+saved server configuration, the binding's mcp_server must equal the stored
+server name. For the HTTP listener/supervisor it must be `gateway-backend`.
+For `mcp-stdio`, `mcp-http` and `gateway`, it must equal the operator's
+`--mcp-server` value. A request argument cannot redefine that identity.
+
+The validator prints `status`, `schema_version`, `binding_count` and
+`registry_sha256`. The registry digest hashes schema version plus sorted binding
+digests. It identifies validated configuration semantics, not the raw file
+bytes: whitespace, object-key order and binding order do not affect it; tool,
+server, capability and argument mapping changes do. Runtime explanations and
+config provenance nodes include the actual loaded digest and count under
+`runtime_context.tool_bindings`, even if incoming event context claims another
+configuration. Backend identity/command provenance remains recorded separately.
+This digest does not attest the implementation of a third-party tool; retain
+and review its source/version and deployment configuration as well.
+
 ## Diagnostics and evaluation isolation
 
 Future evaluate_case output includes guard_diagnostics (call index, decision,
@@ -71,7 +134,8 @@ gold labels. An unprotected case or a fully allowed case has a null intervention
 index. The existing first-non-allow episode semantics remain unchanged.
 
 The frozen evaluate_blind_v1.py entry point does not load business bindings.
-This change is opt-in through runtime construction and MCPGuardProxy. No
+This change is opt-in through runtime construction, MCPGuardProxy and the MCP
+deployment CLI option described above. No
 formal holdout was rerun. Previous raw files, manifests, claims, scoring keys,
 and score reports remain unchanged. New formal evaluation requires an
 independent holdout and a freeze that also binds the deployed registry and
@@ -82,6 +146,7 @@ changed scoring key.
 
 ```bash
 python -m unittest tests.test_trusted_tool_bindings -v
+python -m unittest tests.test_tool_binding_configuration -v
 python -m unittest tests.test_contracts tests.test_runtime tests.test_readonly_policy tests.test_mcp_proxy tests.test_blind_evaluation -q
 ```
 
@@ -89,3 +154,6 @@ Tests use independent synthetic development requests. They check server
 scoping, invalid schemas, path traversal, ordinary reads, injection-bearing
 sources, database writes, subagent credentials, sensitive-read history, live
 MCP two-call compatibility, and a successful read followed by a denied write.
+Configuration tests additionally exercise real CLI subprocesses, a backend
+process that reads README.md, a local HTTP backend and an authenticated HTTP
+Gateway session. Denied calls are checked against backend invocation records.

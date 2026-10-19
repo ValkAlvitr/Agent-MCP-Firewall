@@ -24,6 +24,7 @@ from traceguard.observability import MetricRegistry, correlation_hash
 from traceguard.metrics_http import render_prometheus
 from traceguard.policy_loader import load_policy_config
 from traceguard.runtime import TraceGuardRuntime
+from traceguard.tool_bindings import ToolBindingRegistry
 from traceguard.tracing import TraceRecorder
 
 _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -148,6 +149,7 @@ def build_gateway_handler(
     session_ttl: float = 1800.0,
     metrics: MetricRegistry | None = None,
     metrics_allowed_networks: str | tuple[str, ...] | None = None,
+    tool_bindings: ToolBindingRegistry | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     credentials = GatewayCredentials(credentials_path or os.environ.get("TRACEGUARD_GATEWAY_CREDENTIALS_FILE", ""))
     if (type(max_sessions) is not int or max_sessions < 1
@@ -418,7 +420,10 @@ def build_gateway_handler(
                             )
                             return
                         proxy = MCPStdioProxy(
-                            guard=MCPGuardProxy(TraceGuardRuntime(policy_config=current_policy(), workspace_root=principal.workspace_root)),
+                            guard=MCPGuardProxy(TraceGuardRuntime(
+                                policy_config=current_policy(), workspace_root=principal.workspace_root,
+                                tool_bindings=tool_bindings,
+                            )),
                             backend=backend_factory(endpoint, timeout=timeout),
                             user_request=principal.user_request, mcp_server="gateway-backend",
                         )
@@ -447,6 +452,7 @@ def build_gateway_handler(
                 proxy.guard = MCPGuardProxy(TraceGuardRuntime(
                     recorder=recorder, policy_config=current_policy(),
                     workspace_root=principal.workspace_root,
+                    tool_bindings=tool_bindings,
                     runtime_context={"entrypoint": "gateway_http", "mcp_server": "gateway-backend"},
                 ))
                 proxy.audit_store, proxy.session_id = store, session.audit_id
