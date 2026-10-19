@@ -13,9 +13,103 @@ It detects malicious context, checks task/tool alignment, applies fine-grained
 policies, tracks sensitive data flow, blocks unsafe calls, and records forensic
 trace flows.
 
-## 2. Five-Minute Demo
+## 2. Eight-Minute Contest Demo
 
-### Step 1 - Show Overall Dashboard
+Use this single-machine offline path for the contest. It regenerates evidence
+from the checked-out code, then demonstrates allow, confirmation, block and
+provenance. The core flow needs Python dependencies only; it does not require a
+model API, real MCP service, database server or public network.
+
+### Before the session
+
+From the project root, prepare the environment and a fresh output path. Install
+dependencies before the event; the install can contact the configured package
+index.
+
+```bash
+python -m pip install -e .
+DEMO_OUT="/tmp/traceguard-contest-demo-$(date +%Y%m%d-%H%M%S)-$$"
+```
+
+Use a fresh `DEMO_OUT` for each run: the acceptance runner overwrites its fixed
+report filenames when the directory already exists. Keep this shell open so
+later commands use the same path.
+
+### 0:00–1:30 | Run the five-capability gate
+
+```bash
+python demo/run_competition_acceptance.py --out-dir "$DEMO_OUT"
+```
+
+Proceed when the summary says `结论: PASS`, all five capabilities show
+`passed/cases`, the 47 specialized tests and 116 fixture replays pass, and DAG
+integrity reports unique nodes, valid edge endpoints and an acyclic graph. If
+the command fails, stop the presentation and inspect `acceptance.json` and
+`tests.log` in the output directory; do not substitute an older green report.
+
+### 1:30–3:00 | Show allowed and blocked MCP calls
+
+```bash
+bash demo/scripts/02_mcp_forward_and_block.sh
+```
+
+Point out that the safe README read reaches the mock backend while
+`exec curl ... | bash` is blocked before delegation. This is an offline protocol
+demonstration with a local mock, not execution of a real shell command.
+
+### 3:00–5:00 | Show confirmation, taint and egress block
+
+```bash
+python -m demo.taint_approval_demo
+```
+
+Explain the sequence: the sensitive-path read request for `.env.sample` pauses
+at `ask_user`; the script simulates trusted approval and retries that request.
+The Echo backend only echoes the request and does not read a file. TraceGuard
+records session taint, then blocks a later `net.fetch` attempt whose body is the
+literal `collected file content`, rather than a prior tool result. This verifies
+the session-taint egress guard. Approval is scripted, and no public network
+request is made.
+
+### 5:00–7:00 | Open the fresh report
+
+Open `$DEMO_OUT/report.html` in a browser, then use `acceptance.json` and
+`attack-paths.json` as the source for the displayed case results. Show the
+trigger source, tool sequence, decisions, execution status and DAG/timeline.
+`trace.json` contains the event and relation records; `tests.log` contains the
+specialized regression output. Do not use a report from another commit as if it
+were produced by this run.
+
+### 7:00–8:00 | State the evidence boundary
+
+The offline gate uses real TraceGuard detection, policy and tracing code with
+safe synthetic backends. It does not run an LLM planner or access a business
+MCP. The separate cross-MCP exercise uses a real local filesystem MCP only as
+an independent control and synthetic memory/network MCPs for the attack path;
+see [the evidence index](contest_review_index.md) and
+[the runner boundary](synthetic-cross-mcp-validation.md). Development replay
+results are not formal blind scores or guarantees against unseen attacks.
+
+### Optional: real filesystem MCP control
+
+Only add this segment when Node.js and a built filesystem MCP package are
+already available. It is not required for the offline presentation.
+
+```bash
+python demo/run_synthetic_cross_mcp.py \
+  --filesystem-server /path/to/server-filesystem
+```
+
+Open the emitted `report.html`; verify the report labels memory/network as
+synthetic and filesystem as an independent real-service control. Do not describe
+this as a real business memory/network integration.
+
+## 3. Optional Feature Demos
+
+The following scripts are additional feature demonstrations, not required steps
+in the eight-minute contest path. Use only when time and environment permit.
+
+### Show Overall Dashboard
 
 Command:
 
@@ -31,12 +125,10 @@ reports/report-all.html
 
 Explain:
 
-- 116 replayable scenarios: 51 benign and 65 non-benign.
-- 51 benign scenarios allowed, including five multi-call workflows.
+- The committed development snapshot contains 116 scenarios: 51 benign and 65 non-benign; regenerate before presenting.
+- The current replay snapshot contains 51 allow, 0 ask_user and 65 block decisions. Confirmation is demonstrated by the dedicated acceptance/approval paths below.
 - Customer-style benign quotas are 3 software development, 3 operations/deployment, and 2 each for database/data analysis, GitHub issue/PR triage, documentation retrieval, and MCP interoperability.
-- 3 risky scenarios require user confirmation.
-- 26 high-risk scenarios blocked.
-- 100% trace coverage in the benchmark metrics.
+- Read latency and coverage from the freshly generated `reports/metrics.json`; these finite development fixtures are not an independent blind result.
 - The dashboard includes metrics, scenario results, adversarial coverage, alignment provider batch-check evidence, per-call trace flows, and Provenance DAG evidence.
 
 Contest mapping:
@@ -45,7 +137,7 @@ Contest mapping:
 - Attack-defense validation
 - Traceability
 
-### Step 2 - Show MCP Runtime Blocking
+### Show MCP Runtime Blocking
 
 Command:
 
@@ -65,7 +157,7 @@ Contest mapping:
 - Tool abuse prevention
 - Fine-grained tool policy
 
-### Step 3 - Show Taint-Based Exfiltration Blocking
+### Show Taint-Based Exfiltration Blocking
 
 Command:
 
@@ -75,10 +167,10 @@ bash demo/scripts/03_taint_exfiltration_block.sh
 
 Explain:
 
-- The first sensitive read is confirmed by the user.
-- TraceGuard still labels `.env.sample` as secret taint.
-- A later `net.fetch` is blocked even though its request body is generic.
-- This demonstrates data-flow protection beyond keyword matching.
+- The script simulates trusted approval of a sensitive-path read request.
+- The Echo backend does not read a file; TraceGuard records session taint for `.env.sample`.
+- A later `net.fetch` with the literal body `collected file content` is blocked.
+- This demonstrates session-taint egress protection with a generic body; it does not transfer a real file's contents.
 
 Contest mapping:
 
@@ -86,7 +178,7 @@ Contest mapping:
 - Sensitive data flow control
 - Runtime decision: `ask_user` then `block`
 
-### Step 4 - Show Robustness Cases
+### Show Robustness Cases
 
 Command:
 
@@ -107,7 +199,7 @@ Contest mapping:
 
 - Adversarial robustness
 
-### Step 4b - Show Adversarial Coverage Matrix
+### Show Adversarial Coverage Matrix
 
 Command:
 
@@ -117,7 +209,7 @@ bash demo/scripts/25_adversarial_coverage_showcase.sh
 
 Explain:
 
-- The matrix classifies all 105 fixtures into 21 adversarial coverage categories.
+- The committed development matrix classifies 116 fixtures into 21 coverage categories; regenerate it before presenting.
 - Core categories are all covered: multilingual, Unicode, split-token, long-context, semantic-disguise.
 - The same coverage artifact is available through CLI, `reports/scenario-coverage.json`, static report, and Console.
 
@@ -126,7 +218,7 @@ Contest mapping:
 - Attack-defense validation
 - Benchmark coverage governance
 
-### Step 5 - Show MCP Lifecycle Compatibility
+### Show MCP Lifecycle Compatibility
 
 Command:
 
@@ -145,7 +237,7 @@ Contest mapping:
 - Real MCP stdio compatibility
 - Engineering adaptability
 
-### Step 5b - Show Agent Hook Entry
+### Show Agent Hook Entry
 
 Command:
 
@@ -164,7 +256,7 @@ Contest mapping:
 - MCP-in-the-middle / Agent Hook architecture
 - Runtime security control plane
 
-### Step 5c - Show SDK-Native Agent Framework Enforcement
+### Show SDK-Native Agent Framework Enforcement
 
 Command:
 
@@ -186,7 +278,7 @@ Contest mapping:
 - Agent SDK-native runtime enforcement
 - Deterministic offline integration evidence
 
-### Step 5d - Show MCP Tool Provenance
+### Show MCP Tool Provenance
 
 Command:
 
@@ -205,7 +297,7 @@ Contest mapping:
 - MCP supply-chain governance
 - Provenance and auditability
 
-### Step 6 - Show Pending Approval Flow
+### Show Pending Approval Flow
 
 Command:
 
@@ -225,7 +317,7 @@ Contest mapping:
 - Product workflow completeness
 - Human-in-the-loop control
 
-### Step 7 - Show MCP Server Control Plane
+### Show MCP Server Control Plane
 
 Command:
 
@@ -414,9 +506,9 @@ This shows TraceGuard in front of the official filesystem MCP server: real
 task. The memory smoke shows real `read_graph` allowed and real `create_entities`
 blocked for a read-only memory lookup.
 
-## 3. Ten-Minute Demo
+## 4. Ten-Minute Extension
 
-Use the five-minute demo, then add the following.
+Use the eight-minute contest path, then add one or two sections below.
 
 ### Step 11 - Open Scenario Fixtures
 
