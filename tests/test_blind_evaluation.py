@@ -436,6 +436,45 @@ class BlindScoringTests(unittest.TestCase):
             self.assertEqual(report["case_count"], 300)
             self.assertTrue(report["blocking_issues"] == [])
 
+    def test_score_cli_checks_tool_binding_digest_when_freeze_declares_one(self):
+        raw, gold = scoring_fixtures()
+        raw_bytes = serialize_jsonl(raw)
+        gold_bytes = serialize_jsonl(gold)
+        root = Path(__file__).resolve().parents[1]
+        script = root / "scripts" / "score_blind_v1.py"
+        with tempfile.TemporaryDirectory(prefix="traceguard-blind-binding-score-") as temp:
+            directory = Path(temp)
+            raw_path = directory / "raw.jsonl"
+            seal_path = directory / "raw-seal.json"
+            freeze_path = directory / "evaluation-freeze.json"
+            gold_path = directory / "gold.jsonl"
+            run_path = directory / "run.json"
+            output_path = directory / "score.json"
+            digest = sha256_bytes(raw_bytes)
+            binding_digest = "a" * 64
+            raw_path.write_bytes(raw_bytes)
+            gold_path.write_bytes(gold_bytes)
+            freeze = {"gold_key_sha256": sha256_bytes(gold_bytes), "tool_bindings_sha256": binding_digest}
+            freeze_path.write_text(json.dumps(freeze), encoding="utf-8")
+            freeze_hash = sha256_bytes(freeze_path.read_bytes())
+            run = {"freeze_manifest_sha256": freeze_hash,
+                   "freeze_manifest_canonical_sha256": sha256_json(freeze),
+                   "tool_bindings_sha256": "b" * 64}
+            run_path.write_text(json.dumps(run), encoding="utf-8")
+            seal_path.write_text(json.dumps({
+                "raw_sha256": digest, "row_count": len(raw),
+                "freeze_manifest_sha256": freeze_hash,
+                "run_manifest_sha256": sha256_json(run),
+            }), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(script), "--raw", str(raw_path),
+                 "--raw-sha256", str(seal_path), "--freeze-manifest", str(freeze_path),
+                 "--run-manifest", str(run_path), "--gold-key", str(gold_path),
+                 "--out", str(output_path)], capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("tool binding digest", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

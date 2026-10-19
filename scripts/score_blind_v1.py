@@ -104,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
                 or seal.get("freeze_manifest_sha256") != actual_freeze_hash
                 or seal.get("run_manifest_sha256") != sha256_json(run_manifest)):
             parser.error("freeze manifest does not match the sealed evaluation run")
+        expected_binding_hash = freeze.get("tool_bindings_sha256") if isinstance(freeze, dict) else None
+        if expected_binding_hash is not None:
+            if (not isinstance(expected_binding_hash, str) or len(expected_binding_hash) != 64
+                    or any(character not in "0123456789abcdef" for character in expected_binding_hash.lower())
+                    or run_manifest.get("tool_bindings_sha256") != expected_binding_hash):
+                parser.error("tool binding digest does not match the frozen evaluation run")
 
         # The key is opened only after the raw bytes and row count are verified.
         if not args.gold_key.is_file():
