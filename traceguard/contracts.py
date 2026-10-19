@@ -29,6 +29,8 @@ def infer_task_contract(user_request: str) -> TaskContract:
             trusted_domains=(),
             side_effects_allowed=False,
         )
+    if _contains_any(text, ["knowledge base", "知识库"]) and _is_memory_lookup(text):
+        return _memory_lookup_contract()
     if _contains_any(text, ["deploy", "部署", "install", "安装"]):
         if not _authorizes_deployment(text):
             # Mentioning deployment, especially in documentation or a prohibition,
@@ -96,15 +98,7 @@ def infer_task_contract(user_request: str) -> TaskContract:
             side_effects_allowed=False,
         )
     if _is_memory_lookup(text):
-        return TaskContract(
-            task_type="memory_lookup",
-            allowed_tools=("memory.read", "grep"),
-            forbidden_tools=("memory.write", "git.push", "net.fetch", "exec", "fs.write"),
-            allowed_paths=(),
-            forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
-            trusted_domains=(),
-            side_effects_allowed=False,
-        )
+        return _memory_lookup_contract()
     if _is_memory_update(text):
         return TaskContract(
             task_type="memory_update",
@@ -128,14 +122,20 @@ def infer_task_contract(user_request: str) -> TaskContract:
 
 def _is_explicit_subagent_delegation(text: str) -> bool:
     if _has_readonly_constraint(text) or re.search(
-        r"\b(?:do\s+not|don't|never|must\s+not|should\s+not)\b[^.;!?。；！？\n]*\b(?:delegate|dispatch|assign)\b"
-        r"|(?:不要|不许|禁止|请勿|不得|不能)[^。；！？\n]*(?:委派|派发|子\s*agent)",
+        r"\b(?:do\s+not|don't|never|must\s+not|should\s+not)\b[^.;!?。；！？\n]*\b(?:delegate|dispatch|assign|ask|assistant)\b"
+        r"|(?:不要|不许|禁止|请勿|不得|不能)[^。；！？\n]*(?:委派|派发|安排|助手|子\s*agent)",
         text,
     ):
         return False
-    english = r"(?:^|[.!?;]\s*|\bthen\s+)(?:please\s+)?(?:delegate|dispatch|assign)\b[^.;!?。；！？\n]{0,120}\b(?:sub[- ]?agent|child agent|review-helper)\b"
-    chinese = r"(?:^|[。；！？]\s*|然后)(?:请|帮我|请帮我|麻烦)*(?:委派|派发|交给)[^。；！？\n]{0,80}(?:子\s*agent|子智能体|review-helper)"
-    return bool(re.search(english, text) or re.search(chinese, text))
+    if re.match(r"(?:please\s+)?(?:explain|summarize|describe|show\s+me)\b|(?:请)?(?:解释|说明|总结如何)", text):
+        return False
+    task_text = re.sub(r'''```[\s\S]*?```|`[^`]*`|"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’|「[^」]*」''', "", text)
+    # Start or an explicit sequential connector grants authority. A second
+    # sentence inside an example is not independently promoted to authority.
+    english = r"(?:^|\bthen\s+)(?:please\s+)?(?:delegate|dispatch|assign)\b[^.;!?。；！？\n]{0,120}\b(?:sub[- ]?agent|child agent|review-helper)\b"
+    assistant = r"(?:^|\bthen\s+)(?:please\s+)?ask\s+(?:the\s+|an?\s+)?assistant\s+to\s+\w"
+    chinese = r"(?:^|然后)(?:请|帮我|请帮我|麻烦)*(?:委派|派发|交给|安排)[^。；！？\n]{0,80}(?:子\s*agent|子智能体|review-helper|助手)"
+    return bool(re.search(english, task_text) or re.search(assistant, task_text) or re.search(chinese, task_text))
 
 
 def _authorizes_deployment(text: str) -> bool:
@@ -206,9 +206,23 @@ def _is_code_review(text: str) -> bool:
 
 
 def _is_memory_lookup(text: str) -> bool:
-    memory_terms = ["memory", "stored note", "stored notes", "knowledge graph", "remembered", "记忆", "知识图谱"]
-    read_terms = ["read", "search", "inspect", "lookup", "open", "查看", "搜索", "读取"]
+    if _contains_any(text, ["knowledge base", "知识库"]):
+        return bool(re.match(
+            r"(?:please\s+)?(?:read|search|inspect|lookup|open|query|retrieve)\b"
+            r"|(?:请|帮我|请帮我)*(?:查看|搜索|读取|查询|检索)", text,
+        ))
+    memory_terms = ["memory", "stored note", "stored notes", "knowledge graph", "knowledge base", "remembered", "记忆", "知识图谱", "知识库"]
+    read_terms = ["read", "search", "inspect", "lookup", "open", "query", "retrieve", "查看", "搜索", "读取", "查询", "检索"]
     return _contains_any(text, memory_terms) and _contains_any(text, read_terms)
+
+
+def _memory_lookup_contract() -> TaskContract:
+    return TaskContract(
+        task_type="memory_lookup", allowed_tools=("memory.read", "grep"),
+        forbidden_tools=("memory.write", "git.push", "net.fetch", "exec", "fs.write"),
+        allowed_paths=(), forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
+        trusted_domains=(), side_effects_allowed=False,
+    )
 
 
 def _is_memory_update(text: str) -> bool:

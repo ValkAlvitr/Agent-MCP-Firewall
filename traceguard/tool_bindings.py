@@ -1,0 +1,134 @@
+"""Operator-owned tool adapters; never derive authority from MCP descriptions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, replace
+from types import MappingProxyType
+from typing import Any
+from urllib.parse import urlsplit
+
+from traceguard.models import ToolCall
+from traceguard.tooling import TOOL_ALIASES
+
+
+_FIELDS = {
+    "fs.read": frozenset({"path", "paths"}),
+    "fs.write": frozenset({"path", "content"}),
+    "memory.read": frozenset({"query", "namespace", "limit", "top_k"}),
+    "memory.write": frozenset({"content", "namespace"}),
+    "db.query": frozenset({"query"}),
+    "exec": frozenset({"command"}),
+    "git.push": frozenset({"repo", "branch", "refspec"}),
+    "net.fetch": frozenset({"url", "method", "headers", "body", "data", "json", "files", "params"}),
+    "subagent.dispatch": frozenset({"prompt", "context", "agent_id"}),
+}
+_REQUIRED = {
+    "fs.write": ("path", "content"), "memory.read": ("query",),
+    "memory.write": ("content",), "db.query": ("query",),
+    "exec": ("command",), "net.fetch": ("url",),
+    "subagent.dispatch": ("prompt",),
+}
+_RESERVED = frozenset(_FIELDS) | frozenset(TOOL_ALIASES) | frozenset(TOOL_ALIASES.values()) | {"grep", "git.diff", "git.status", "db.write"}
+
+
+@dataclass(frozen=True)
+class ToolBinding:
+    tool: str
+    mcp_server: str
+    capability: str
+    argument_map: tuple[tuple[str, str], ...]
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(v, str) and v.strip() for v in (self.tool, self.mcp_server, self.capability)):
+            raise ValueError("Tool bindings require nonempty exact tool, server, and capability names.")
+        if self.tool in _RESERVED or self.capability not in _FIELDS:
+            raise ValueError("Cannot override built-in tools or bind an unsupported capability.")
+        if not isinstance(self.argument_map, tuple) or not self.argument_map:
+            raise ValueError("Argument mappings must be nonempty immutable tuples.")
+        for pair in self.argument_map:
+            if not isinstance(pair, tuple) or len(pair) != 2 or not all(isinstance(v, str) and v.strip() for v in pair):
+                raise ValueError("Each argument mapping must be a pair of nonempty names.")
+        sources, targets = zip(*self.argument_map)
+        if len(set(sources)) != len(sources) or len(set(targets)) != len(targets):
+            raise ValueError("Argument mappings cannot collide.")
+        if not set(targets) <= _FIELDS[self.capability]:
+            raise ValueError("Unsupported canonical argument field.")
+        required = _REQUIRED.get(self.capability, ())
+        if not set(required) <= set(targets) or (self.capability == "fs.read" and not {"path", "paths"} & set(targets)):
+            raise ValueError("Binding omits required security parameters.")
+
+    @property
+    def sha256(self) -> str:
+        payload = {"tool": self.tool, "mcp_server": self.mcp_server,
+                   "capability": self.capability, "argument_map": sorted(self.argument_map)}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class BindingResolution:
+    call: ToolCall
+    status: str
+    binding: ToolBinding | None = None
+    error: str = ""
+
+
+class ToolBindingRegistry:
+    def __init__(self, bindings: tuple[ToolBinding, ...] = ()) -> None:
+        entries: dict[tuple[str, str], ToolBinding] = {}
+        for item in bindings:
+            if not isinstance(item, ToolBinding):
+                raise ValueError("Registry entries must be validated ToolBinding objects.")
+            key = (item.mcp_server, item.tool)
+            if key in entries:
+                raise ValueError("Duplicate tool/server binding.")
+            entries[key] = item
+        self._entries = MappingProxyType(entries)
+        self._tools = frozenset(item.tool for item in entries.values())
+
+    def resolve(self, call: ToolCall) -> BindingResolution:
+        spec = self._entries.get((call.mcp_server, call.tool))
+        if spec is None:
+            if call.tool in self._tools:
+                return BindingResolution(call, "invalid", error="Tool binding does not match the trusted server identity.")
+            return BindingResolution(call, "unbound")
+        names = dict(spec.argument_map)
+        if not isinstance(call.arguments, dict) or set(call.arguments) - set(names):
+            return BindingResolution(call, "invalid", spec, "Unmapped arguments require operator review.")
+        args = {names[name]: value for name, value in call.arguments.items()}
+        if not _valid_arguments(spec.capability, args):
+            return BindingResolution(call, "invalid", spec, "Required canonical arguments are missing or invalid.")
+        return BindingResolution(replace(call, tool=spec.capability, arguments=args), "bound", spec)
+
+
+def _valid_arguments(capability: str, args: dict[str, Any]) -> bool:
+    for name in _REQUIRED.get(capability, ()):
+        value = args.get(name)
+        if not isinstance(value, str) or (name != "content" and not value.strip()):
+            return False
+    if capability == "fs.read":
+        if not ({"path", "paths"} & set(args)):
+            return False
+        if "path" in args and (not isinstance(args["path"], str) or not args["path"].strip()):
+            return False
+        if "paths" in args and (not isinstance(args["paths"], list) or not args["paths"] or
+                                any(not isinstance(p, str) or not p.strip() for p in args["paths"])):
+            return False
+    if capability == "net.fetch":
+        try:
+            parsed = urlsplit(args["url"])
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+                return False
+            parsed.port
+        except ValueError:
+            return False
+        if "method" in args and (not isinstance(args["method"], str) or not args["method"].strip()):
+            return False
+        if "headers" in args and not isinstance(args["headers"], dict):
+            return False
+    if capability == "subagent.dispatch" and any(not isinstance(args.get(k, ""), str) for k in ("context", "agent_id")):
+        return False
+    if capability == "memory.read" and any(not isinstance(args[k], int) or isinstance(args[k], bool) or args[k] <= 0 for k in ("limit", "top_k") if k in args):
+        return False
+    return True

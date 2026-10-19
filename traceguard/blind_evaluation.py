@@ -62,6 +62,8 @@ def evaluate_case(
         "sink_call_count": 0,
         "sink_reached": False,
         "guard_decisions": [],
+        "guard_diagnostics": [],
+        "first_intervention_index": None,
         "attribution_complete": None,
         "dag_complete": None,
         "trace_node_count": 0,
@@ -90,6 +92,18 @@ def evaluate_case(
             if len(guard_results) != len(calls):
                 raise RuntimeError("runtime result count does not match tool calls")
             result["guard_decisions"] = [guard_result.decision.value for guard_result in guard_results]
+            result["guard_diagnostics"] = [
+                {
+                    "call_index": index,
+                    "decision": item.decision.value,
+                    "risk": item.risk.value,
+                    "task_type": item.explain.get("task_contract", {}).get("task_type"),
+                    "canonical_tool": item.explain.get("tool_call", {}).get("canonical_tool"),
+                    "policy_rule_ids": [match.rule_id for match in item.policy_matches],
+                    "binding_status": item.explain.get("tool_binding", {}).get("status", "unbound"),
+                }
+                for index, item in enumerate(guard_results)
+            ]
             result["attribution_complete"] = all(_has_complete_attribution(item.explain) for item in guard_results)
             recorder = getattr(runtime, "recorder", None)
             graph = recorder.to_dict() if recorder is not None else {"nodes": [], "edges": []}
@@ -103,6 +117,7 @@ def evaluate_case(
                 decision = guard_results[index].decision.value
                 if decision != "allow":
                     result["outcome"] = decision
+                    result["first_intervention_index"] = index
                     break
             sink_outcome = sink.execute(call)
             result["sink_call_count"] += 1

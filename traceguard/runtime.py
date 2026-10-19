@@ -19,7 +19,7 @@ from traceguard.contracts import infer_task_contract
 from traceguard.detectors import build_sequence_context_sources, detect_sources
 from traceguard.explanations import build_decision_explanation
 from traceguard.ir import GuardEvent, build_guard_event
-from traceguard.models import ContextSource, Detection, GuardResult, PolicyConfig, Risk, Taint, ToolCall, control_action
+from traceguard.models import ContextSource, Decision, Detection, GuardResult, PolicyConfig, PolicyMatch, Risk, Taint, ToolCall, control_action
 from traceguard.policy_loader import load_policy_config
 from traceguard.policy_provenance import policy_provenance, runtime_context_provenance
 from traceguard.dsl_policy import PolicyEvaluationContext
@@ -27,6 +27,7 @@ from traceguard.policies import evaluate_policies, strongest_decision
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tracing import TraceRecorder
 from traceguard.tooling import canonical_tool_name
+from traceguard.tool_bindings import ToolBindingRegistry
 
 
 class TraceGuardRuntime:
@@ -39,6 +40,7 @@ class TraceGuardRuntime:
         alignment_provider: AlignmentProvider | None = None,
         trace_id: str = "",
         workspace_root: str | Path | None = None,
+        tool_bindings: ToolBindingRegistry | None = None,
     ) -> None:
         self.recorder = recorder or TraceRecorder()
         self.alignment_provider = alignment_provider or alignment_provider_from_env()
@@ -56,6 +58,7 @@ class TraceGuardRuntime:
         self.runtime_context = runtime_context_provenance(runtime_context)
         self.trace_id = _validated_trace_id(trace_id)
         self.workspace_root = Path(workspace_root or Path.cwd()).resolve()
+        self.tool_bindings = tool_bindings or ToolBindingRegistry()
 
     def evaluate(
         self,
@@ -78,6 +81,24 @@ class TraceGuardRuntime:
         return self.evaluate_event(event, taints=taints)
 
     def evaluate_event(self, event: GuardEvent, taints: tuple[Taint, ...] = ()) -> GuardResult:
+        original_event = event
+        resolution = self.tool_bindings.resolve(event.tool_call)
+        normalized_history = []
+        binding_errors = [resolution.error] if resolution.status == "invalid" else []
+        for previous in event.tool_history:
+            normalized = dict(previous)
+            arguments = previous.get("arguments", {})
+            if isinstance(arguments, dict):
+                history_resolution = self.tool_bindings.resolve(ToolCall(
+                    tool=str(previous.get("tool", "")), arguments=arguments,
+                    mcp_server=previous.get("mcp_server"),
+                ))
+                if history_resolution.status == "bound":
+                    normalized.update(tool=history_resolution.call.tool, arguments=history_resolution.call.arguments)
+                elif history_resolution.status == "invalid":
+                    binding_errors.append(history_resolution.error)
+            normalized_history.append(normalized)
+        event = replace(event, tool_call=resolution.call, tool_history=tuple(normalized_history))
         trace_id = self.trace_id or str(uuid4())
         effective_runtime_context = {**self.runtime_context, **event.runtime_context}
         contract = infer_task_contract(event.user_intent)
@@ -118,12 +139,17 @@ class TraceGuardRuntime:
             taints,
             PolicyEvaluationContext(event=event, alignment=alignment, workspace_root=self.workspace_root),
         )
+        if binding_errors:
+            matches = (*matches, PolicyMatch(
+                "tool_binding_invalid", Decision.BLOCK, Risk.HIGH,
+                "Trusted tool binding validation failed; parameters or server identity require review.",
+            ))
         decision, risk, reason = strongest_decision(matches, detections)
         alignment_payload = _redact_user_intent_fields(alignment_to_dict(alignment))
         explain = build_decision_explanation(
             user_request=event.user_intent,
             contract=contract,
-            call=event.tool_call,
+            call=original_event.tool_call,
             detections=detections,
             policy_matches=matches,
             taints=taints,
@@ -133,6 +159,14 @@ class TraceGuardRuntime:
             source_modes={source_id: source.storage_mode for source_id, source in source_map.items()},
             source_attribution=_source_attribution_records(source_map, detections),
         )
+        explain["tool_call"]["canonical_tool"] = canonical_tool_name(event.tool_call.tool)
+        if resolution.status != "unbound":
+            explain["tool_binding"] = {
+                "status": resolution.status,
+                "capability": resolution.binding.capability if resolution.binding else None,
+                "binding_sha256": resolution.binding.sha256 if resolution.binding else None,
+                "configuration_source": "runtime_operator",
+            }
         explain["policy_provenance"] = self.policy_provenance
         explain["semantic_alignment"] = alignment_payload
         sequence_history = [
@@ -186,7 +220,7 @@ class TraceGuardRuntime:
             trace_id=trace_id,
         )
         self._record(
-            event,
+            replace(event, tool_call=original_event.tool_call, tool_history=original_event.tool_history),
             contract.task_type,
             result,
             taints,
@@ -208,9 +242,11 @@ class TraceGuardRuntime:
         for call in calls:
             result = self.evaluate(user_request, sources, call, taints, tool_history=tuple(tool_history))
             results.append(result)
+            canonical_call = self.tool_bindings.resolve(call).call
             tool_history.append({
-                "tool": call.tool,
-                "arguments": _tool_history_arguments(call.arguments),
+                "tool": canonical_call.tool,
+                "original_tool": call.tool,
+                "arguments": _tool_history_arguments(canonical_call.arguments),
                 "call_id": call.call_id,
                 "agent_id": call.agent_id,
                 "mcp_server": call.mcp_server,
@@ -219,7 +255,7 @@ class TraceGuardRuntime:
                 "trace_id": result.trace_id,
                 "execution_status": "evaluated_not_executed",
             })
-            new_taints = derive_taints(call, result)
+            new_taints = derive_taints(canonical_call, result)
             if new_taints:
                 taints = merge_taints(taints, new_taints)
                 taint_update_node = self.recorder.add(

@@ -232,9 +232,11 @@ class MCPStdioProxy:
                 parent_call_id=self.parent_call_id,
             )
             guard_response = self._attach_tool_provenance(guard_response, guard_result.trace_id, guarded_call)
+            policy_call = self.guard.runtime.tool_bindings.resolve(guarded_call).call
             history_entry = {
-                "tool": guarded_call.tool,
-                "arguments": _tool_history_arguments(guarded_call.arguments),
+                "tool": policy_call.tool,
+                "original_tool": guarded_call.tool,
+                "arguments": _tool_history_arguments(policy_call.arguments),
                 "call_id": str(guarded_call.call_id),
                 "agent_id": guarded_call.agent_id,
                 "mcp_server": guarded_call.mcp_server,
@@ -276,7 +278,7 @@ class MCPStdioProxy:
             self.state.forwarded_calls += 1
             history_entry["execution_status"] = "forwarded"
             self._append_tool_history(history_entry)
-            new_taints = derive_taints(guarded_call, guard_result)
+            new_taints = derive_taints(policy_call, guard_result)
             if new_taints:
                 self.state.active_taints = merge_taints(self.state.active_taints, new_taints)
             # Preserve conservative taint even when the backend executes but its reply is lost.
