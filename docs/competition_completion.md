@@ -11,6 +11,12 @@ python demo/run_competition_acceptance.py
 python demo/run_competition_acceptance.py --out-dir reports/my-competition-run
 ```
 
+The separate engineering runner `demo/run_synthetic_cross_mcp.py` exercises a
+real local filesystem MCP control and a synthetic persistent-memory to child
+network MCP path across independent TraceGuard runtimes. See
+`docs/synthetic-cross-mcp-validation.md` for setup and evidence boundaries. It
+is not a formal blind score or business MCP integration claim.
+
 脚本实际调用检测器、Runtime、策略 DSL、MCP 代理与 Trace 生成器，覆盖五项能力，
 执行专项回归测试，并回放当前 `scenarios/fixtures` 中的所有已有场景。
 存在检测遗漏、策略偏差、测试失败、断边或图环路时，退出码为 1；全部通过时为 0。

@@ -88,6 +88,9 @@ and status 2 if that package is missing. Dependency declarations remain in
 ```bash
 python -m traceguard.cli list-scenarios
 python demo/run_competition_acceptance.py
+python demo/run_synthetic_cross_mcp.py \
+  --filesystem-server /path/to/server-filesystem \
+  --out-dir /path/to/new/audit-run
 python -m traceguard.cli scenario-coverage
 python -m traceguard.cli agent-hook path/to/hook-payload.json
 python -m traceguard.cli agent-framework-hook langchain path/to/langchain-hook.json
@@ -119,6 +122,10 @@ cross-MCP child-agent correlation, specialized regression tests, and all current
 fixtures. Open `reports/competition-acceptance/report.html` for screenshot-ready
 DAG and timeline evidence; see `docs/competition_completion.md` for integration
 contracts, privacy limits, and the distinction from full SDK/infrastructure tests.
+The separate `demo/run_synthetic_cross_mcp.py` engineering validation combines
+a real local filesystem MCP control with a synthetic persistent-memory to child
+network MCP path. See `docs/synthetic-cross-mcp-validation.md`; its output is not
+a blind-evaluation score or business MCP integration claim.
 High-risk traces are also aggregated into attack-path reports such as
 `reports/attack-paths-all.json`; the HTML dashboard includes an Attack Paths
 section with trigger source, Agent/MCP chain, tool chain, decision, and impact
