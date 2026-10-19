@@ -18,7 +18,7 @@ from uuid import uuid4
 from traceguard.attribution import redact_evidence, serialize_evidence_span, source_artifact, serialize_source_artifact
 from traceguard.detectors import detect_sources
 from traceguard.mcp_proxy import MCPGuardProxy
-from traceguard.models import ContextSource, Decision, Risk, Taint
+from traceguard.models import ContextSource, Decision, Risk, Taint, control_action
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.policy_provenance import sha256_json
@@ -251,7 +251,24 @@ class MCPStdioProxy:
                 history_entry["execution_status"] = "blocked"
                 self._append_tool_history(history_entry)
                 self.state.denied_calls += 1
-                denied = {**guard_response, "decision": Decision.BLOCK.value, "action": "deny", "reason": "Pending approval was denied."}
+                denial_reason = "Pending approval was denied."
+                blocked_explanation = guard_response.get("explain")
+                if isinstance(blocked_explanation, dict):
+                    blocked_explanation = {
+                        **blocked_explanation,
+                        "decision": Decision.BLOCK.value,
+                        "control_action": control_action(Decision.BLOCK),
+                        "reason": denial_reason,
+                        "summary": f"block ({guard_response['risk']}) because {denial_reason}",
+                    }
+                denied = {
+                    **guard_response,
+                    "decision": Decision.BLOCK.value,
+                    "action": "deny",
+                    "control_action": control_action(Decision.BLOCK),
+                    "reason": denial_reason,
+                    "explain": blocked_explanation,
+                }
                 self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
                 return self._blocked_response(request, denied)
             if guard_response["decision"] == Decision.BLOCK.value:

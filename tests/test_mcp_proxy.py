@@ -881,6 +881,65 @@ class MCPProxyTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_stdio_proxy_denied_approval_retry_reports_block_control_action(self) -> None:
+        class CountingBackend(BackendTransport):
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def request(self, request: dict[str, Any]) -> dict[str, Any]:
+                if request.get("method") == "tools/call":
+                    self.calls += 1
+                return {
+                    "jsonrpc": "2.0",
+                    "id": request.get("id"),
+                    "result": {"content": [{"type": "text", "text": "backend result"}]},
+                }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = AuditStore(Path(tmpdir) / "audit.db")
+            session_id = store.create_session(
+                kind="mcp_stdio",
+                name="denied-approval-test",
+                user_request="Inspect project configuration.",
+            )
+            backend = CountingBackend()
+            proxy = MCPStdioProxy(
+                guard=MCPGuardProxy(),
+                backend=backend,
+                user_request="Inspect project configuration.",
+                audit_store=store,
+                session_id=session_id,
+            )
+            try:
+                request = {
+                    "jsonrpc": "2.0",
+                    "id": 50,
+                    "method": "tools/call",
+                    "params": {"name": "fs.read", "arguments": {"path": ".env.sample"}},
+                }
+                paused = proxy.handle_request(request)
+                approval_id = paused["error"]["data"]["approval_id"]
+                store.decide_pending_approval(approval_id, "denied", decided_by="unit-test")
+
+                retry = {
+                    **request,
+                    "id": 51,
+                    "params": {**request["params"], "_traceguard_approval_id": approval_id},
+                }
+                response = proxy.handle_request(retry)
+
+                self.assertEqual(response["error"]["code"], -32001)
+                data = response["error"]["data"]
+                self.assertEqual(data["decision"], "block")
+                self.assertEqual(data["action"], "deny")
+                self.assertEqual(data["control_action"], "block")
+                self.assertEqual(data["explain"]["decision"], "block")
+                self.assertEqual(data["explain"]["control_action"], "block")
+                self.assertEqual(data["explain"]["reason"], "Pending approval was denied.")
+                self.assertEqual(backend.calls, 0)
+            finally:
+                store.close()
+
 
 if __name__ == "__main__":
     unittest.main()
