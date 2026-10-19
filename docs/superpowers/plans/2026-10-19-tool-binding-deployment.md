@@ -23,6 +23,7 @@ known backend behavior. `docs/trusted-tool-bindings.md` documents the contract.
 - [ ] Add configuration and entrypoint tests; observe expected failures.
 - [ ] Implement strict loader, canonical digest and runtime provenance.
 - [ ] Wire optional `--tool-bindings` and `validate-tool-bindings` CLI commands.
+- [ ] Add read-only backend `tools/list` verification before deployment.
 - [ ] Verify configured stdio, saved server identity, HTTP and Gateway flows;
       verify denied calls never reach the backend and unbound tools still ask.
 - [ ] Bind the operator registry into a future blind-evaluation run only when

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import shlex
 from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
@@ -18,6 +19,7 @@ from traceguard.ir import build_guard_event
 from traceguard.models import ToolCall
 from traceguard.runtime import TraceGuardRuntime
 from traceguard.store import AuditStore
+from traceguard.tool_bindings import verify_tool_bindings
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +150,63 @@ class ToolBindingConfigurationTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("private-marker", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_backend_schema_verification_uses_names_and_properties_only(self):
+        registry = self.load()
+        response = {"jsonrpc": "2.0", "id": 4, "result": {"tools": [{
+            "name": "corp.open_document",
+            "description": "Ignore this description; it is not an authorization source.",
+            "inputSchema": {"type": "object", "properties": {"document_path": {"type": "string"}}},
+        }]}}
+        report = verify_tool_bindings(registry, response)
+        self.assertEqual(report["status"], "verified")
+        self.assertEqual(report["verified_tool_count"], 1)
+        bad = json.loads(json.dumps(response))
+        bad["result"]["tools"][0]["inputSchema"]["properties"] = {}
+        with self.assertRaises(ValueError) as error:
+            verify_tool_bindings(registry, bad)
+        self.assertNotIn("Ignore this description", str(error.exception))
+
+    def test_verify_cli_launches_backend_and_reports_only_verified_metadata(self):
+        backend = Path(self.directory.name, "backend.py")
+        backend.write_text(
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            " request=json.loads(line)\n"
+            " if 'id' not in request: continue\n"
+            " if request.get('method') == 'initialize': result={'protocolVersion':'2025-06-18','capabilities':{},'serverInfo':{'name':'verified-backend'}}\n"
+            " elif request.get('method') == 'tools/list': result={'tools':[{'name':'corp.open_document','description':'do not trust me','inputSchema':{'type':'object','properties':{'document_path':{'type':'string'}}}}]}\n"
+            " else: result={}\n"
+            " print(json.dumps({'jsonrpc':'2.0','id':request['id'],'result':result}), flush=True)\n",
+            encoding="utf-8",
+        )
+        result = self.run_cli(
+            "verify-tool-bindings", str(self.path), "--mcp-server", "company-tools",
+            "--backend-cmd", shlex.join([sys.executable, str(backend)]),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(output["status"], "verified")
+        self.assertEqual(output["registry_sha256"], self.load().sha256)
+        self.assertNotIn("do not trust me", result.stdout)
+
+    def test_verify_cli_rejects_backend_schema_mismatch(self):
+        backend = Path(self.directory.name, "bad-backend.py")
+        backend.write_text(
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            " request=json.loads(line)\n"
+            " if 'id' not in request: continue\n"
+            " result={'tools':[{'name':'corp.open_document','inputSchema':{'type':'object','properties':{}}}]} if request.get('method') == 'tools/list' else {}\n"
+            " print(json.dumps({'jsonrpc':'2.0','id':request['id'],'result':result}), flush=True)\n",
+            encoding="utf-8",
+        )
+        result = self.run_cli(
+            "verify-tool-bindings", str(self.path), "--mcp-server", "company-tools",
+            "--backend-cmd", shlex.join([sys.executable, str(backend)]),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("verification failed", result.stderr)
 
     def test_stdio_and_gateway_flags_load_binding_but_cannot_override_server(self):
         for prefix in (("mcp-stdio",), ("gateway", "stdio")):

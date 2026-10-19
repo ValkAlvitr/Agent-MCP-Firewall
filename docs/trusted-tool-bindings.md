@@ -99,6 +99,10 @@ these commands from the project root:
 
 ```bash
 python -m traceguard.cli validate-tool-bindings /tmp/traceguard-example-bindings.json
+python -m traceguard.cli verify-tool-bindings \
+  /tmp/traceguard-example-bindings.json \
+  --mcp-server company-tools \
+  --backend-cmd '/path/to/verified-mcp-server --stdio'
 python -m traceguard.cli mcp-stdio \
   --tool-bindings /tmp/traceguard-example-bindings.json \
   --mcp-server company-tools --user-request 'Read README.md.' <<'JSONL'
@@ -113,6 +117,15 @@ saved server configuration, the binding's mcp_server must equal the stored
 server name. For the HTTP listener/supervisor it must be `gateway-backend`.
 For `mcp-stdio`, `mcp-http` and `gateway`, it must equal the operator's
 `--mcp-server` value. A request argument cannot redefine that identity.
+
+`verify-tool-bindings` starts the declared backend, sends only `initialize`, the
+`notifications/initialized` notification and `tools/list`, then exits. It checks
+that every operator-bound tool exists exactly once and that every mapped source
+argument is present in its JSON Schema properties. It ignores descriptions,
+labels and all other prose, and never calls a business tool. A mismatch or
+backend failure exits nonzero before the proxy should be launched. This is a
+wiring check, not an authorization grant; runtime policy and argument checks
+still apply to every later call.
 
 The validator prints `status`, `schema_version`, `binding_count` and
 `registry_sha256`. The registry digest hashes schema version plus sorted binding

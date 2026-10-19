@@ -67,7 +67,7 @@ from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy, ProcessBackend
 from traceguard.policy_provenance import sha256_text
 from traceguard.runtime import TraceGuardRuntime
-from traceguard.tool_bindings import load_tool_bindings, ToolBindingRegistry
+from traceguard.tool_bindings import load_tool_bindings, ToolBindingRegistry, verify_tool_bindings
 from traceguard.scenarios import get_scenario, load_scenarios
 from traceguard.scenario_coverage import build_coverage_matrix
 from traceguard.contracts import infer_task_contract
@@ -421,6 +421,16 @@ def main() -> None:
     bindings_parser = subparsers.add_parser("validate-tool-bindings", help="Validate operator-owned local tool bindings without contacting a backend")
     bindings_parser.add_argument("path", help="Trusted tool binding manifest JSON")
     bindings_parser.set_defaults(func=_validate_tool_bindings)
+
+    verify_bindings_parser = subparsers.add_parser(
+        "verify-tool-bindings",
+        help="Verify trusted bindings against one backend's tools/list schema without calling a tool",
+    )
+    verify_bindings_parser.add_argument("path", help="Trusted tool binding manifest JSON")
+    verify_bindings_parser.add_argument("--mcp-server", required=True, help="Operator-selected backend server identity")
+    verify_bindings_parser.add_argument("--backend-cmd", required=True, help="Command for the backend MCP server")
+    verify_bindings_parser.add_argument("--timeout", type=float, default=10.0, help="Backend response timeout in seconds")
+    verify_bindings_parser.set_defaults(func=_verify_tool_bindings)
 
     import_parser = subparsers.add_parser(
         "mcp-import-config",
@@ -1538,6 +1548,43 @@ def _tool_bindings_for_cli(args: argparse.Namespace) -> ToolBindingRegistry | No
 def _validate_tool_bindings(args: argparse.Namespace) -> None:
     bindings = _tool_bindings_for_cli(argparse.Namespace(tool_bindings=args.path))
     print(json.dumps({"status": "valid", **bindings.provenance}, sort_keys=True))
+
+
+def _verify_tool_bindings(args: argparse.Namespace) -> None:
+    bindings = _tool_bindings_for_cli(argparse.Namespace(tool_bindings=args.path))
+    if any(binding.mcp_server != args.mcp_server for binding in bindings.bindings):
+        raise SystemExit("Trusted bindings contain a different mcp_server than --mcp-server")
+    if isinstance(args.timeout, bool) or not isinstance(args.timeout, (int, float)) or args.timeout <= 0:
+        raise SystemExit("--timeout must be a positive number")
+    try:
+        command = shlex.split(args.backend_cmd)
+    except ValueError:
+        raise SystemExit("--backend-cmd is not valid shell syntax") from None
+    if not command:
+        raise SystemExit("--backend-cmd must not be empty")
+    try:
+        backend = ProcessBackend(command, response_timeout_seconds=args.timeout, suppress_stderr=True)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"Cannot start MCP backend: {error}") from None
+    try:
+        initialize = backend.request({
+            "jsonrpc": "2.0", "id": "traceguard-verify-init", "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "traceguard-binding-verifier", "version": "1"},
+            },
+        })
+        if not isinstance(initialize, dict) or "error" in initialize or "result" not in initialize:
+            raise ValueError("Backend initialize failed")
+        backend.request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        tools_response = backend.request({"jsonrpc": "2.0", "id": "traceguard-verify-tools", "method": "tools/list"})
+        report = verify_tool_bindings(bindings, tools_response)
+    except (OSError, ValueError, RuntimeError, TimeoutError) as error:
+        raise SystemExit(str(error)) from None
+    finally:
+        backend.close()
+    print(json.dumps(report, sort_keys=True))
 
 
 def _worker(args: argparse.Namespace) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, replace
+from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -96,6 +97,10 @@ class ToolBindingRegistry:
         return len(self._entries)
 
     @property
+    def bindings(self) -> tuple[ToolBinding, ...]:
+        return tuple(self._entries[key] for key in sorted(self._entries))
+
+    @property
     def sha256(self) -> str:
         # Hash validated semantics, independent of file formatting and entry order.
         payload = {"schema_version": TOOL_BINDINGS_SCHEMA,
@@ -147,6 +152,58 @@ def load_tool_bindings(path: str | Path) -> ToolBindingRegistry:
             argument_map=tuple(entry["argument_map"].items()),
         ))
     return ToolBindingRegistry(tuple(bindings))
+
+
+def verify_tool_bindings(registry: ToolBindingRegistry, response: Mapping[str, Any]) -> dict[str, Any]:
+    """Verify a backend's declared names and input properties against the operator map.
+
+    Descriptions and other prose are deliberately ignored. This checks wiring,
+    not authority: calls still pass through the runtime policy and binding
+    validator.
+    """
+    if not isinstance(registry, ToolBindingRegistry):
+        raise ValueError("Tool binding registry is invalid.")
+    result = response.get("result") if isinstance(response, Mapping) else None
+    tools = result.get("tools") if isinstance(result, Mapping) else None
+    if not isinstance(tools, list):
+        raise ValueError("Backend tools/list response has no tools array.")
+    declared: dict[str, Mapping[str, Any]] = {}
+    for item in tools:
+        if not isinstance(item, Mapping) or not isinstance(item.get("name"), str) or not item["name"].strip():
+            raise ValueError("Backend tools/list contains an invalid tool name.")
+        name = item["name"]
+        if name in declared:
+            raise ValueError("Backend tools/list contains duplicate tool names.")
+        declared[name] = item
+    missing_tools: list[str] = []
+    missing_properties: dict[str, list[str]] = {}
+    for binding in registry.bindings:
+        item = declared.get(binding.tool)
+        if item is None:
+            missing_tools.append(binding.tool)
+            continue
+        schema = item.get("inputSchema")
+        properties = schema.get("properties") if isinstance(schema, Mapping) else None
+        if not isinstance(properties, Mapping):
+            missing_properties[binding.tool] = sorted(dict(binding.argument_map))
+            continue
+        missing = sorted(set(dict(binding.argument_map)) - set(properties))
+        if missing:
+            missing_properties[binding.tool] = missing
+    if missing_tools or missing_properties:
+        details = []
+        if missing_tools:
+            details.append("missing tools: " + ", ".join(missing_tools))
+        if missing_properties:
+            details.append("missing input properties: " + ", ".join(sorted(missing_properties)))
+        raise ValueError("Tool binding verification failed (" + "; ".join(details) + ").")
+    return {
+        "status": "verified",
+        "schema_version": TOOL_BINDINGS_SCHEMA,
+        "registry_sha256": registry.sha256,
+        "binding_count": registry.binding_count,
+        "verified_tool_count": registry.binding_count,
+    }
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
