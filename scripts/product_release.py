@@ -49,7 +49,7 @@ def build(tag: str, output: Path) -> Path:
     with tempfile.TemporaryDirectory(prefix="traceguard-build-context-") as temporary_context:
         context = Path(temporary_context)
         with tarfile.open(fileobj=BytesIO(archive), mode="r:") as source:
-            source.extractall(path=context)
+            source.extractall(path=context, filter="data")
         dockerfile = (context / "Dockerfile").read_text(encoding="utf-8")
         match = BASE_IMAGE.search(dockerfile)
         if match is None:
