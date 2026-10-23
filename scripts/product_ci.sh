@@ -45,6 +45,36 @@ cd "$ROOT"
 TAG="traceguard:local-$(git rev-parse --short=12 HEAD)"
 echo "source_revision=$(git rev-parse HEAD)"
 echo "source_tree=$(git rev-parse HEAD^{tree})"
+python3 - "$OUTPUT/environment.json" <<'PY'
+import json
+import platform
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+
+def output(*command):
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else "unavailable"
+
+
+record = {
+    "schema": "traceguard.product-ci-environment.v1",
+    "recorded_at": datetime.now(timezone.utc).isoformat(),
+    "source_revision": output("git", "rev-parse", "HEAD"),
+    "source_tree": output("git", "rev-parse", "HEAD^{tree}"),
+    "platform": platform.platform(),
+    "architecture": platform.machine(),
+    "python": output("python3", "--version"),
+    "uv": output("uv", "--version"),
+    "docker_engine": output("docker", "version", "--format", "{{.Server.Version}}"),
+    "docker_compose": output("docker", "compose", "version", "--short"),
+    "docker_buildx": output("docker", "buildx", "version"),
+}
+with open(sys.argv[1], "w", encoding="utf-8") as stream:
+    json.dump(record, stream, indent=2, sort_keys=True)
+    stream.write("\n")
+PY
 
 uv lock --check
 uv sync --frozen --extra dev

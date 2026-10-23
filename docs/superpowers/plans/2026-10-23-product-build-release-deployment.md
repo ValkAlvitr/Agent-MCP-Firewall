@@ -176,7 +176,7 @@ Run `pytest -q tests/test_compose_product.py -k deployment_entry` and `git diff 
 
 - [ ] **Step 1: Capture a fresh baseline and versions**
 
-Record commit/tree, Python, uv, Docker Engine, Buildx, Compose, platform, and the clean worktree state in the new evidence directory. Do not copy credentials or prior generated report data.
+The gate writes `environment.json` with commit/tree, Python, uv, Docker Engine, Buildx, Compose, platform, and architecture, plus `product-ci.log`. Confirm the source tree has no changes besides `reports/product-release-*/` evidence directories. Do not copy credentials or prior generated report data.
 
 - [ ] **Step 2: Run focused tests**
 

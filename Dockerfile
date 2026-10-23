@@ -6,12 +6,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-ARG TRACEGUARD_SOURCE_REVISION=unknown
-ARG TRACEGUARD_SOURCE_TREE=unknown
-ARG TRACEGUARD_POLICY_SHA256=unknown
-ARG TRACEGUARD_LOCK_SHA256=unknown
-ARG PYTHON_BASE_DIGEST=sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93
-
 COPY pyproject.toml uv.lock README.md ./
 COPY traceguard ./traceguard
 COPY policies ./policies
@@ -21,6 +15,12 @@ RUN python -m pip install --no-cache-dir uv==0.11.7 \
     && useradd --create-home --uid 10001 traceguard \
     && mkdir -p /var/lib/traceguard /var/log/traceguard \
     && chown -R traceguard:traceguard /app /var/lib/traceguard /var/log/traceguard
+
+ARG TRACEGUARD_SOURCE_REVISION=unknown
+ARG TRACEGUARD_SOURCE_TREE=unknown
+ARG TRACEGUARD_POLICY_SHA256=unknown
+ARG TRACEGUARD_LOCK_SHA256=unknown
+ARG PYTHON_BASE_DIGEST=sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93
 
 LABEL org.opencontainers.image.revision="${TRACEGUARD_SOURCE_REVISION}" \
       org.opencontainers.image.base.digest="${PYTHON_BASE_DIGEST}" \

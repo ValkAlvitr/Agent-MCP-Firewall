@@ -85,6 +85,11 @@ class ProductCITests(unittest.TestCase):
         self.assertIn("optional_integration=not_run", result.stdout)
         self.assertNotIn("optional_integration=passed", result.stdout)
         self.assertTrue((self.output / "release-manifest.json").is_file())
+        environment = json.loads((self.output / "environment.json").read_text(encoding="utf-8"))
+        self.assertEqual(environment["schema"], "traceguard.product-ci-environment.v1")
+        self.assertEqual(environment["source_revision"], subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
+        self.assertIn("architecture", environment)
+        self.assertIn("docker_compose", environment)
 
     def test_required_failure_stops_before_build(self):
         self.env["FAKE_FAIL"] = "pytest"
