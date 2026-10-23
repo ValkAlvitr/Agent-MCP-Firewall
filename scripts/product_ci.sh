@@ -24,8 +24,12 @@ while (($#)); do
 done
 
 [[ -n "$OUTPUT" ]] || { echo "--output is required" >&2; exit 2; }
-if [[ -n "$(git status --porcelain=v1)" ]]; then
-  echo "product_ci requires a clean Git worktree so tested sources match release provenance" >&2
+if ! git status --porcelain=v1 | awk '
+  $1 == "??" && $2 ~ /^reports\/product-release-[^/]+\/$/ { next }
+  { dirty = 1 }
+  END { exit dirty }
+'; then
+  echo "product_ci requires a clean source worktree; only reports/product-release-* evidence directories are allowed" >&2
   exit 2
 fi
 if ((WITH_INTEGRATION)); then

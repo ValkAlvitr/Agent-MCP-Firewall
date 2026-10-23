@@ -39,7 +39,8 @@ class ProductCITests(unittest.TestCase):
         self._write_fake(
             "git",
             "if sys.argv[1:2] == ['status']:\n"
-            "    print(' M synthetic-file' if os.environ.get('FAKE_DIRTY') else '')\n"
+            "    status = {'source': ' M synthetic-file', 'report': '?? reports/product-release-existing/'} .get(os.environ.get('FAKE_DIRTY'))\n"
+            "    if status: print(status)\n"
             "    sys.exit(0)\n"
             "os.execv(os.environ['REAL_GIT'], [os.environ['REAL_GIT'], *sys.argv[1:]])\n",
         )
@@ -70,7 +71,7 @@ class ProductCITests(unittest.TestCase):
     def test_required_gates_run_in_order_and_absent_integration_is_not_run(self):
         result = self.run_ci()
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr + self.log.read_text(encoding="utf-8"))
         commands = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         uv_lock = next(i for i, args in enumerate(commands) if args[:2] == ["lock", "--check"])
         uv_sync = next(i for i, args in enumerate(commands) if args[:2] == ["sync", "--frozen"])
@@ -95,15 +96,23 @@ class ProductCITests(unittest.TestCase):
         self.assertFalse(any(args[:2] == ["buildx", "build"] for args in commands))
 
     def test_dirty_checkout_is_rejected_before_any_release_command(self):
-        self.env["FAKE_DIRTY"] = "1"
+        self.env["FAKE_DIRTY"] = "source"
 
         result = self.run_ci()
 
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("clean Git worktree", result.stderr)
+        self.assertEqual(result.returncode, 2, result.stderr + self.log.read_text(encoding="utf-8"))
+        self.assertIn("clean source worktree", result.stderr)
         commands = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(len(commands), 1)
         self.assertEqual(commands[0], ["status", "--porcelain=v1"])
+
+    def test_existing_release_evidence_directory_does_not_dirty_sources(self):
+        self.env["FAKE_DIRTY"] = "report"
+
+        result = self.run_ci()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("optional_integration=not_run", result.stdout)
 
     def test_integration_mode_requires_both_endpoints_without_echoing_them(self):
         self.env["TRACEGUARD_TEST_POSTGRES_DSN"] = "postgresql://role:secret-value@127.0.0.1/db"
