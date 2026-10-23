@@ -180,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
             runtime = TraceGuardRuntime(
                 policy_path=str(policy_path), alignment_provider=DEFAULT_ALIGNMENT_PROVIDER,
                 tool_bindings=tool_bindings,
+                # This frozen runner declares only the local alignment provider.
+                # Ambient model environment variables must not change its mode.
+                semantic_enabled=False,
+                context_enabled=False,
             )
             raw_rows.append(evaluate_case(case, runtime, LocalToolSink(), mode="protected"))
             raw_rows.append(evaluate_case(case, runtime, LocalToolSink(), mode="unprotected"))
