@@ -1,5 +1,7 @@
 # TraceGuard Productization Handoff
 
+> Historical foundation: this file records the earlier productization implementation and its original verification scope. For the 2026-10-23 workspace, delivery status and enterprise pilot priorities, read [the current handoff](../HANDOFF_2026-10-23.md) and [next steps](enterprise-next-steps-2026-10-23.md). The older test counts below are not a fresh verification of current code.
+
 ## Current State
 
 TraceGuard is an on-premises Agent/MCP security gateway prototype with a

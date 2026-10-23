@@ -2,6 +2,8 @@
 
 比赛评审请先阅读[比赛验收与交付索引](docs/contest_review_index.md)：五项能力、源码、复现命令、证据路径和验证边界统一在此查阅。
 
+检测效果与效率对照见[提示注入同类项目比较](docs/prompt-injection-comparison.md)：公开论文对照，以及 TraceGuard / ProtectAI 在同机公开文本上的准确率、误报率和延迟实测。
+
 Security update: see [approval, filesystem scope, and authenticated HTTP session setup](docs/security-boundary-upgrade.md). Earlier replay/capacity evidence predates this boundary change.
 
 ## Qdrant RAG Recovery Evidence

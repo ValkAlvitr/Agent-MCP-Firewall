@@ -90,6 +90,12 @@ filesystem 对照不是记忆污染攻击链中的节点，不能据此宣称已
 | 证据类别 | 如何查看 | 允许得出的结论 |
 | --- | --- | --- |
 | 开发场景回放 | [metrics.json](../reports/metrics.json)、[覆盖矩阵](../reports/scenario-coverage.json)、[评分细目](scoring_matrix.md) | 已有有限开发集的结果；本索引编写时快照为 116 条、51 良性/65 非良性，分布 allow=51、ask_user=0、block=65；不作为独立泛化准确率 |
+| 公开文本同类对照 | [同类项目、公开成绩与本机对照](prompt-injection-comparison.md) | 单段注入分类的 Accuracy、Precision、Recall、F1、FPR 和延迟；公开论文与本机实测分表，不代表 Agent 闭环或正式盲测 |
+| ProtectAI LLM Guard 项目集成对照 | [官方 scanner 实跑与实验正文](protectai-llm-guard-comparison.md) | 官方 `llm-guard==0.3.16` 的 `scan_prompt` + `PromptInjection` 真实运行；48 案例来源准确率 68.75%，TraceGuard v2 为 93.75%；后者多见任务/调用上下文，属开发集系统配置比较，未评价全部 scanner 或工具执行闭环 |
+| ACL 2025 PIGuard 三组对照 | [PIGuard、LLM Guard 与 TraceGuard 完整报告](../reports/piguard-comparison-20261021/comparison.md) | PIGuard 官方公开权重同案例实跑；48 案例准确率 66.67%、检出率 20%、良性误报率 0%；TraceGuard 为 93.75%、100%、10.71%。合成开发集、不同输入信息，非独立盲测或原论文复现 |
+| 模块全因子与调用消融 | [11 组结果与核验报告](../reports/traceguard-ablation-20261021/full-factorial/comparison.md)、[论文式扩展报告](../reports/traceguard-ablation-20261021/full-factorial/ablation-report.md)、[实验正文](../reports/traceguard-ablation-20261021/full-factorial/experiment-section.md) | 48 开发案例 × 11 配置 = 528 次评估；新增 96 次真实模型请求，0 失败；全部离线重放一致。关闭 C 来源准确率降至 68.75%，关闭 A 工具三态降至 43.75%；关闭 R/L/Ct 的不利或不变结果一并披露。保留硬策略，非独立盲测，不提供组间速度排名 |
+| 工具三态开发对照 | [实际工具动作的三态比较](tool-decision-evaluation.md) | 24 条新编合成案例，真实 ProtectAI / DeepSeek Flash，统一 Runtime 比较三态准确率、严格阻断、误干预与延迟；用户确认标签经独立人员逐条复核（AI 辅助），重新计分结果不变，工具不实际执行，仍属开发对照 |
+| 安全引用融合回归 | [有限消解与验证记录](quoted-content-resolution.md) | 相同 24 条开发案例及保存的上下文结论回放，仅两条安全引用由 ASK 变为 ALLOW；本地 ProtectAI 重新推理，上下文模型未重新调用，不提供新的模型准确率、延迟或独立盲测结论 |
 | 本轮离线五项能力验证 | 按第 2 节生成的新 `acceptance.json` | 对当前源码重新执行后的功能通过情况；不能替代全工程测试 |
 | 历史第三方/托管/SDK 报告 | [归档目录](submission_archive_manifest.md) 中各证据类别 | 只对应报告所记服务版本、凭据条件、代码和运行环境；本轮不重新认证历史 6/6、2/2 或 SDK 版本矩阵 |
 | 正式 blind-v1 | 独立 custodian 保管的 packet、review/evaluation freeze、raw seal、run manifest、gold key 和评分报告 | 本机原始 `score-report.json` 曾因 5 项类别标签配额报无效；custodian 后续提供过标签恢复与 v3 freeze 核对记录，这不等于最终评分已经通过。成绩应以 custodian 核验后的最终评分及对应冻结代码为准；本索引不登记当前 main 的正式盲测成绩 |

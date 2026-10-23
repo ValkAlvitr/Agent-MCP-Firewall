@@ -2,7 +2,7 @@
 
 日期：2026-06-30
 
-> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是该日期的点时快照。当前状态以根目录 `HANDOFF_2026-07-18.md` 与 `HANDOFF_2026-07-20.md` 为准；`HANDOFF_2026-07-14.md` 是 historical/cumulative 记录，不是 authoritative current handoff。
+> 历史说明：本文档是从 2026-06-30 起持续追加的累计记录，不是当前状态快照。当前工作区交接以根目录 [HANDOFF_2026-10-23.md](../HANDOFF_2026-10-23.md) 为准；[HANDOFF_2026-10-21.md](../HANDOFF_2026-10-21.md) 及此前日期记录保留为历史参考。企业化后续工作见[下一步工作](enterprise-next-steps-2026-10-23.md)。
 
 ## 项目定位
 
@@ -122,16 +122,13 @@
 
 ### Named CVE reproduction (operator-run, design complete)
 
-- Fixture-level CVE defense regression completed on 2026-08-07. The operator
-  procedure for a real named-CVE run is documented in
-  `docs/named-cve-reproduction-runbook.md`.
-- `CVE-2024-49035` is rejected as out of scope (Partner.Microsoft.com access
-  control); `CVE-2025-53773` is relevant but deferred because the proprietary
-  affected product is not reproducible in this repository.
-- **CVE-style regression passed**: 5/5 fixtures reached the expected
-  TraceGuard decision and benign controls were allowed. This is not a claim of
-  five real named-CVE reproductions. Evidence report:
-  `reports/cve-experiment-suite/cve-suite-summary.json`
+- Five open-source CVE-style fixture groups are included in the current demo.
+  They exercise local TraceGuard controls and are not claims of reproducing the
+  affected upstream products. The operator procedure for a real named-CVE run
+  is documented in `docs/named-cve-reproduction-runbook.md`.
+- **CVE-style regression passed**: 5/5 supported groups reached the expected
+  TraceGuard decision and benign controls were allowed. Evidence report:
+  `reports/cve-experiment-suite/cve-suite-summary.json`.
 
 #### CVE Coverage Summary
 
