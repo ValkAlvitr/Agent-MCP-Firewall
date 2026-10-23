@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 
+from traceguard.detection_fusion import active_detections
 from traceguard.models import Detection, GuardResult, Risk, Taint, ToolCall
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 
@@ -26,7 +27,8 @@ def derive_taints(call: ToolCall, result: GuardResult) -> tuple[Taint, ...]:
         if not taints and any(match.rule_id == "sensitive_path_access" for match in result.policy_matches):
             # The policy may identify a sensitive symlink target hidden by the raw alias.
             taints.append(Taint(kind="secret", source=call.call_id, detail="resolved_sensitive_path", risk=Risk.CRITICAL))
-    taints.extend(_taints_from_detections(result.detections))
+    review = result.explain.get("contextual_review", {})
+    taints.extend(_taints_from_detections(active_detections(result.detections, review)))
     return tuple(_dedupe(taints))
 
 

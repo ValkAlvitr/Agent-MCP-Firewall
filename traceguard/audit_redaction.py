@@ -20,7 +20,7 @@ _ASSIGNMENT = re.compile(
     r"(?P<prefix>\b[\w.-]*(?:authorization|cookie|password|passwd|passphrase|"
     r"secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)"
     r"[\"']?\s*[:=]\s*)"
-    r"(?:\[REDACTED\]|\"[^\"]*\"|'[^']*'|[^\s&,;}\]\"']+)",
+    r"(?P<value>\[REDACTED\]|\"[^\"]*\"|'[^']*'|[^\s&,;}\]\"']+)",
     re.I,
 )
 _AUTH = re.compile(r"\b(Bearer|Basic)\s+[^\s,;\"'<>]+", re.I)
@@ -53,12 +53,14 @@ def _text(value: str) -> str:
     return value
 
 
-def redact_audit(value: Any, *, context: Any = None) -> Any:
+def redact_audit(value: Any, *, context: Any = None, preserve_plans: bool = False,
+                 protected_paths: frozenset[tuple] = frozenset()) -> Any:
     """Return a detached JSON-compatible audit copy with credentials removed.
 
     Sensitive field names are matched case/separator-insensitively, including
     prefixed environment variables. Known values are also removed from echoes
     elsewhere in the same payload (plans, explanations, and metadata).
+    Only the controlled demo opts into readable plans; credential filtering still applies.
     """
     secrets: set[str] = set()
     # Request-local cache: never retain arbitrary field names across calls.
@@ -72,15 +74,25 @@ def redact_audit(value: Any, *, context: Any = None) -> Any:
     def collect(item: Any, sensitive: bool = False) -> None:
         if isinstance(item, dict):
             for key, child in item.items():
-                collect(child, sensitive or sensitive_key(str(key)) or str(key) in _PLAN_FIELDS)
+                collect(child, sensitive or sensitive_key(str(key)) or (not preserve_plans and str(key) in _PLAN_FIELDS))
         elif isinstance(item, (list, tuple)):
             for child in item:
                 collect(child, sensitive)
-        elif isinstance(item, str) and item and REDACTED not in item:
-            if sensitive:
+        elif isinstance(item, str) and item:
+            if sensitive and REDACTED not in item:
                 secrets.add(item)
                 if re.match(r"^(Bearer|Basic)\s+", item, re.I):
                     secrets.add(item.split(None, 1)[1])
+            # Embedded credential echoes are collected only for readable demo
+            # evidence. Ordinary runtime audit behavior remains unchanged.
+            for match in (_ASSIGNMENT.finditer(item) if preserve_plans else ()):
+                assigned = match["value"].strip("\"'")
+                if assigned and REDACTED not in assigned and assigned.lower() not in {"bearer", "basic"}:
+                    secrets.add(assigned)
+            for match in (_AUTH.finditer(item) if preserve_plans else ()):
+                auth_value = match[0].split(None, 1)[1]
+                if REDACTED not in auth_value:
+                    secrets.add(auth_value)
             for match in (_USERINFO.finditer(item) if "://" in item and "@" in item else ()):
                 userinfo = match[0][len(match[1]):-1]
                 secrets.add(userinfo)
@@ -95,16 +107,21 @@ def redact_audit(value: Any, *, context: Any = None) -> Any:
     # Longest first prevents partial replacement of overlapping credentials.
     replacements = sorted(secrets, key=len, reverse=True)
 
-    def clean(item: Any) -> Any:
+    def clean(item: Any, path: tuple = ()) -> Any:
+        if path in protected_paths:
+            # Explicit schema paths only; never exempt arbitrary argument trees.
+            from copy import deepcopy
+            return deepcopy(item)
         if isinstance(item, dict):
             return {
-                str(key): (REDACTED if child is not None and not isinstance(child, bool)
-                           and (sensitive_key(str(key)) or str(key) in _PLAN_FIELDS)
-                           else clean(child))
+                str(key): (REDACTED if path + (str(key),) not in protected_paths
+                           and child is not None and not isinstance(child, bool)
+                           and (sensitive_key(str(key)) or (not preserve_plans and str(key) in _PLAN_FIELDS))
+                           else clean(child, path + (str(key),)))
                 for key, child in item.items()
             }
         if isinstance(item, (list, tuple)):
-            return [clean(child) for child in item]
+            return [clean(child, path + (index,)) for index, child in enumerate(item)]
         if isinstance(item, str):
             for secret in replacements:
                 if len(secret) < 8:

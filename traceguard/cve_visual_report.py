@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,13 @@ def generate_cve_experiment_report(
     benign_decision = _extract_decision(benign_trace)
     attack_risk = _extract_risk(attack_trace)
     detections = _extract_detections(attack_trace)
+    scope_note = cve_data.get("scope_note", "")
+    scope_html = (
+        '<div class="scope-note"><strong>实验范围</strong><span>'
+        + escape(str(scope_note))
+        + "</span></div>"
+        if scope_note else ""
+    )
 
     # Determine overall status
     attack_blocked = attack_decision in ["block", "ask_user"]
@@ -252,6 +260,21 @@ def generate_cve_experiment_report(
             margin-top: 1rem;
         }}
 
+        .scope-note {{
+            display: flex;
+            gap: 0.75rem;
+            margin: 1.25rem 0;
+            padding: 1rem;
+            border-left: 4px solid #d69e2e;
+            border-radius: 6px;
+            background: #fffbeb;
+            color: #4a5568;
+            line-height: 1.6;
+        }}
+
+        .scope-note strong {{ flex: none; color: #975a16; }}
+        .scope-note span {{ min-width: 0; overflow-wrap: anywhere; }}
+
         .info-item {{
             background: #edf2f7;
             padding: 1rem;
@@ -319,6 +342,7 @@ def generate_cve_experiment_report(
         </div>
 
         <div class="content">
+            {scope_html}
             <div class="section">
                 <h2 class="section-title">📋 漏洞信息</h2>
                 <div class="info-grid">
@@ -495,7 +519,18 @@ def _extract_detections(trace: dict[str, Any]) -> list[dict[str, Any]]:
                 'reason': payload.get('reason', ''),
                 'evidence': payload.get('evidence', ''),
                 'risk': payload.get('risk', ''),
+                'evidence_kind': 'detector',
             })
+        elif node.get('type') == 'policy_match':
+            payload = node.get('payload', {})
+            if payload.get('decision') in {'block', 'ask_user'}:
+                detections.append({
+                    'attack_type': payload.get('rule_id', 'policy_control'),
+                    'reason': payload.get('reason', ''),
+                    'evidence': '',
+                    'risk': payload.get('risk', ''),
+                    'evidence_kind': 'policy_match',
+                })
     return detections
 
 
@@ -518,7 +553,7 @@ def _generate_detections_section(detections: list[dict[str, Any]]) -> str:
     items_html = '\n'.join([
         f'''
         <div class="detection-item">
-            <div class="detection-type">🚨 {d['attack_type'].replace('_', ' ').title()}</div>
+            <div class="detection-type">🚨 {'策略命中' if d.get('evidence_kind') == 'policy_match' else '检测器告警'} · {d['attack_type'].replace('_', ' ').title()}</div>
             <div style="color: #4a5568; margin: 0.5rem 0;">{d['reason']}</div>
             {('<div class="detection-evidence">' + d['evidence'][:200] + ('...' if len(d['evidence']) > 200 else '') + '</div>') if d.get('evidence') else ''}
         </div>

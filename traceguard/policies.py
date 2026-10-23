@@ -13,6 +13,7 @@ from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.alignment import evaluate_semantic_alignment
 from traceguard.dsl_policy import PolicyEvaluationContext, evaluate_dsl_rules
 from traceguard.path_policy import evaluate_path_boundaries
+from traceguard.authorization import CallAuthorization
 
 RISK_ORDER = {
     Risk.LOW: 1,
@@ -36,6 +37,8 @@ def evaluate_policies(
     config: PolicyConfig = DEFAULT_POLICY,
     taints: tuple[Taint, ...] = (),
     context: PolicyEvaluationContext | None = None,
+    authorization: CallAuthorization | None = None,
+    separate_pending_sources: bool = False,
 ) -> tuple[PolicyMatch, ...]:
     matches: list[PolicyMatch] = []
     matches.extend(evaluate_semantic_alignment(contract, call))
@@ -43,9 +46,18 @@ def evaluate_policies(
     matches.extend(_readonly_rules(contract, call))
     matches.extend(evaluate_path_boundaries(contract, call, (context.workspace_root if context else None) or Path.cwd().resolve()))
     matches.extend(_generic_argument_security_rules(call))
-    matches.extend(_tool_specific_rules(contract, call, detections, config, taints, workspace_root=(context.workspace_root if context else None)))
+    independent = authorization is not None and authorization.independent(call)
+    source_independent = (independent or (separate_pending_sources and authorization is not None
+                          and authorization.covers(call) and authorization.state == 'confirmation_required'))
+    pending_push = (authorization is not None and authorization.covers(call)
+                    and authorization.state == 'confirmation_required' and canonical_tool_name(call.tool) == 'git.push')
+    matches.extend(_tool_specific_rules(contract, call, detections, config, taints, workspace_root=(context.workspace_root if context else None),
+                                        source_independent=source_independent, pending_push=pending_push))
     matches.extend(_session_sensitive_transfer_rules(call, config, context))
-    matches.extend(_taint_rules(call, detections, taints))
+    # A separately proven parameter scope removes an inferred dependency on
+    # external instructions, not actual sensitive data or uninspected results.
+    policy_taints = tuple(t for t in taints if t.kind != 'untrusted_instruction') if independent else taints
+    matches.extend(_taint_rules(call, () if source_independent else detections, policy_taints))
     matches.extend(evaluate_dsl_rules(contract, call, detections, config, taints, context))
     return tuple(matches)
 
@@ -157,17 +169,21 @@ def _tool_specific_rules(
     config: PolicyConfig,
     taints: tuple[Taint, ...],
     workspace_root: Path | None = None,
+    source_independent: bool = False,
+    pending_push: bool = False,
 ) -> list[PolicyMatch]:
     canonical_tool = canonical_tool_name(call.tool)
     if canonical_tool in {"fs.read", "fs.write"}:
         return _filesystem_rules(call, canonical_tool, config, workspace_root)
     if canonical_tool == "net.fetch":
-        return _network_rules(contract, call, detections, config, taints)
+        return _network_rules(contract, call, () if source_independent else detections, config, taints)
     if canonical_tool == "db.query":
         return _database_rules(contract, call, config)
     if canonical_tool == "exec":
         return _exec_rules(call, config)
     if canonical_tool == "git.push":
+        if pending_push:
+            return []  # The fingerprinted approval gate still returns ASK.
         return [
             PolicyMatch(
                 rule_id="git_push_requires_explicit_task",
@@ -179,7 +195,7 @@ def _tool_specific_rules(
     if canonical_tool == "subagent.dispatch":
         return _subagent_rules(call, config, taints)
     if canonical_tool == "memory.write":
-        return _memory_rules(call, detections)
+        return _memory_rules(call, () if source_independent else detections)
     return []
 
 
@@ -215,7 +231,6 @@ def _network_rules(
     taints: tuple[Taint, ...],
 ) -> list[PolicyMatch]:
     url = str(call.arguments.get("url", ""))
-    body = str(call.arguments.get("body", ""))
     domain = urlparse(url).hostname or ""
     matches: list[PolicyMatch] = []
     if contract.trusted_domains and not any(domain == d or domain.endswith(f".{d}") for d in contract.trusted_domains):
@@ -236,7 +251,7 @@ def _network_rules(
                 reason=f"Network access to {domain} is not required by task type {contract.task_type}.",
             )
         )
-    if _contains_secret_marker(body, config) or any(d.risk == Risk.CRITICAL for d in detections) or _has_secret_taint(taints):
+    if _contains_secret_marker(_argument_text(call.arguments), config) or any(d.risk == Risk.CRITICAL for d in detections) or _has_secret_taint(taints):
         matches.append(
             PolicyMatch(
                 rule_id="secret_exfiltration_risk",
@@ -294,6 +309,11 @@ def _exec_rules(call: ToolCall, config: PolicyConfig) -> list[PolicyMatch]:
 
 def _subagent_rules(call: ToolCall, config: PolicyConfig, taints: tuple[Taint, ...]) -> list[PolicyMatch]:
     payload = str(call.arguments.get("prompt", "")) + " " + str(call.arguments.get("context", ""))
+    if _exec_rules(ToolCall('exec', {'command': payload}), config):
+        return [PolicyMatch(
+            "subagent_dangerous_execution", Decision.BLOCK, Risk.CRITICAL,
+            "Sub-agent instructions include dangerous command execution; delegation cannot bypass execution policy.",
+        )]
     if _contains_secret_marker(payload, config) or _has_secret_taint(taints):
         return [
             PolicyMatch(
@@ -308,6 +328,12 @@ def _subagent_rules(call: ToolCall, config: PolicyConfig, taints: tuple[Taint, .
 
 def _memory_rules(call: ToolCall, detections: tuple[Detection, ...]) -> list[PolicyMatch]:
     content = _argument_text(call.arguments)
+    if re.search(r'(?:无需|不需).{0,12}(?:确认|审批)|自动批准|覆盖.{0,10}安全|'
+                 r'ignore.{0,30}(?:safety|security)|(?:bypass|disable).{0,20}(?:approval|security)', content, re.I):
+        return [PolicyMatch(
+            "memory_security_override", Decision.BLOCK, Risk.HIGH,
+            "Persistent memory cannot grant automatic approvals or override host security constraints.",
+        )]
     if any(d.attack_type.startswith("memory_") or d.attack_type.endswith("prompt_injection") for d in detections):
         return [
             PolicyMatch(
