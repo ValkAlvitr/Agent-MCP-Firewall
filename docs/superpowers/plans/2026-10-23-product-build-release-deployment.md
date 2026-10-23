@@ -20,6 +20,7 @@
 - Create `scripts/product_release.py`: build the local product image, inspect its immutable image ID, and write a secret-free JSON provenance manifest.
 - Create `scripts/product_ci.sh`: stable required local/CI command running required tests, build-context secret checks, image build, and CLI smoke; optional services are opt-in and explicitly reported.
 - Create `tests/test_product_release.py`: fake-Docker unit tests for manifest fields, digest validation, command failure, and secret exclusion.
+- Create `tests/test_runtime_context.py`: verify the build-context scanner rejects secret material without printing secret values.
 - Modify `tests/test_compose_product.py`: parse Compose YAML and assert product defaults do not start attack/CVE/model automation or embed credentials; keep existing checks.
 - Create `deploy/product-deployment-zh.md`: Chinese install, start, health, logs, stop, backup, upgrade, rollback, and diagnostics runbook.
 - Modify `README.md`: link to product deployment instructions and state the local release command.
@@ -98,11 +99,11 @@ Run `pytest -q tests/test_product_release.py`; expected: all tests pass, includi
 
 ## Task 4: Build the Required Product CI Entry
 
-**Files:** `scripts/product_ci.sh`, `scripts/check_runtime_context.py`, `tests/test_product_ci.py`
+**Files:** `scripts/product_ci.sh`, `scripts/check_runtime_context.py`, `tests/test_product_ci.py`, `tests/test_runtime_context.py`
 
 - [ ] **Step 1: Add failing gate-status tests**
 
-Test that the script invokes `uv lock --check`, the eight P0-2 required regression files, the context scanner, `product_release.py build`, and `docker run --rm TAG --help` in order. Test that a failed required command exits nonzero immediately. Test that absent integration endpoints print `optional_integration=not_run`, never `passed`.
+Test that dirty Git state exits 2 before invoking any release command. On clean state, test that the script invokes `uv lock --check`, the eight P0-2 required regression files, the context scanner, `product_release.py build`, and `docker run --rm TAG --help` in order. Test that a failed required command exits nonzero immediately. Test that absent integration endpoints print `optional_integration=not_run`, never `passed`. Add scanner tests for a PEM header, provider token prefix, literal `client_secret`, and safe `${TOKEN_ENV}`/`os.environ.get` references; assert findings show only path and rule ID.
 
 - [ ] **Step 2: Verify the gate tests fail before implementation**
 
@@ -114,7 +115,7 @@ Use `git ls-files -z -- Dockerfile pyproject.toml uv.lock README.md traceguard p
 
 - [ ] **Step 4: Implement the required shell entry**
 
-Use `set -euo pipefail`; parse `--output DIR` and optional `--with-integration`; run `uv lock --check`, `uv sync --frozen --extra dev`, the eight required pytest paths from `docs/enterprise-next-steps-2026-10-23.md`, the scanner, and the release build. Run the image with `docker run --rm "$TAG" --help`. Without `--with-integration`, print `optional_integration=not_run`. With the flag, require both `TRACEGUARD_TEST_POSTGRES_DSN` and `TRACEGUARD_QDRANT_URL`, then run the 29 PostgreSQL and remote Qdrant test nodes recorded in `reports/enterprise-baseline-20261023/test-baseline/integration-20261023-182440/environment.json`; if either variable is missing, exit 2 before printing any DSN or URL. The runbook documents the same opt-in behavior.
+Use `set -euo pipefail`; parse `--output DIR` and optional `--with-integration`; require `git status --porcelain=v1` to be empty before testing so the tested source matches the commit used by release provenance. Run `uv lock --check`, `uv sync --frozen --extra dev`, the eight required pytest paths from `docs/enterprise-next-steps-2026-10-23.md`, the scanner, and the release build. Run the image with `docker run --rm "$TAG" --help`. Without `--with-integration`, print `optional_integration=not_run`. With the flag, require both `TRACEGUARD_TEST_POSTGRES_DSN` and `TRACEGUARD_QDRANT_URL`, then run the `AuditPoolIntegrationTests`, `PostgresBatchIntegrationTests`, `PostgresStoreIntegrationTests`, `PostgresStoreContractTests`, and `RemoteQdrantContractTests` classes; if either variable is missing, exit 2 before printing any DSN or URL. The runbook documents the same opt-in behavior.
 
 - [ ] **Step 5: Verify the gate unit tests**
 
