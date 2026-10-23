@@ -12,8 +12,9 @@
 
 ## File Map
 
-- Modify `pyproject.toml`: add the existing test tooling as a `dev` optional dependency group only if absent; keep product dependency ranges unchanged.
+- Modify `pyproject.toml`: add `pytest` and `PyYAML` as `dev` optional dependencies; keep product dependency ranges unchanged.
 - Create `uv.lock`: exact cross-platform dependency resolution consumed with `--frozen`.
+- Create `tests/test_project_release_metadata.py`: verify the development extra explicitly provides the tools required by the build and structural configuration tests.
 - Modify `Dockerfile`: pin the base image digest, install from the lock, add OCI source/policy/lock metadata, preserve the non-root entrypoint.
 - Create `scripts/product_release.py`: build the local product image, inspect its immutable image ID, and write a secret-free JSON provenance manifest.
 - Create `scripts/product_ci.sh`: stable required local/CI command running required tests, build-context secret checks, image build, and CLI smoke; optional services are opt-in and explicitly reported.
@@ -26,11 +27,19 @@
 
 **Files:** `pyproject.toml`, `uv.lock`
 
-- [ ] **Step 1: Add development dependencies**
+- [ ] **Step 1: Write the development-extra test**
 
-Add a `dev` extra containing `pytest>=8.4,<9` to `pyproject.toml`; do not move runtime dependencies or change their ranges.
+Create a unittest that loads `pyproject.toml` with `tomllib`, reads `project.optional-dependencies.dev`, and asserts it contains `pytest>=8.4,<9` and `PyYAML>=6,<7`.
 
-- [ ] **Step 2: Generate and validate the lock**
+- [ ] **Step 2: Run the metadata test and confirm it fails**
+
+Run `pytest -q tests/test_project_release_metadata.py`; expected: FAIL because the `dev` extra is absent.
+
+- [ ] **Step 3: Add development dependencies**
+
+Add `dev = ["pytest>=8.4,<9", "PyYAML>=6,<7"]` under `[project.optional-dependencies]`; do not move runtime dependencies or change their ranges.
+
+- [ ] **Step 4: Generate and validate the lock**
 
 Run:
 
@@ -42,9 +51,9 @@ uv sync --frozen --extra dev
 
 Expected: all three commands exit 0 and `uv.lock` contains resolutions for the project and test extra.
 
-- [ ] **Step 3: Verify the lock is stable**
+- [ ] **Step 5: Verify the lock is stable**
 
-Run `uv lock --check` again and `git diff --check`. Expected: exit 0 and no lockfile changes from the second check.
+Run `pytest -q tests/test_project_release_metadata.py`, `uv lock --check` again, and `git diff --check`. Expected: metadata test passes and no lockfile changes from the second check.
 
 ## Task 2: Pin and Label the Runtime Image
 
@@ -125,7 +134,7 @@ The first invocation prints `optional_integration=not_run`; the second prints `o
 
 - [ ] **Step 1: Add structural Compose tests**
 
-Parse `docker-compose.yml` with the already installed `yaml.safe_load` test dependency and test that Qdrant is profile-gated, each product service has no demo/attack/CVE/model command, image secrets are file-backed, and gateway/control-plane/worker services retain their current network and read-only boundaries.
+Parse `docker-compose.yml` with the `yaml.safe_load` development dependency and test that Qdrant is profile-gated, each product service has no demo/attack/CVE/model command, image secrets are file-backed, and gateway/control-plane/worker services retain their current network and read-only boundaries.
 
 - [ ] **Step 2: Run structural tests against the current stack**
 
@@ -169,7 +178,7 @@ Record commit/tree, Python, uv, Docker Engine, Buildx, Compose, platform, and th
 
 - [ ] **Step 2: Run focused tests**
 
-Run `pytest -q tests/test_compose_product.py tests/test_product_release.py tests/test_product_ci.py`; expected: zero failures.
+Run `pytest -q tests/test_project_release_metadata.py tests/test_compose_product.py tests/test_product_release.py tests/test_product_ci.py`; expected: zero failures.
 
 - [ ] **Step 3: Run the product release gate**
 
