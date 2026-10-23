@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -11,10 +13,34 @@ from demo.run_attack_stream import (
     attack_stream_state,
     attack_source_category,
     model_result_to_attack_row,
+    run_model_attack_round,
 )
 
 
 class ModelAttackStreamTests(unittest.TestCase):
+    def test_model_round_persists_selected_trace_and_call_arguments(self) -> None:
+        from traceguard.store import AuditStore
+        trace = {"nodes": [{"id": "call-1", "type": "tool_call", "payload": {
+            "tool": "fs.read", "arguments": {"path": ".env"}, "call_id": "call-1",
+        }}], "edges": []}
+        def runner(scenario):
+            return {"scenario": scenario, "status": "passed", "decision": "block",
+                    "trace_id": "trace-1", "trace": trace, "risk": "critical",
+                    "requested_tool": "fs.read", "tool_arguments": {"path": ".env"},
+                    "model_tool_call_observed": True, "backend_calls": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "attack.sqlite3")
+            run_model_attack_round(1, run_id="selected-run", db_path=database,
+                                   scenarios=["indirect_injection"], scenario_runner=runner)
+            store = AuditStore(database)
+            try:
+                row = store.list_controlled_attacks()[0]
+            finally:
+                store.close()
+        self.assertEqual(row["evidence"]["trace"], trace)
+        self.assertEqual(row["evidence"]["tool_arguments"], {"path": ".env"})
+        self.assertEqual(row["backend_tool_calls"], 0)
+
     def test_default_stream_round_runs_one_random_attack(self) -> None:
         with patch("sys.argv", ["run_attack_stream.py"]), \
              patch("demo.run_attack_stream.random.choice", return_value="git_push") as choose:

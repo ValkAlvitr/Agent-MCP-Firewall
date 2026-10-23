@@ -275,7 +275,16 @@ class AuthServerTests(unittest.TestCase):
                 connection.request("GET", "/traceguard-demo.html", headers={"Cookie": cookie})
                 dashboard = connection.getresponse()
                 self.assertEqual(dashboard.status, 200)
-                self.assertIn("TraceGuard", dashboard.read().decode("utf-8"))
+                dashboard_html = dashboard.read().decode("utf-8")
+                self.assertIn("TraceGuard", dashboard_html)
+                self.assertIn('data-page="defense-chain"', dashboard_html)
+                self.assertLess(dashboard_html.index('src="./defense-chain.js'),
+                                dashboard_html.index('src="./traceguard-demo.js'))
+                connection.request("GET", "/defense-chain.js", headers={"Cookie": cookie})
+                chain_asset = connection.getresponse()
+                self.assertEqual(chain_asset.status, 200)
+                self.assertIn("no-store", chain_asset.getheader("Cache-Control", ""))
+                self.assertIn("buildModel", chain_asset.read().decode("utf-8"))
 
                 connection.request(
                     "GET",
@@ -546,6 +555,10 @@ class AuthServerTests(unittest.TestCase):
             thread.start()
             connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
             try:
+                connection.request("GET", "/api/controlled-attacks")
+                unauthorized = connection.getresponse()
+                self.assertEqual(unauthorized.status, 401)
+                unauthorized.read()
                 registration = json.dumps({"username": "attacker", "password": "a sufficiently long password"})
                 connection.request("POST", "/api/auth/register", registration, {"Content-Type": "application/json"})
                 registered = connection.getresponse()
@@ -564,6 +577,8 @@ class AuthServerTests(unittest.TestCase):
                         "attack_types": ["remote_code_execution_instruction"],
                         "policy_matches": [{"rule_id": "dangerous_shell_pattern", "decision": "block"}],
                         "trace_id": "model-trace-123",
+                        "trace": {"nodes": [{"id": "alignment-123", "type": "semantic_alignment",
+                                             "payload": {"score": 0.1}}], "edges": []},
                         "model_tool_call_id": "model-call-123",
                         "model_tool_call_observed": True,
                         "model_requests": 1,
@@ -600,6 +615,7 @@ class AuthServerTests(unittest.TestCase):
                     self.assertEqual(len(persisted), 1)
                     self.assertEqual(persisted[0]["trace_id"], "model-trace-123")
                     self.assertEqual(persisted[0]["evidence"]["model"], "deepseek-flash")
+                    self.assertEqual(persisted[0]["evidence"]["trace"]["nodes"][0]["id"], "alignment-123")
             finally:
                 connection.close()
                 server.shutdown()
