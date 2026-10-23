@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "traceguard-mcp"
 version = "0.1.0"
@@ -17,6 +21,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+dev = [
+    "pytest>=8.4,<9",
+    "PyYAML>=6,<7",
+]
 semantic-detector = [
     "numpy>=1.26",
     "onnxruntime>=1.18",

@@ -12,7 +12,7 @@
 
 ## File Map
 
-- Modify `pyproject.toml`: add `pytest` and `PyYAML` as `dev` optional dependencies; keep product dependency ranges unchanged.
+- Modify `pyproject.toml`: declare the existing setuptools package backend and add `pytest` and `PyYAML` as `dev` optional dependencies; keep product dependency ranges unchanged.
 - Create `uv.lock`: exact cross-platform dependency resolution consumed with `--frozen`.
 - Create `tests/test_project_release_metadata.py`: verify the development extra explicitly provides the tools required by the build and structural configuration tests.
 - Modify `Dockerfile`: pin the base image digest, install from the lock, add OCI source/policy/lock metadata, preserve the non-root entrypoint.
@@ -29,7 +29,7 @@
 
 - [ ] **Step 1: Write the development-extra test**
 
-Create a unittest that loads `pyproject.toml` with `tomllib`, reads `project.optional-dependencies.dev`, and asserts it contains `pytest>=8.4,<9` and `PyYAML>=6,<7`.
+Create a unittest that loads `pyproject.toml` with `tomllib`, asserts the build backend is `setuptools.build_meta`, asserts `project.scripts.traceguard` is `traceguard.cli:main`, and asserts `project.optional-dependencies.dev` contains `pytest>=8.4,<9` and `PyYAML>=6,<7`.
 
 - [ ] **Step 2: Run the metadata test and confirm it fails**
 
@@ -37,7 +37,7 @@ Run `pytest -q tests/test_project_release_metadata.py`; expected: FAIL because t
 
 - [ ] **Step 3: Add development dependencies**
 
-Add `dev = ["pytest>=8.4,<9", "PyYAML>=6,<7"]` under `[project.optional-dependencies]`; do not move runtime dependencies or change their ranges.
+Add `[build-system]` with `requires = ["setuptools>=68"]` and `build-backend = "setuptools.build_meta"`. Add `dev = ["pytest>=8.4,<9", "PyYAML>=6,<7"]` under `[project.optional-dependencies]`; do not move runtime dependencies or change their ranges.
 
 - [ ] **Step 4: Generate and validate the lock**
 
