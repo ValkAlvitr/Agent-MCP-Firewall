@@ -136,7 +136,7 @@ The first invocation prints `optional_integration=not_run`; the second prints `o
 
 - [ ] **Step 1: Add structural Compose tests**
 
-Parse `docker-compose.yml` with the `yaml.safe_load` development dependency and test that Qdrant is profile-gated, each product service has no demo/attack/CVE/model command, image secrets are file-backed, and gateway/control-plane/worker services retain their current network and read-only boundaries.
+Parse `docker-compose.yml` with the `yaml.safe_load` development dependency and test that Qdrant is profile-gated, each product service has no demo/attack/CVE/model command, image secrets are file-backed, gateway/control-plane/worker services retain their current network and read-only boundaries, and all six application services use one required `TRACEGUARD_IMAGE_TAG`.
 
 - [ ] **Step 2: Run structural tests against the current stack**
 
@@ -148,7 +148,7 @@ Keep the root Compose services and default service selection unchanged unless a 
 
 - [ ] **Step 4: Validate Compose rendering**
 
-Run `docker compose -f docker-compose.yml config --quiet` from a temporary working copy with temporary mode-0600 placeholder secret files and non-secret required environment placeholders. Expected: exit 0; remove only those newly created temporary files afterward. The script and runbook never create files under the source checkout for this check.
+Run `docker compose -f docker-compose.yml config --quiet` with a temporary mode-0600 env file pointing only to existing disposable/local test secrets and non-secret required placeholders. Expected: exit 0; the temporary file is removed automatically. The script and runbook never create files under the source checkout for this check.
 
 ## Task 6: Write Operator Runbook
 
@@ -164,7 +164,7 @@ Run `pytest -q tests/test_compose_product.py -k deployment_entry`; expected: FAI
 
 - [ ] **Step 3: Add the Chinese runbook**
 
-Document Linux/Docker/Compose version checks; daemon permission diagnosis; secure 0600 secret-file creation without showing secret values; TLS certificate paths; config render; start and health; status and logs; stop; PostgreSQL backup with `pg_dump --format=custom`, policy backup with `tar --create`, immutable image identification with `docker image inspect`; upgrade with a recorded prior image ID; rollback only when migration compatibility is confirmed; and diagnostics to capture. State explicitly that Compose config rendering is not clean-host acceptance.
+Document Linux/Docker/Compose version checks; daemon permission diagnosis; secure 0600 secret-file creation without showing secret values; TLS certificate paths; config render; start with the explicit release tag and `--no-build`; health, status, logs, and stop; PostgreSQL backup with `pg_dump --format=custom`, policy backup with `tar --create`, immutable image identification with `docker image inspect`; upgrade with a recorded prior image ID; rollback only when migration compatibility is confirmed; and diagnostics to capture. Link the runbook from README and state explicitly that Compose config rendering is not clean-host acceptance.
 
 - [ ] **Step 4: Verify the README and runbook**
 

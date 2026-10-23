@@ -1,6 +1,7 @@
 import re
 import unittest
 from pathlib import Path
+import yaml
 
 
 class ComposeProductTests(unittest.TestCase):
@@ -12,6 +13,35 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("postgres_password", compose)
         self.assertIn("read_only: true", compose)
         self.assertNotIn("POSTGRES_PASSWORD: traceguard", compose)
+
+    def test_product_compose_defaults_exclude_demo_automation_and_inline_secrets(self):
+        compose = yaml.safe_load(Path("docker-compose.yml").read_text(encoding="utf-8"))
+        services = compose["services"]
+        self.assertEqual(services["qdrant"]["profiles"], ["qdrant"])
+        for name, service in services.items():
+            command = " ".join(str(value) for value in service.get("command", []))
+            lowered = f"{name} {command}".casefold()
+            self.assertNotRegex(lowered, r"attack.stream|auto.cve|run_all_cve|model_attack")
+            self.assertNotIn("api_key:", command.casefold())
+        self.assertRegex(services["postgres"]["environment"]["POSTGRES_PASSWORD_FILE"], r"^/run/secrets/")
+        self.assertRegex(services["audit-postgres"]["environment"]["POSTGRES_PASSWORD_FILE"], r"^/run/secrets/")
+        for name in ("traceguard-gateway-1", "traceguard-gateway-2", "traceguard-gateway-3", "traceguard-control-plane", "traceguard-worker"):
+            self.assertTrue(services[name]["read_only"])
+        self.assertTrue(compose["networks"]["private"]["internal"])
+
+    def test_product_services_use_one_explicit_release_image_tag(self):
+        compose = yaml.safe_load(Path("docker-compose.yml").read_text(encoding="utf-8"))
+        expected = "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
+        for name in (
+            "traceguard-migrate", "traceguard-gateway-1", "traceguard-gateway-2",
+            "traceguard-gateway-3", "traceguard-control-plane", "traceguard-worker",
+        ):
+            self.assertEqual(compose["services"][name]["image"], expected)
+
+    def test_readme_links_to_product_deployment_and_release_gate(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        self.assertIn("deploy/product-deployment-zh.md", readme)
+        self.assertIn("bash scripts/product_ci.sh", readme)
 
     def test_postgres_reserves_connection_budget_for_scaled_workers(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")

@@ -1,5 +1,7 @@
 # TraceGuard-MCP
 
+企业化产品构建与部署入口见[中文产品部署手册](deploy/product-deployment-zh.md)。从干净、已提交的产品 worktree 运行 `bash scripts/product_ci.sh --output <证据目录>` 可执行本地必需发布门禁；该命令不会推送镜像。
+
 比赛评审请先阅读[比赛验收与交付索引](docs/contest_review_index.md)：五项能力、源码、复现命令、证据路径和验证边界统一在此查阅。
 
 检测效果与效率对照见[提示注入同类项目比较](docs/prompt-injection-comparison.md)：公开论文对照，以及 TraceGuard / ProtectAI 在同机公开文本上的准确率、误报率和延迟实测。

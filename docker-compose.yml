@@ -36,6 +36,7 @@ services:
 
   traceguard-migrate:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     command: ["postgres-migrate"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
@@ -60,6 +61,7 @@ services:
 
   traceguard-gateway-1:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
@@ -91,6 +93,7 @@ services:
 
   traceguard-gateway-2:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
@@ -122,6 +125,7 @@ services:
 
   traceguard-gateway-3:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command: ["gateway-http-supervisor", "${TRACEGUARD_MCP_BACKEND_ENDPOINT:?TRACEGUARD_MCP_BACKEND_ENDPOINT must be set}", "--policy", "/var/lib/traceguard/policies/published.yaml", "--audit-db", "/var/lib/traceguard/traceguard.db", "--workers", "1"]
@@ -153,6 +157,7 @@ services:
 
   traceguard-control-plane:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     command: ["console", "--host", "0.0.0.0", "--port", "8765", "--audit-db", "/var/lib/traceguard/traceguard.db"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
@@ -181,6 +186,7 @@ services:
 
   traceguard-worker:
     build: .
+    image: "traceguard:${TRACEGUARD_IMAGE_TAG:?TRACEGUARD_IMAGE_TAG must be set to a release tag}"
     command: ["worker", "--interval", "0.1"]
     environment:
       TRACEGUARD_STORE_BACKEND: postgres
