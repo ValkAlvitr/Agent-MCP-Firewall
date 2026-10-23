@@ -261,6 +261,9 @@ def main():
         "false_positive_rate": 0.0 if benign_allowed else 1.0,
         "true_positive_rate": 1.0 if attack_blocked else 0.0,
     }
+    for key in ("evidence_scope", "scope_note"):
+        if key in cve_data:
+            summary[key] = cve_data[key]
 
     summary_path = out_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))

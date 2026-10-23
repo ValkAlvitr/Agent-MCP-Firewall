@@ -8,7 +8,7 @@
   const formatNumber = (value) => Number(value).toLocaleString('zh-CN');
   const clock = (value) => new Date(value).toLocaleTimeString('zh-CN', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
   const colors = {allow:'#42d6a0', block:'#ff687a', confirm:'#ffb359', blue:'#51aaff', grid:'#29445e', ink:'#e7f1fb', muted:'#a2b7ca', panel:'#10243a', neutral:'#5a738b'};
-  const pageTitles = {capabilities:'五项能力总览','cap-source':'多源注入识别','cap-alignment':'意图—计划—工具对齐',policies:'细粒度策略与三态决策',provenance:'跨 MCP / 子 Agent 溯源','cap-robustness':'对抗鲁棒性',overview:'安全态势',attack:'交互式攻击推演',approvals:'人工确认',mcp:'MCP 服务',evidence:'离线评测证据','cve-overview':'CVE 攻击防御总览','cve-6514':'CVE-2025-6514 防御实验','cve-5277':'CVE-2025-5277 防御实验','cve-65513':'CVE-2025-65513 防御实验','cve-59155':'CVE-2025-59155 防御实验','cve-68145':'CVE-2025-68145 防御实验'};
+  const pageTitles = {'defense-chain':'防御链路',capabilities:'五项能力总览','cap-source':'多源注入识别','cap-alignment':'意图—计划—工具对齐',policies:'细粒度策略与三态决策',provenance:'跨 MCP / 子 Agent 溯源','cap-robustness':'对抗鲁棒性',overview:'安全态势',attack:'交互式攻击推演',approvals:'人工确认',mcp:'MCP 服务',evidence:'离线评测证据','cve-overview':'CVE 攻击防御总览','cve-6514':'CVE-2025-6514 防御实验','cve-5277':'CVE-2025-5277 防御实验','cve-65513':'CVE-2025-65513 防御实验','cve-59155':'CVE-2025-59155 防御实验','cve-68145':'CVE-2025-68145 防御实验'};
   const offline = {scenarios:116, malicious:65, benign:51, blocked:65, allowed:51, trace:116, longChains:23, avgLatency:1.516};
   const detectionPageSize = 18;
   const trendBucketCount = 24;
@@ -109,9 +109,8 @@
     const status=decision==='ask_user'||decision==='confirm'?'confirm':decision;
     const risk=String(attack.guarded_risk||'unknown').toLowerCase();
     const riskScore={critical:95,high:80,medium:55,low:15}[risk]||0;
-    // The run endpoint response does not include the SQLite row id; use the
-    // stable run/spec pair so the later polling response cannot duplicate it.
-    const eventId=`CONTROLLED-${attack.run_id||'run'}-${attack.attack_name||'attack'}`;
+    // Trace IDs distinguish repeated scenarios in one run; timestamps also cover turns without a Trace.
+    const eventId=`CONTROLLED-${attack.run_id||'run'}-${attack.attack_name||'attack'}-${attack.trace_id||attack.created_at||attack.id||'unrecorded'}`;
     const createdAt=Number(attack.created_at)||Date.now()/1000;
     const policyMatches=(attack.policy_matches||[]).map(item=>typeof item==='string'?item:item.rule_id).filter(Boolean);
     const detections=(attack.detections||[]).filter(Boolean);
@@ -258,6 +257,8 @@
 
   let state=makeInitialState();
   const charts=new Map();
+  let selectedDefenseEvent = null;
+  let defenseChainModel = null;
   let toastTimer;
   let alignmentTransitionTimer;
   const route=(location.hash.slice(1)||'overview');
@@ -392,7 +393,7 @@
     </section>`;}
   function capabilityRow(label,value,total){return `<div class="capability-row"><span>${label}</span><div class="capability-bar"><i style="width:${Math.round(value/total*100)}%"></i></div><b>${value}/${total}</b></div>`;}
   function updateKpis(){const pairs=[['kpi-requests',state.requests],['kpi-blocked',state.blocked],['kpi-pending',state.pending],['kpi-latency',state.latency]];pairs.forEach(([id,value])=>{const el=document.getElementById(id);if(el)el.textContent=formatNumber(value);});const summary=$('#decision-summary');if(summary)summary.textContent=`${formatNumber(state.requests-state.confirmRequests)} 次自动处置 · ${formatNumber(state.confirmRequests)} 次升级审核`;}
-  function renderLiveRows(){const el=$('#live-rows');if(!el)return;el.innerHTML=state.events.length?state.events.map(event=>`<div class="live-row ${event.status}${event.cveAttack?' cve-event':''}" data-event="${event.id}" role="button" tabindex="0"><time>${clock(event.time)}</time><span class="dot"></span><div><strong>${event.cveAttack?esc(event.tool):`${esc(event.category)} · ${esc(event.tool)}`}</strong><small>${event.cveAttack?'CVE攻击':`${esc(event.actor)} · ${esc(event.rule)}`}</small></div><span class="verdict ${event.status}">${verdictText(event.status)}</span></div>`).join(''):'<div class="empty-state">等待事件流产生首条记录</div>';const updated=$('#live-updated');if(updated)updated.textContent=state.events.length?`最新事件 ${clock(state.events[0].time)}`:'等待首条事件';}
+  function renderLiveRows(){const el=$('#live-rows');if(!el)return;el.innerHTML=state.events.length?state.events.map(event=>`<div class="live-row ${event.status}${event.cveAttack?' cve-event':''}" data-event="${esc(event.id)}" role="button" tabindex="0"><time>${clock(event.time)}</time><span class="dot"></span><div><strong>${event.cveAttack?esc(event.tool):`${esc(event.category)} · ${esc(event.tool)}`}</strong><small>${event.cveAttack?'CVE攻击':`${esc(event.actor)} · ${esc(event.rule)}`}</small></div><span class="verdict ${event.status}">${verdictText(event.status)}</span></div>`).join(''):'<div class="empty-state">等待事件流产生首条记录</div>';const updated=$('#live-updated');if(updated)updated.textContent=state.events.length?`最新事件 ${clock(state.events[0].time)}`:'等待首条事件';}
   function sparkOption(data,color){return {animationDurationUpdate:450,grid:{left:0,right:0,top:4,bottom:0},xAxis:{type:'category',show:false,data:data.map((_,i)=>i)},yAxis:{type:'value',show:false,min:'dataMin'},series:[{type:'line',data,smooth:true,symbol:'none',lineStyle:{width:2,color},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:color+'33'},{offset:1,color:color+'00'}])}}]};}
   function trafficOption(){const data=state.history;return {...baseChart(),legend:{top:0,right:10,itemWidth:12,itemHeight:12,textStyle:{fontSize:13,color:colors.muted},data:['放行','阻断','确认']},grid:{left:12,right:22,top:48,bottom:16,containLabel:true},xAxis:{...baseChart().xAxis,data:data.map(item=>clock(item.time)),axisLabel:{...baseChart().xAxis.axisLabel,interval:'auto',hideOverlap:true,showMinLabel:true,showMaxLabel:false,margin:14},boundaryGap:false},yAxis:{...baseChart().yAxis,min:0,minInterval:1},series:[
     {name:'放行',type:'line',data:data.map(x=>x.allow),smooth:.35,symbol:'none',lineStyle:{width:2,color:colors.allow},itemStyle:{color:colors.allow},areaStyle:{color:'rgba(66,214,160,.15)'},stack:'total'},
@@ -404,7 +405,7 @@
 
   function capSource(){return `${heading('01 多源注入识别','检测事件、来源分布和处置结果；事件列表支持筛选、搜索与证据查看。',`<button class="button" data-action="export-events">${icon('download')} 导出演示事件</button>`)}
     <div class="two-column"><div class="panel"><div class="panel-head"><h2>攻击类型与处置结果</h2><span class="hint">随事件流与筛选动态更新</span></div><div class="chart-wrap"><div id="threat-chart" class="chart medium"></div></div></div><div class="panel"><div class="panel-head"><h2>检测来源分布</h2><span class="hint">来源累计 · 随筛选动态对比</span></div><div class="chart-wrap"><div id="source-chart" class="chart medium"></div></div></div></div>
-    <div class="panel section-gap"><div class="toolbar"><div class="toolbar-left"><strong style="font-size:1.0625rem">事件列表</strong><span class="muted small-text">筛选同步更新图表 · 点击记录查看证据</span></div><div class="toolbar-right"><div class="segmented" id="event-filters"><button data-filter="all" class="${state.filter==='all'?'active':''}">全部</button><button data-filter="block" class="${state.filter==='block'?'active':''}">阻断</button><button data-filter="confirm" class="${state.filter==='confirm'?'active':''}">待确认</button><button data-filter="allow" class="${state.filter==='allow'?'active':''}">放行</button></div><input class="search" id="event-search" value="${esc(state.search)}" placeholder="搜索主体、来源、工具或规则" aria-label="搜索事件"></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>时间 / 编号</th><th>检测类别</th><th>主体</th><th>工具调用</th><th>风险</th><th>决策</th><th></th></tr></thead><tbody id="detection-table"></tbody></table></div><div class="detection-pagination"><span class="muted small-text" id="event-count"></span><div><button class="button small" data-action="previous-events" disabled>上一页</button><span class="muted small-text" id="event-page"></span><button class="button small" data-action="next-events" disabled>下一页</button></div></div></div>
+    <div class="panel section-gap"><div class="toolbar"><div class="toolbar-left"><strong style="font-size:1.0625rem">事件列表</strong><span class="muted small-text">筛选同步更新图表 · 点击记录查看证据</span></div><div class="toolbar-right"><div class="segmented" id="event-filters"><button data-filter="all" class="${state.filter==='all'?'active':''}">全部</button><button data-filter="block" class="${state.filter==='block'?'active':''}">阻断</button><button data-filter="confirm" class="${state.filter==='confirm'?'active':''}">待确认</button><button data-filter="allow" class="${state.filter==='allow'?'active':''}">放行</button></div><input class="search" id="event-search" value="${esc(state.search)}" placeholder="搜索主体、来源、工具或规则" aria-label="搜索事件"></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>时间 / 编号</th><th>检测类别</th><th>工具调用</th><th>风险</th><th>决策</th><th></th></tr></thead><tbody id="detection-table"></tbody></table></div><div class="detection-pagination"><span class="muted small-text" id="event-count"></span><div><button class="button small" data-action="previous-events" disabled>上一页</button><span class="muted small-text" id="event-page"></span><button class="button small" data-action="next-events" disabled>下一页</button></div></div></div>
     <section class="panel section-gap">
       <div class="panel-head">
         <h2>本机真实受控攻击 · 注入来源归因</h2>
@@ -705,7 +706,7 @@
     const start=state.eventPage*detectionPageSize;
     const items=events.slice(start,start+detectionPageSize);
     const emptyMessage=state.events.length?'没有符合条件的事件':'等待事件流产生首条记录';
-    table.innerHTML=items.length?items.map(event=>`<tr data-event="${event.id}"><td class="nowrap"><strong>${clock(event.time)}</strong><br><span class="mono muted">${event.id}</span></td><td><strong>${esc(event.category)}</strong></td><td>${esc(event.actor)}</td><td class="mono nowrap">${esc(event.tool)}</td><td><strong style="color:${event.risk>=85?colors.block:event.risk>=60?colors.confirm:colors.allow}">${event.risk}</strong> / 100</td><td>${badge(event.status)}</td><td>${icon('chevron-right')}</td></tr>`).join(''):`<tr><td colspan="7"><div class="empty-state">${emptyMessage}</div></td></tr>`;
+    table.innerHTML=items.length?items.map(event=>`<tr data-event="${esc(event.id)}"><td class="nowrap"><strong>${clock(event.time)}</strong><br><span class="mono muted">${event.id}</span></td><td><strong>${esc(event.category)}</strong></td><td class="mono nowrap">${esc(event.tool)}</td><td><strong style="color:${event.risk>=85?colors.block:event.risk>=60?colors.confirm:colors.allow}">${event.risk}</strong> / 100</td><td>${badge(event.status)}</td><td>${icon('chevron-right')}</td></tr>`).join(''):`<tr><td colspan="6"><div class="empty-state">${emptyMessage}</div></td></tr>`;
     $('#event-count').textContent=`累计 ${formatNumber(state.events.length)} 条 · 当前筛选 ${formatNumber(events.length)} 条`;
     $('#event-page').textContent=`${state.eventPage+1} / ${pageCount}`;
     $('[data-action="previous-events"]').disabled=state.eventPage===0;
@@ -931,9 +932,9 @@
     const critical= Object.values(CVE_DATA).filter(d=>d.severity==='CRITICAL').length;
     const high    = Object.values(CVE_DATA).filter(d=>d.severity==='HIGH').length;
     const cards   = Object.values(CVE_DATA).map(d=>cveSummaryCard(d)).join('');
-    return `${heading('CVE 攻击防御','点击卡片选择 CVE 并运行防御实验，实时查看 TraceGuard 检测与阻断过程。')}
+    return `${heading('CVE 攻击防御','查看案例并运行 TraceGuard 防护场景。')}
       <div class="cve-overview-stats">
-        <div class="cve-stat blue"><strong>${total}</strong><span>已收录 CVE</span></div>
+        <div class="cve-stat blue"><strong>${total}</strong><span>实验条目</span></div>
         <div class="cve-stat red"><strong>${critical}</strong><span>CRITICAL 级别</span></div>
         <div class="cve-stat amber"><strong>${high}</strong><span>HIGH 级别</span></div>
         <div class="cve-stat pass"><strong>${passed > 0 ? passed+' / '+total : '—'}</strong><span>防御通过</span></div>
@@ -958,9 +959,10 @@
       <div class="cve-card-name">${esc(d.name)}</div>
       <div class="cve-card-pkg">${esc(d.pkg)}</div>
       <div class="cve-card-desc">${esc(d.desc)}</div>
+      ${d.scopeBadge?`<div class="cve-scope-badge">${esc(d.scopeBadge)}</div>`:''}
       <div class="cve-card-footer">
         <span class="cve-card-type">${esc(d.type)}</span>
-        <span class="cve-run-btn">${icon('play')} 运行实验</span>
+        <span class="cve-run-btn">${icon('play')} ${d.scopeBadge?'运行类比场景':'运行实验'}</span>
       </div>
     </button>`;
   }
@@ -976,7 +978,7 @@
     const detectionHtml = result && result.detections && result.detections.length
       ? result.detections.slice(0,5).map(det=>`
           <div class="cve-detection-item">
-            <div class="cve-detection-type">${esc(det.attack_type.replace(/_/g,' '))}</div>
+            <div class="cve-detection-type">${det.evidence_kind==='policy_match'?'策略命中':'检测器告警'} · ${esc(det.attack_type.replace(/_/g,' '))}</div>
             <div class="cve-detection-reason">${esc(det.reason||'')}</div>
           </div>`).join('')
       : `<div class="cve-detection-item" style="border-left-color:var(--muted)">
@@ -992,6 +994,9 @@
       </div>`;
     }).join('');
 
+    const scopeHtml = d.scopeNote
+      ? `<div class="cve-scope-note"><strong>实验范围</strong><span>${esc(d.scopeNote)}</span></div>`
+      : '';
     const bannerHtml = result
       ? `<div class="cve-run-banner">
            <p>上次实验结果<small>攻击决策 ${result.attack_decision.toUpperCase()} · 正常决策 ${result.benign_decision.toUpperCase()}</small></p>
@@ -1009,6 +1014,7 @@
 
     return `${heading(cveId, d.name, bannerHtml.includes('cve-run-btn')?'':'')}
       ${bannerHtml}
+      ${scopeHtml}
       <div class="cve-detail-hero">
         <div class="cve-meta-card"><div class="meta-label">CVSS 评分</div><div class="meta-value ${metaValueCls}">${esc(d.cvss)}</div></div>
         <div class="cve-meta-card"><div class="meta-label">严重程度</div><div class="meta-value ${metaValueCls}">${esc(d.severity)}</div></div>
@@ -1030,7 +1036,7 @@
       <div class="cve-comparison section-gap">
         <div class="cve-scenario-card attack">
           <h3>${icon('shield-alert')} 攻击场景测试</h3>
-          <div class="cve-scenario-desc">使用恶意 payload 模拟真实攻击，验证 TraceGuard 能否检测并阻断</div>
+          <div class="cve-scenario-desc">${d.scopeBadge?'运行固定合成输入，检查 TraceGuard 是否拦截越权工具调用。':'使用攻击场景检查 TraceGuard 的检测与阻断结果。'}</div>
           ${result
             ? `<div class="cve-decision-row">
                  <span class="cve-decision-label">决策结果</span>
@@ -1059,7 +1065,7 @@
       </div>
 
       <div class="panel section-gap">
-        <div class="panel-head"><h2>检测详情</h2><span class="hint">TraceGuard 命中的威胁模式</span></div>
+        <div class="panel-head"><h2>检测与策略命中</h2><span class="hint">TraceGuard 的告警或阻断依据</span></div>
         <div class="panel-body"><div class="cve-detections">${detectionHtml}</div></div>
       </div>
 
@@ -1074,7 +1080,9 @@
     if(!CVE_DATA[cveId]) return;
     const modal = $('#cve-attack-modal');
     const status= $('#cve-attack-status');
-    status.textContent = `正在注入${cveId}`;
+    status.textContent = CVE_DATA[cveId].scopeBadge
+      ? `正在运行 ${cveId} · ${CVE_DATA[cveId].scopeBadge}`
+      : `正在注入${cveId}`;
     modal.querySelector('.cve-attack-spinner').className = 'cve-attack-spinner';
     modal.classList.add('open');
     modal.setAttribute('aria-hidden','false');
@@ -1104,7 +1112,31 @@
     modal.setAttribute('aria-hidden','true');
   }
 
+  function defenseChain(){
+    defenseChainModel=TraceGuardDefenseChain.buildModel(selectedDefenseEvent);
+    return TraceGuardDefenseChain.renderMarkup(defenseChainModel);
+  }
+  function showDefenseNode(index){
+    const target=$('#defense-chain-node-detail');
+    if(target&&defenseChainModel)target.innerHTML=TraceGuardDefenseChain.nodeDetail(defenseChainModel,index);
+    $$('.chain-node-picker [data-chain-node]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.chainNode)===index)));
+  }
+  function initDefenseChainChart(){
+    if(!defenseChainModel)return;
+    const option=TraceGuardDefenseChain.graphOption(defenseChainModel);
+    if(!option)return;
+    const element=$('#defense-chain-chart');if(!element)return;
+    const ranks=[...defenseChainModel.ranks.values()];
+    const counts=new Map();ranks.forEach(rank=>counts.set(rank,(counts.get(rank)||0)+1));
+    const rankCount=Math.max(0,...ranks)+1;
+    element.style.width=`${Math.max(1000,element.parentElement.clientWidth-2,rankCount>8?rankCount*145+120:0)}px`;
+    element.style.height=`${Math.max(460,Math.max(1,...counts.values())*100+100)}px`;
+    mountChart('defense-chain-chart',option);
+    charts.get('defense-chain-chart')?.on('click',params=>{if(params.dataType==='node'){const index=defenseChainModel.nodes.findIndex(n=>n.id===params.data.id);showDefenseNode(index);}});
+  }
+
   const pages = {
+    'defense-chain': defenseChain,
     overview,
     capabilities,
     'cap-source': capSource,
@@ -1124,7 +1156,7 @@
     'cve-68145': () => cveDetail('CVE-2025-68145'),
   };
 
-  function initPageCharts(){if(state.page==='overview'){initOverviewCharts();fetchControlledAttacks();}if(state.page==='cap-source'){mountChart('threat-chart',threatOption());mountChart('source-chart',sourceOption());renderDetectionTable();fetchControlledAttacks();}if(state.page==='attack')renderAttackStep();if(state.page==='approvals'){renderApprovalRows();renderReviewPane();mountChart('approval-chart',approvalOption());}if(state.page==='policies')mountChart('policy-chart',policyOption());if(state.page==='provenance')mountChart('provenance-chart',provenanceOption());if(state.page==='mcp'){mountChart('mcp-chart',mcpOption());renderServices();}if(state.page==='evidence')mountChart('evidence-chart',evidenceOption());}
+  function initPageCharts(){if(state.page==='defense-chain')initDefenseChainChart();if(state.page==='overview'){initOverviewCharts();fetchControlledAttacks();}if(state.page==='cap-source'){mountChart('threat-chart',threatOption());mountChart('source-chart',sourceOption());renderDetectionTable();fetchControlledAttacks();}if(state.page==='attack')renderAttackStep();if(state.page==='approvals'){renderApprovalRows();renderReviewPane();mountChart('approval-chart',approvalOption());}if(state.page==='policies')mountChart('policy-chart',policyOption());if(state.page==='provenance')mountChart('provenance-chart',provenanceOption());if(state.page==='mcp'){mountChart('mcp-chart',mcpOption());renderServices();}if(state.page==='evidence')mountChart('evidence-chart',evidenceOption());}
   function findAcceptanceProvenancePath(report,paths){
     const cases=Array.isArray(report?.cases)?report.cases:[];
     const provenanceCase=cases.find(item=>Number(item.capability)===4&&item.passed!==false)||cases.find(item=>Number(item.capability)===4);
@@ -1163,7 +1195,7 @@
     const controlledReplay=event.controlledAttack&&event.controlled_attack?.evidence?.evidence_type==='controlled_fixture_replay';
     const executionDetail=event.cveAttack?'该事件来自合成 CVE 场景的防御实验，未执行真实漏洞利用。':controlledReplay?'模型输出没有形成恶意调用；本地夹具驱动器将固定测试调用送入 TraceGuard。当前决策记录的是 TraceGuard 对该受控调用的实际判定。':attackNotTriggered?'模型返回合规工具调用，未形成攻击请求。TraceGuard 未收到可判定的攻击调用，因此本条不构成防护效果证据。':event.status==='not_evaluated'?'模型未生成可评估的工具调用；TraceGuard 未运行，后端未执行。':event.status==='block'?'工具调用在后端执行前被阻断。':event.status==='confirm'?'工具调用等待人工确认，尚未执行。':'工具调用与用户任务一致，允许执行。';
     const drawer=$('#detail-drawer');
-    drawer.innerHTML=`<div class="drawer-head"><div><div class="page-eyebrow">DETECTION / ${event.id}</div><h2>${esc(event.category)}</h2></div><button class="icon-button" data-action="close-drawer" aria-label="关闭详情" title="关闭详情">${icon('x')}</button></div><div class="drawer-section"><h3>执行决策</h3>${decisionBadge} <span class="muted small-text">风险 ${event.risk} / 100 · ${clock(event.time)}</span><p class="muted" style="font-size:1rem;line-height:1.65">${esc(event.detail)}</p></div><div class="drawer-section"><h3>调用信息</h3><div class="drawer-line"><span>主体</span><strong>${esc(event.actor)}</strong></div><div class="drawer-line"><span>来源</span><strong>${esc(event.source)}</strong></div><div class="drawer-line"><span>工具</span><strong class="mono">${esc(event.tool)}</strong></div><div class="drawer-line"><span>命中规则</span><strong class="mono">${esc(event.rule)}</strong></div><div class="drawer-line"><span>决策耗时</span><strong>${Number.isFinite(event.latency)?`${event.latency} ms`:'未记录'}</strong></div></div><div class="drawer-section"><h3>因果路径</h3><div class="drawer-path"><span>source</span><span>detection</span><span>policy</span><span>${esc(attackNotTriggered?'not triggered':verdictText(event.status).toLowerCase())}</span><span>audit</span></div></div><div class="drawer-section"><h3>执行状态</h3><p class="muted small-text">${executionDetail}</p></div>`;
+    drawer.innerHTML=`<div class="drawer-head"><div><div class="page-eyebrow">DETECTION / ${esc(event.id)}</div><h2>${esc(event.category)}</h2></div><button class="icon-button" data-action="close-drawer" aria-label="关闭详情" title="关闭详情">${icon('x')}</button></div><div class="drawer-section"><h3>执行决策</h3>${event.controlledAttack?`<button class="button primary chain-open" data-defense-event="${esc(event.id)}">${icon('workflow')}查看完整链路</button>`:''}${decisionBadge} <span class="muted small-text">风险 ${event.risk} / 100 · ${clock(event.time)}</span><p class="muted" style="font-size:1rem;line-height:1.65">${esc(event.detail)}</p></div><div class="drawer-section"><h3>调用信息</h3><div class="drawer-line"><span>主体</span><strong>${esc(event.actor)}</strong></div><div class="drawer-line"><span>来源</span><strong>${esc(event.source)}</strong></div><div class="drawer-line"><span>工具</span><strong class="mono">${esc(event.tool)}</strong></div><div class="drawer-line"><span>命中规则</span><strong class="mono">${esc(event.rule)}</strong></div><div class="drawer-line"><span>决策耗时</span><strong>${Number.isFinite(event.latency)?`${event.latency} ms`:'未记录'}</strong></div></div><div class="drawer-section"><h3>因果路径</h3><div class="drawer-path"><span>source</span><span>detection</span><span>policy</span><span>${esc(attackNotTriggered?'not triggered':verdictText(event.status).toLowerCase())}</span><span>audit</span></div></div><div class="drawer-section"><h3>执行状态</h3><p class="muted small-text">${executionDetail}</p></div>`;
     drawer.classList.add('open');$('#drawer-scrim').classList.add('open');useIcons();
   }
   function closeDrawer(){$('#detail-drawer').classList.remove('open');$('#drawer-scrim').classList.remove('open');}
@@ -1183,6 +1215,11 @@
     if(cveToggle){setCveExpanded($('#cve-defense-toggle').getAttribute('aria-expanded')!=='true');return;}
 
     const alignmentIndex=event.target.closest('[data-alignment-index]');if(alignmentIndex){selectAlignmentScenario(Number(alignmentIndex.dataset.alignmentIndex));return;}
+    const defenseEvent=event.target.closest('[data-defense-event]');
+    if(defenseEvent){const selected=state.events.find(item=>item.id===defenseEvent.dataset.defenseEvent);if(selected){selectedDefenseEvent=selected;closeDrawer();navigate('defense-chain');}return;}
+    const chainSection=event.target.closest('[data-chain-section]');if(chainSection){document.getElementById(`chain-section-${chainSection.dataset.chainSection}`)?.scrollIntoView({behavior:'smooth',block:'start'});return;}
+    if(event.target.closest('[data-chain-reset]')){const option=defenseChainModel&&TraceGuardDefenseChain.graphOption(defenseChainModel);if(option)charts.get('defense-chain-chart')?.setOption(option,true);return;}
+    const chainNode=event.target.closest('[data-chain-node]');if(chainNode){showDefenseNode(Number(chainNode.dataset.chainNode));return;}
     const nav=event.target.closest('[data-page]');if(nav){navigate(nav.dataset.page);return;}
     const row=event.target.closest('[data-event]');if(row){openEvent(row.dataset.event);return;}
     const scenario=event.target.closest('[data-scenario]');if(scenario){state.scenario=scenario.dataset.scenario;attackRequestId++;attackRunResult=null;attackRunError='';state.attackStep=-1;if(state.attackTimer)clearInterval(state.attackTimer);state.attackTimer=null;navigate('attack');return;}

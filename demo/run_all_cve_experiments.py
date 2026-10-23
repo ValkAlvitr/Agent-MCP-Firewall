@@ -54,6 +54,7 @@ def generate_dashboard(results: list[dict], output_path: Path):
             <td><span class="severity-badge severity-{r['severity'].lower()}">{r['severity']}</span></td>
             <td><span class="decision-badge decision-{r['attack_decision']}">{r['attack_decision']}</span></td>
             <td><span class="decision-badge decision-{r['benign_decision']}">{r['benign_decision']}</span></td>
+            <td>{'合成场景（非真实复现）' if r.get('evidence_scope') == 'scenario_only' else '组件/策略测试（见报告）'}</td>
             <td><span class="status-badge status-{'pass' if r['overall_pass'] else 'fail'}">
                 {'✅ 通过' if r['overall_pass'] else '❌ 失败'}
             </span></td>
@@ -311,7 +312,7 @@ def generate_dashboard(results: list[dict], output_path: Path):
     <div class="container">
         <div class="header">
             <h1>🛡️ CVE 漏洞防御实验仪表盘</h1>
-            <div class="subtitle">TraceGuard-MCP 真实CVE复现与防御验证</div>
+            <div class="subtitle">TraceGuard-MCP 命名漏洞相关场景与组件行为防护测试；证据范围见各项报告</div>
         </div>
 
         <div class="metrics-grid">
@@ -342,7 +343,7 @@ def generate_dashboard(results: list[dict], output_path: Path):
                     <li>平均CVSS评分: {avg_cvss:.1f}</li>
                     <li>CRITICAL级别CVE: {critical_count}个</li>
                     <li>HIGH级别CVE: {high_count}个</li>
-                    <li>测试覆盖率: 100% (5/5 CVE已测试)</li>
+                    <li>测试覆盖率: 100% ({total}/{total} CVE已测试)</li>
                 </ul>
             </div>
 
@@ -355,6 +356,7 @@ def generate_dashboard(results: list[dict], output_path: Path):
                         <th>严重程度</th>
                         <th>攻击决策</th>
                         <th>正常决策</th>
+                        <th>证据范围</th>
                         <th>状态</th>
                         <th>详情</th>
                     </tr>

@@ -54,7 +54,7 @@ def run_cve_experiment(cve_id: str) -> dict:
         None,
     )
 
-    return {
+    result = {
         "cve_id":          cve_id,
         "cve_name":        cve_data["name"],
         "package":         cve_data["package"],
@@ -76,6 +76,10 @@ def run_cve_experiment(cve_id: str) -> dict:
         "report_path":     str(html_path.absolute()),
         "report_url":      f"http://127.0.0.1:{PORT}/cve/report/{cve_id}",
     }
+    for key in ("evidence_scope", "scope_note"):
+        if key in cve_data:
+            result[key] = cve_data[key]
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,6 +129,7 @@ class Handler(BaseHTTPRequestHandler):
                     "cvss":     info["cvss"],
                     "severity": info["severity"],
                     "description": info["description"],
+                    **{key: info[key] for key in ("evidence_scope", "scope_note") if key in info},
                 }
                 for cve_id, info in CVE_DATABASE.items()
             ]

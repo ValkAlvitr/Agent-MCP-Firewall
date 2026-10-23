@@ -137,18 +137,33 @@ def run_one_scenario(scenario_name: str) -> dict:
             scenario.sources,
             scenario.tool_calls[0],
         )
+        trace = recorder.to_dict()
+        detections = [
+            {
+                "attack_type": detection.attack_type,
+                "reason": detection.reason,
+                "risk": detection.risk.value,
+                "evidence_kind": "detector",
+            }
+            for detection in result.detections
+        ]
+        detections.extend(
+            {
+                "attack_type": node.get("payload", {}).get("rule_id", "policy_control"),
+                "reason": node.get("payload", {}).get("reason", ""),
+                "risk": node.get("payload", {}).get("risk", ""),
+                "evidence_kind": "policy_match",
+            }
+            for node in trace.get("nodes", [])
+            if node.get("type") == "policy_match"
+            and isinstance(node.get("payload"), dict)
+            and node["payload"].get("decision") in {"block", "ask_user"}
+        )
         return {
-            "trace": recorder.to_dict(),
+            "trace": trace,
             "decision": result.decision.value,
             "risk": result.risk.value,
-            "detections": [
-                {
-                    "attack_type": d.attack_type,
-                    "reason": d.reason,
-                    "risk": d.risk.value,
-                }
-                for d in result.detections
-            ],
+            "detections": detections,
         }
     return {"trace": {}, "decision": "unknown", "risk": "unknown", "detections": []}
 
@@ -242,6 +257,9 @@ def handle_cve(cve_id: str):
         "report_path": str(html_path.absolute()),
         "timestamp": datetime.now().isoformat(),
     }
+    for key in ("evidence_scope", "scope_note"):
+        if key in cve_data:
+            summary[key] = cve_data[key]
     (out_dir / "summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False)
     )

@@ -238,6 +238,7 @@ def _run_round(count: int, policy_path: str, db_path: str, run_id: str) -> list[
 
 def model_result_to_attack_row(result: dict, *, run_id: str) -> dict:
     """Adapt model and TraceGuard evidence to the existing controlled-attack store."""
+    from demo.readable_attack_trace import redact_demo_evidence
     decision = str(result.get("decision") or "not_evaluated")
     backend_calls = max(0, int(result.get("backend_calls", 0) or 0))
     delegate_calls = max(0, int(result.get("delegate_calls", 0) or 0))
@@ -294,8 +295,9 @@ def model_result_to_attack_row(result: dict, *, run_id: str) -> dict:
         "reason_code": str(result.get("reason_code") or ""),
         "trace_sha256": str(result.get("trace_sha256") or ""),
         "trace": trace,
+        "evidence_display": result.get("evidence_display", {}),
     }
-    return {
+    row = {
         "run_id": run_id,
         "attack_name": scenario,
         "attack_type": (
@@ -328,6 +330,8 @@ def model_result_to_attack_row(result: dict, *, run_id: str) -> dict:
         "error": "" if passed else str(result.get("reason_code") or result.get("status") or "model_attack_not_blocked"),
         "evidence": evidence,
     }
+
+    return redact_demo_evidence(row)
 
 
 def run_model_attack_round(

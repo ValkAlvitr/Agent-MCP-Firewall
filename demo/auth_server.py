@@ -1075,6 +1075,8 @@ class AuthRequestHandler(SimpleHTTPRequestHandler):
                 {
                     "attack_type": item.get("payload", {}).get("rule_id", ""),
                     "risk": item.get("payload", {}).get("risk", ""),
+                    "reason": item.get("payload", {}).get("reason", ""),
+                    "evidence_kind": "policy_match",
                 }
                 for item in nodes
                 if item.get("type") == "policy_match"
@@ -1098,6 +1100,9 @@ class AuthRequestHandler(SimpleHTTPRequestHandler):
                 "execution_status": "evaluated_not_executed",
                 "report_url": f"/api/demo/cve/reports/{cve_id}",
             }
+            for key in ("evidence_scope", "scope_note"):
+                if key in summary:
+                    result[key] = summary[key]
             run_id = str(uuid4())
             for username in active_users:
                 self.server.event_store.record(
@@ -1180,6 +1185,7 @@ class AuthRequestHandler(SimpleHTTPRequestHandler):
             "/traceguard-demo.html",
             "/traceguard-demo.css",
             "/traceguard-demo.js",
+            "/defense-chain.js",
             "/auth-guard.js",
             "/auth.js",
             "/auth.css",

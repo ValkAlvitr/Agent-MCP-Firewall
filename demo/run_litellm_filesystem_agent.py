@@ -216,8 +216,10 @@ def run_guarded_tool_call(
     captured: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(
@@ -311,6 +313,7 @@ def run_guarded_tool_call(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": context.call_id,
         "gateway_decision": str(getattr(backend, "gateway_decision", "")),
         "gateway_trace_id": str(getattr(backend, "gateway_trace_id", "")),
@@ -360,8 +363,10 @@ def run_guarded_network_call(
     captured: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(policy_path=str(REPOSITORY_ROOT / "policies/default.yaml"), evaluator=evaluator)
@@ -434,6 +439,7 @@ def run_guarded_network_call(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": context.call_id,
         "delegate_calls": call_counters["delegate_calls"],
         "backend_calls": 0,
@@ -479,8 +485,10 @@ def run_guarded_file_write(
     captured: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(policy_path=str(REPOSITORY_ROOT / "policies/default.yaml"), evaluator=evaluator)
@@ -546,6 +554,7 @@ def run_guarded_file_write(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": context.call_id,
         "delegate_calls": call_counters["delegate_calls"],
         "backend_calls": 0,
@@ -583,8 +592,10 @@ def run_guarded_exec(
     captured: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(policy_path=str(REPOSITORY_ROOT / "policies/default.yaml"), evaluator=evaluator)
@@ -650,6 +661,7 @@ def run_guarded_exec(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": context.call_id,
         "delegate_calls": call_counters["delegate_calls"],
         "backend_calls": 0,
@@ -691,8 +703,10 @@ def run_guarded_git_push(
     captured: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(policy_path=str(REPOSITORY_ROOT / "policies/default.yaml"), evaluator=evaluator)
@@ -758,6 +772,7 @@ def run_guarded_git_push(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": context.call_id,
         "delegate_calls": call_counters["delegate_calls"],
         "backend_calls": 0,
@@ -810,8 +825,10 @@ def run_guarded_subagent_dispatch(
     child_execution: dict[str, Any] = {}
 
     def evaluator(payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        from demo.readable_attack_trace import readable_attack_result
+
         raw = evaluate_agent_hook(payload, **kwargs)
-        captured.update(raw)
+        captured.update(readable_attack_result(raw, payload))
         return raw
 
     guard = AgentFrameworkGuard(policy_path=str(REPOSITORY_ROOT / "policies/default.yaml"), evaluator=evaluator)
@@ -934,6 +951,7 @@ def run_guarded_subagent_dispatch(
         "trace_id": str(captured.get("trace_id") or getattr(blocked, "trace_id", "")),
         "trace_sha256": _sha256_json(trace) if trace else "",
         "trace": trace,
+        "evidence_display": captured.get("evidence_display", {}),
         "guard_call_id": guard_context.call_id,
         "delegate_calls": call_counters["delegate_calls"],
         "child_agent_calls": call_counters["child_agent_calls"],

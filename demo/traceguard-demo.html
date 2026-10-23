@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#07111f">
   <title>TraceGuard · 安全指挥台</title>
-  <link rel="stylesheet" href="./traceguard-demo.css?v=20261016-live-counters-1">
+  <link rel="stylesheet" href="./traceguard-demo.css?v=20261020-defense-chain-2">
 </head>
 <body class="auth-pending">
   <div class="app-shell">
@@ -17,6 +17,7 @@
       <div class="workspace-label">安全工作台 <span>CONTROL CENTER</span></div>
       <nav class="nav" aria-label="主导航">
         <button type="button" data-page="overview" class="active" title="安全态势"><i data-lucide="activity"></i><span>安全态势</span></button>
+        <button type="button" data-page="defense-chain" title="防御链路"><i data-lucide="workflow"></i><span>防御链路</span></button>
         <div class="nav-group">
           <button type="button" class="nav-group-toggle" id="system-capabilities-toggle" aria-expanded="false" aria-controls="system-capabilities-menu" title="系统能力">
             <i data-lucide="layers"></i><span>系统能力</span><i data-lucide="chevron-down" class="nav-group-chevron"></i>
@@ -90,6 +91,7 @@
   <script src="./vendor/echarts.min.js"></script>
   <script src="./vendor/lucide.min.js"></script>
   <script src="./auth-guard.js"></script>
-  <script src="./traceguard-demo.js?v=20261017-model-subagent-1"></script>
+  <script src="./defense-chain.js?v=20261020-2"></script>
+  <script src="./traceguard-demo.js?v=20261021-cve-cleanup-1"></script>
 </body>
 </html>
