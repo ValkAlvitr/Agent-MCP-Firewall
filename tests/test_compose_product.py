@@ -99,6 +99,22 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("listen 8443 ssl", proxy)
         self.assertIn("ssl_certificate_key", proxy)
 
+    def test_image_definition_is_locked_and_has_provenance_labels(self):
+        dockerfile = Path("Dockerfile").read_text(encoding="utf-8")
+        dockerignore = Path(".dockerignore").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "FROM python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93",
+            dockerfile,
+        )
+        self.assertRegex(dockerfile, r"(?m)^COPY .*\buv\.lock\b")
+        self.assertIn("!uv.lock", dockerignore)
+        self.assertIn("uv sync --frozen --no-dev", dockerfile)
+        self.assertIn('LABEL org.opencontainers.image.revision="${TRACEGUARD_SOURCE_REVISION}"', dockerfile)
+        self.assertIn("com.traceguard.source-tree", dockerfile)
+        self.assertIn("org.opencontainers.image.policy-sha256", dockerfile)
+        self.assertIn("USER 10001:10001", dockerfile)
+
     def test_mcp_proxy_uses_sticky_routing_without_unsafe_failover(self):
         proxy = Path("deploy/nginx/traceguard.conf").read_text(encoding="utf-8")
 

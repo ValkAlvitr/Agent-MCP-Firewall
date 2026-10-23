@@ -15,6 +15,7 @@
 - Modify `pyproject.toml`: declare the existing setuptools package backend and add `pytest` and `PyYAML` as `dev` optional dependencies; keep product dependency ranges unchanged.
 - Create `uv.lock`: exact cross-platform dependency resolution consumed with `--frozen`.
 - Create `tests/test_project_release_metadata.py`: verify the development extra explicitly provides the tools required by the build and structural configuration tests.
+- Modify `.dockerignore`: allow the committed lock file through the runtime image build-context allowlist.
 - Modify `Dockerfile`: pin the base image digest, install from the lock, add OCI source/policy/lock metadata, preserve the non-root entrypoint.
 - Create `scripts/product_release.py`: build the local product image, inspect its immutable image ID, and write a secret-free JSON provenance manifest.
 - Create `scripts/product_ci.sh`: stable required local/CI command running required tests, build-context secret checks, image build, and CLI smoke; optional services are opt-in and explicitly reported.
@@ -57,11 +58,11 @@ Run `pytest -q tests/test_project_release_metadata.py`, `uv lock --check` again,
 
 ## Task 2: Pin and Label the Runtime Image
 
-**Files:** `Dockerfile`, `tests/test_compose_product.py`
+**Files:** `Dockerfile`, `.dockerignore`, `tests/test_compose_product.py`
 
 - [ ] **Step 1: Add image-definition regression assertions**
 
-Add a test that asserts the `FROM` line includes `python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93`, the Dockerfile copies `uv.lock`, installation uses `uv sync --frozen --no-dev`, and the image sets a non-root user and OCI source/revision labels.
+Add a test that asserts the `FROM` line includes `python:3.11-slim@sha256:db3ff2e1800a8581e2c48a27c3995339d47bdf046da21c7627accd3d51053a93`, the Dockerfile copies `uv.lock`, `.dockerignore` explicitly allows `uv.lock`, installation uses `uv sync --frozen --no-dev`, and the image sets a non-root user and OCI source/revision labels.
 
 - [ ] **Step 2: Run the focused test and confirm it fails**
 
@@ -69,7 +70,7 @@ Run `pytest -q tests/test_compose_product.py -k image_definition`; expected: FAI
 
 - [ ] **Step 3: Update the Dockerfile**
 
-Use the pinned base digest, install uv in the build stage, copy `pyproject.toml`, `uv.lock`, `README.md`, `traceguard/`, and `policies/`, then run `uv sync --frozen --no-dev`. Set `PATH=/app/.venv/bin:$PATH`. Add build args `TRACEGUARD_SOURCE_REVISION`, `TRACEGUARD_SOURCE_TREE`, and `TRACEGUARD_POLICY_SHA256`, and OCI labels for source URL, revision, source tree, lock SHA-256, policy SHA-256, and Python base digest. Preserve UID 10001 and `ENTRYPOINT ["traceguard"]`.
+Use the pinned base digest, install uv in the build stage, allow `uv.lock` through `.dockerignore`, copy `pyproject.toml`, `uv.lock`, `README.md`, `traceguard/`, and `policies/`, then run `uv sync --frozen --no-dev`. Set `PATH=/app/.venv/bin:$PATH`. Add build args `TRACEGUARD_SOURCE_REVISION`, `TRACEGUARD_SOURCE_TREE`, and `TRACEGUARD_POLICY_SHA256`, and OCI labels for source URL, revision, source tree, lock SHA-256, policy SHA-256, and Python base digest. Preserve UID 10001 and `ENTRYPOINT ["traceguard"]`.
 
 - [ ] **Step 4: Run image-definition tests**
 
