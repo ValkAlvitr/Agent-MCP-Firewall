@@ -90,7 +90,7 @@ Run `pytest -q tests/test_product_release.py`; expected: FAIL because the CLI mo
 
 - [ ] **Step 3: Implement the release CLI**
 
-Implement `product_release.py build --tag TAG --output DIR`. Read `git rev-parse HEAD` and `git rev-parse HEAD^{tree}`, compute SHA-256 for `uv.lock` and `policies/default.yaml`, call `docker buildx build --load --tag TAG` with the three provenance build args, then call `docker image inspect TAG --format {{.Id}}`. Reject nonzero commands and image IDs that do not match `sha256:[0-9a-f]{64}`. Write `release-manifest.json` atomically under `DIR`; never serialize environment variables, Compose interpolation, credentials, or file contents.
+Implement `product_release.py build --tag TAG --output DIR`. Read `git rev-parse HEAD` and `git rev-parse HEAD^{tree}`, then create a temporary build context with `git archive HEAD .dockerignore Dockerfile pyproject.toml uv.lock README.md traceguard policies` so the image contents are exactly the committed allowlisted inputs even when the checkout is dirty. Compute SHA-256 for `uv.lock` and `policies/default.yaml` from that extracted context, call `docker buildx build --load --tag TAG` with the provenance build args, then call `docker image inspect TAG --format {{.Id}}`. Reject nonzero commands and image IDs that do not match `sha256:[0-9a-f]{64}`. Write `release-manifest.json` atomically under `DIR`; never serialize environment variables, Compose interpolation, credentials, or file contents.
 
 - [ ] **Step 4: Re-run release unit tests**
 
