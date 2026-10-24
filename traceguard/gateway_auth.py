@@ -49,11 +49,18 @@ class GatewayCredentials:
             principals.append(principal)
         return tuple(principals)
 
-    def authenticate(self, authorization: str) -> GatewayPrincipal | None:
-        # Reload on every request so revocation and task changes take effect immediately.
-        principals = self._load()
+    def snapshot(self) -> tuple[GatewayPrincipal, ...]:
+        return self._load()
+
+    @staticmethod
+    def match(authorization: str, principals: tuple[GatewayPrincipal, ...]) -> GatewayPrincipal | None:
         scheme, separator, token = authorization.partition(" ")
-        if not separator or scheme.lower() != "bearer" or len(token) < 32 or len(token) > 4096 or any(c.isspace() for c in token):
+        if (not separator or scheme.lower() != "bearer" or len(token) < 32
+                or len(token) > 4096 or any(c.isspace() for c in token)):
             return None
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         return next((p for p in principals if hmac.compare_digest(digest, p.token_sha256)), None)
+
+    def authenticate(self, authorization: str) -> GatewayPrincipal | None:
+        # Reload on every request so revocation and task changes take effect immediately.
+        return self.match(authorization, self.snapshot())
