@@ -83,7 +83,7 @@ Run `pytest -q tests/test_compose_product.py`; expected: all tests pass.
 
 - [ ] **Step 1: Test manifest construction with a fake Docker executable**
 
-Create a temporary executable named `docker` that returns `sha256:` plus 64 lowercase hexadecimal digits for `image inspect`, records its arguments, and returns zero for `buildx build`. Test the resulting manifest includes schema `traceguard.release.v1`, Git commit, Git tree, platform, Dockerfile base digest, `uv.lock` SHA-256, `policies/default.yaml` SHA-256, tag, image ID, and UTC creation time; assert it contains no environment values or secret-file content.
+Create a temporary executable named `docker` that returns `sha256:` plus 64 lowercase hexadecimal digits for `image inspect`, records its arguments, and returns zero for `buildx build`. Test the resulting manifest includes schema `traceguard.release.v1`, Git commit, Git tree, platform, application version from `pyproject.toml`, content-addressed policy version, Dockerfile base digest, `uv.lock` SHA-256, `policies/default.yaml` SHA-256, tag, image ID, and UTC creation time; assert it contains no environment values or secret-file content.
 
 - [ ] **Step 2: Run the focused release tests and confirm they fail**
 
@@ -91,7 +91,7 @@ Run `pytest -q tests/test_product_release.py`; expected: FAIL because the CLI mo
 
 - [ ] **Step 3: Implement the release CLI**
 
-Implement `product_release.py build --tag TAG --output DIR`. Read `git rev-parse HEAD` and `git rev-parse HEAD^{tree}`, then create a temporary build context with `git archive HEAD .dockerignore Dockerfile pyproject.toml uv.lock README.md traceguard policies` so the image contents are exactly the committed allowlisted inputs even when the checkout is dirty. Extract with `tarfile.extractall(filter="data")`. Compute SHA-256 for `uv.lock` and `policies/default.yaml` from that extracted context, call `docker buildx build --load --tag TAG` with the provenance build args, then call `docker image inspect TAG --format {{.Id}}`. Reject nonzero commands and image IDs that do not match `sha256:[0-9a-f]{64}`. Write `release-manifest.json` atomically under `DIR`; never serialize environment variables, Compose interpolation, credentials, or file contents.
+Implement `product_release.py build --tag TAG --output DIR`. Read `git rev-parse HEAD` and `git rev-parse HEAD^{tree}`, then create a temporary build context with `git archive HEAD .dockerignore Dockerfile pyproject.toml uv.lock README.md traceguard policies` so the image contents are exactly the committed allowlisted inputs even when the checkout is dirty. Extract with `tarfile.extractall(filter="data")`. Read the application version from the archived `pyproject.toml`; compute SHA-256 for `uv.lock` and `policies/default.yaml` from that extracted context. Since the default policy has no semantic release number, identify its immutable version as `content-sha256:<policy SHA-256>` and keep the digest in the separate `policy_sha256` field. Pass provenance build args to `docker buildx build --load --tag TAG`, then call `docker image inspect TAG --format {{.Id}}`. Reject nonzero commands and image IDs that do not match `sha256:[0-9a-f]{64}`. Write `release-manifest.json` atomically under `DIR`; never serialize environment variables, Compose interpolation, credentials, or file contents.
 
 - [ ] **Step 4: Re-run release unit tests**
 

@@ -17,6 +17,11 @@ import sys
 import tempfile
 import tarfile
 
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_IMAGE = re.compile(r"^FROM\s+(\S+@sha256:[0-9a-f]{64})\s*$", re.MULTILINE)
@@ -51,16 +56,21 @@ def build(tag: str, output: Path) -> Path:
         with tarfile.open(fileobj=BytesIO(archive), mode="r:") as source:
             source.extractall(path=context, filter="data")
         dockerfile = (context / "Dockerfile").read_text(encoding="utf-8")
+        project = tomllib.loads((context / "pyproject.toml").read_text(encoding="utf-8"))
+        application_version = project["project"]["version"]
         match = BASE_IMAGE.search(dockerfile)
         if match is None:
             raise RuntimeError("Dockerfile must use a digest-pinned base image")
         lock_sha256 = _sha256(context / "uv.lock")
         policy_sha256 = _sha256(context / "policies/default.yaml")
+        policy_version = f"content-sha256:{policy_sha256}"
         base_digest = match.group(1).rsplit("@", 1)[1]
         build_args = {
             "TRACEGUARD_SOURCE_REVISION": revision,
             "TRACEGUARD_SOURCE_TREE": tree,
             "TRACEGUARD_POLICY_SHA256": policy_sha256,
+            "TRACEGUARD_APPLICATION_VERSION": application_version,
+            "TRACEGUARD_POLICY_VERSION": policy_version,
             "TRACEGUARD_LOCK_SHA256": lock_sha256,
             "PYTHON_BASE_DIGEST": base_digest,
         }
@@ -87,10 +97,12 @@ def build(tag: str, output: Path) -> Path:
         "git_commit": revision,
         "git_tree": tree,
         "platform": target_platform,
+        "application_version": application_version,
         "base_image": match.group(1).split("@", 1)[0],
         "base_digest": base_digest,
         "lock_sha256": lock_sha256,
         "policy_sha256": policy_sha256,
+        "policy_version": policy_version,
         "tag": tag,
         "image_id": image_id,
     }
