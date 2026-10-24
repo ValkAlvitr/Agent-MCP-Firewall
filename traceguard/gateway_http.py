@@ -134,6 +134,8 @@ class GatewaySession:
     last_seen: float = field(default_factory=time.monotonic)
     lock: Any = field(default_factory=threading.Lock)
     initialized: bool = False
+    revoked: bool = False
+    closed: bool = False
 
 
 def build_gateway_handler(
@@ -210,26 +212,89 @@ def build_gateway_handler(
         with sessions_lock:
             if sessions.get(session_id) is session:
                 del sessions[session_id]
+                session.revoked = True
                 active = sum(
                     item.principal.client_id == session.principal.client_id
                     for item in sessions.values()
                 )
             else:
                 active = None
-        session.proxy.close()
+        close_owned_session(session)
         if active is not None:
             set_active_metric(session.principal, active)
 
+    # Lock order: credential_lock -> sessions_lock -> non-blocking session.lock.
+    # A request finishing while holding session.lock may take sessions_lock
+    # (release_owned_session); global paths never block on session.lock, and
+    # network closes always happen outside every lock.
+    credential_lock = threading.Lock()
+    active_principals = credentials.snapshot()
+
+    def close_owned_session(session):
+        # Caller must hold session.lock. `closed` only prevents repeated close
+        # attempts; a raising close does not prove the upstream is gone.
+        if session.closed:
+            return
+        session.closed = True
+        try:
+            session.proxy.close()
+        except Exception:
+            inc_metric("gateway_principal_close_errors", session.principal)
+
+    def refresh_credentials():
+        nonlocal active_principals
+        detached = []
+        with credential_lock:
+            try:
+                snapshot = credentials.snapshot()
+            except Exception:
+                snapshot = None
+            with sessions_lock:
+                active_principals = snapshot or ()
+                for sid, session in list(sessions.items()):
+                    if session.principal not in active_principals:
+                        session.revoked = True
+                        del sessions[sid]
+                        detached.append(session)
+                for session in detached:
+                    count = sum(
+                        s.principal.client_id == session.principal.client_id
+                        for s in sessions.values()
+                    )
+                    set_active_metric(session.principal, count)
+        for session in detached:
+            if session.lock.acquire(blocking=False):
+                try:
+                    close_owned_session(session)
+                finally:
+                    session.lock.release()
+        return snapshot
+
+    def release_owned_session(session):
+        # Make "no close needed" and "release the lock" atomic with respect to
+        # detach operations so a busy session can never be skipped by both the
+        # cleanup path and the finishing request.
+        with sessions_lock:
+            if not session.revoked:
+                session.lock.release()
+                return
+        try:
+            close_owned_session(session)
+        finally:
+            session.lock.release()
+
     def expire_sessions():
+        refresh_credentials()
         expired = []
         with sessions_lock:
             for sid, session in list(sessions.items()):
                 if time.monotonic() - session.last_seen >= session_ttl and session.lock.acquire(blocking=False):
                     del sessions[sid]
+                    session.revoked = True
                     expired.append(session)
         for session in expired:
             try:
-                session.proxy.close()
+                close_owned_session(session)
             finally:
                 session.lock.release()
             with sessions_lock:
@@ -272,10 +337,16 @@ def build_gateway_handler(
         def close_sessions():
             with sessions_lock:
                 remaining = list(sessions.values())
+                for session in remaining:
+                    session.revoked = True
                 sessions.clear()
             for session in remaining:
-                with session.lock:
-                    session.proxy.close()
+                if session.lock.acquire(blocking=False):
+                    try:
+                        close_owned_session(session)
+                    finally:
+                        session.lock.release()
+            for session in remaining:
                 set_active_metric(session.principal, 0)
 
         def do_GET(self) -> None:
@@ -302,9 +373,15 @@ def build_gateway_handler(
                 self._send_json({"error": "not_found"}, status=404)
 
         def _authenticate(self):
+            # Refresh even for invalid tokens: the next request of a revoked
+            # credential must also trigger resource recovery.
+            snapshot = refresh_credentials()
+            if snapshot is None:
+                self._send_json({"error": "authentication_unavailable"}, status=503)
+                return None
             try:
                 values = self.headers.get_all("Authorization", [])
-                principal = credentials.authenticate(values[0] if len(values) == 1 else "")
+                principal = credentials.match(values[0] if len(values) == 1 else "", snapshot)
             except Exception:
                 self._send_json({"error": "authentication_unavailable"}, status=503)
                 return None
@@ -318,7 +395,11 @@ def build_gateway_handler(
             sid = values[0] if len(values) == 1 else ""
             with sessions_lock:
                 session = sessions.get(sid)
-                if session is not None and session.principal != principal:
+                # A session owned by another identity (or evicted by a snapshot
+                # change) is hidden with 404; a caller mismatch never closes it.
+                if session is not None and (session.principal != principal
+                                            or session.principal not in active_principals
+                                            or session.revoked):
                     session = None
                 if session is not None and not session.lock.acquire(blocking=False):
                     self._send_json({"error": "session_busy"}, status=409)
@@ -342,7 +423,7 @@ def build_gateway_handler(
             try:
                 retire(sid, session)
             finally:
-                session.lock.release()
+                release_owned_session(session)
             self._send_json({}, status=200)
 
         def do_POST(self) -> None:
@@ -403,6 +484,11 @@ def build_gateway_handler(
                     # Reserve capacity before creating a backend. No shared backend pool:
                     # every upstream transport belongs exclusively to one authenticated session.
                     with sessions_lock:
+                        if principal not in active_principals:
+                            # A stale initialize whose body arrived after a snapshot
+                            # change must not create a new usable backend session.
+                            self._send_json({"error": "unauthorized"}, status=401)
+                            return
                         if len(sessions) >= max_sessions:
                             self._send_json({"error": "session_capacity_exceeded"}, status=503)
                             return
@@ -456,6 +542,21 @@ def build_gateway_handler(
                     runtime_context={"entrypoint": "gateway_http", "mcp_server": "gateway-backend"},
                 ))
                 proxy.audit_store, proxy.session_id = store, session.audit_id
+                # Execution admission point: re-check credentials and session
+                # state immediately before dispatch. A slow request body or an
+                # audit-resource wait can straddle a snapshot change; observing
+                # revocation after this point does not cancel the call.
+                current_principal = self._authenticate()
+                if current_principal is None:
+                    return
+                if current_principal != principal:
+                    self._send_json({"error": "unknown_session"}, status=404)
+                    return
+                with sessions_lock:
+                    usable = sessions.get(sid) is session and not session.revoked
+                if not usable:
+                    self._send_json({"error": "unknown_session"}, status=404)
+                    return
                 response = proxy.handle_request(payload)
                 if method == "initialize":
                     if not isinstance(response, dict) or "result" not in response or "error" in response:
@@ -479,7 +580,7 @@ def build_gateway_handler(
             finally:
                 if session is not None:
                     session.proxy.audit_store = None
-                    session.lock.release()
+                    release_owned_session(session)
                 if close_store and store is not None:
                     store.close()
                 if release_store is not None:

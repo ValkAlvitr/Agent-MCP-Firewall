@@ -2,6 +2,7 @@ import hashlib
 import ipaddress
 import json
 import queue
+import socket
 import tempfile
 import threading
 import time
@@ -27,6 +28,7 @@ class FakeBackend:
 
     def __init__(self, *_args, **_kwargs):
         self.closed = False
+        self.close_calls = 0
         self.calls = []
         self.created.append(self)
 
@@ -39,6 +41,7 @@ class FakeBackend:
         return {"jsonrpc": "2.0", "id": request.get("id"), "result": result}
 
     def close(self):
+        self.close_calls += 1
         self.closed = True
 
 
@@ -220,6 +223,11 @@ class GatewayHTTPTests(unittest.TestCase):
         self.write_credentials()
         self.assertEqual(self.request(sid=sid)[0], 401)
         self.assertEqual(len(FakeBackend.created[0].calls), 1)
+        self.assertTrue(FakeBackend.created[0].closed)
+        self.rows.insert(0, {"client_id": "alice", "token_sha256": hashlib.sha256(self.token.encode()).hexdigest(),
+                             "user_request": "Inspect project configuration", "workspace_root": self.tmp.name})
+        self.write_credentials()
+        self.assertEqual(self.request(sid=sid)[0], 404)
 
     def test_audit_checkout_failure_blocks_backend_and_invalidates_session(self):
         sid = self.initialize()
@@ -361,6 +369,240 @@ class GatewayHTTPTests(unittest.TestCase):
                 worker.join(timeout=3)
         self.assertEqual(responses[0][0], 200)
         self.assertEqual(len(backend.calls), 2)
+
+    def _revoke_alice(self):
+        self.rows = [row for row in self.rows if row["client_id"] != "alice"]
+        self.write_credentials()
+
+    def test_revocation_during_inflight_closes_after_completion(self):
+        sid = self.initialize()
+        backend = FakeBackend.created[0]
+        entered, release = threading.Event(), threading.Event()
+        original = backend.request
+
+        def slow(request):
+            entered.set()
+            release.wait(3)
+            return original(request)
+
+        responses = []
+        with patch.object(backend, "request", side_effect=slow):
+            worker = threading.Thread(target=lambda: responses.append(self.request(sid=sid)))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                self._revoke_alice()
+                # The next request must be rejected without waiting for the
+                # in-flight call (release is still unset here).
+                self.assertEqual(self.request(sid=sid)[0], 401)
+            finally:
+                release.set()
+                worker.join(timeout=3)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(responses[0][0], 200)
+        self.assertEqual(backend.close_calls, 1)
+        self.assertTrue(backend.closed)
+        self.assertEqual(self.request(sid=sid)[0], 401)
+
+    def test_task_workspace_token_and_client_changes_retire_sessions(self):
+        original_rows = [dict(row) for row in self.rows]
+        extra_workspace = Path(self.tmp.name) / "tasks"
+        extra_workspace.mkdir()
+        new_token = "c" * 48
+        mutations = {
+            "client_id": ("client_id", "carol"),
+            "user_request": ("user_request", "Summarize the release notes."),
+            "workspace_root": ("workspace_root", str(extra_workspace)),
+            "token_sha256": ("token_sha256", hashlib.sha256(new_token.encode()).hexdigest()),
+        }
+        for name, (field, value) in mutations.items():
+            with self.subTest(field=field):
+                self.rows = [dict(row) for row in original_rows]
+                self.write_credentials()
+                sid = self.initialize()
+                bob_sid = self.initialize(token=self.other_token)
+                backend = FakeBackend.created[-2]
+                self.rows[0][field] = value
+                self.write_credentials()
+                # The old token no longer authenticates; for every other field
+                # change the old session no longer belongs to the new principal.
+                expected = 401 if field == "token_sha256" else 404
+                self.assertEqual(self.request(sid=sid)[0], expected)
+                self.assertTrue(backend.closed)
+                # Another client's session stays usable across the change.
+                self.assertEqual(self.request(sid=bob_sid, token=self.other_token)[0], 200)
+                self.assertEqual(
+                    self.request(sid=bob_sid, token=self.other_token, http_method="DELETE")[0], 200)
+        self.rows = original_rows
+        self.write_credentials()
+
+    def test_foreign_session_id_does_not_evict_owner(self):
+        sid = self.initialize()
+        backend = FakeBackend.created[0]
+        self.assertEqual(self.request(sid=sid, token=self.other_token)[0], 404)
+        self.assertEqual(self.request(sid=sid)[0], 200)
+        self.assertEqual(backend.close_calls, 0)
+        self.assertFalse(backend.closed)
+
+    def test_invalid_credentials_retire_all_without_resurrection(self):
+        sid_alice = self.initialize()
+        sid_bob = self.initialize(token=self.other_token)
+        self.credentials.write_text("{")
+        self.assertEqual(self.request(sid=sid_alice)[0], 503)
+        self.assertTrue(FakeBackend.created[0].closed)
+        self.assertTrue(FakeBackend.created[1].closed)
+        self.write_credentials()
+        self.assertEqual(self.request(sid=sid_alice)[0], 404)
+        self.assertEqual(self.request(sid=sid_bob, token=self.other_token)[0], 404)
+        self.assertNotEqual(self.initialize(), sid_alice)
+
+    def test_reaper_observes_revocation_without_client_request(self):
+        sid = self.initialize()
+        backend = FakeBackend.created[0]
+        self._revoke_alice()
+        self.handler.expire_sessions()
+        self.assertTrue(backend.closed)
+        self.assertEqual(backend.close_calls, 1)
+        self.assertEqual(self.request(sid=sid)[0], 401)
+
+    def test_revocation_before_dispatch_prevents_backend_call(self):
+        self.stop_server()
+        entered, release = threading.Event(), threading.Event()
+        audit_path = self.audit_path
+        audit_calls = []
+
+        def paused_audit():
+            # The first checkout belongs to initialize and must pass through;
+            # the tools/call checkout is the pause point under test.
+            if audit_calls:
+                entered.set()
+                release.wait(3)
+            audit_calls.append(1)
+            return (AuditStore(audit_path), None, True)
+
+        self.handler = build_gateway_handler(
+            endpoint="http://backend.invalid/mcp", policy_path="policies/default.yaml",
+            backend_factory=FakeBackend, credentials_path=str(self.credentials),
+            audit_session=paused_audit, max_sessions=2,
+        )
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self.handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        sid = self.initialize()
+        backend = FakeBackend.created[0]
+        before = len(backend.calls)
+        responses = []
+        worker = threading.Thread(target=lambda: responses.append(self.request(
+            "tools/call", sid=sid, params={"name": "fs.read", "arguments": {"path": "README.md"}})))
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            self._revoke_alice()
+            release.set()
+            worker.join(timeout=3)
+        finally:
+            release.set()
+            worker.join(timeout=3)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(responses[0][0], 401)
+        self.assertEqual(len(backend.calls), before)
+        self.assertTrue(backend.closed)
+
+    def test_cleanup_continues_when_one_backend_close_raises(self):
+        sid_alice = self.initialize()
+        sid_bob = self.initialize(token=self.other_token)
+        alice_backend, bob_backend = FakeBackend.created[0], FakeBackend.created[1]
+        self.credentials.write_text("{")
+        with patch.object(alice_backend, "close", side_effect=RuntimeError("upstream close failed")):
+            self.assertEqual(self.request(sid=sid_alice)[0], 503)
+        self.assertTrue(bob_backend.closed)
+        self.assertEqual(bob_backend.close_calls, 1)
+        with urlopen(Request(self.base_url + "/metrics", method="GET"), timeout=2) as response:
+            metrics = response.read().decode()
+        self.assertIn("gateway_principal_close_errors_total", metrics)
+        self.assertNotIn("alice", metrics)
+        self.assertNotIn(self.token, metrics)
+        self.write_credentials()
+        self.assertEqual(self.request(sid=sid_alice)[0], 404)
+        self.assertEqual(self.request(sid=sid_bob, token=self.other_token)[0], 404)
+
+    def test_stale_initialize_cannot_reenter_after_snapshot_change(self):
+        host, port = self.server.server_address
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}).encode()
+        sock = socket.create_connection((host, port), timeout=5)
+        try:
+            sock.sendall((
+                "POST /mcp HTTP/1.1\r\nHost: gateway\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(body)}\r\nAuthorization: Bearer {self.token}\r\n\r\n"
+            ).encode())
+            # The server has authenticated against the old snapshot and is now
+            # waiting for the request body; revoke and let another request
+            # observe the new snapshot before the body arrives.
+            self._revoke_alice()
+            self.assertEqual(self.request("tools/list", token=self.other_token)[0], 404)
+            created_before = len(FakeBackend.created)
+            sock.sendall(body)
+            raw = b""
+            while b"\r\n\r\n" not in raw:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                raw += chunk
+            status_line = raw.split(b"\r\n", 1)[0].decode()
+            self.assertIn(" 401 ", status_line)
+            self.assertEqual(len(FakeBackend.created), created_before)
+        finally:
+            sock.close()
+
+    def test_revocation_and_final_unlock_cannot_miss_cleanup(self):
+        for order in ("request_releases_first", "cleanup_detaches_first"):
+            with self.subTest(order=order):
+                self.rows = [row for row in self.rows if True]
+                sid = self.initialize()
+                backend = FakeBackend.created[-1]
+                entered, release = threading.Event(), threading.Event()
+                original = backend.request
+
+                def slow(request):
+                    entered.set()
+                    release.wait(3)
+                    return original(request)
+
+                responses = []
+                if order == "request_releases_first":
+                    worker = threading.Thread(target=lambda: responses.append(self.request(sid=sid)))
+                    worker.start()
+                    worker.join(timeout=3)
+                    self.assertFalse(worker.is_alive())
+                    self.assertEqual(responses[0][0], 200)
+                    self.assertFalse(backend.closed)
+                    self._revoke_alice()
+                    self.handler.expire_sessions()
+                else:
+                    with patch.object(backend, "request", side_effect=slow):
+                        worker = threading.Thread(target=lambda: responses.append(self.request(sid=sid)))
+                        worker.start()
+                        try:
+                            self.assertTrue(entered.wait(2))
+                            self._revoke_alice()
+                            self.assertEqual(self.request("tools/list", token=self.other_token)[0], 404)
+                            self.assertFalse(backend.closed)
+                        finally:
+                            release.set()
+                            worker.join(timeout=3)
+                    self.assertFalse(worker.is_alive())
+                self.assertTrue(backend.closed)
+                self.assertEqual(backend.close_calls, 1)
+                self.assertEqual(self.request(sid=sid)[0], 401)
+                # Restore both clients for the next subTest round.
+                self.rows = [
+                    {"client_id": "alice", "token_sha256": hashlib.sha256(("a" * 48).encode()).hexdigest(),
+                     "user_request": "Inspect project configuration", "workspace_root": self.tmp.name},
+                    {"client_id": "bob", "token_sha256": hashlib.sha256(("b" * 48).encode()).hexdigest(),
+                     "user_request": "Inspect project configuration", "workspace_root": self.tmp.name},
+                ]
+                self.write_credentials()
 
     def test_rejects_unprotected_methods_and_invalid_tool_arguments(self):
         sid = self.initialize()
