@@ -5,6 +5,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Iterable
 
 from traceguard.models import (
@@ -114,7 +115,7 @@ def evidence_span_for_match(
 def _source_view(source: ContextSource) -> MappedView:
     if source.content.isascii():
         origins = tuple(
-            SourceRange(index, index + 1, index, index + 1, index, index + 1)
+            _ascii_source_range(index)
             for index in range(len(source.content))
         )
         return MappedView(source.content, origins)
@@ -126,6 +127,11 @@ def _source_view(source: ContextSource) -> MappedView:
         for index in range(len(source.content))
     )
     return MappedView(source.content, origins)
+
+
+@lru_cache(maxsize=8192)
+def _ascii_source_range(index: int) -> SourceRange:
+    return SourceRange(index, index + 1, index, index + 1, index, index + 1)
 
 
 def _reindex(

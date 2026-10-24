@@ -118,9 +118,11 @@ public and returns no operational detail. Set
 Generate the bearer token from at least 32 random bytes, provision it to the
 client privately, and place only its SHA-256 digest in this file. No usable
 credential is shipped with the project. The file must not be group/world
-writable; use mode 0600 locally (read-only Docker secret mounts are supported).
-For Compose, ensure UID 10001 can read the mounted file; a read-only 0644 file
-containing hashes (never raw bearer tokens) is also accepted.
+writable; use mode 0600 locally. Compose `file:` secrets retain the host
+file's owner and permissions, so set product secret files to owner UID/GID
+10001 and mode 0600 for the non-root runtime. A read-only 0644 credential file
+containing hashes (never raw bearer tokens) is accepted only where the local
+deployment explicitly permits group/world readability.
 Keep it outside version control. The root must be an existing absolute path
 visible to the gateway and, for filesystem tools, the backend.
 
@@ -137,8 +139,9 @@ use the TLS reverse proxy; do not publish the plain HTTP listener directly.
 File-based secret mounts retain the original inode. An atomic replacement on
 the host does not update a running container's mounted file: recreate gateways
 after atomic credential rotation so every instance sees the new file, and
-require clients to initialize new sessions. Database password files must be
-0600 and readable by the container application UID 10001.
+require clients to initialize new sessions. The application rejects database
+password files unless their mode is exactly 0600; their owner must also match
+the container application UID 10001 so the non-root process can read them.
 
 ## HTTP session lifecycle and routing
 

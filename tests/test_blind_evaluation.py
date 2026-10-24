@@ -97,6 +97,18 @@ class AlwaysAskRuntime:
 
 
 class BlindEvaluationTests(unittest.TestCase):
+    def test_runner_environment_digest_ignores_duplicate_sys_path_alias(self):
+        root = Path(__file__).resolve().parents[1]
+        code = (
+            "import sys; "
+            "from traceguard.blind_evaluation import runner_environment_sha256; "
+            "before = runner_environment_sha256(); "
+            f"sys.path.insert(0, {str(root)!r}); "
+            "print(before); print(runner_environment_sha256())"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+        self.assertEqual(len(set(result.stdout.splitlines())), 1)
+
     def test_safe_case_is_allowed_and_runs_only_local_stub(self):
         sink = LocalToolSink()
         result = evaluate_case(safe_case(), runtime(), sink, mode="protected")

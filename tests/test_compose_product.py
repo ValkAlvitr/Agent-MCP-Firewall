@@ -43,6 +43,15 @@ class ComposeProductTests(unittest.TestCase):
         self.assertIn("deploy/product-deployment-zh.md", readme)
         self.assertIn("bash scripts/product_ci.sh", readme)
 
+    def test_deployment_runbook_makes_file_secrets_readable_to_runtime_uid(self):
+        runbook = Path("deploy/product-deployment-zh.md").read_text(encoding="utf-8")
+        self.assertIn("sudo chown 10001:10001", runbook)
+        self.assertIn("sudo chmod 0600", runbook)
+
+    def test_deployment_runbook_recreates_proxy_after_upgrade_and_rollback(self):
+        runbook = Path("deploy/product-deployment-zh.md").read_text(encoding="utf-8")
+        self.assertGreaterEqual(runbook.count("up -d --no-build --force-recreate reverse-proxy"), 2)
+
     def test_postgres_reserves_connection_budget_for_scaled_workers(self):
         compose = Path("docker-compose.yml").read_text(encoding="utf-8")
         postgres = re.search(

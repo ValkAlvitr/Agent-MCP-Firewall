@@ -632,8 +632,8 @@ def runner_sha256() -> str:
 def runner_environment_sha256() -> str:
     descriptor = {"python": platform.python_version(), "implementation": platform.python_implementation(),
                   "platform": platform.platform(),
-                  "packages": sorted((distribution.metadata.get("Name", ""), distribution.version)
-                                     for distribution in metadata.distributions())}
+                  "packages": sorted({(distribution.metadata.get("Name", ""), distribution.version)
+                                      for distribution in metadata.distributions()})}
     return sha256_json(descriptor)
 
 

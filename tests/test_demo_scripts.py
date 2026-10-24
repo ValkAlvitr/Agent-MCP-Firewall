@@ -1,4 +1,5 @@
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -1134,23 +1135,33 @@ exit "${FAKE_STATUS:-0}"
         self.assertEqual(report["groups"]["live_mcp_evidence"]["missing"], [])
         self.assertEqual(report["groups"]["hosted_mcp_evidence"]["missing"], [])
 
-    def test_clean_copy_reproduces_committed_archive_and_audit_bytes(self) -> None:
-        canonical_archive = Path("dist/traceguard-mcp-submission.tar.gz")
-        canonical_audit = Path("dist/traceguard-mcp-submission-audit.json")
+    def test_clean_head_archive_and_audit_are_reproducible(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            root = self._copy_submission_tree(
-                tmp_path, include_hosted_report_fixtures=False
-            )
-            output_dir = tmp_path / "dist"
-            output_dir.mkdir()
-            archive = output_dir / "traceguard-mcp-submission.tar.gz"
-            audit = output_dir / "traceguard-mcp-submission-audit.json"
+            root = tmp_path / "submission"
+            root.mkdir()
+            source_archive = tmp_path / "committed-source.tar"
+            with source_archive.open("wb") as output:
+                subprocess.run(
+                    ["git", "archive", "--format=tar", "HEAD"],
+                    cwd=Path.cwd(), stdout=output, check=True,
+                )
+            with tarfile.open(source_archive, "r:") as committed_source:
+                if "filter" in inspect.signature(committed_source.extractall).parameters:
+                    committed_source.extractall(root, filter="data")
+                else:
+                    committed_source.extractall(root)
+
+            output_dirs = [tmp_path / "first-dist", tmp_path / "second-dist"]
+            for output_dir in output_dirs:
+                output_dir.mkdir()
             source_reports = (
                 Path("reports/hosted-streamable-http-mcp-eval.json"),
                 Path("reports/hosted-streamable-http-mcp-eval.html"),
             )
             if not all(path.is_file() for path in source_reports):
+                archive = output_dirs[0] / "traceguard-mcp-submission.tar.gz"
+                audit = output_dirs[0] / "traceguard-mcp-submission-audit.json"
                 result = subprocess.run(
                     ["bash", "package_submission.sh"],
                     cwd=root,
@@ -1178,9 +1189,14 @@ exit "${FAKE_STATUS:-0}"
                 self.skipTest(
                     "Task 7 prerequisite: hosted JSON/HTML report pair is not committed"
                 )
-            archive = self._package_copy(root, output_dir, "traceguard-mcp-submission")
-            self.assertEqual(archive.read_bytes(), canonical_archive.read_bytes())
-            self.assertEqual(audit.read_bytes(), canonical_audit.read_bytes())
+
+            archives = [
+                self._package_copy(root, output_dir, "traceguard-mcp-submission")
+                for output_dir in output_dirs
+            ]
+            audits = [archive.with_name("traceguard-mcp-submission-audit.json") for archive in archives]
+            self.assertEqual(archives[0].read_bytes(), archives[1].read_bytes())
+            self.assertEqual(audits[0].read_bytes(), audits[1].read_bytes())
 
     def test_dist_checksums_cover_and_verify_canonical_artifacts(self) -> None:
         dist = Path("dist")

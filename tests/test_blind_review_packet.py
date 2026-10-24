@@ -143,7 +143,7 @@ class BlindPacketTests(unittest.TestCase):
             candidate_path = Path(temp) / "candidates.jsonl"
             candidate_path.write_bytes(serialize_jsonl(valid_300_candidates()))
             audit_path, source_review_path = write_candidate_review_inputs(Path(temp), candidate_path)
-            outputs = [Path(temp) / "packet.jsonl", root.parent.parent / "docs" / "forbidden-packet.jsonl",
+            outputs = [Path(temp) / "packet.jsonl", root / "docs" / f"forbidden-{Path(temp).name}.jsonl",
                        Path(temp) / "key.jsonl", Path(temp) / "manifest.json"]
             command = [sys.executable, str(script), "--candidates", str(candidate_path),
                        "--audit-report", str(audit_path), "--source-review", str(source_review_path)]

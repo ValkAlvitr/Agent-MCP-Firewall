@@ -115,7 +115,7 @@ class SubmissionDocumentationTests(unittest.TestCase):
         cumulative = re.sub(
             r"\s+", " ", (ROOT / "docs/handoff_record.md").read_text(encoding="utf-8")
         )
-        self.assertIn("HANDOFF_2026-07-20.md", cumulative)
+        self.assertIn("HANDOFF_2026-10-23.md", cumulative)
         self.assertNotIn("当前状态以根目录 `HANDOFF_2026-07-14.md` 为准", cumulative)
         self.assertNotIn("handoff 更新后将重新", cumulative)
         for completed in (
