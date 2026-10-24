@@ -123,6 +123,23 @@ bash demo/optional/real_memory_mcp_smoke.sh
 
 Trace JSON is written to `reports/trace.json` or `reports/trace-all.json`.
 
+For the full regression suite, install the locked development dependencies
+with uv 0.11.7 in a fresh checkout:
+
+```bash
+uv sync --frozen --extra dev
+uv run --frozen --extra dev python -m pytest -q
+```
+
+The `dev` extra includes NumPy and scikit-learn for the offline ablation
+verifier. Do not install additional packages by hand to make this suite pass.
+PostgreSQL and remote Qdrant integration tests require
+`TRACEGUARD_TEST_POSTGRES_DSN` and `TRACEGUARD_QDRANT_URL`; missing service
+configuration produces skips, which do not count as integration acceptance.
+Optional local semantic inference requires the `semantic-detector` extra and
+model/tokenizer assets configured as described in
+[`docs/semantic-prompt-injection-detector.md`](docs/semantic-prompt-injection-detector.md).
+
 The five-capability competition gate runs actual offline guard evaluations,
 cross-MCP child-agent correlation, specialized regression tests, and all current
 fixtures. Open `reports/competition-acceptance/report.html` for screenshot-ready

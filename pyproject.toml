@@ -24,6 +24,8 @@ dependencies = [
 dev = [
     "pytest>=8.4,<9",
     "PyYAML>=6,<7",
+    "numpy>=1.26",
+    "scikit-learn>=1.7,<2",
 ]
 semantic-detector = [
     "numpy>=1.26",
