@@ -18,7 +18,7 @@ from uuid import uuid4
 from traceguard.attribution import redact_evidence, serialize_evidence_span, source_artifact, serialize_source_artifact
 from traceguard.detectors import detect_sources
 from traceguard.mcp_proxy import MCPGuardProxy
-from traceguard.models import ContextSource, Decision, Risk, Taint, control_action
+from traceguard.models import ContextSource, Decision, Risk, Taint, ToolCall, control_action
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.policy_provenance import sha256_json
@@ -683,16 +683,25 @@ class MCPStdioProxy:
         clean = _strip_traceguard_params(request)
         clean.pop("id", None)  # JSON-RPC retry IDs may change; the operation may not.
         params = clean.get("params", {})
+        original_call = ToolCall(
+            tool=str(params.get("name", params.get("tool", ""))),
+            arguments=params.get("arguments", params.get("args", {})),
+            mcp_server=self.mcp_server,
+        )
+        resolution = self.guard.runtime.tool_bindings.resolve(original_call)
+        policy_call = resolution.call
         resolved_paths = []
-        if canonical_tool_name(str(params.get("name", params.get("tool", "")))) in {"fs.read", "fs.write"}:
-            for path in extract_tool_paths(params.get("arguments", params.get("args", {}))):
-                resolved_paths.append(str((self.guard.runtime.workspace_root / Path(path.replace("\\", "/")).expanduser()).resolve()))
+        if canonical_tool_name(policy_call.tool) in {"fs.read", "fs.write"}:
+            for path in extract_tool_paths(policy_call.arguments):
+                resolved_paths.append(str((self.guard.runtime.workspace_root /
+                                           Path(path.replace("\\", "/")).expanduser()).resolve()))
         return sha256_json({
             "request": clean, "session_id": self.session_id,
             "user_request": self.user_request, "mcp_server": self.mcp_server,
             "policy": self.guard.runtime.policy_provenance,
             "workspace_root": str(self.guard.runtime.workspace_root),
             "resolved_paths": resolved_paths,
+            "tool_bindings": self.guard.runtime.tool_bindings.provenance,
             "tool_provenance": self.state.tool_provenance,
         })
 

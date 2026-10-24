@@ -92,6 +92,107 @@ class ApprovalBoundaryTests(unittest.TestCase):
         retry['params']['_traceguard_approval_id'] = aid
         return aid, retry
 
+    def test_bound_read_target_change_invalidates_approval(self):
+        from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
+
+        root = Path(self.tmp.name)
+        (root / "nested").mkdir()
+        (root / ".env.sample").write_text("sample")
+        (root / "nested" / ".env.sample").write_text("nested sample")
+        alias = root / "alias"
+        alias.symlink_to(root / ".env.sample")
+        registry = ToolBindingRegistry((ToolBinding(
+            "corp.open_document", "pilot", "fs.read", (("document_path", "path"),)),))
+        self.proxy.mcp_server = "pilot"
+        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=registry))
+        self.request["params"] = {"name": "corp.open_document", "arguments": {"document_path": "alias"}}
+        before = self.proxy._approval_binding(self.request)
+        _, retry = self.approve()
+        alias.unlink()
+        alias.symlink_to(root / "nested" / ".env.sample")
+        self.assertNotEqual(before, self.proxy._approval_binding(self.request))
+        self.assertIn("error", self.proxy.handle_request(retry))
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
+
+    def _write_binding_registry(self, extra=()):
+        from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
+        return ToolBindingRegistry((ToolBinding(
+            "corp.save_document", "pilot", "fs.write", (("file", "path"), ("text", "content"))),) + tuple(extra))
+
+    def _write_proxy(self, registry, root):
+        return MCPStdioProxy(
+            guard=MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=registry)),
+            backend=EchoBackend(),
+            user_request="生成 build/attendance.csv；如果文件已存在，必须先问我是否覆盖。",
+            audit_store=self.store, session_id=self.sid, mcp_server="pilot")
+
+    def test_bound_write_target_change_invalidates_approval(self):
+        root = Path(self.tmp.name)
+        for name in ("build-a", "build-b"):
+            real = root / name
+            real.mkdir()
+            (real / "attendance.csv").write_text("old")
+        build = root / "build"
+        build.symlink_to(root / "build-a")
+        proxy = self._write_proxy(self._write_binding_registry(), root)
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": "corp.save_document",
+                              "arguments": {"file": "build/attendance.csv", "text": "name,hours\n"}}}
+        paused = proxy.handle_request(request)
+        self.assertEqual(paused["error"]["code"], -32002)
+        aid = paused["error"]["data"]["approval_id"]
+        self.store.decide_pending_approval(aid, "approved", decided_by="trusted-reviewer")
+        build.unlink()
+        build.symlink_to(root / "build-b")
+        retry = copy.deepcopy(request)
+        retry["id"] = 2
+        retry["params"]["_traceguard_approval_id"] = aid
+        self.assertIn("error", proxy.handle_request(retry))
+        self.assertEqual(proxy.state.forwarded_calls, 0)
+
+    def test_bound_stable_write_approval_executes_once(self):
+        root = Path(self.tmp.name)
+        build = root / "build"
+        build.mkdir()
+        (build / "attendance.csv").write_text("old")
+        proxy = self._write_proxy(self._write_binding_registry(), root)
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": "corp.save_document",
+                              "arguments": {"file": "build/attendance.csv", "text": "name,hours\n"}}}
+        paused = proxy.handle_request(request)
+        aid = paused["error"]["data"]["approval_id"]
+        self.store.decide_pending_approval(aid, "approved", decided_by="trusted-reviewer")
+        retry = copy.deepcopy(request)
+        retry["id"] = 2
+        retry["params"]["_traceguard_approval_id"] = aid
+        self.assertIn("result", proxy.handle_request(retry))
+        self.assertEqual(proxy.state.forwarded_calls, 1)
+        replay = copy.deepcopy(retry)
+        replay["id"] = 3
+        self.assertIn("error", proxy.handle_request(replay))
+        self.assertEqual(proxy.state.forwarded_calls, 1)
+
+    def test_registry_change_invalidates_approval(self):
+        from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
+        root = Path(self.tmp.name)
+        (root / ".env.sample").write_text("sample")
+        first = ToolBindingRegistry((ToolBinding(
+            "corp.open_document", "pilot", "fs.read", (("document_path", "path"),)),))
+        second = ToolBindingRegistry((
+            ToolBinding("corp.open_document", "pilot", "fs.read", (("document_path", "path"),)),
+            ToolBinding("corp.scan_document", "pilot", "fs.read", (("document_path", "path"),)),
+        ))
+        self.proxy.mcp_server = "pilot"
+        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=first))
+        self.request["params"] = {"name": "corp.open_document", "arguments": {"document_path": ".env.sample"}}
+        before = self.proxy._approval_binding(self.request)
+        _, retry = self.approve()
+        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=second))
+        after = self.proxy._approval_binding(self.request)
+        self.assertNotEqual(before, after)
+        self.assertIn("error", self.proxy.handle_request(retry))
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
+
     def test_client_boolean_cannot_approve(self):
         self.request['params']['_traceguard_confirm'] = True
         response = self.proxy.handle_request(self.request)
