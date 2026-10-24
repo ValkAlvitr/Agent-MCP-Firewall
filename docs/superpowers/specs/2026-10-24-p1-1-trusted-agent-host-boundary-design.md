@@ -1,8 +1,10 @@
 # P1-1 Trusted Agent Host Boundary Design
 
 Date: 2026-10-24
-Status: Approved for design documentation; implementation plan and spec review pending.
+Status: User-reviewed and approved; implementation plan prepared; implementation not started.
 Scope: First enterprise pilot ingress using the existing TraceGuard HTTP MCP gateway.
+
+Implementation plan: [P1-1 task-by-task plan](../plans/2026-10-24-p1-1-trusted-agent-host-boundary.md).
 
 ## Goal
 
