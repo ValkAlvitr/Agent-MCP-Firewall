@@ -150,3 +150,7 @@ docker compose --env-file "$ENV_FILE" up -d --no-build --force-recreate reverse-
 ## 故障诊断
 
 收集 `docker version`、`docker compose version`、`docker compose ps`、相关服务末尾日志、发布清单和镜像 ID。日志提交前检查并删除用户内容、DSN、bearer token、私钥和环境变量值。配置渲染通过、开发机 smoke 或现有容器运行都不能代替干净 Linux 主机的安装、停止、备份恢复、升级和回滚验收。
+
+## 可信 Agent Host 接入
+
+固定任务的企业 Agent host 接入（数据面 Bearer 凭证、任务/范围改配、撤销、审批身份与隔离验收）见[可信 Agent Host 接入手册](trusted-agent-host-zh.md)。注意：数据面 Bearer token 是 host 传输层身份，**不是可传输的 TaskScope 凭据**；换进程/换 host 携带相同 session ID 不会获得授权。
