@@ -153,6 +153,7 @@ def build_gateway_handler(
     metrics: MetricRegistry | None = None,
     metrics_allowed_networks: str | tuple[str, ...] | None = None,
     tool_bindings: ToolBindingRegistry | None = None,
+    tool_allowlist: Any = None,
 ) -> type[BaseHTTPRequestHandler]:
     credentials = GatewayCredentials(credentials_path or os.environ.get("TRACEGUARD_GATEWAY_CREDENTIALS_FILE", ""))
     if (type(max_sessions) is not int or max_sessions < 1
@@ -513,6 +514,7 @@ def build_gateway_handler(
                             )),
                             backend=backend_factory(endpoint, timeout=timeout),
                             user_request=principal.user_request, mcp_server="gateway-backend",
+                            tool_allowlist=tool_allowlist,
                         )
                         session = GatewaySession(principal, proxy, None)
                         session.lock.acquire()

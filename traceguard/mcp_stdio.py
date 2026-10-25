@@ -174,6 +174,7 @@ class MCPStdioProxy:
     policy_network_url: str | None = None
     agent_id: str = "main-agent"
     parent_call_id: str = ""
+    tool_allowlist: Any = None
 
     def __post_init__(self) -> None:
         if self.state.original_intent and self.state.original_intent != self.user_request:
@@ -205,6 +206,10 @@ class MCPStdioProxy:
     def _handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
         if method == "tools/call":
+            if self.tool_allowlist is not None:
+                requested = str(request.get("params", {}).get("name", ""))
+                if self.tool_allowlist.get(requested) is None:
+                    return self._reject_unlisted_tool(request, requested)
             if _is_notification(request):
                 self.state.denied_calls += 1
                 return self._blocked_response(
@@ -384,8 +389,38 @@ class MCPStdioProxy:
             }
             detections = traceguard_meta.get("detections", [])
             self.state.tool_description_findings = len(detections)
+            if self.tool_allowlist is not None:
+                # The description scan above ran over the full upstream
+                # inventory; only the exact operator-selected tools are made
+                # visible to the caller, and inventory drift fails closed.
+                from traceguard.tool_allowlist import filter_tools_response, verify_backend_inventory
+                verify_backend_inventory(self.tool_allowlist, backend_response)
+                return filter_tools_response(annotated, self.tool_allowlist)
             return annotated
         return backend_response
+
+    def _reject_unlisted_tool(self, request: dict[str, Any], name: str) -> dict[str, Any]:
+        params = request.get("params", {})
+        trace_id = str(uuid4())
+        call = ToolCall(
+            tool=name,
+            arguments=params.get("arguments", params.get("args", {})) or {},
+            mcp_server=self.mcp_server,
+            call_id=str(request.get("id", "")),
+            agent_id=self.agent_id,
+        )
+        self.state.denied_calls += 1
+        self._record_execution_result(None, call, trace_id, "blocked")
+        return self._blocked_response(request, {
+            "jsonrpc": request.get("jsonrpc", "2.0"),
+            "id": request.get("id"),
+            "trace_id": trace_id,
+            "action": "deny",
+            "decision": Decision.BLOCK.value,
+            "risk": "high",
+            "reason": f"tool_not_allowlisted: {name} is not in the operator tool allowlist",
+            "policy_matches": [],
+        })
 
     def serve(self, stdin: IO[str], stdout: IO[str]) -> None:
         for line in stdin:

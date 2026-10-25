@@ -568,6 +568,11 @@ def main() -> None:
         ingress_parser.add_argument("--tool-bindings", default=None,
                                     help="Operator-owned trusted tool binding manifest JSON (startup snapshot)")
 
+    for strict_parser in (gateway_http_parser, gateway_supervisor_parser):
+        strict_parser.add_argument("--tool-allowlist", default=None,
+                                   help="Strict operator MCP tool allowlist JSON; hides unlisted tools "
+                                        "and rejects direct unlisted calls before the backend")
+
     worker_parser = subparsers.add_parser("worker", help="Run the durable background Worker")
     worker_parser.add_argument("--interval", type=float, default=5.0)
     worker_parser.add_argument("--worker-id", default=os.environ.get("TRACEGUARD_WORKER_ID", ""))
@@ -1489,6 +1494,7 @@ def _gateway(args: argparse.Namespace) -> None:
 
 def _gateway_http_listener(args: argparse.Namespace) -> None:
     bindings = _tool_bindings_for_cli(args)
+    allowlist = _tool_allowlist_for_cli(args)
     from traceguard.audit_pool import AuditStorePool
     config = _cli_store_config(args.audit_db)
     pool_size = int(os.environ.get("TRACEGUARD_AUDIT_POOL_SIZE", "0"))
@@ -1508,7 +1514,7 @@ def _gateway_http_listener(args: argparse.Namespace) -> None:
             host=args.host, port=args.port, endpoint=args.endpoint,
             policy_path=args.policy, timeout=args.timeout, audit_session=audit_session,
             max_sessions_per_principal=args.max_sessions_per_principal,
-            tool_bindings=bindings,
+            tool_bindings=bindings, tool_allowlist=allowlist,
         )
     finally:
         if pool is not None:
@@ -1517,6 +1523,7 @@ def _gateway_http_listener(args: argparse.Namespace) -> None:
 
 def _gateway_http_supervisor(args: argparse.Namespace) -> None:
     _tool_bindings_for_cli(args)
+    _tool_allowlist_for_cli(args)  # Fail startup before workers spawn on a bad allowlist.
     if args.workers != 1:
         raise SystemExit("HTTP sessions require exactly one worker per listener; use sticky routing across listeners")
     from traceguard.gateway_auth import GatewayCredentials
@@ -1543,6 +1550,17 @@ def _tool_bindings_for_cli(args: argparse.Namespace) -> ToolBindingRegistry | No
         return load_tool_bindings(path)
     except ValueError as error:
         raise SystemExit(f"Invalid trusted tool bindings: {error}") from None
+
+
+def _tool_allowlist_for_cli(args: argparse.Namespace):
+    from traceguard.tool_allowlist import load_tool_allowlist
+    path = getattr(args, "tool_allowlist", None)
+    if path is None:
+        return None
+    try:
+        return load_tool_allowlist(path)
+    except ValueError as error:
+        raise SystemExit(f"Invalid MCP tool allowlist: {error}") from None
 
 
 def _validate_tool_bindings(args: argparse.Namespace) -> None:

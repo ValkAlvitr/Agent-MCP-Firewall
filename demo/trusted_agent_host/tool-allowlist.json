@@ -1,0 +1,37 @@
+{
+  "schema_version": "traceguard_mcp_tool_allowlist.v1",
+  "mcp_server": "gateway-backend",
+  "tools": [
+    {
+      "name": "read_text_file",
+      "capability": "fs.read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "head": {"description": "If provided, returns only the first N lines of the file", "type": "number"},
+          "path": {"type": "string"},
+          "tail": {"description": "If provided, returns only the last N lines of the file", "type": "number"}
+        },
+        "required": ["path"],
+        "type": "object"
+      },
+      "input_schema_sha256": "d035cd0c9ce05f046ecb5eefa5c6c6c355c96b198cd00824c3a9e0dd91aa89b8",
+      "required_arguments": ["path"]
+    },
+    {
+      "name": "write_file",
+      "capability": "fs.write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "content": {"type": "string"},
+          "path": {"type": "string"}
+        },
+        "required": ["path", "content"],
+        "type": "object"
+      },
+      "input_schema_sha256": "ce17c85e8a5883552a11555f9b893de497fadab965a5c7935c0cb8f3c55b91d6",
+      "required_arguments": ["path", "content"]
+    }
+  ]
+}
