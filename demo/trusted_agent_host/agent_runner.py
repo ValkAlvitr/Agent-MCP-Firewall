@@ -134,9 +134,10 @@ def main() -> None:
                 reply({"ok": True, "mode": mode, "verified_tools": list(tools),
                        "model_identifier": model_identifier})
             elif kind == "run":
-                if graph is None:
-                    model = scripted_for_task(op["task"]) if mode == "offline" else model
-                    graph = TrustedAgentGraph(model=model, client=client)
+                # A fresh bounded graph per run; the MCP client (and its
+                # session) and the pending-approval tracking are shared.
+                model = scripted_for_task(op["task"]) if mode == "offline" else model
+                graph = TrustedAgentGraph(model=model, client=client)
                 model_calls += 1 if mode == "live" else 0
                 result = graph.run(op["task"])
                 payload = {"ok": True, "status": result.status,

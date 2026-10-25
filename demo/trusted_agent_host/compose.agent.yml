@@ -6,7 +6,7 @@
 # adds the Agent plus the single-origin model egress proxy. The Agent lives
 # ONLY on the internal edge network; its sole external route is the proxy.
 services:
-  backend:
+  backend: !override
     build:
       context: .
       dockerfile: filesystem.Dockerfile
@@ -22,6 +22,9 @@ services:
       - mcp-server-filesystem /workspace
       - --outputTransport
       - streamableHttp
+      - --stateful
+      - --healthEndpoint
+      - /health
       - --host
       - "0.0.0.0"
       - --port
@@ -33,7 +36,7 @@ services:
       init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8899/health || node -e \"fetch('http://127.0.0.1:8899/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8899/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -49,6 +52,8 @@ services:
     working_dir: /harness
     entrypoint: ["python", "/harness/observer.py"]
     command: ["--listen-port", "8898", "--upstream", "http://backend:8899/mcp"]
+    volumes:
+      - ./harness:/harness:ro
     networks: [backend]
     depends_on:
       backend:
@@ -61,7 +66,7 @@ services:
       start_period: 3s
 
   gateway:
-    command:
+    command: !override
       - gateway-http-listener
       - http://observer:8898/mcp
       - --host
@@ -86,9 +91,10 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     working_dir: /harness
-    # Long-running stdin/stdout JSON protocol; the acceptance runner drives
-    # setup/run/resume/close ops. Pending approval calls stay in memory.
-    entrypoint: ["python", "/harness/agent_runner.py"]
+    # Idle main process; the acceptance runner drives long-lived
+    # agent_runner.py sessions via `compose exec`, so pending approval calls
+    # stay inside one process's memory.
+    entrypoint: ["python", "-c", "import time; time.sleep(86400)"]
     networks: [edge]
     environment:
       TRACEGUARD_GATEWAY_ENDPOINT: https://tls:8766/mcp
@@ -98,6 +104,7 @@ services:
     volumes:
       - ./harness:/harness:ro
       - ./caller-secrets:/secrets:ro
+      - ./config:/config:ro
     depends_on:
       - tls
 
@@ -113,6 +120,7 @@ services:
     command: ["--config", "/config/model-egress.conf", "--listen-port", "3128"]
     networks: [edge, egress]
     volumes:
+      - ./harness:/harness:ro
       - ./config:/config:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/__proxy_status', timeout=3)"]
@@ -120,6 +128,37 @@ services:
       timeout: 3s
       retries: 30
       start_period: 3s
+
+  model-origin:
+    image: ${TRACEGUARD_P1_IMAGE:?application image tag is required}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import socket, threading
+        def serve(conn):
+            try:
+                while True:
+                    data = conn.recv(65536)
+                    if not data:
+                        break
+                    conn.sendall(data)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+        server = socket.create_server(("0.0.0.0", 443), reuse_port=False)
+        while True:
+            conn, _ = server.accept()
+            threading.Thread(target=serve, args=(conn,), daemon=True).start()
+
+    networks:
+      egress:
+        aliases: [model.internal.example]
 
 networks:
   edge:

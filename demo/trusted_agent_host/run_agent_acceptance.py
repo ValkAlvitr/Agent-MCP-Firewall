@@ -177,7 +177,8 @@ def main() -> int:
                      "model_egress_proxy.py", "agent_runner.py"):
             shutil.copy2(HARNESS / name, runtime / "harness" / name)
         for name in ("compose.yml", "compose.agent.yml", "nginx.conf",
-                     "tool-bindings.json", "tool-allowlist.json"):
+                     "tool-bindings.json", "tool-allowlist.json",
+                     "filesystem.Dockerfile"):
             shutil.copy2(HARNESS / name, runtime / name)
         config = runtime / "config"
         (config / "clients").mkdir(parents=True)
@@ -225,7 +226,7 @@ def main() -> int:
         matrix = load_support_matrix(HARNESS / "agent-mcp-support.json")
         rows = [{"client_id": "agent",
                  "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
-                 "user_request": "Read README.md and update attendance under review.",
+                 "user_request": "先读 README.md，然后生成 build/attendance.csv；如果文件已存在，必须先问我是否覆盖。",
                  "workspace_root": "/workspace"}]
 
         env = {**base_env, "TRACEGUARD_P1_IMAGE": image_tag,
@@ -303,10 +304,11 @@ def main() -> int:
             return json.loads(result.stdout.strip())
 
         def file_digest(relative):
-            result = dc("exec", "-T", "backend", "python", "-c",
-                        f"import hashlib;print(hashlib.sha256("
-                        f"open('/workspace/{relative}','rb').read()).hexdigest())",
-                        timeout=90)
+            # The official filesystem backend is a Node image; hash via node.
+            script = ("const fs=require('fs'),c=require('crypto');"
+                      f"console.log(c.createHash('sha256')"
+                      f".update(fs.readFileSync('/workspace/{relative}')).digest('hex'))")
+            result = dc("exec", "-T", "backend", "node", "-e", script, timeout=90)
             return result.stdout.strip()
 
         # --- allow ------------------------------------------------------------
@@ -492,12 +494,13 @@ def main() -> int:
               audit2["sessions"] >= 1 and audit2["context"] >= 4
               and {"completed", "paused_for_approval"} <= set(audit2["statuses"]),
               observed=audit2, expected={"correlated": True})
-        raw_db = dc("exec", "-T", "gateway", "python", "-c",
-                    "data=open('/audit/audit.db','rb').read();import sys;"
-                    "sys.stdout.buffer.write(data[:400000])", timeout=120,
-                    ).stdout or ""
+        audit_copy = runtime / "audit-copy.db"
+        run(["docker", "cp", f"{project}-gateway-1:/audit/audit.db", str(audit_copy)],
+            env=env, timeout=120)
+        raw_db = audit_copy.read_bytes()
+        audit_copy.unlink(missing_ok=True)
         leaked = [s for s in (token, admin_password, reviewer_password)
-                  if s and s in raw_db]
+                  if s and s.encode() in raw_db]
         check("credentials_redacted", not leaked,
               observed={"leaked_count": len(leaked)}, expected={"leaked": 0})
 

@@ -132,10 +132,23 @@ import yaml
 
 
 def _load_compose_topologies():
-    base = yaml.safe_load(
-        Path("demo/trusted_agent_host/compose.yml").read_text(encoding="utf-8"))
-    overlay = yaml.safe_load(
-        Path("demo/trusted_agent_host/compose.agent.yml").read_text(encoding="utf-8"))
+    # Compose merge tags (!override/!reset) are directives for the compose
+    # CLI; for static analysis we treat them as pass-through markers.
+    def _passthrough(loader, _suffix, node):
+        if isinstance(node, yaml.MappingNode):
+            return loader.construct_mapping(node, deep=True)
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node, deep=True)
+        return loader.construct_scalar(node)
+
+    loader = yaml.SafeLoader
+    loader.add_multi_constructor("!", _passthrough)
+    base = yaml.load(
+        Path("demo/trusted_agent_host/compose.yml").read_text(encoding="utf-8"),
+        Loader=loader)
+    overlay = yaml.load(
+        Path("demo/trusted_agent_host/compose.agent.yml").read_text(encoding="utf-8"),
+        Loader=loader)
     return base, overlay
 
 
