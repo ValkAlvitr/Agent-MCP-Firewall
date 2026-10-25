@@ -1,0 +1,151 @@
+"""Narrow authenticated MCP client for the trusted P1-1 HTTP gateway.
+
+A thin wrapper over the existing :class:`StreamableHTTPBackend`: the caller
+provides the TLS gateway endpoint, a bearer token provider, the gateway CA,
+the expected server identity, and the frozen operator tool allowlist. The
+client verifies the initialize handshake and the exact tool inventory before
+any model-driven execution and maps gateway decisions onto
+:class:`GatewayToolResult`. Approval ids are host control state and never
+enter tool result bodies.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+from uuid import uuid4
+
+from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.tool_allowlist import ToolAllowlist, canonical_schema_digest
+
+PROTOCOL_VERSION = "2025-06-18"
+
+
+@dataclass(frozen=True)
+class GatewayToolResult:
+    status: str  # completed | approval_required | blocked | unavailable
+    result: dict | None
+    approval_id: str | None
+    trace_id: str | None
+
+
+class AgentMCPClient:
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        bearer_token_provider: Callable[[], str],
+        ca_file: str,
+        expected_server: str,
+        expected_tools: ToolAllowlist,
+        timeout: float = 10.0,
+        close_timeout: float = 5.0,
+    ) -> None:
+        if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
+            raise ValueError("gateway endpoint must use https")
+        if not callable(bearer_token_provider):
+            raise TypeError("bearer_token_provider must be callable")
+        if not isinstance(ca_file, str) or not ca_file:
+            raise ValueError("ca_file is required for gateway TLS verification")
+        if not isinstance(expected_server, str) or not expected_server.strip():
+            raise ValueError("expected_server is required")
+        if not isinstance(expected_tools, ToolAllowlist):
+            raise TypeError("expected_tools must be a ToolAllowlist")
+        self._expected_server = expected_server
+        self._expected_tools = expected_tools
+        self._backend = StreamableHTTPBackend(
+            endpoint, timeout=timeout, protocol_version=PROTOCOL_VERSION,
+            bearer_token_provider=bearer_token_provider, ca_file=ca_file,
+            close_timeout=close_timeout,
+            # The urllib adapter records the session peer address from the
+            # socket, which the close-time session DELETE requires.
+            adapter_name="urllib",
+        )
+
+    @property
+    def session_id(self) -> str | None:
+        return self._backend.session_id
+
+    def initialize(self) -> str:
+        response = self._request({
+            "jsonrpc": "2.0", "id": "agent-init", "method": "initialize",
+            "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                       "clientInfo": {"name": "traceguard-agent-host", "version": "1.0"}},
+        })
+        result = response.get("result") if isinstance(response, dict) else None
+        server = ((result or {}).get("serverInfo") or {}).get("name")
+        if server != self._expected_server:
+            raise ValueError(
+                f"gateway server identity mismatch: expected {self._expected_server!r}")
+        try:
+            # A notification has no response body; transport errors still fail.
+            self._backend.request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except Exception as exc:
+            raise ConnectionError(
+                f"gateway request failed ({type(exc).__name__})") from None
+        session_id = self._backend.session_id
+        if not session_id:
+            raise ValueError("gateway did not establish an MCP session")
+        return session_id
+
+    def list_tools(self) -> tuple[dict, ...]:
+        response = self._request({"jsonrpc": "2.0", "id": "agent-tools",
+                                  "method": "tools/list", "params": {}})
+        tools = ((response or {}).get("result") or {}).get("tools")
+        if not isinstance(tools, list):
+            raise ValueError("gateway tools/list response has no tools array")
+        by_name = {tool.get("name"): tool for tool in tools
+                   if isinstance(tool, dict) and isinstance(tool.get("name"), str)}
+        if set(by_name) != set(self._expected_tools.names):
+            raise ValueError("gateway tool inventory mismatch: "
+                             f"expected exactly {sorted(self._expected_tools.names)}")
+        for name in sorted(self._expected_tools.names):
+            schema = by_name[name].get("inputSchema")
+            expected = self._expected_tools.get(name)
+            if not isinstance(schema, dict) or canonical_schema_digest(schema) != expected.input_schema_sha256:
+                raise ValueError(f"gateway tool schema mismatch for {name}")
+        return tuple(by_name[name] for name in
+                     (tool.name for tool in self._expected_tools.tools))
+
+    def call_tool(self, name: str, arguments: dict,
+                  *, approval_reference: str | None = None) -> GatewayToolResult:
+        params: dict[str, Any] = {"name": str(name), "arguments": dict(arguments or {})}
+        if approval_reference is not None:
+            params["_traceguard_approval_id"] = str(approval_reference)
+        try:
+            response = self._backend.request({
+                "jsonrpc": "2.0", "id": f"agent-call-{uuid4().hex[:8]}",
+                "method": "tools/call", "params": params,
+            })
+        except Exception:
+            # Transport failures are mapped to a sanitized unavailable result;
+            # the exception text never carries the token or endpoint path.
+            return GatewayToolResult("unavailable", None, None, None)
+        if not isinstance(response, dict):
+            return GatewayToolResult("unavailable", None, None, None)
+        if "result" in response and "error" not in response:
+            meta = ((response.get("result") or {}).get("_meta") or {}).get("traceguard", {})
+            return GatewayToolResult("completed", response["result"], None,
+                                     meta.get("trace_id"))
+        error = response.get("error")
+        data = error.get("data") if isinstance(error, dict) else None
+        decision = data.get("decision") if isinstance(data, dict) else None
+        if decision == "ask_user" and isinstance(data.get("approval_id"), str):
+            return GatewayToolResult("approval_required", None,
+                                     data["approval_id"], data.get("trace_id"))
+        if decision == "block":
+            return GatewayToolResult("blocked", None, None, data.get("trace_id"))
+        return GatewayToolResult("unavailable", None, None, None)
+
+    def close(self) -> None:
+        self._backend.close()
+
+    def _request(self, payload: dict) -> dict:
+        try:
+            response = self._backend.request(payload)
+        except Exception as exc:
+            raise ConnectionError(
+                f"gateway request failed ({type(exc).__name__})") from None
+        if not isinstance(response, dict):
+            raise ValueError("gateway returned an invalid response")
+        return response

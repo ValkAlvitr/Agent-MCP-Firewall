@@ -14,7 +14,7 @@ from http.client import IncompleteRead
 from typing import Protocol
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 from traceguard.mcp_http_types import AdapterRequestError, DeliveryState
 
@@ -76,25 +76,28 @@ class HTTPTransportAdapter(Protocol):
     ) -> HTTPExchange: ...
 
 
-def build_http_adapter(name: str = "auto") -> HTTPTransportAdapter:
+def build_http_adapter(name: str = "auto", *, ca_file: str | None = None) -> HTTPTransportAdapter:
     if type(name) is not str or name not in {"auto", "httpx", "urllib"}:
         raise ValueError("unknown HTTP adapter")
+    if ca_file is not None and (not isinstance(ca_file, str) or not ca_file):
+        raise ValueError("ca_file must be a non-empty path or None")
     if name == "urllib":
-        return UrllibTransportAdapter()
+        return UrllibTransportAdapter(ca_file=ca_file)
     httpx = _import_httpx(allow_top_level_missing=name == "auto")
     if httpx is None:
-        return UrllibTransportAdapter()
-    return HttpxTransportAdapter(_httpx=httpx)
+        return UrllibTransportAdapter(ca_file=ca_file)
+    return HttpxTransportAdapter(_httpx=httpx, ca_file=ca_file)
 
 
 class HttpxTransportAdapter:
     name = "httpx"
 
-    def __init__(self, *, _httpx=None) -> None:
+    def __init__(self, *, _httpx=None, ca_file: str | None = None) -> None:
         httpx = _httpx if _httpx is not None else _import_httpx(allow_top_level_missing=False)
         self._client = httpx.Client(
             follow_redirects=False,
             trust_env=False,
+            verify=ca_file if ca_file else True,
             limits=httpx.Limits(
                 max_connections=20,
                 max_keepalive_connections=0,
@@ -248,8 +251,14 @@ class _NoRedirectHandler(HTTPRedirectHandler):
 class UrllibTransportAdapter:
     name = "urllib"
 
-    def __init__(self) -> None:
-        self._opener = build_opener(ProxyHandler({}), _NoRedirectHandler())
+    def __init__(self, *, ca_file: str | None = None) -> None:
+        handlers: list[Any] = [ProxyHandler({}), _NoRedirectHandler()]
+        self._ssl_context = (
+            ssl.create_default_context(cafile=ca_file) if ca_file else None
+        )
+        if self._ssl_context is not None:
+            handlers.append(HTTPSHandler(context=self._ssl_context))
+        self._opener = build_opener(*handlers)
         self._lock = threading.Lock()
         self._closed = False
         self._exchanges: set[_UrllibExchange] = set()
@@ -292,6 +301,7 @@ class UrllibTransportAdapter:
                 float(absolute_deadline),
                 resolved_address,
                 self._forget_exchange,
+                ssl_context=self._ssl_context,
             )
         finally:
             with self._lock:
@@ -745,6 +755,7 @@ def _open_control_exchange(
     absolute_deadline: float,
     resolved_address: tuple[str, int],
     on_close,
+    ssl_context: ssl.SSLContext | None = None,
 ) -> HTTPExchange:
     parsed = urlsplit(endpoint)
     if parsed.username is not None or parsed.password is not None or parsed.fragment:
@@ -762,7 +773,7 @@ def _open_control_exchange(
             host,
             port=port,
             timeout=connection_timeout,
-            context=ssl.create_default_context(),
+            context=ssl_context or ssl.create_default_context(),
             resolved_address=resolved_address,
             cancel_event=cancel_event,
             absolute_deadline=absolute_deadline,

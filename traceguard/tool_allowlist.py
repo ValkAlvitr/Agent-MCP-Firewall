@@ -23,8 +23,16 @@ ALLOWED_CAPABILITIES = frozenset({"fs.read", "fs.write"})
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
-def _canonical(value: Any) -> str:
+def canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def canonical_schema_digest(schema: Any) -> str:
+    import hashlib
+    return hashlib.sha256(canonical_json(schema).encode("utf-8")).hexdigest()
+
+
+_canonical = canonical_json
 
 
 @dataclass(frozen=True)

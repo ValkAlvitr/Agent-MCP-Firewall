@@ -69,6 +69,7 @@ class StreamableHTTPBackend(BackendTransport):
         wall_clock: Callable[[], float] = time.time,
         jitter: Callable[..., float] | None = None,
         bearer_token_provider: Callable[[], str] | None = None,
+        ca_file: str | None = None,
     ) -> None:
         if type(endpoint) is not str or not endpoint:
             raise ValueError("endpoint must be a non-empty string")
@@ -101,10 +102,12 @@ class StreamableHTTPBackend(BackendTransport):
             raise TypeError("jitter must be callable or None")
         if bearer_token_provider is not None and not callable(bearer_token_provider):
             raise TypeError("bearer_token_provider must be callable or None")
+        if ca_file is not None and (not isinstance(ca_file, str) or not ca_file):
+            raise ValueError("ca_file must be a non-empty path or None")
 
         self.endpoint = endpoint
         self.protocol_version = protocol_version
-        self._adapter = build_http_adapter(adapter_name)
+        self._adapter = build_http_adapter(adapter_name, ca_file=ca_file)
         self._sleeper = sleeper
         self._monotonic = monotonic_clock
         self._wall_clock = wall_clock
