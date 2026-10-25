@@ -96,6 +96,7 @@ class TrustedAgentGraph:
         self.max_rounds = max_rounds
         self._outcomes: list[tuple[str, str]] = []
         self._rounds = 0
+        self._last_pending: PendingReview | None = None
         self.stopped_bounded = False
         self._build()
 
@@ -173,12 +174,23 @@ class TrustedAgentGraph:
             text = final.content if isinstance(final.content, str) else str(final.content)
             return AgentRunResult("completed", text, None, tuple(self._outcomes))
         except _PendingReviewSignal as signal:
+            self._last_pending = signal.pending
             return AgentRunResult("pending_review", None, signal.pending,
                                   tuple(self._outcomes))
         except _GraphUnavailableSignal:
             return AgentRunResult("unavailable", None, None, tuple(self._outcomes))
         except Exception:
             return AgentRunResult("error", None, None, tuple(self._outcomes))
+
+    def resume_pending(self, approval_id: str, *, approved: bool = True) -> AgentRunResult:
+        """Resume the in-memory pending call matching this approval id.
+
+        The exact frozen call never left process memory; an unknown or stale
+        id resumes nothing.
+        """
+        if self._last_pending is None or self._last_pending.approval_id != approval_id:
+            return AgentRunResult("error", None, None, tuple(self._outcomes))
+        return self.resume(self._last_pending, approved=approved)
 
     def resume(self, pending: PendingReview, *, approved: bool = True) -> AgentRunResult:
         """Resend the exact frozen call once with the gateway approval reference.

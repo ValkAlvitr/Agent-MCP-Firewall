@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import unittest
 
 MATRIX_PATH = "demo/trusted_agent_host/agent-mcp-support.json"
 
@@ -121,3 +122,101 @@ class TestSupportMatrixValidation:
 
 def _load_reference():
     return json.loads(Path(MATRIX_PATH).read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------
+# Task 5: isolated official filesystem MCP topology (static contract)
+# --------------------------------------------------------------------------
+
+import yaml
+
+
+def _load_compose_topologies():
+    base = yaml.safe_load(
+        Path("demo/trusted_agent_host/compose.yml").read_text(encoding="utf-8"))
+    overlay = yaml.safe_load(
+        Path("demo/trusted_agent_host/compose.agent.yml").read_text(encoding="utf-8"))
+    return base, overlay
+
+
+def _merged_service(base, overlay, name):
+    service = dict(base.get("services", {}).get(name, {}))
+    service.update(overlay.get("services", {}).get(name, {}))
+    return service
+
+
+class TestAgentTopology(unittest.TestCase):
+    def test_overlay_replaces_backend_with_official_filesystem(self):
+        base, overlay = _load_compose_topologies()
+        replaced = overlay["services"]["backend"]
+        self.assertIn("build", replaced)
+        self.assertNotIn("harness", str(replaced.get("volumes", "")) or "")
+        self.assertEqual(replaced.get("networks"), ["backend"])
+        ports = replaced.get("ports")
+        self.assertFalse(ports)
+
+    def test_agent_lives_only_on_edge(self):
+        base, overlay = _load_compose_topologies()
+        agent = overlay["services"]["agent"]
+        self.assertEqual(agent.get("networks"), ["edge"])
+        for forbidden in ("privileged", "network_mode", "pid", "cap_add"):
+            self.assertNotIn(forbidden, agent)
+        mounts = str(agent.get("volumes", []))
+        self.assertNotIn("/var/run/docker.sock", mounts)
+        self.assertNotIn("workspace", mounts.split() and mounts)
+
+    def test_model_proxy_is_the_only_egress_path(self):
+        base, overlay = _load_compose_topologies()
+        proxy = overlay["services"]["model-proxy"]
+        self.assertEqual(proxy.get("networks"), ["edge", "egress"])
+        agent_env = overlay["services"]["agent"].get("environment", {})
+        proxy_url = str(agent_env.get("HTTPS_PROXY", ""))
+        self.assertIn("model-proxy", proxy_url)
+        self.assertEqual(overlay["networks"]["egress"].get("internal"), False)
+        self.assertEqual(overlay["networks"]["edge"].get("internal"), True)
+
+    def test_filesystem_has_no_route_to_agent_or_control(self):
+        base, overlay = _load_compose_topologies()
+        for name in ("backend", "observer"):
+            service = _merged_service(base, overlay, name) if name in base.get("services", {}) \
+                else overlay["services"][name]
+            networks = service.get("networks", [])
+            self.assertNotIn("edge", networks, name)
+            self.assertNotIn("control", networks, name)
+
+    def test_only_workspace_volume_is_writable_by_backend(self):
+        base, overlay = _load_compose_topologies()
+        backend = overlay["services"]["backend"]
+        mounts = [str(v) for v in backend.get("volumes", [])]
+        self.assertTrue(any(":rw" in m or m.endswith("workspace") for m in mounts))
+        for mount in mounts:
+            self.assertNotIn("..", mount)
+            self.assertNotIn("/home/", mount)
+
+    def test_no_production_credential_mount(self):
+        base, overlay = _load_compose_topologies()
+        for name, service in overlay["services"].items():
+            mounts = str(service.get("volumes", []))
+            self.assertNotIn("credit.txt", mounts, name)
+            self.assertNotIn(".ssh", mounts, name)
+            self.assertNotIn("aws", mounts, name)
+
+    def test_proxy_config_allows_single_https_origin_and_no_ip_literals(self):
+        import re
+        config = Path("demo/trusted_agent_host/model-egress-proxy.conf").read_text(
+            encoding="utf-8")
+        allowed = re.findall(r"^allowed_host=(\S+)$", config, re.M)
+        self.assertEqual(len(allowed), 1)
+        self.assertNotIn("/", allowed[0])
+        ip = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+        self.assertFalse(ip.match(allowed[0]))
+        self.assertIn("allowed_port=443", config)
+        self.assertIn("deny_all_others=true", config)
+
+    def test_observer_is_test_only_and_outside_traceguard(self):
+        overlay = _load_compose_topologies()[1]
+        observer = overlay["services"]["observer"]
+        self.assertIn("backend", observer.get("networks", []))
+        launch = str(observer.get("entrypoint", [])) + str(observer.get("command", []))
+        self.assertIn("observer.py", launch)
+        self.assertNotIn("edge", observer.get("networks", []))

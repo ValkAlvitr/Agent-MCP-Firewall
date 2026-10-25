@@ -1,0 +1,128 @@
+# P1-2 overlay over the P1-1 trusted-agent-host compose file.
+# Usage: docker compose -f compose.yml -f compose.agent.yml ...
+#
+# Replaces the synthetic backend with the pinned official filesystem MCP
+# bridge, inserts the test-only observer on the private backend path, and
+# adds the Agent plus the single-origin model egress proxy. The Agent lives
+# ONLY on the internal edge network; its sole external route is the proxy.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: filesystem.Dockerfile
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /workspace
+    entrypoint: ["supergateway"]
+    command:
+      - --stdio
+      - mcp-server-filesystem /workspace
+      - --outputTransport
+      - streamableHttp
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8899"
+    networks: [backend]
+    volumes:
+      - workspace:/workspace:rw
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8899/health || node -e \"fetch('http://127.0.0.1:8899/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  observer:
+    image: ${TRACEGUARD_P1_IMAGE:?application image tag is required}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /harness
+    entrypoint: ["python", "/harness/observer.py"]
+    command: ["--listen-port", "8898", "--upstream", "http://backend:8899/mcp"]
+    networks: [backend]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8898/health', timeout=3)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+
+  gateway:
+    command:
+      - gateway-http-listener
+      - http://observer:8898/mcp
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8080"
+      - --tool-bindings
+      - /config/tool-bindings.json
+      - --tool-allowlist
+      - /config/tool-allowlist.json
+      - --audit-db
+      - /audit/audit.db
+    depends_on:
+      observer:
+        condition: service_healthy
+
+  agent:
+    image: ${TRACEGUARD_P1_IMAGE:?application image tag is required}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /harness
+    # Long-running stdin/stdout JSON protocol; the acceptance runner drives
+    # setup/run/resume/close ops. Pending approval calls stay in memory.
+    entrypoint: ["python", "/harness/agent_runner.py"]
+    networks: [edge]
+    environment:
+      TRACEGUARD_GATEWAY_ENDPOINT: https://tls:8766/mcp
+      HTTPS_PROXY: http://model-proxy:3128
+      # Gateway traffic must never traverse the model egress proxy.
+      NO_PROXY: tls,localhost,127.0.0.1
+    volumes:
+      - ./harness:/harness:ro
+      - ./caller-secrets:/secrets:ro
+    depends_on:
+      - tls
+
+  model-proxy:
+    image: ${TRACEGUARD_P1_IMAGE:?application image tag is required}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /harness
+    entrypoint: ["python", "/harness/model_egress_proxy.py"]
+    command: ["--config", "/config/model-egress.conf", "--listen-port", "3128"]
+    networks: [edge, egress]
+    volumes:
+      - ./config:/config:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3128/__proxy_status', timeout=3)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+
+networks:
+  edge:
+    internal: true
+  egress:
+    internal: false
