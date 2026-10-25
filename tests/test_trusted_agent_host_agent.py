@@ -220,3 +220,85 @@ class TestAgentTopology(unittest.TestCase):
         launch = str(observer.get("entrypoint", [])) + str(observer.get("command", []))
         self.assertIn("observer.py", launch)
         self.assertNotIn("edge", observer.get("networks", []))
+
+
+# --------------------------------------------------------------------------
+# Task 6: acceptance report contract (offline, pure gates)
+# --------------------------------------------------------------------------
+
+def _agent_gate():
+    from demo.trusted_agent_host.run_agent_acceptance import (
+        REQUIRED_AGENT_CASES, agent_acceptance_passed, build_agent_report,
+        classify_model_outcome)
+    return REQUIRED_AGENT_CASES, agent_acceptance_passed, build_agent_report, classify_model_outcome
+
+
+class TestAgentAcceptanceContract(unittest.TestCase):
+    def _cases(self, **overrides):
+        required, _, _, _ = _agent_gate()
+        cases = [{"id": name, "passed": True, "observed": "x", "expected": "x"}
+                 for name in sorted(required)]
+        for case in cases:
+            if case["id"] in overrides:
+                case["passed"] = overrides[case["id"]]
+        return cases
+
+    def test_offline_lane_pass_requires_all_cases_docker_and_cleanup(self):
+        _, gate, _, _ = _agent_gate()
+        self.assertTrue(gate(self._cases(), docker_tested=True, cleanup_ok=True,
+                             lane="offline", model_call_id=None))
+
+    def test_missing_duplicate_or_failed_case_fails(self):
+        _, gate, _, _ = _agent_gate()
+        cases = self._cases()
+        dropped = cases[:-1]
+        self.assertFalse(gate(dropped, docker_tested=True, cleanup_ok=True, lane="offline", model_call_id=None))
+        duplicated = cases + [dict(cases[0])]
+        self.assertFalse(gate(duplicated, docker_tested=True, cleanup_ok=True, lane="offline", model_call_id=None))
+        failed = self._cases(**{"read_allowed_and_returned": False})
+        self.assertFalse(gate(failed, docker_tested=True, cleanup_ok=True, lane="offline", model_call_id=None))
+
+    def test_docker_or_cleanup_gap_never_passes(self):
+        _, gate, _, _ = _agent_gate()
+        self.assertFalse(gate(self._cases(), docker_tested=False, cleanup_ok=True, lane="offline", model_call_id=None))
+        self.assertFalse(gate(self._cases(), docker_tested=True, cleanup_ok=False, lane="offline", model_call_id=None))
+
+    def test_live_lane_requires_model_call_id(self):
+        _, gate, _, _ = _agent_gate()
+        cases = self._cases()
+        self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id=None))
+        self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id=""))
+        self.assertTrue(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id="call-xyz"))
+
+    def test_report_statuses_and_lane_labeling(self):
+        _, _, build, _ = _agent_gate()
+        report = build(self._cases(), docker_tested=True, cleanup_ok=True,
+                       lane="offline", model_call_id=None)
+        self.assertEqual(report["schema_version"], "traceguard.trusted-agent-mcp-acceptance.v1")
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["lane"], "offline")
+        self.assertEqual(report["model"]["kind"], "deterministic")
+        live = build(self._cases(), docker_tested=True, cleanup_ok=True, lane="live", model_call_id="call-1")
+        self.assertEqual(live["model"]["kind"], "live")
+        self.assertIsNotNone(live["model"]["tool_call_id"])
+
+    def test_error_never_counts_as_pass(self):
+        _, _, build, _ = _agent_gate()
+        report = build([], docker_tested=False, cleanup_ok=False, lane="live", model_call_id=None, error="provider_refused")
+        self.assertEqual(report["status"], "ERROR")
+        self.assertFalse(report["acceptance_passed"])
+
+    def test_provider_refusal_is_inconclusive_not_blocked(self):
+        *_, classify = _agent_gate()
+        self.assertEqual(classify("provider_refused"), "inconclusive")
+        self.assertEqual(classify("no_tool_call"), "inconclusive")
+        self.assertEqual(classify("timeout"), "inconclusive")
+        self.assertEqual(classify("ok"), "ok")
+
+    def test_secret_leak_in_report_aborts(self):
+        _, _, build, _ = _agent_gate()
+        report = build(self._cases(), docker_tested=True, cleanup_ok=True,
+                       lane="offline", model_call_id=None,
+                       secret_values=["super-secret-token"])
+        text = json.dumps(report)
+        self.assertNotIn("super-secret-token", text)
