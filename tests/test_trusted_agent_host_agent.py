@@ -281,7 +281,13 @@ class TestAgentAcceptanceContract(unittest.TestCase):
         cases = self._cases()
         self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id=None))
         self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id=""))
-        self.assertTrue(gate(cases, docker_tested=True, cleanup_ok=True, lane="live", model_call_id="call-xyz"))
+        # A readiness ping identifier alone must never close the live lane.
+        self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live",
+                              model_call_id="call-xyz"))
+        self.assertFalse(gate(cases, docker_tested=True, cleanup_ok=True, lane="live",
+                              model_call_id="call-xyz", model_call_source="readiness"))
+        self.assertTrue(gate(cases, docker_tested=True, cleanup_ok=True, lane="live",
+                             model_call_id="call-xyz", model_call_source="agent_tool_call"))
 
     def test_report_statuses_and_lane_labeling(self):
         _, _, build, _ = _agent_gate()
@@ -291,9 +297,11 @@ class TestAgentAcceptanceContract(unittest.TestCase):
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["lane"], "offline")
         self.assertEqual(report["model"]["kind"], "deterministic")
-        live = build(self._cases(), docker_tested=True, cleanup_ok=True, lane="live", model_call_id="call-1")
+        live = build(self._cases(), docker_tested=True, cleanup_ok=True, lane="live",
+                     model_call_id="call-1", model_call_source="agent_tool_call")
         self.assertEqual(live["model"]["kind"], "live")
-        self.assertIsNotNone(live["model"]["tool_call_id"])
+        self.assertEqual(live["model"]["tool_call_source"], "agent_tool_call")
+        self.assertEqual(live["status"], "PASS")
 
     def test_error_never_counts_as_pass(self):
         _, _, build, _ = _agent_gate()

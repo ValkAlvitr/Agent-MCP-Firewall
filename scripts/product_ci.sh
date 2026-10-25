@@ -92,7 +92,8 @@ uv run python -m pytest -q \
   tests/test_trusted_agent_host_http.py \
   tests/test_trusted_agent_host_acceptance.py \
   tests/test_agent_mcp.py \
-  tests/test_langgraph_mcp.py
+  tests/test_langgraph_mcp.py \
+  tests/test_trusted_agent_host_agent.py
 uv run python scripts/check_runtime_context.py
 uv run python scripts/product_release.py build --tag "$TAG" --output "$OUTPUT"
 docker run --rm "$TAG" --help >/dev/null

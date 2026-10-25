@@ -61,6 +61,8 @@ class AgentRunResult:
     final_text: str | None = None
     pending: PendingReview | None = None
     outcomes: tuple[tuple[str, str], ...] = ()
+    tool_call_ids: tuple[str, ...] = ()  # model-generated tool call ids
+    last_tool_result_excerpt: str | None = None  # bounded completed result
 
 
 class _PendingReviewSignal(Exception):
@@ -97,6 +99,8 @@ class TrustedAgentGraph:
         self._outcomes: list[tuple[str, str]] = []
         self._rounds = 0
         self._last_pending: PendingReview | None = None
+        self._tool_call_ids: list[str] = []
+        self._last_tool_result: str | None = None
         self.stopped_bounded = False
         self._build()
 
@@ -114,6 +118,10 @@ class TrustedAgentGraph:
                 description="Write one text file in the governed workspace."),
         ]
         self.tools = tools
+        # Real chat models can only emit tool calls when the tool schemas are
+        # bound first; scripted models pass through unchanged.
+        self._bound_model = (self.model.bind_tools(tools)
+                             if hasattr(self.model, "bind_tools") else self.model)
         graph = StateGraph(MessagesState)
         graph.add_node("model", self._model_node)
         graph.add_node("tools", ToolNode(tools, handle_tool_errors=False))
@@ -135,13 +143,19 @@ class TrustedAgentGraph:
                 raise _GraphUnavailableSignal()
             if result.status == "blocked":
                 return f"BLOCKED_BY_GATEWAY: {name} was blocked by gateway policy."
-            return _bounded_tool_result(result)
+            payload = _bounded_tool_result(result)
+            self._last_tool_result = payload[:400]
+            return payload
 
         _tool.__name__ = name
         return _tool
 
     def _model_node(self, state: dict) -> dict:
-        response = self.model.invoke(state["messages"])
+        response = self._bound_model.invoke(state["messages"])
+        for call in getattr(response, "tool_calls", None) or []:
+            call_id = call.get("id") if isinstance(call, dict) else None
+            if isinstance(call_id, str) and call_id:
+                self._tool_call_ids.append(call_id)
         return {"messages": [response]}
 
     def _route(self, state: dict) -> str:
@@ -161,6 +175,8 @@ class TrustedAgentGraph:
         self._outcomes = []
         self._rounds = 0
         self.stopped_bounded = False
+        self._tool_call_ids = []
+        self._last_tool_result = None
         messages: list[BaseMessage] = [
             SystemMessage(content=system_prompt or DEFAULT_SYSTEM_PROMPT),
             HumanMessage(content=task),
@@ -172,7 +188,8 @@ class TrustedAgentGraph:
             )
             final = state["messages"][-1]
             text = final.content if isinstance(final.content, str) else str(final.content)
-            return AgentRunResult("completed", text, None, tuple(self._outcomes))
+            return AgentRunResult("completed", text, None, tuple(self._outcomes),
+                                  tuple(self._tool_call_ids), self._last_tool_result)
         except _PendingReviewSignal as signal:
             self._last_pending = signal.pending
             return AgentRunResult("pending_review", None, signal.pending,

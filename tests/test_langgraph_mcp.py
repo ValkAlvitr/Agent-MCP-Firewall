@@ -244,3 +244,47 @@ class TrustedAgentGraphTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StrictBindingModel(ScriptedModel):
+    """Behaves like a real chat model: no tool_calls unless tools were bound."""
+
+    bound_tools: Any = None
+
+    def bind_tools(self, tools, **_kwargs):
+        self.bound_tools = tuple(tools)
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **_kwargs):
+        if self.bound_tools is None:
+            # Unbound real models answer in plain text only.
+            return ChatResult(generations=[ChatGeneration(
+                message=AIMessage(content="I have no tools available."))])
+        return super()._generate(messages, stop=stop, run_manager=run_manager, **_kwargs)
+
+
+class TestLiveToolBinding(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeGatewayClient()
+
+    def test_graph_binds_pilot_tools_before_model_invocation(self):
+        model = StrictBindingModel().feed(
+            ai_tool_call("call-bound", "read_text_file", path="README.md"),
+            ai_text("bound read completed"),
+        )
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        result = graph.run("Read README.md.")
+        self.assertEqual(
+            tuple(tool.name for tool in model.bound_tools or ()),
+            ("read_text_file", "write_file"))
+        self.assertIn(("read_text_file", "completed"), result.outcomes)
+        self.assertEqual(result.status, "completed")
+
+    def test_graph_records_model_generated_tool_call_ids(self):
+        model = ScriptedModel().feed(
+            ai_tool_call("call-id-1", "read_text_file", path="README.md"),
+            ai_text("done"),
+        )
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        result = graph.run("Read README.md.")
+        self.assertEqual(result.tool_call_ids, ("call-id-1",))

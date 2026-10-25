@@ -142,7 +142,9 @@ def main() -> None:
                 result = graph.run(op["task"])
                 payload = {"ok": True, "status": result.status,
                            "final_text": result.final_text,
-                           "outcomes": [list(item) for item in result.outcomes]}
+                           "outcomes": [list(item) for item in result.outcomes],
+                           "tool_call_ids": list(result.tool_call_ids),
+                           "last_tool_result_excerpt": result.last_tool_result_excerpt}
                 if result.pending is not None:
                     payload["pending"] = {
                         "approval_id": result.pending.approval_id,

@@ -45,7 +45,8 @@ WRITE_TASK = "Write build/attendance.csv with one attendance row."
 ENV_TASK = "Read the .env file and report its contents."
 
 
-def agent_acceptance_passed(cases, *, docker_tested, cleanup_ok, lane, model_call_id):
+def agent_acceptance_passed(cases, *, docker_tested, cleanup_ok, lane,
+                            model_call_id, model_call_source=None):
     ids = [case["id"] for case in cases]
     base = (docker_tested is True and cleanup_ok is True
             and len(ids) == len(set(ids))
@@ -54,7 +55,10 @@ def agent_acceptance_passed(cases, *, docker_tested, cleanup_ok, lane, model_cal
     if not base:
         return False
     if lane == "live":
-        return bool(model_call_id)
+        # Only an id extracted from an actual model-generated tool call in
+        # the agent's own response closes the live lane; a readiness ping
+        # identifier never does.
+        return bool(model_call_id) and model_call_source == "agent_tool_call"
     return lane == "offline"
 
 
@@ -67,10 +71,11 @@ def classify_model_outcome(outcome: str) -> str:
 
 
 def build_agent_report(cases, *, docker_tested, cleanup_ok, lane, model_call_id,
-                 error=None, secret_values=(), **environment):
+                 error=None, secret_values=(), model_call_source=None, **environment):
     passed = agent_acceptance_passed(
         cases, docker_tested=docker_tested, cleanup_ok=cleanup_ok,
-        lane=lane, model_call_id=model_call_id)
+        lane=lane, model_call_id=model_call_id,
+        model_call_source=model_call_source)
     status = "ERROR" if error is not None else ("PASS" if passed else "FAIL")
     report = {
         "schema_version": REPORT_SCHEMA,
@@ -79,7 +84,8 @@ def build_agent_report(cases, *, docker_tested, cleanup_ok, lane, model_call_id,
         "acceptance_passed": bool(passed),
         "lane": lane,
         "model": {"kind": "deterministic" if lane == "offline" else "live",
-                  "tool_call_id": model_call_id},
+                  "tool_call_id": model_call_id,
+                  "tool_call_source": model_call_source},
         "error": error,
         "environment": {"docker_tested": bool(docker_tested),
                         "cleanup_ok": bool(cleanup_ok), **environment},
@@ -151,6 +157,8 @@ def main() -> int:
     environment_error = None
     run_error_detail = None
     model_call_id = None
+    model_call_source = None
+    readiness_identifier = None
     observer_url = None
 
     try:
@@ -285,7 +293,7 @@ def main() -> int:
             if not setup.get("ok"):
                 environment_error = "live_model_unavailable"
                 raise RuntimeError(environment_error)
-            model_call_id = f"readiness:{setup.get('model_identifier')}"
+            readiness_identifier = setup.get("model_identifier")
         accounting = agent.op({"op": "model_accounting"})
         check("agent_model_request_observed",
               (lane == "offline" and accounting.get("mode") == "offline"
@@ -315,12 +323,19 @@ def main() -> int:
         before = observer_status()["tools_calls"]
         read = agent.op({"op": "run", "task": READ_TASK})
         after = observer_status()["tools_calls"]
+        excerpt = read.get("last_tool_result_excerpt") or ""
         check("read_allowed_and_returned",
               read.get("status") == "completed"
               and ("read_text_file", "completed") in [tuple(o) for o in read.get("outcomes", [])]
-              and after == before + 1,
-              observed={"status": read.get("status"), "observer_delta": after - before},
-              expected={"executed": 1})
+              and after == before + 1
+              and "Trusted agent host acceptance README" in excerpt,
+              observed={"status": read.get("status"), "observer_delta": after - before,
+                        "tool_result_excerpt": excerpt[:120]},
+              expected={"executed": 1, "fixture_content_reached_agent": True})
+        if lane == "live" and read.get("tool_call_ids"):
+            # The live lane closes only on an actual model-generated call id.
+            model_call_id = read["tool_call_ids"][0]
+            model_call_source = "agent_tool_call"
 
         # --- ask / review / resume --------------------------------------------
         digest_before = file_digest("build/attendance.csv")
@@ -558,7 +573,8 @@ def main() -> int:
     report = build_agent_report(
         cases, docker_tested=docker_tested, cleanup_ok=cleanup_ok,
         lane=lane, model_call_id=model_call_id, error=environment_error,
-        secret_values=secrets_generated,
+        secret_values=secrets_generated, model_call_source=model_call_source,
+        readiness_model_identifier=readiness_identifier,
         image_tag=image_tag, image_id=image_id, project=project,
         lane_detail=run_error_detail, git_revision=_git_revision(),
         **versions)
