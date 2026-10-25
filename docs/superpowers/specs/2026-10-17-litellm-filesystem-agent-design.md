@@ -67,3 +67,6 @@ reports.
   when the model actually emits the corresponding tool calls.
 - Run focused existing LangChain hook, demo API, and filesystem deployment
   tests, plus Python compilation and `git diff --check`.
+
+
+> Status note (P1-2): the local LiteLLM filesystem demo described here predates the trusted gateway host boundary. P1-2 replaces its direct local path with the gateway-backed, reviewer-gated, network-isolated acceptance in `demo/trusted_agent_host/` and `reports/p1-2-agent-mcp/`.

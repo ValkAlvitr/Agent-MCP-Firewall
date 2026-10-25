@@ -71,3 +71,19 @@ python -m traceguard.cli validate-tool-bindings /config/tool-bindings.json
 ## 范围与限制
 
 P1-1 验证合成 Agent host。真实 Agent 框架接入、生产 MCP 选择与联调属 P1-2。本阶段不提供 OIDC/SSO、跨进程 TaskScope、签名授权票据或自然语言授权。
+
+## P1-2：真实 LangGraph Agent 与官方 filesystem MCP
+
+**兼容矩阵**：以 `demo/trusted_agent_host/agent-mcp-support.json` 为准（langgraph/langchain/langchain-openai 精确版本、`@modelcontextprotocol/server-filesystem@2026.7.10` 及 npm integrity、Supergateway 3.4.3、Node 基础镜像 digest、两个官方工具的精确 JSON Schema 摘要）。上游包变化或 `tools/list` Schema 漂移会在 Agent 启动前以 `compatibility_mismatch` 中止，不会自动放行。
+
+**网关工具收窄**：`gateway-http-listener --tool-allowlist <manifest>` 开启严格模式——`tools/list` 只返回操作者选定的 `read_text_file`/`write_file`，未列工具的直调在到达后端前被拒（审计记录 `blocked`、后端零调用）。描述文本永远不影响绑定或授权。
+
+**Agent 侧接入**：Agent 容器只持有网关 TLS endpoint、CA 与数据面 token；`agent_runner.py` 以 stdin/stdout JSON 协议驱动（setup/run/resume/close），挂起的审批调用只存在于进程内存。网关 CA 校验必须开启；`HTTPS_PROXY` 仅指向模型出口代理，`NO_PROXY` 包含 `tls`。
+
+**审批暂停/恢复**：写操作 ASK 后 Agent 图停止（审批 ID 不进入模型可见内容）；审核员经控制面 `/api/auth/login` + `/api/approvals/<id>/approve` 批准后，`resume` 以原始参数+审批引用精确重发一次。审批消费、过期、参数变化、会话/任务变化或 BLOCK 均不会重放执行。
+
+**模型出口**：`model-egress-proxy.conf` 只允许配置的单一 HTTPS origin（443），其他域名与字面 IP 一律 403 并计数。模型超时/拒答按 `inconclusive`/`not_run` 记录，不算通过，也不视为 TraceGuard block。
+
+**验收**：`python -m demo.trusted_agent_host.run_agent_acceptance --release-manifest <manifest> --offline --out <报告>`；`--live-model` 为独立显式通道。报告 schema `traceguard.trusted-agent-mcp-acceptance.v1`（21 必需 case），副作用以观察器计数与文件哈希独立验证。
+
+**限制**：P1-2 身份仍是配置的服务客户端（非员工）；不做 OIDC/任意 Agent 兼容/任意文件访问/完整模型安全声明；网关检查与后端文件访问之间的 TOCTOU 仍需后端自身沙箱。
