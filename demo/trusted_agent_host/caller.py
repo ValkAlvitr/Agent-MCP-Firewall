@@ -62,6 +62,11 @@ def main():
             print(json.dumps({"ok": False, "error": "bad_op"}), flush=True)
             continue
         kind = op.get("op")
+        if kind == "probe":
+            print(json.dumps({"ok": True,
+                              "probe": probe(str(op["host"]), int(op["port"]))}),
+                  flush=True)
+            continue
         try:
             token = (SECRETS / str(op.get("token_file", ""))).read_text().strip()
         except OSError:
@@ -82,10 +87,6 @@ def main():
             result = http_post(token, {"jsonrpc": "2.0", "id": op.get("id", 3),
                                        "method": "tools/list", "params": {}}, sid)
             print(json.dumps({"ok": True, "result": result}), flush=True)
-        elif kind == "probe":
-            print(json.dumps({"ok": True,
-                              "probe": probe(str(op["host"]), int(op["port"]))}),
-                  flush=True)
         else:
             print(json.dumps({"ok": False, "error": "unknown_op"}), flush=True)
 

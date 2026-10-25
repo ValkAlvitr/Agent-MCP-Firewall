@@ -35,7 +35,9 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     working_dir: /harness
-    entrypoint: ["python", "/harness/caller.py"]
+    # Idle main process: the runner drives one-shot caller.py processes via
+    # `compose exec`; state (session ids) round-trips through the runner.
+    entrypoint: ["python", "-c", "import time; time.sleep(86400)"]
     networks: [edge]
     volumes:
       - ./harness:/harness:ro
@@ -85,6 +87,10 @@ services:
     volumes:
       - ./config:/config:ro
       - audit:/audit
+      # Read-only workspace view: credential validation requires the
+      # workspace_root to exist in the gateway process, and policy resolution
+      # (symlink targets) inspects it without writing.
+      - workspace:/workspace:ro
     depends_on:
       init:
         condition: service_completed_successfully

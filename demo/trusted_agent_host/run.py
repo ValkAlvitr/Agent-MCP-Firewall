@@ -115,6 +115,7 @@ def main():
     resolved_image_id = None
     nginx_image_id = None
     env = None
+    run_error_detail = None
 
     try:
         versions = {}
@@ -145,8 +146,8 @@ def main():
         for name in ("backend.py", "caller.py", "control_rpc.py"):
             shutil.copy2(HARNESS / name, runtime / "harness" / name)
         shutil.copy2(HARNESS / "nginx.conf", runtime / "nginx.conf")
-        shutil.copy2(HARNESS / "tool-bindings.json", runtime / "tool-bindings.json")
         (runtime / "config" / "clients").mkdir(parents=True)
+        shutil.copy2(HARNESS / "tool-bindings.json", runtime / "config" / "tool-bindings.json")
         (runtime / "tls").mkdir()
         (runtime / "caller-secrets").mkdir()
 
@@ -181,10 +182,13 @@ def main():
              "-CA", str(tls_dir / "ca.crt"), "-CAkey", str(tls_dir / "ca.key"),
              "-CAcreateserial", "-out", str(tls_dir / "tls.crt"), "-days", "2",
              "-extfile", str(tls_dir / "san.ext")], timeout=60)
-        for key in ("ca.key", "tls.key"):
-            (tls_dir / key).chmod(0o600)
-        for cert in ("ca.crt", "tls.crt"):
-            (tls_dir / cert).chmod(0o644)
+        # The throwaway TLS key must be readable by the unprivileged nginx uid
+        # (101); host-side confidentiality comes from the 0700 runtime dir.
+        # The CA signing key stays 0600 and is never mounted anywhere.
+        (tls_dir / "ca.key").chmod(0o600)
+        for name in ("tls.key", "tls.crt", "ca.crt"):
+            (tls_dir / name).chmod(0o644)
+        shutil.copy2(tls_dir / "ca.crt", runtime / "caller-secrets" / "ca.crt")
 
         env = {**base_env, "TRACEGUARD_P1_IMAGE": args.image,
                "TRACEGUARD_P1_ADMIN_PASSWORD": admin_password}
@@ -200,7 +204,7 @@ def main():
             # mounted directory belongs to container UID 10001, so the host
             # runner must not (and cannot) write it directly.
             payload = json.dumps({"clients": rows}, ensure_ascii=False)
-            dc("run", "--rm", "--no-deps", "--network", "none", "--user", "0:0",
+            dc("run", "--rm", "--no-deps", "--user", "0:0",
                "init", "sh", "-c",
                "cat > /config/clients/clients.json.tmp && chmod 600 "
                "/config/clients/clients.json.tmp && chown 10001:10001 "
@@ -239,8 +243,9 @@ def main():
 
         def workspace_digest(relative):
             result = dc("exec", "-T", "backend", "python", "-c",
-                        f"import hashlib;print(hashlib.sha256(open('/workspace/{relative}','rb')"
-                        ").read().hexdigest())", timeout=90)
+                        f"import hashlib;print(hashlib.sha256("
+                        f"open('/workspace/{relative}','rb').read()).hexdigest())",
+                        timeout=90)
             return result.stdout.strip()
 
         # One-shot root init pass: fixtures, volume ownership, and the initial
@@ -276,21 +281,24 @@ def main():
                   item["Image"] for item in app_entries)},
               expected={"resolved_image_id": resolved_image_id, "arg": args.image})
 
-        listing = caller_op({"op": "list", "token_file": "reader.txt"})
-        from traceguard.tool_bindings import load_tool_bindings, verify_tool_bindings
-        registry = load_tool_bindings(str(HARNESS / "tool-bindings.json"))
-        verification = verify_tool_bindings(registry, listing["result"]["body"])
-        bound = [tool for tool in verification.get("tools", [])
-                 if tool.get("binding_status") == "bound"]
-        check("tool_bindings_verified", len(bound) == 2,
-              observed=verification, expected={"bound_tools": 2})
-
         init_reader = caller_op({"op": "init", "token_file": "reader.txt"})
         check("tls_verified",
               init_reader["ok"] and init_reader["result"]["status"] == 200,
               observed={"status": init_reader["result"]["status"]},
               expected={"verified_ca": "local CA, hostname tls"})
         reader_sid = init_reader["result"]["sid"]
+
+        listing = caller_op({"op": "list", "token_file": "reader.txt", "sid": reader_sid})
+        from traceguard.tool_bindings import load_tool_bindings, verify_tool_bindings
+        registry = load_tool_bindings(str(HARNESS / "tool-bindings.json"))
+        try:
+            verification = verify_tool_bindings(registry, listing["result"]["body"])
+            wiring_ok = verification.get("status") == "verified"
+        except ValueError as error:
+            verification = {"error": str(error)}
+            wiring_ok = False
+        check("tool_bindings_verified", wiring_ok,
+              observed=verification, expected={"status": "verified", "bindings": 2})
 
         # --- read path --------------------------------------------------------
         before_read = backend_status()
@@ -329,6 +337,14 @@ def main():
               expected={"decision": "ask_user", "call_delta": 0, "file_unchanged": True})
 
         anonymous = control_op({"op": "approval_anonymous", "approval_id": aid})
+        admin = control_op({"op": "login", "username": "acceptance-admin",
+                            "password": admin_password})
+        control_op({"op": "create_user", "admin_token": admin["token"],
+                    "username": "developer", "password": developer_password,
+                    "role": "developer"})
+        control_op({"op": "create_user", "admin_token": admin["token"],
+                    "username": "reviewer", "password": reviewer_password,
+                    "role": "security_reviewer"})
         developer = control_op({"op": "login", "username": "developer",
                                 "password": developer_password})
         reviewer = control_op({"op": "login", "username": "reviewer",
@@ -521,34 +537,60 @@ def main():
               expected={"correlated": True, "client_ids": ["reader", "writer"]})
 
     except Exception as error:  # noqa: BLE001 - incomplete runs must report FAIL, not crash
-        print(f"run_error: {type(error).__name__}: {scrub(str(error))[:600]}", flush=True)
+        run_error_detail = scrub(str(error))[:4000]
+        print(f"run_error: {type(error).__name__}: {run_error_detail[:600]}", flush=True)
     finally:
+        cleanup_observed = {"containers": None, "networks": None, "volumes": None,
+                            "runtime_dir": None, "down_error": None}
         if compose_argv is not None:
             try:
-                run(compose_argv + ["down", "--volumes", "--remove-orphans"],
-                    timeout=240, check_ok=False)
-                leftovers = run(["docker", "ps", "-aq", "--filter",
-                                 f"label=com.docker.compose.project={project}"],
-                                check_ok=False, timeout=30).stdout.split()
-                networks = run(["docker", "network", "ls", "--filter",
-                                f"label=com.docker.compose.project={project}", "-q"],
-                               check_ok=False, timeout=30).stdout.split()
-                volumes = run(["docker", "volume", "ls", "--filter",
-                               f"label=com.docker.compose.project={project}", "-q"],
-                              check_ok=False, timeout=30).stdout.split()
-                cleanup_ok = not leftovers and not networks and not volumes
-            except Exception:
+                down = run(compose_argv + ["down", "--volumes", "--remove-orphans"],
+                           timeout=240, check_ok=False, env=env)
+                if down.returncode:
+                    cleanup_observed["down_error"] = scrub(
+                        (down.stdout + down.stderr)[-600:])
+
+                def labelled(list_args, *action):
+                    query = ["docker", *list_args, "--filter",
+                             f"label=com.docker.compose.project={project}"]
+                    ids = run(query, check_ok=False, timeout=60).stdout.split()
+                    for item in ids:
+                        run(["docker", *action, item], check_ok=False, timeout=60)
+                    return run(query, check_ok=False, timeout=60).stdout.split()
+
+                # Escalate within the project label only; never global prune.
+                cleanup_observed["containers"] = len(labelled(("ps", "-aq"), "rm", "-f"))
+                cleanup_observed["networks"] = len(labelled(("network", "ls", "-q"), "network", "rm"))
+                cleanup_observed["volumes"] = len(labelled(("volume", "ls", "-q"), "volume", "rm"))
+                cleanup_ok = not any(cleanup_observed[k] for k in
+                                     ("containers", "networks", "volumes"))
+            except Exception as error:
+                cleanup_observed["down_error"] = scrub(f"{type(error).__name__}: {error}")[:600]
                 cleanup_ok = False
         if runtime is not None:
+            # Files chowned to container UID 10001 cannot be removed by the
+            # host runner; reclaim ownership through a network-isolated root
+            # container of the same image before deleting the directory.
+            try:
+                run(["docker", "run", "--rm", "--network", "none", "--user", "0:0",
+                     "--entrypoint", "sh",
+                     "-v", f"{runtime}:/scratch:rw", args.image, "-c",
+                     f"chown -R {os.getuid()}:{os.getgid()} /scratch"],
+                    check_ok=False, timeout=120)
+            except Exception:
+                pass
             shutil.rmtree(runtime, ignore_errors=True)
+            cleanup_observed["runtime_dir"] = runtime.exists()
             cleanup_ok = cleanup_ok and not runtime.exists()
         check("cleanup_complete", cleanup_ok,
-              observed={"containers": 0, "networks": 0, "volumes": 0},
-              expected={"project_resources_removed": True})
+              observed=cleanup_observed,
+              expected={"containers": 0, "networks": 0, "volumes": 0,
+                        "runtime_dir_removed": True})
 
     report = build_report(
         cases, docker_tested=docker_tested, cleanup_ok=cleanup_ok,
         error=environment_error,
+        run_error=run_error_detail,
         image_arg=args.image, image_id=resolved_image_id,
         nginx_image_id=nginx_image_id,
         git_revision=_git_revision(), project=project,
