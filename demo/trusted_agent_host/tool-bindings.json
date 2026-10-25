@@ -1,0 +1,7 @@
+{
+  "schema_version": "traceguard_tool_bindings.v1",
+  "bindings": [
+    {"tool": "corp.open_document", "mcp_server": "gateway-backend", "capability": "fs.read", "argument_map": {"document_path": "path"}},
+    {"tool": "corp.save_document", "mcp_server": "gateway-backend", "capability": "fs.write", "argument_map": {"file": "path", "text": "content"}}
+  ]
+}
