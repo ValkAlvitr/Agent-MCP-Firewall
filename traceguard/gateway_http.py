@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import io
+import hashlib
 import ipaddress
 import math
 import os
@@ -531,7 +532,12 @@ def build_gateway_handler(
                     if session.audit_id is None and store is not None:
                         session.audit_id = store.create_session(
                             kind="gateway_http", name="gateway-backend", user_request="",
-                            metadata={"client_id": principal.client_id},
+                            metadata={
+                                "client_id": principal.client_id,
+                                "task_sha256": hashlib.sha256(principal.user_request.encode("utf-8")).hexdigest(),
+                                "workspace_sha256": hashlib.sha256(principal.workspace_root.encode("utf-8")).hexdigest(),
+                                "backend_sha256": hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
+                            },
                         )
                 recorder = TraceRecorder(session_id=session.audit_id)
                 proxy = session.proxy
@@ -557,17 +563,41 @@ def build_gateway_handler(
                 if not usable:
                     self._send_json({"error": "unknown_session"}, status=404)
                     return
-                response = proxy.handle_request(payload)
-                if method == "initialize":
-                    if not isinstance(response, dict) or "result" not in response or "error" in response:
-                        raise ValueError("backend initialization failed")
-                    session.initialized = True
-                if store is not None and recorder.events:
-                    if hasattr(store, "add_events"):
-                        store.add_events(session.audit_id, recorder.events)
-                    else:
-                        for event in recorder.events:
-                            store.add_event(session.audit_id, event)
+                try:
+                    response = proxy.handle_request(payload)
+                    if method == "initialize":
+                        if not isinstance(response, dict) or "result" not in response or "error" in response:
+                            raise ValueError("backend initialization failed")
+                        session.initialized = True
+                finally:
+                    # Correlate every executed tool of this request with the
+                    # server-known identity, task, and approval before the single
+                    # batch persist, so backend timeouts (execution_unknown)
+                    # still leave evidence. Only a server-verified approval id
+                    # from this same audit session is ever recorded.
+                    if method == "tools/call":
+                        raw_aid = payload.get("params", {}).get("_traceguard_approval_id")
+                        approval = (store.get_pending_approval(raw_aid)
+                                    if store is not None and isinstance(raw_aid, str) else None)
+                        verified_aid = (raw_aid if approval is not None
+                                        and approval.get("session_id") == session.audit_id else None)
+                        for execution in tuple(recorder.events):
+                            if execution.event_type != "tool_execution_result":
+                                continue
+                            recorder.add("gateway_request_context", execution.trace_id, {
+                                "client_id": principal.client_id,
+                                "audit_session_id": session.audit_id,
+                                "task_sha256": hashlib.sha256(principal.user_request.encode("utf-8")).hexdigest(),
+                                "backend_sha256": hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
+                                "approval_id": verified_aid,
+                                "execution_status": execution.payload["execution_status"],
+                            })
+                    if store is not None and recorder.events:
+                        if hasattr(store, "add_events"):
+                            store.add_events(session.audit_id, recorder.events)
+                        else:
+                            for event in recorder.events:
+                                store.add_event(session.audit_id, event)
                 session.last_seen = time.monotonic()
             except Exception as exc:
                 # An ambiguous failure must never leave a usable session with incomplete taint.
