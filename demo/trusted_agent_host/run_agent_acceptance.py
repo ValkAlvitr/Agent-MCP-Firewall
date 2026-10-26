@@ -590,7 +590,7 @@ def main() -> int:
             env=env, timeout=120)
         raw_db = audit_copy.read_bytes()
         audit_copy.unlink(missing_ok=True)
-        leaked = [s for s in (token, admin_password, reviewer_password)
+        leaked = [s for s in secrets_generated
                   if s and s.encode() in raw_db]
         check("credentials_redacted", not leaked,
               observed={"leaked_count": len(leaked)}, expected={"leaked": 0})
