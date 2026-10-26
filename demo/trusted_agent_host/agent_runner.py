@@ -144,7 +144,8 @@ def main() -> None:
                            "final_text": result.final_text,
                            "outcomes": [list(item) for item in result.outcomes],
                            "tool_call_ids": list(result.tool_call_ids),
-                           "last_tool_result_excerpt": result.last_tool_result_excerpt}
+                           "last_tool_result_excerpt": result.last_tool_result_excerpt,
+                           "transport_error": getattr(client, "last_error", None)}
                 if result.pending is not None:
                     payload["pending"] = {
                         "approval_id": result.pending.approval_id,

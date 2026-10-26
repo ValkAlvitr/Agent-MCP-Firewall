@@ -452,7 +452,8 @@ def main() -> int:
         after = observer_status()["tools_calls"]
         digest_after = file_digest("build/attendance.csv")
         resumed_detail = {"status": resumed.get("status"),
-                          "observer_delta": after - before}
+                          "observer_delta": after - before,
+                          "transport_error": resumed.get("transport_error")}
         if resumed.get("status") != "completed":
             for service in ("gateway", "observer", "agent"):
                 logs = run(["docker", "logs", "--tail", "15",

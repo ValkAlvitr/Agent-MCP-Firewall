@@ -52,6 +52,7 @@ class AgentMCPClient:
         if not isinstance(expected_tools, ToolAllowlist):
             raise TypeError("expected_tools must be a ToolAllowlist")
         self._expected_server = expected_server
+        self.last_error = None
         self._expected_tools = expected_tools
         self._backend = StreamableHTTPBackend(
             endpoint, timeout=timeout, protocol_version=PROTOCOL_VERSION,
@@ -117,10 +118,14 @@ class AgentMCPClient:
                 "jsonrpc": "2.0", "id": f"agent-call-{uuid4().hex[:8]}",
                 "method": "tools/call", "params": params,
             })
-        except Exception:
+        except Exception as exc:
             # Transport failures are mapped to a sanitized unavailable result;
             # the exception text never carries the token or endpoint path.
+            # The sanitized exception type/status is kept for diagnostics.
+            self.last_error = {"type": type(exc).__name__,
+                               "status": getattr(exc, "status", None)}
             return GatewayToolResult("unavailable", None, None, None)
+        self.last_error = None
         if not isinstance(response, dict):
             return GatewayToolResult("unavailable", None, None, None)
         if "result" in response and "error" not in response:
