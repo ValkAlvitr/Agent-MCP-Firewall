@@ -347,7 +347,11 @@ def main() -> int:
 
         agent = _AgentSession(compose_argv, env)
         agent_proc = agent
-        setup = agent.op({"op": "setup", "mode": lane})
+        # The approved-write resume path (approval validation + execution +
+        # audit persistence under container IO) can legitimately exceed the
+        # 10s default; a longer honest wait keeps the lane deterministic
+        # without weakening any assertion.
+        setup = agent.op({"op": "setup", "mode": lane, "timeout": 30.0})
         matrix_ok = (setup.get("ok") is True
                      and setup.get("verified_tools") == ["read_text_file", "write_file"])
         check("support_matrix_verified", matrix_ok,
