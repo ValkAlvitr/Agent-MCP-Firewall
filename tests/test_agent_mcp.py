@@ -143,23 +143,33 @@ class FakeGateway:
 
 
 def _generate_certificate(directory: Path):
-    (directory / "ca.key")
+    """CA and server certificates valid under every supported OpenSSL policy.
+
+    Modern verification rejects CA certificates without explicit CA
+    constraints and key usage, so both ends carry the required extensions.
+    """
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
          "-keyout", str(directory / "ca.key"), "-out", str(directory / "ca.crt"),
-         "-subj", "/CN=fake-gateway-ca", "-days", "2"],
+         "-subj", "/CN=fake-gateway-ca", "-days", "2",
+         "-addext", "basicConstraints=critical,CA:TRUE",
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign"],
         check=True, capture_output=True)
     subprocess.run(
         ["openssl", "req", "-newkey", "rsa:2048", "-nodes",
          "-keyout", str(directory / "tls.key"), "-out", str(directory / "tls.csr"),
-         "-subj", "/CN=127.0.0.1"], check=True, capture_output=True)
-    (directory / "san.ext").write_text(
-        "subjectAltName=IP:127.0.0.1,DNS:localhost\n")
+         "-subj", "/CN=127.0.0.1",
+         "-addext", "basicConstraints=CA:FALSE",
+         "-addext", "keyUsage=digitalSignature,keyEncipherment",
+         "-addext", "extendedKeyUsage=serverAuth",
+         "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost"],
+        check=True, capture_output=True)
     subprocess.run(
         ["openssl", "x509", "-req", "-in", str(directory / "tls.csr"),
          "-CA", str(directory / "ca.crt"), "-CAkey", str(directory / "ca.key"),
          "-CAcreateserial", "-out", str(directory / "tls.crt"), "-days", "2",
-         "-extfile", str(directory / "san.ext")], check=True, capture_output=True)
+         "-copy_extensions", "copy"],
+        check=True, capture_output=True)
 
 
 class AgentMCPClientTests(unittest.TestCase):
