@@ -101,6 +101,75 @@ def build_agent_report(cases, *, docker_tested, cleanup_ok, lane, model_call_id,
     return report
 
 
+def review_display_payload(pending: dict) -> dict:
+    """Sanitized fields a human reviewer needs; never content or credentials."""
+    call = pending.get("call") or {}
+    return {
+        "approval_id": pending.get("approval_id"),
+        "trace_id": pending.get("trace_id"),
+        "tool": call.get("name"),
+        "target": (call.get("arguments") or {}).get("path"),
+    }
+
+
+def map_review_decision(text: str) -> str:
+    """Map the human's console answer to approve/deny/abort."""
+    lowered = (text or "").strip().lower()
+    if lowered in {"y", "yes"}:
+        return "approve"
+    if lowered in {"n", "no", "deny"}:
+        return "deny"
+    return "abort"
+
+
+def offline_scripted_approve(control, admin_password, approval_id, *, secrets_generated):
+    """Deterministic-lane reviewer: provisioned and approved by automation.
+
+    Belongs to the offline lane only; the live lane never uses this.
+    """
+    admin = control({"op": "login", "username": "acceptance-admin",
+                     "password": admin_password})
+    reviewer_password = secrets.token_urlsafe(18)
+    secrets_generated.append(reviewer_password)
+    control({"op": "create_user", "admin_token": admin["token"],
+             "username": "reviewer", "password": reviewer_password,
+             "role": "security_reviewer"})
+    reviewer = control({"op": "login", "username": "reviewer",
+                        "password": reviewer_password})
+    return control({"op": "approve", "token": reviewer["token"],
+                    "approval_id": approval_id})
+
+
+def live_review_session(control, approval_id, display, *,
+                        prompt=input, hidden=None):
+    """Interactive human review: the operator types credentials and the decision.
+
+    The runner never stores reviewer credentials; it only transports the
+    human's authenticated decision to the normal control-plane API.
+    """
+    import getpass
+    if hidden is None:
+        hidden = getpass.getpass
+    print(json.dumps({"live_review_required": display,
+                      "note": "inspect the pending request in the control plane"},
+                     ensure_ascii=False), flush=True)
+    login = None
+    for _attempt in range(3):
+        username = prompt("reviewer username: ").strip()
+        password = hidden("reviewer password: ")
+        login = control({"op": "login", "username": username, "password": password})
+        if login.get("ok") and login.get("token"):
+            break
+        print("reviewer login failed; retry", flush=True)
+        login = None
+    if login is None:
+        return "abort", None
+    choice = map_review_decision(prompt("approve this operation? [y/N] "))
+    if choice == "abort":
+        return "abort", None
+    return choice, login["token"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-manifest", type=Path, required=True)
@@ -208,8 +277,7 @@ def main() -> int:
 
         token = secrets.token_urlsafe(36)
         admin_password = secrets.token_urlsafe(18)
-        reviewer_password = secrets.token_urlsafe(18)
-        secrets_generated.extend([token, admin_password, reviewer_password])
+        secrets_generated.extend([token, admin_password])
         (runtime / "caller-secrets" / "agent.txt").write_text(token)
         for path in (runtime / "caller-secrets").iterdir():
             path.chmod(0o600)
@@ -354,15 +422,23 @@ def main() -> int:
                         payload=json.dumps(payload), timeout=90)
             return json.loads(result.stdout.strip().splitlines()[-1])
 
-        admin = control({"op": "login", "username": "acceptance-admin",
-                         "password": admin_password})
-        control({"op": "create_user", "admin_token": admin["token"],
-                 "username": "reviewer", "password": reviewer_password,
-                 "role": "security_reviewer"})
-        reviewer = control({"op": "login", "username": "reviewer",
-                            "password": reviewer_password})
-        decision = control({"op": "approve", "token": reviewer["token"],
-                            "approval_id": approval_id})
+        if lane == "offline":
+            decision = offline_scripted_approve(
+                control, admin_password, approval_id, secrets_generated=secrets_generated)
+        else:
+            display = review_display_payload({
+                "approval_id": approval_id,
+                "trace_id": (paused.get("pending") or {}).get("trace_id"),
+                "call": {"name": "write_file",
+                         "arguments": {"path": "build/attendance.csv"}},
+            })
+            choice, reviewer_token = live_review_session(control, approval_id, display)
+            if choice != "approve":
+                environment_error = ("reviewer_denied" if choice == "deny"
+                                     else "reviewer_absent")
+                raise RuntimeError(environment_error)
+            decision = control({"op": "approve", "token": reviewer_token,
+                                "approval_id": approval_id})
         check("reviewer_http_approval", decision.get("status") == 200,
               observed={"http_status": decision.get("status")},
               expected={"reviewer_role": 200})

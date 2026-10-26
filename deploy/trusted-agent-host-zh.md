@@ -87,3 +87,8 @@ P1-1 验证合成 Agent host。真实 Agent 框架接入、生产 MCP 选择与�
 **验收**：`python -m demo.trusted_agent_host.run_agent_acceptance --release-manifest <manifest> --offline --out <报告>`；`--live-model` 为独立显式通道。报告 schema `traceguard.trusted-agent-mcp-acceptance.v1`（21 必需 case），副作用以观察器计数与文件哈希独立验证。
 
 **限制**：P1-2 身份仍是配置的服务客户端（非员工）；不做 OIDC/任意 Agent 兼容/任意文件访问/完整模型安全声明；网关检查与后端文件访问之间的 TOCTOU 仍需后端自身沙箱。
+
+
+## P1-2 live 车道的人工审批（必读）
+
+`--live-model` 车道在写操作 ASK 处**暂停并等待在场 reviewer**：runner 只打印 approval ID、trace ID、工具名与目标路径（不含文件内容、token 或模型请求文本），reviewer 需在控制面查看该待审批请求后，在 runner 终端输入自己的 `security_reviewer` 用户名与口令（口令走 getpass，不落盘、不进 argv/报告）并输入 `y`/`n` 决定。批准经正常 `/api/auth/login` + `/api/approvals/<id>/approve` 完成；拒绝、放弃（空回车/EOF）或三次登录失败即终止运行并如实记录 `reviewer_denied`/`reviewer_absent`，不重试、不代替审批。reviewer 无法到场时不要启动 live 车道；中断即 Ctrl-C，清理逻辑会拆除整个 Compose 项目。
