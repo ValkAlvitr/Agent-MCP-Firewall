@@ -451,11 +451,19 @@ def main() -> int:
         resumed = agent.op({"op": "resume", "approval_id": approval_id})
         after = observer_status()["tools_calls"]
         digest_after = file_digest("build/attendance.csv")
+        resumed_detail = {"status": resumed.get("status"),
+                          "observer_delta": after - before}
+        if resumed.get("status") != "completed":
+            for service in ("gateway", "observer", "agent"):
+                logs = run(["docker", "logs", "--tail", "15",
+                            f"{project}-{service}-1"],
+                           env=env, check_ok=False, timeout=30)
+                resumed_detail[f"{service}_log"] = (logs.stdout + logs.stderr)[-700:]
         check("write_resumed_once",
               resumed.get("status") == "completed"
               and after == before + 1
               and digest_after != digest_before,
-              observed={"status": resumed.get("status"), "observer_delta": after - before},
+              observed=resumed_detail,
               expected={"executed": 1, "file_changed": True})
 
         before = observer_status()["tools_calls"]
