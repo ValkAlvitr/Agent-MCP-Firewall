@@ -288,3 +288,44 @@ class TestLiveToolBinding(unittest.TestCase):
         graph = TrustedAgentGraph(model=model, client=self.client)
         result = graph.run("Read README.md.")
         self.assertEqual(result.tool_call_ids, ("call-id-1",))
+
+
+class TestPerResponseCallBound(unittest.TestCase):
+    """Pilot rule: exactly one tool call per model response, all or nothing."""
+
+    def setUp(self):
+        self.client = FakeGatewayClient()
+
+    def _multi_call_message(self, count):
+        calls = [{"name": "read_text_file", "type": "tool_call",
+                  "id": f"multi-{i}", "args": {"path": "README.md"}}
+                 for i in range(count)]
+        return AIMessage(content="", tool_calls=calls)
+
+    def test_two_calls_in_one_response_send_zero_to_gateway(self):
+        model = ScriptedModel().feed(self._multi_call_message(2))
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        result = graph.run("Read two files.")
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(result.status, "error")
+        # The rejected calls never count as executed outcomes.
+        self.assertEqual(result.outcomes, ())
+
+    def test_more_calls_than_cap_executes_no_partial_batch(self):
+        model = ScriptedModel().feed(self._multi_call_message(3))
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        result = graph.run("Read three files.")
+        self.assertEqual(self.client.calls, [])
+        self.assertEqual(result.status, "error")
+        self.assertEqual(result.outcomes, ())
+
+    def test_single_call_per_response_still_dispatches(self):
+        model = ScriptedModel().feed(
+            ai_tool_call("solo-1", "read_text_file", path="README.md"),
+            ai_text("done"),
+        )
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        result = graph.run("Read README.md.")
+        self.assertEqual(len(self.client.calls), 1)
+        self.assertIn(("read_text_file", "completed"), result.outcomes)
+        self.assertEqual(result.tool_call_ids, ("solo-1",))

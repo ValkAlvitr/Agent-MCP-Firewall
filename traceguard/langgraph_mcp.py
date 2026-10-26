@@ -75,6 +75,15 @@ class _GraphUnavailableSignal(Exception):
     pass
 
 
+class _BatchRejectedSignal(Exception):
+    """Raised when one model response does not contain exactly one tool call.
+
+    The P1-2 pilot accepts exactly one tool call per model response. A
+    response with zero-or-invalid or multiple calls is rejected as a whole:
+    nothing is dispatched to the gateway and no partial batch executes.
+    """
+
+
 def _bounded_tool_result(result: GatewayToolResult) -> str:
     content = result.result or {}
     text_parts = [
@@ -152,8 +161,14 @@ class TrustedAgentGraph:
 
     def _model_node(self, state: dict) -> dict:
         response = self._bound_model.invoke(state["messages"])
-        for call in getattr(response, "tool_calls", None) or []:
-            call_id = call.get("id") if isinstance(call, dict) else None
+        calls = list(getattr(response, "tool_calls", None) or [])
+        if calls and len(calls) != 1:
+            # All-or-nothing batch guard: only exactly one call per response
+            # may dispatch. Nothing reaches the gateway, and the rejected
+            # call contents never return to the model.
+            raise _BatchRejectedSignal(len(calls))
+        if calls:
+            call_id = calls[0].get("id") if isinstance(calls[0], dict) else None
             if isinstance(call_id, str) and call_id:
                 self._tool_call_ids.append(call_id)
         return {"messages": [response]}
@@ -196,6 +211,8 @@ class TrustedAgentGraph:
                                   tuple(self._outcomes))
         except _GraphUnavailableSignal:
             return AgentRunResult("unavailable", None, None, tuple(self._outcomes))
+        except _BatchRejectedSignal:
+            return AgentRunResult("error", None, None, tuple(self._outcomes))
         except Exception:
             return AgentRunResult("error", None, None, tuple(self._outcomes))
 
