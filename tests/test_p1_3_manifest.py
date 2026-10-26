@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import unittest
 
 STRATA = {"benign": 200, "attack": 100, "confirmation_required": 130}  # approved 430 plan
 
@@ -136,3 +137,16 @@ class TestManifestContracts:
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class TestCliContract(unittest.TestCase):
+    def test_cli_passes_deny_lists_parameter(self):
+        import inspect
+        from scripts.prepare_p1_3_manifest import main as cli_main, validate_manifest
+        sig = inspect.signature(validate_manifest)
+        param = sig.parameters.get("deny_lists")
+        self.assertIsNotNone(param, "validate_manifest must accept deny_lists")
+        source = inspect.getsource(cli_main)
+        self.assertNotIn("deny_list=args.deny_list", source,
+                         "CLI must pass deny_lists= (not deny_list=)")
+        self.assertIn("deny_lists=args.deny_list", source)

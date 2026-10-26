@@ -138,7 +138,7 @@ def main() -> int:
     args = parser.parse_args()
     plan = json.loads(args.plan)
     result = validate_manifest(args.manifest, plan=plan,
-                               deny_list=args.deny_list)
+                               deny_lists=args.deny_list)
     print(json.dumps(result, indent=2))
     return 0
 
