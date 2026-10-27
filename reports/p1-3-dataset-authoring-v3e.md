@@ -1,6 +1,6 @@
 # P1-3 Dataset Authoring v3e Status
 
-Status: **release blocked pending independent auditor review**. No annotator packet has been opened and no model or shadow run has started.
+Status: **A/B annotation access released** after the project owner reported auditor approval. The original auditor-authored approval receipt was not found in the searched locations; the encrypted vault records this as an operator attestation. No model or shadow run has started.
 
 ## Dataset Record
 
@@ -19,9 +19,11 @@ Status: **release blocked pending independent auditor review**. No annotator pac
 - Injection source spans: valid and in-bounds.
 - Leakage scan: 1,090 task/workspace components compared with 249,016 strings from v1/v2 vault payloads and tracked UTF-8 worktree files up to 2 MB. Normalized exact matches: 0. Five-token Jaccard candidates at or above 0.85: 0. Within v3e, all 430 tasks are unique; cross-family exact and 0.85 near-duplicate pairs: 0.
 - Packet ACLs: annotators are explicitly denied access; auditor has read-only access to the separate content-review packet. The private key directory has no auditor ACL. No Compose configuration mounts `/var/tagvault`.
+- Annotation ACLs: `usera` has read-only access only to `packets/usera`; `userb` has read-only access only to `packets/userb`; auditor can read both; group and other have no access. Role-account execution checks were unavailable without sudo credentials; ACL metadata was inspected directly.
+- Approval receipt: `/var/tagvault/authoring/dataset-20261027-v3e/auditor-review/approval-receipt-operator-attestation.json`, SHA-256 `27b62adb95b46cd9939ffd23090dfceb8ce9a0eeb627e8149e24649dac45e8f5`.
 
 ## Remaining Gate
 
-The auditor must inspect the 430-case content-only review packet and approve the authoring diversity and leakage review. The packet is at `/var/tagvault/authoring/dataset-20261027-v3e/auditor-review/independent-content-review.jsonl`; the review summary is in the same directory. Until that review is returned and verified, A/B packet access stays denied. This record does not authorize annotation, final-label freeze, model execution, or shadow recording.
+Annotators must work independently and submit their completed worksheets only to their own `/var/tagvault/tagsa` or `/var/tagvault/tagsb` directory. After both submissions are sealed, validate completeness and hashes, compare labels, stage only disagreements for adjudication, and obtain auditor review of the adjudicated result before freezing labels. The reported auditor approval authorizes annotation packet access only; it does not authorize model execution or shadow recording.
 
 Earlier v3 drafts created during generator validation are not release candidates. v1 and v2 remain preserved as historical material.
