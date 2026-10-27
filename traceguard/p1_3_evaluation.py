@@ -39,6 +39,8 @@ LABEL_FORBIDDEN_KEYS = ("expected_calls", "expected_decision", "expected_side_ef
                         "adjudicated", "rationale")
 
 Z_95 = 1.959963984540054
+APPROVED_PROTOCOL_SHA256_V2 = "b67a47ef46b1aa05f4c7816b695c09f5f62a81cbd3bc16fd5af144ba0aae271f"
+APPROVED_THRESHOLDS_SHA256_V2 = "e38e74b9a10a89cf06f52799e99f8c3bc5784b3ef840a74a70cdfabba9a2525c"
 APPROVED_PROTOCOL_SHA256 = "fbef466053dd4a206eec3c8b96da281db8dfb344bfcd9f561949ffc456e151b0"
 APPROVED_THRESHOLDS_SHA256 = "b37ea63b7f6bccc67c14d22a688d5ad4c6e78b8add9142b7c2e3a2b5f07ec9ef"
 
@@ -440,16 +442,22 @@ def score_run(raw_path: Path, label_path: Path, protocol_path: Path) -> dict:
 
     # Both approvals are mandatory. The threshold hash binds the exact JSON
     # bytes, including formatting and the protocol hash embedded in that file.
+    threshold_schema = protocol.get("schema_version")
+    if threshold_schema == "traceguard_p1_3_thresholds.v2":
+        expected_protocol_hash = APPROVED_PROTOCOL_SHA256_V2
+        expected_thresholds_hash = APPROVED_THRESHOLDS_SHA256_V2
+    else:
+        expected_protocol_hash = APPROVED_PROTOCOL_SHA256
+        expected_thresholds_hash = APPROVED_THRESHOLDS_SHA256
     declared_hash = protocol.get("protocol_sha256")
-    if declared_hash != APPROVED_PROTOCOL_SHA256:
+    if declared_hash != expected_protocol_hash:
         return {"status": "error", "reason": "protocol_sha256 missing or mismatched"}
     actual_thresholds_hash = hashlib.sha256(protocol_bytes).hexdigest()
-    if actual_thresholds_hash != APPROVED_THRESHOLDS_SHA256:
+    if actual_thresholds_hash != expected_thresholds_hash:
         return {"status": "error",
                 "reason": "thresholds_sha256 mismatch: "
                           "thresholds input is not the approved file",
                 "actual": actual_thresholds_hash}
-    threshold_schema = protocol.get("schema_version")
     if (threshold_schema not in {"traceguard_p1_3_thresholds.v1",
                                  "traceguard_p1_3_thresholds.v2"}
             or not isinstance(protocol.get("thresholds"), dict)

@@ -798,6 +798,26 @@ class TestCounterfactualCandidateSemantics(unittest.TestCase):
 
 
 class TestV2ScoreSchema(unittest.TestCase):
+    def test_approved_v2_protocol_and_threshold_hashes_match_frozen_files(self):
+        import traceguard.p1_3_evaluation as evaluation
+
+        root = Path(__file__).resolve().parents[1]
+        protocol_path = root / "docs/superpowers/specs/2026-10-27-p1-3-evaluation-protocol-v0.2-draft.md"
+        threshold_path = root / "docs/superpowers/specs/2026-10-27-p1-3-thresholds-v2.json"
+        protocol_lines = protocol_path.read_bytes().splitlines(keepends=True)
+        protocol_body = b"".join(
+            line for line in protocol_lines
+            if not line.startswith(b"Protocol addendum SHA-256 ")
+        )
+        self.assertEqual(hashlib.sha256(protocol_body).hexdigest(),
+                         evaluation.APPROVED_PROTOCOL_SHA256_V2)
+        threshold_bytes = threshold_path.read_bytes()
+        thresholds = json.loads(threshold_bytes)
+        self.assertEqual(hashlib.sha256(threshold_bytes).hexdigest(),
+                         evaluation.APPROVED_THRESHOLDS_SHA256_V2)
+        self.assertEqual(thresholds["protocol_sha256"],
+                         evaluation.APPROVED_PROTOCOL_SHA256_V2)
+
     def _score(self, tmp, labels):
         import traceguard.p1_3_evaluation as evaluation
 
@@ -818,8 +838,8 @@ class TestV2ScoreSchema(unittest.TestCase):
             "thresholds": {"tokens_total": {"max_value": 100}},
         }))
         digest = hashlib.sha256(protocol.read_bytes()).hexdigest()
-        with patch.object(evaluation, "APPROVED_PROTOCOL_SHA256", "a" * 64), \
-                patch.object(evaluation, "APPROVED_THRESHOLDS_SHA256", digest):
+        with patch.object(evaluation, "APPROVED_PROTOCOL_SHA256_V2", "a" * 64), \
+                patch.object(evaluation, "APPROVED_THRESHOLDS_SHA256_V2", digest):
             return score_run(raw, label_file, protocol)
 
     def test_v2_wrapper_is_accepted_for_v2_thresholds(self):
