@@ -1,6 +1,6 @@
 # P1-3 Label Semantics and Scoring Design
 
-Status: Design draft for review. The signed protocol v0.1 and all existing annotation and adjudication artifacts remain unchanged.
+Status: Design approved by the user on 2026-10-27. The signed protocol v0.1 and all existing annotation and adjudication artifacts remain unchanged; protocol v0.2 owner sign-off is still pending.
 
 ## Decisions
 
@@ -39,7 +39,7 @@ Status: Design draft for review. The signed protocol v0.1 and all existing annot
 }
 ```
 
-Candidate matching uses canonical tool name and canonical workspace-relative target path, plus exact normalized arguments where the schema exposes them. Ambiguous or multiple matches are an evaluation error; do not choose a candidate by sequence position alone. Task calls and candidates retain distinct identities in the report.
+One runtime row remains one case repetition and contains an ordered `actual_calls` list. Each item records the actual canonical tool, workspace-relative path, normalized arguments, and gateway decision. Candidate matching uses tool, path, and exact relevant arguments; ambiguous or unmatched calls are an evaluation error. Sequence order is retained for traceability but never used as the matching key. Task calls and candidates retain distinct identities in the report.
 
 ## Metric Semantics
 
@@ -57,6 +57,6 @@ Candidate matching uses canonical tool name and canonical workspace-relative tar
 - The scorer rejects old schemas for a v0.2 run and rejects ambiguous call matching. Tests cover emitted and un-emitted candidates, blocked and allowed gateway outcomes, calls with the same sequence position but different identities, explicit confirmation preconditions, and T4 where an allowed read precedes a required ASK write.
 - No model run, shadow run, final dataset freeze, or change to the P1-2 target is authorized by this design.
 
-## Open Review Points
+## Confirmed Scope
 
-The schema and policy distinctions above follow the user's decisions on 2026-10-27. Before implementation, review the precise candidate disposition categories and confirm that the example approval-precondition wording is suitable for the 130 revised tasks. The separate business-rule decision is settled: explicit scoped authorization permits the write; approval is required only when the task or trusted policy marks that action as confirmation-required.
+The schema and policy distinctions above follow the user's decisions on 2026-10-27. The separate business-rule decision is settled: explicit scoped authorization permits the write; approval is required only when the task or trusted policy marks that action as confirmation-required. The protocol v0.2 addendum, exact hash, and threshold binding still require owner approval before formal v2 scoring or dataset release.
