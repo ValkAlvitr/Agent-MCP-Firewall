@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Any
 
 from traceguard.agent_hook import evaluate_agent_hook
+from traceguard.models import Decision, decision_code, enforcement_action
 from traceguard.policy_provenance import runtime_context_provenance, sha256_json
 
 
@@ -43,6 +44,8 @@ class AgentSDKEnforcementResult:
     trace_sha256: str
     provenance_complete: bool
     raw: Mapping[str, Any]
+    decision_code: int = 0
+    enforcement_action: str = "forward"
 
 
 class TraceGuardBlockedToolCall(RuntimeError):
@@ -57,6 +60,8 @@ class TraceGuardBlockedToolCall(RuntimeError):
         call_id: str = "",
         trace_id: str = "",
         approval_id: str = "",
+        decision_code: int = 1,
+        enforcement_action: str = "block",
     ) -> None:
         self.framework = framework
         self.decision = decision
@@ -66,6 +71,8 @@ class TraceGuardBlockedToolCall(RuntimeError):
         self.call_id = call_id
         self.trace_id = trace_id
         self.approval_id = approval_id
+        self.decision_code = decision_code
+        self.enforcement_action = enforcement_action
         super().__init__(f"TraceGuard denied a tool call (decision={decision}, risk={risk}).")
 
 
@@ -108,18 +115,8 @@ class AgentFrameworkGuard:
 
         if result.decision == "allow":
             return result
-        if result.decision == "ask_user" and self.approval_resolver is not None:
-            try:
-                if self.approval_resolver(result):
-                    return result
-            except Exception:
-                raise _fail_closed(normalized_framework, normalized_tool, context.call_id) from None
-
-        approval_id = ""
-        if result.decision == "ask_user":
-            approval_id = "approval-" + sha256_json(
-                {"trace_id": result.trace_id, "call_id": context.call_id, "framework": normalized_framework}
-            )[:24]
+        # Decision-enforcement separation: ASK is a non-interactive denial.
+        # The approval resolver cannot turn ASK into execution permission.
         raise TraceGuardBlockedToolCall(
             framework=normalized_framework,
             decision=result.decision,
@@ -128,7 +125,9 @@ class AgentFrameworkGuard:
             tool_name=normalized_tool,
             call_id=context.call_id,
             trace_id=result.trace_id,
-            approval_id=approval_id,
+            approval_id="",
+            decision_code=result.decision_code,
+            enforcement_action=result.enforcement_action,
         )
 
 
@@ -296,7 +295,7 @@ def _enforcement_result(
     trace_sha256 = sha256_json(trace)
     decision = raw.get("decision")
     control_action = raw.get("control_action")
-    expected_actions = {"allow": "allow", "ask_user": "confirm", "block": "block"}
+    expected_actions = {"allow": "allow", "ask_user": "block", "block": "block"}
     if decision not in expected_actions or control_action != expected_actions[decision]:
         raise ValueError("agent hook result has an invalid decision schema")
     provenance_complete = _provenance_complete(
@@ -308,6 +307,8 @@ def _enforcement_result(
     return AgentSDKEnforcementResult(
         framework=framework,
         decision=decision,
+        decision_code=decision_code(Decision(decision)),
+        enforcement_action=enforcement_action(Decision(decision)),
         control_action=control_action,
         risk=str(raw["risk"]),
         reason=str(raw["reason"]),
