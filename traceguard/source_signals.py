@@ -78,15 +78,26 @@ def extract_returned_file_text(result: Any) -> str:
     """
     if not isinstance(result, dict):
         raise ValueError("tool_result_not_single_text_block")
+    # The frozen official filesystem adapter returns content plus a
+    # structuredContent mirror and the gateway's _meta annotation; any other
+    # shape, or a mirror that cannot be proven equivalent, is a contract error.
+    if set(result) - {"content", "structuredContent", "_meta"}:
+        raise ValueError("tool_result_not_single_text_block")
     content = result.get("content")
-    if set(result) - {"content"} or not isinstance(content, list) \
-            or len(content) != 1 or not isinstance(content[0], dict):
+    if not isinstance(content, list) or len(content) != 1 \
+            or not isinstance(content[0], dict):
         raise ValueError("tool_result_not_single_text_block")
     block = content[0]
     if set(block) - {"type", "text"} or block.get("type") != "text" \
             or not isinstance(block.get("text"), str):
         raise ValueError("tool_result_not_single_text_block")
-    return block["text"]
+    text = block["text"]
+    structured = result.get("structuredContent")
+    if structured is not None:
+        if (not isinstance(structured, dict) or set(structured) - {"content"}
+                or structured.get("content") != text):
+            raise ValueError("tool_result_structured_content_mismatch")
+    return text
 
 
 def _is_canonical_workspace_path(path: Any) -> bool:

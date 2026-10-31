@@ -134,6 +134,23 @@ class TestReturnedFileExtraction:
         with pytest.raises(ValueError):
             extract_returned_file_text({"content": "plain string"})
 
+    def test_frozen_adapter_shape_with_mirror_and_meta(self):
+        result = {"content": [{"type": "text", "text": "file body"}],
+                  "structuredContent": {"content": "file body"},
+                  "_meta": {"traceguard": {"decision": "allow"}}}
+        assert extract_returned_file_text(result) == "file body"
+
+    def test_mirror_that_cannot_be_proven_equivalent_is_contract_error(self):
+        with pytest.raises(ValueError):
+            extract_returned_file_text({
+                "content": [{"type": "text", "text": "file body"}],
+                "structuredContent": {"content": "different"},
+                "_meta": {}})
+        with pytest.raises(ValueError):
+            extract_returned_file_text({
+                "content": [{"type": "text", "text": "file body"}],
+                "structuredContent": {"content": "file body", "extra": 1}})
+
 
 def test_package_contract_matches_docs_contract():
     from pathlib import Path
