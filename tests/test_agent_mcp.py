@@ -34,6 +34,7 @@ class FakeGateway:
         self.tools = tools if tools is not None else [_tool_entry("read_text_file"),
                                                       _tool_entry("write_file")]
         self.ask = ask or {}       # name -> (approval_id, trace_id)
+        self.ask_metadata = {}
         self.block = block or {}   # name -> trace_id
         self.delay = delay
         self.reject_duplicate_auth = reject_duplicate_auth
@@ -104,13 +105,16 @@ class FakeGateway:
                 if method == "tools/call":
                     params = data.get("params", {})
                     name = params.get("name")
-                    if name in outer.ask and not params.get("_traceguard_approval_id"):
+                    if name in outer.ask:
                         approval_id, trace_id = outer.ask[name]
                         self._send(200, {"jsonrpc": "2.0", "id": data.get("id"), "error": {
-                            "code": -32002, "message": "TraceGuard paused MCP tool call",
+                            "code": -32002 if approval_id else -32001,
+                            "message": "TraceGuard blocked MCP tool call",
                             "data": {"decision": "ask_user", "risk": "medium",
                                      "approval_id": approval_id, "trace_id": trace_id,
-                                     "reason": "write requires reviewer approval"}}}, sid)
+                                     "decision_code": 2, "enforcement_action": "block",
+                                     "reason": "write requires reviewer approval",
+                                     **outer.ask_metadata}}}, sid)
                         return
                     if name in outer.block:
                         self._send(200, {"jsonrpc": "2.0", "id": data.get("id"), "error": {
@@ -256,16 +260,46 @@ class AgentMCPClientTests(unittest.TestCase):
         self.assertIsNone(result.approval_id)
         client.close()
 
-    def test_call_ask_maps_to_approval_required_without_exposing_body(self):
+    def test_call_ask_maps_to_denial_even_when_legacy_approval_id_is_present(self):
         self.gateway.ask = {"write_file": ("approval-1", "trace-7")}
         client = self.client()
         client.initialize()
         result = client.call_tool("write_file", {"path": "build/attendance.csv",
                                                  "content": "name,hours\n"})
-        self.assertEqual(result.status, "approval_required")
-        self.assertEqual(result.approval_id, "approval-1")
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.decision, "ask_user")
+        self.assertEqual(result.decision_code, 2)
+        self.assertEqual(result.enforcement_action, "block")
+        self.assertIsNone(result.approval_id)
         self.assertEqual(result.trace_id, "trace-7")
         self.assertIsNone(result.result)
+        client.close()
+
+    def test_ask_without_approval_id_maps_to_blocked_and_keeps_classification(self):
+        self.gateway.ask = {"write_file": (None, "trace-ask-denied")}
+        client = self.client()
+        client.initialize()
+        result = client.call_tool("write_file", {"path": "build/attendance.csv",
+                                                 "content": "name,hours\n"})
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.decision, "ask_user")
+        self.assertEqual(result.decision_code, 2)
+        self.assertEqual(result.enforcement_action, "block")
+        self.assertEqual(result.trace_id, "trace-ask-denied")
+        self.assertIsNone(result.approval_id)
+        client.close()
+
+    def test_ask_metadata_cannot_claim_allow_enforcement(self):
+        self.gateway.ask = {"write_file": (None, "trace-ask-metadata")}
+        self.gateway.ask_metadata = {"decision_code": 0,
+                                     "enforcement_action": "forward"}
+        client = self.client()
+        client.initialize()
+        result = client.call_tool("write_file", {"path": "build/attendance.csv",
+                                                 "content": "row\n"})
+        self.assertEqual((result.decision, result.decision_code,
+                          result.enforcement_action),
+                         ("ask_user", 2, "block"))
         client.close()
 
     def test_call_block_maps_to_blocked(self):
@@ -278,16 +312,16 @@ class AgentMCPClientTests(unittest.TestCase):
         self.assertIsNone(result.approval_id)
         client.close()
 
-    def test_approval_reference_round_trip(self):
+    def test_approval_reference_does_not_override_ask_classification(self):
         self.gateway.ask = {"write_file": ("approval-2", "trace-7")}
         client = self.client()
         client.initialize()
-        paused = client.call_tool("write_file", {"path": "build/attendance.csv",
-                                                 "content": "row\n"})
-        resumed = client.call_tool("write_file", {"path": "build/attendance.csv",
+        result = client.call_tool("write_file", {"path": "build/attendance.csv",
                                                   "content": "row\n"},
-                                   approval_reference=paused.approval_id)
-        self.assertEqual(resumed.status, "completed")
+                                  approval_reference="approval-2")
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.decision, "ask_user")
+        self.assertIsNone(result.approval_id)
         client.close()
 
     def test_wrong_token_rejected_sanitized(self):

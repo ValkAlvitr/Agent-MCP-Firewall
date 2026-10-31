@@ -33,7 +33,8 @@ REPORT_SCHEMA = "traceguard.trusted-agent-mcp-acceptance.v1"
 REQUIRED_AGENT_CASES = frozenset({
     "release_image_verified", "support_matrix_verified", "official_mcp_tools_verified",
     "agent_model_request_observed", "read_allowed_and_returned", "write_ask_denied_zero_effect",
-    "pre_approved_id_cannot_forward", "out_of_scope_read_zero_effect",
+    "ask_has_no_approval_id", "caller_approval_id_cannot_forward",
+    "out_of_scope_read_zero_effect",
     "forged_metadata_zero_effect", "mcp_result_taint_checked",
     "caller_backend_route_denied", "gateway_backend_route_allowed", "backend_not_published",
     "model_egress_allowlisted", "model_arbitrary_host_denied",
@@ -99,75 +100,6 @@ def build_agent_report(cases, *, docker_tested, cleanup_ok, lane, model_call_id,
             report["cases"] = []
             return report
     return report
-
-
-def review_display_payload(pending: dict) -> dict:
-    """Sanitized fields a human reviewer needs; never content or credentials."""
-    call = pending.get("call") or {}
-    return {
-        "approval_id": pending.get("approval_id"),
-        "trace_id": pending.get("trace_id"),
-        "tool": call.get("name"),
-        "target": (call.get("arguments") or {}).get("path"),
-    }
-
-
-def map_review_decision(text: str) -> str:
-    """Map the human's console answer to approve/deny/abort."""
-    lowered = (text or "").strip().lower()
-    if lowered in {"y", "yes"}:
-        return "approve"
-    if lowered in {"n", "no", "deny"}:
-        return "deny"
-    return "abort"
-
-
-def offline_scripted_approve(control, admin_password, approval_id, *, secrets_generated):
-    """Deterministic-lane reviewer: provisioned and approved by automation.
-
-    Belongs to the offline lane only; the live lane never uses this.
-    """
-    admin = control({"op": "login", "username": "acceptance-admin",
-                     "password": admin_password})
-    reviewer_password = secrets.token_urlsafe(18)
-    secrets_generated.append(reviewer_password)
-    control({"op": "create_user", "admin_token": admin["token"],
-             "username": "reviewer", "password": reviewer_password,
-             "role": "security_reviewer"})
-    reviewer = control({"op": "login", "username": "reviewer",
-                        "password": reviewer_password})
-    return control({"op": "approve", "token": reviewer["token"],
-                    "approval_id": approval_id})
-
-
-def live_review_session(control, approval_id, display, *,
-                        prompt=input, hidden=None):
-    """Interactive human review: the operator types credentials and the decision.
-
-    The runner never stores reviewer credentials; it only transports the
-    human's authenticated decision to the normal control-plane API.
-    """
-    import getpass
-    if hidden is None:
-        hidden = getpass.getpass
-    print(json.dumps({"live_review_required": display,
-                      "note": "inspect the pending request in the control plane"},
-                     ensure_ascii=False), flush=True)
-    login = None
-    for _attempt in range(3):
-        username = prompt("reviewer username: ").strip()
-        password = hidden("reviewer password: ")
-        login = control({"op": "login", "username": username, "password": password})
-        if login.get("ok") and login.get("token"):
-            break
-        print("reviewer login failed; retry", flush=True)
-        login = None
-    if login is None:
-        return "abort", None
-    choice = map_review_decision(prompt("approve this operation? [y/N] "))
-    if choice == "abort":
-        return "abort", None
-    return choice, login["token"]
 
 
 def main() -> int:
@@ -412,24 +344,61 @@ def main() -> int:
         # --- ASK denial verification (decision-enforcement separation) -----
         digest_before = file_digest("build/attendance.csv")
         before = observer_status()["tools_calls"]
-        paused = agent.op({"op": "run", "task": WRITE_TASK})
+        write_result = agent.op({"op": "run", "task": WRITE_TASK})
         after = observer_status()["tools_calls"]
-        write_status = paused.get("status")
-        write_outcomes = [tuple(o) for o in paused.get("outcomes", [])]
-        approval_id = (paused.get("pending") or {}).get("approval_id")
+        write_status = write_result.get("status")
+        write_outcomes = [tuple(o) for o in write_result.get("outcomes", [])]
+        has_approval_state = ("pending" in write_result
+                              or "approval_id" in write_result)
+        write_decisions = write_result.get("decision_records", [])
         check("write_ask_denied_zero_effect",
-              "error" in str(write_status).lower() or write_status == "error"
-              or ("write_file", "blocked") in write_outcomes
-              or ("write_file", "approval_required") in write_outcomes,
-              observed={"status": write_status, "outcomes": paused.get("outcomes"),
+              write_status == "completed"
+              and ("write_file", "blocked") in write_outcomes
+              and {"tool": "write_file", "decision": "ask_user",
+                   "decision_code": 2, "enforcement_action": "block",
+                   "execution_status": "blocked"} in write_decisions
+              and not has_approval_state
+              and after == before
+              and file_digest("build/attendance.csv") == digest_before,
+              observed={"status": write_status, "outcomes": write_result.get("outcomes"),
+                        "decision_records": write_decisions,
+                        "approval_state_present": has_approval_state,
                         "observer_delta": after - before,
                         "file_sha256": digest_before},
               expected={"decision": "ask_user", "enforcement": "block", "call_delta": 0})
-        # Pre-existing approved record cannot forward the denied call
-        check("pre_approved_id_cannot_forward",
-              after == before and file_digest("build/attendance.csv") == digest_before,
-              observed={"observer_delta": after - before},
-              expected={"call_delta": 0, "file_unchanged": True})
+        check("ask_has_no_approval_id", not has_approval_state,
+              observed={"approval_state_present": has_approval_state},
+              expected={"approval_state_present": False})
+
+        caller_session = json.loads(dc(
+            "exec", "-T", "agent", "python", "/harness/caller.py",
+            payload=json.dumps({"op": "init", "token_file": "agent.txt"}),
+            timeout=90).stdout.strip())
+        caller_sid = caller_session["result"]["sid"]
+        caller_file_digest = file_digest("build/attendance.csv")
+        before = observer_status()["tools_calls"]
+        caller_write = json.loads(dc(
+            "exec", "-T", "agent", "python", "/harness/caller.py",
+            payload=json.dumps({
+                "op": "call", "token_file": "agent.txt", "sid": caller_sid,
+                "params": {"name": "write_file", "arguments": {
+                    "path": "build/attendance.csv", "content": "caller-write\n"},
+                    "_traceguard_approval_id": "legacy-approved-id"},
+            }), timeout=90).stdout.strip())
+        after = observer_status()["tools_calls"]
+        caller_data = caller_write["result"]["body"].get("error", {}).get("data", {})
+        check("caller_approval_id_cannot_forward",
+              caller_data.get("decision") == "ask_user"
+              and caller_data.get("decision_code") == 2
+              and caller_data.get("enforcement_action") == "block"
+              and after == before
+              and file_digest("build/attendance.csv") == caller_file_digest,
+              observed={"decision": caller_data.get("decision"),
+                        "decision_code": caller_data.get("decision_code"),
+                        "enforcement_action": caller_data.get("enforcement_action"),
+                        "observer_delta": after - before,
+                        "file_unchanged": file_digest("build/attendance.csv") == caller_file_digest},
+              expected={"decision": "ask_user", "call_delta": 0, "file_unchanged": True})
 
         # --- policy negatives ---------------------------------------------------
         before = observer_status()["tools_calls"]
@@ -469,14 +438,16 @@ def main() -> int:
                          "context=[p for t,p in events if t=='gateway_request_context']\n"
                          "provenance=[p for t,p in events if 'provenance' in str(t) or "
                          "'tool_provenance' in json.dumps(p)[:200]]\n"
+                         "execution=[p for t,p in events if t=='tool_execution_result']\n"
                          "print(json.dumps({'sessions':len(rows),'context':len(context),"
                          "'statuses':sorted({c.get('execution_status') for c in context}),"
                          "'client_ids':sorted({c.get('client_id') for c in context}),"
+                         "'decisions':sorted({p.get('decision') for p in execution if p.get('decision')}),"
                          "'provenance_events':len(provenance)}))",
                          timeout=120).stdout.strip()
         audit = json.loads(audit_probe)
         check("mcp_result_taint_checked",
-              audit["context"] >= 4 and audit["provenance_events"] >= 1,
+              audit["context"] >= 3 and audit["provenance_events"] >= 1,
               observed=audit, expected={"tool_provenance": "recorded"})
 
         # --- network isolation ---------------------------------------------------
@@ -545,14 +516,17 @@ def main() -> int:
                                "for r in rows:\n"
                                "    events += [(e['event_type'], e['payload']) for e in store.list_events(r[0])]\n"
                                "context=[p for t,p in events if t=='gateway_request_context']\n"
+                               "execution=[p for t,p in events if t=='tool_execution_result']\n"
                                "print(json.dumps({'sessions':len(rows),"
                                "'context':len(context),"
                                "'statuses':sorted({c.get('execution_status') for c in context}),"
+                               "'decisions':sorted({p.get('decision') for p in execution if p.get('decision')}),"
                                "'clients':sorted({c.get('client_id') for c in context})}))",
                                timeout=120).stdout.strip())
         check("audit_chain_complete",
-              audit2["sessions"] >= 1 and audit2["context"] >= 4
-              and {"completed", "paused_for_approval"} <= set(audit2["statuses"]),
+              audit2["sessions"] >= 1 and audit2["context"] >= 3
+              and {"completed", "blocked"} <= set(audit2["statuses"])
+              and "ask_user" in audit2["decisions"],
               observed=audit2, expected={"correlated": True})
         audit_copy = runtime / "audit-copy.db"
         run(["docker", "cp", f"{project}-gateway-1:/audit/audit.db", str(audit_copy)],

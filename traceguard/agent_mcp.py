@@ -23,10 +23,13 @@ PROTOCOL_VERSION = "2025-06-18"
 
 @dataclass(frozen=True)
 class GatewayToolResult:
-    status: str  # completed | approval_required | blocked | unavailable
+    status: str  # completed | blocked | unavailable; approval_required is legacy input only
     result: dict | None
     approval_id: str | None
     trace_id: str | None
+    decision: str | None = None
+    decision_code: int | None = None
+    enforcement_action: str | None = None
 
 
 class AgentMCPClient:
@@ -135,11 +138,12 @@ class AgentMCPClient:
         error = response.get("error")
         data = error.get("data") if isinstance(error, dict) else None
         decision = data.get("decision") if isinstance(data, dict) else None
-        if decision == "ask_user" and isinstance(data.get("approval_id"), str):
-            return GatewayToolResult("approval_required", None,
-                                     data["approval_id"], data.get("trace_id"))
+        if decision == "ask_user":
+            return GatewayToolResult("blocked", None, None, data.get("trace_id"),
+                                     decision, 2, "block")
         if decision == "block":
-            return GatewayToolResult("blocked", None, None, data.get("trace_id"))
+            return GatewayToolResult("blocked", None, None, data.get("trace_id"),
+                                     decision, 1, "block")
         return GatewayToolResult("unavailable", None, None, None)
 
     def close(self) -> None:

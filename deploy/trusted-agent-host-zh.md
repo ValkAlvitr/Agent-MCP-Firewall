@@ -7,7 +7,7 @@
 - 每个数据面客户端 = **一份凭证文件条目 = 一个固定 client_id + 一个固定任务（user_request）+ 一个固定 workspace_root**。任务与范围来自服务端配置，不由客户端自报。
 - Bearer token 只用于数据面身份。**不要把 token 写进 Agent 提示词、计划或日志**；它只放在可信 host transport 的 `Authorization` 头。
 - TaskScope 是网关进程内的执行范围评估，**不是跨进程授权票据**：换一个进程或另一个 host 携带同样的 session ID 不会获得授权。
-- 审批由控制面（console）经登录 + 角色检查完成；`security_reviewer` 可批准/拒绝，`developer` 只读。数据面 token 不是控制面身份，控制面身份也不是数据面身份。
+- 控制面审核接口与数据面调用分离；数据面 token 不是控制面身份，控制面身份也不是数据面身份。当前 ASK 执法策略为默认拒绝，不等待 reviewer。
 
 ## 凭证配置 schema
 
@@ -64,8 +64,8 @@ python -m traceguard.cli validate-tool-bindings /config/tool-bindings.json
 
 ## 审批与证据
 
-- 写操作 ASK 后，审核员经控制面登录（`/api/auth/login`）并以 `security_reviewer` 角色批准；审批绑定“session + 任务 + 工具 + 参数 + 解析目标 + 绑定 manifest 摘要”，单次消费，5 分钟有效。
-- 审计链：`gateway_http` 会话 metadata 含 `client_id`、任务/工作区/后端的 SHA-256 摘要（不落任务原文与 endpoint 原文）；每个 `tools/call` 产生 `gateway_request_context` 关联事件，把执行结果与（经校验的）审批 ID 关联。来源内容按既有脱敏策略记录。
+- ASK 与 BLOCK 都拒绝执行，但审计中保留原始分类：ASK=`decision_code: 2`、BLOCK=`decision_code: 1`，二者 `enforcement_action: block`。新 ASK 调用不创建审批、不产生可恢复的 approval ID。
+- 审计链：`gateway_http` 会话 metadata 含 `client_id`、任务/工作区/后端的 SHA-256 摘要（不落任务原文与 endpoint 原文）；每个 `tools/call` 产生 `gateway_request_context` 关联事件，并记录策略分类和执法结果。来源内容按既有脱敏策略记录。
 - 隔离验收：`python -m demo.trusted_agent_host.run --image <镜像> --out <报告路径>` 独立 Compose 项目验证调用必须经网关（caller 不能直连 backend/控制面，无论按服务名还是 IP）。
 
 ## 范围与限制
@@ -78,9 +78,9 @@ P1-1 验证合成 Agent host。真实 Agent 框架接入、生产 MCP 选择与�
 
 **网关工具收窄**：`gateway-http-listener --tool-allowlist <manifest>` 开启严格模式——`tools/list` 只返回操作者选定的 `read_text_file`/`write_file`，未列工具的直调在到达后端前被拒（审计记录 `blocked`、后端零调用）。描述文本永远不影响绑定或授权。
 
-**Agent 侧接入**：Agent 容器只持有网关 TLS endpoint、CA 与数据面 token；`agent_runner.py` 以 stdin/stdout JSON 协议驱动（setup/run/resume/close），挂起的审批调用只存在于进程内存。网关 CA 校验必须开启；`HTTPS_PROXY` 仅指向模型出口代理，`NO_PROXY` 包含 `tls`。
+**Agent 侧接入**：Agent 容器只持有网关 TLS endpoint、CA 与数据面 token；`agent_runner.py` 以 stdin/stdout JSON 协议驱动（setup/run/model_accounting/close）。网关 CA 校验必须开启；`HTTPS_PROXY` 仅指向模型出口代理，`NO_PROXY` 包含 `tls`。
 
-**审批暂停/恢复**：写操作 ASK 后 Agent 图停止（审批 ID 不进入模型可见内容）；审核员经控制面 `/api/auth/login` + `/api/approvals/<id>/approve` 批准后，`resume` 以原始参数+审批引用精确重发一次。审批消费、过期、参数变化、会话/任务变化或 BLOCK 均不会重放执行。
+**ASK 执法**：Agent 保留 `ask_user` 分类及数值码 `2`，但将它作为 `block` 执行。工具调用向 Agent 返回有限拒绝结果；不创建审批、不登录 reviewer、不暂停、不恢复或重发。ALLOW 才转发后端；BLOCK 使用数值码 `1` 并同样拒绝。
 
 **模型出口**：`model-egress-proxy.conf` 只允许配置的单一 HTTPS origin（443），其他域名与字面 IP 一律 403 并计数。模型超时/拒答按 `inconclusive`/`not_run` 记录，不算通过，也不视为 TraceGuard block。
 
@@ -89,6 +89,6 @@ P1-1 验证合成 Agent host。真实 Agent 框架接入、生产 MCP 选择与�
 **限制**：P1-2 身份仍是配置的服务客户端（非员工）；不做 OIDC/任意 Agent 兼容/任意文件访问/完整模型安全声明；网关检查与后端文件访问之间的 TOCTOU 仍需后端自身沙箱。
 
 
-## P1-2 live 车道的人工审批（必读）
+## P1-2 live 车道的 ASK 行为
 
-`--live-model` 车道在写操作 ASK 处**暂停并等待在场 reviewer**：runner 只打印 approval ID、trace ID、工具名与目标路径（不含文件内容、token 或模型请求文本），reviewer 需在控制面查看该待审批请求后，在 runner 终端输入自己的 `security_reviewer` 用户名与口令（口令走 getpass，不落盘、不进 argv/报告）并输入 `y`/`n` 决定。批准经正常 `/api/auth/login` + `/api/approvals/<id>/approve` 完成；拒绝、放弃（空回车/EOF）或三次登录失败即终止运行并如实记录 `reviewer_denied`/`reviewer_absent`，不重试、不代替审批。reviewer 无法到场时不要启动 live 车道；中断即 Ctrl-C，清理逻辑会拆除整个 Compose 项目。
+`--live-model` 只用于验证真实模型调用链。遇到 ASK 时 runner 记录 `decision="ask_user"`、`decision_code=2`、`enforcement_action="block"`，将拒绝结果返回 Agent，并核验后端调用数与文件哈希均未变化。该车道不会要求 reviewer 凭据，也不会创建审批或恢复调用；因此 live 验收不依赖在场 reviewer。

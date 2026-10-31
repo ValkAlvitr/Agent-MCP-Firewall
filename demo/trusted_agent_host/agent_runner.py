@@ -1,13 +1,11 @@
 """Agent host runner: drives the finite LangGraph agent over the trusted gateway.
 
-Long-running stdin/stdout JSON protocol so pending approvals stay in process
-memory (never in reports, argv, environment, checkpoints, or logs):
+Long-running stdin/stdout JSON protocol for the bounded Agent session:
 
 - {"op":"setup","mode":"offline"|"live"} verifies the gateway session and the
   frozen tool inventory (compatibility gate) before any model call.
 - {"op":"run","task":...} runs the bounded graph and answers with the run
-  status; an ASK answers "pending_review" with the approval id only.
-- {"op":"resume","approval_id":...} resends the exact in-memory call once.
+  status and policy decision records; ASK is denied without a review step.
 - {"op":"close"} shuts the MCP session down (gateway session DELETE).
 
 Offline mode uses a deterministic scripted model and never contacts the
@@ -95,7 +93,6 @@ def build_live_model() -> tuple[BaseChatModel, str]:
 
 
 def main() -> None:
-    graph: TrustedAgentGraph | None = None
     client: AgentMCPClient | None = None
     mode = "offline"
     model_calls = 0
@@ -134,8 +131,6 @@ def main() -> None:
                 reply({"ok": True, "mode": mode, "verified_tools": list(tools),
                        "model_identifier": model_identifier})
             elif kind == "run":
-                # A fresh bounded graph per run; the MCP client (and its
-                # session) and the pending-approval tracking are shared.
                 model = scripted_for_task(op["task"]) if mode == "offline" else model
                 graph = TrustedAgentGraph(model=model, client=client)
                 model_calls += 1 if mode == "live" else 0
@@ -143,22 +138,11 @@ def main() -> None:
                 payload = {"ok": True, "status": result.status,
                            "final_text": result.final_text,
                            "outcomes": [list(item) for item in result.outcomes],
+                           "decision_records": list(result.decision_records),
                            "tool_call_ids": list(result.tool_call_ids),
                            "last_tool_result_excerpt": result.last_tool_result_excerpt,
                            "transport_error": getattr(client, "last_error", None)}
-                if result.pending is not None:
-                    payload["pending"] = {
-                        "approval_id": result.pending.approval_id,
-                        "trace_id": result.pending.trace_id,
-                    }
                 reply(payload)
-            elif kind == "resume":
-                if graph is None:
-                    reply({"ok": False, "error": "not_initialized"})
-                    continue
-                result = graph.resume_pending(op.get("approval_id"))
-                reply({"ok": True, "status": result.status,
-                       "outcomes": [list(item) for item in result.outcomes]})
             elif kind == "model_accounting":
                 reply({"ok": True, "model_calls": model_calls,
                        "model_identifier": model_identifier, "mode": mode})

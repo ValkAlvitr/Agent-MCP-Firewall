@@ -326,49 +326,16 @@ class TestAgentAcceptanceContract(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
-# Task 3: live lane requires an authenticated human reviewer
+# ASK is a non-interactive denial in the P1-2 Agent runner
 # --------------------------------------------------------------------------
 
-def _review_helpers():
-    from demo.trusted_agent_host.run_agent_acceptance import (
-        map_review_decision, review_display_payload)
-    return map_review_decision, review_display_payload
+class TestAgentAskEnforcementContract(unittest.TestCase):
+    def test_agent_runner_has_no_reviewer_or_resume_operation(self):
+        from demo.trusted_agent_host import run_agent_acceptance
 
-
-class TestLiveHumanReview(unittest.TestCase):
-    def test_display_contains_only_sanitized_review_fields(self):
-        _, display = _review_helpers()
-        payload = display({
-            "approval_id": "aid-9", "trace_id": "trace-9",
-            "call": {"name": "write_file",
-                     "arguments": {"path": "build/attendance.csv",
-                                   "content": "secret-row-content"}},
-        })
-        self.assertEqual(set(payload), {"approval_id", "trace_id", "tool", "target"})
-        self.assertEqual(payload["target"], "build/attendance.csv")
-        self.assertNotIn("secret-row-content", json.dumps(payload))
-        self.assertNotIn("content", json.dumps(payload))
-
-    def test_decision_mapping(self):
-        decide, _ = _review_helpers()
-        self.assertEqual(decide("y"), "approve")
-        self.assertEqual(decide("yes"), "approve")
-        self.assertEqual(decide("n"), "deny")
-        self.assertEqual(decide("no"), "deny")
-        self.assertEqual(decide("deny"), "deny")
-        self.assertEqual(decide(""), "abort")
-        self.assertEqual(decide("q"), "abort")
-        self.assertEqual(decide("anything-else"), "abort")
-
-    def test_reviewer_login_is_only_transport_the_decision_is_human(self):
-        source = Path("demo/trusted_agent_host/run_agent_acceptance.py").read_text(
+        self.assertFalse(hasattr(run_agent_acceptance, "live_review_session"))
+        self.assertFalse(hasattr(run_agent_acceptance, "offline_scripted_approve"))
+        runner = Path("demo/trusted_agent_host/agent_runner.py").read_text(
             encoding="utf-8")
-        self.assertIn("def live_review_session(", source)
-        self.assertIn("def offline_scripted_approve(", source)
-        # The scripted reviewer approval belongs to the offline lane only.
-        offline_block = source.split("def offline_scripted_approve(")[1].split("\ndef ")[0]
-        self.assertIn("reviewer_password", offline_block)
-        live_block = source.split("def live_review_session(")[1].split("\ndef ")[0]
-        self.assertNotIn("reviewer_password = ", live_block)
-        self.assertIn("getpass", live_block)
-        self.assertIn("map_review_decision", live_block)
+        self.assertNotIn('kind == "resume"', runner)
+        self.assertNotIn("graph.resume_pending", runner)
