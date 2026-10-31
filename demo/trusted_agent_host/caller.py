@@ -76,7 +76,7 @@ def main():
             print(json.dumps({"ok": False, "error": "no_token"}), flush=True)
         elif kind == "init":
             result = http_post(token, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                                       "params": {}}, None)
+                                       "params": op.get("params", {})}, None)
             print(json.dumps({"ok": result["status"] == 200, "result": result}), flush=True)
         elif kind == "call":
             result = http_post(token, {"jsonrpc": "2.0", "id": op.get("id", 2),

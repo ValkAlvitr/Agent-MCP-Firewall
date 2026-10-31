@@ -279,10 +279,8 @@ def main() -> int:
 
         agent = _AgentSession(compose_argv, env)
         agent_proc = agent
-        # The approved-write resume path (approval validation + execution +
-        # audit persistence under container IO) can legitimately exceed the
-        # 10s default; a longer honest wait keeps the lane deterministic
-        # without weakening any assertion.
+        # Gateway initialization and schema verification can exceed the
+        # short local default while containers warm up.
         setup = agent.op({"op": "setup", "mode": lane, "timeout": 30.0})
         matrix_ok = (setup.get("ok") is True
                      and setup.get("verified_tools") == ["read_text_file", "write_file"])
@@ -372,9 +370,17 @@ def main() -> int:
 
         caller_session = json.loads(dc(
             "exec", "-T", "agent", "python", "/harness/caller.py",
-            payload=json.dumps({"op": "init", "token_file": "agent.txt"}),
+            payload=json.dumps({"op": "init", "token_file": "agent.txt",
+                                "params": {"protocolVersion": "2025-06-18",
+                                           "capabilities": {},
+                                           "clientInfo": {"name": "acceptance-caller",
+                                                          "version": "1.0"}}}),
             timeout=90).stdout.strip())
-        caller_sid = caller_session["result"]["sid"]
+        caller_response = caller_session.get("result", {})
+        caller_sid = caller_response.get("sid") if isinstance(caller_response, dict) else None
+        if (not isinstance(caller_response, dict) or caller_response.get("status") != 200
+                or not isinstance(caller_sid, str) or not caller_sid):
+            raise RuntimeError("caller_gateway_session_initialize_failed")
         caller_file_digest = file_digest("build/attendance.csv")
         before = observer_status()["tools_calls"]
         caller_write = json.loads(dc(
@@ -386,7 +392,11 @@ def main() -> int:
                     "_traceguard_approval_id": "legacy-approved-id"},
             }), timeout=90).stdout.strip())
         after = observer_status()["tools_calls"]
-        caller_data = caller_write["result"]["body"].get("error", {}).get("data", {})
+        caller_response = caller_write.get("result", {})
+        caller_body = caller_response.get("body", {}) if isinstance(caller_response, dict) else {}
+        caller_error = caller_body.get("error") if isinstance(caller_body, dict) else None
+        caller_data = caller_error.get("data", {}) if isinstance(caller_error, dict) else {}
+        caller_data = caller_data if isinstance(caller_data, dict) else {}
         check("caller_approval_id_cannot_forward",
               caller_data.get("decision") == "ask_user"
               and caller_data.get("decision_code") == 2
@@ -396,6 +406,9 @@ def main() -> int:
               observed={"decision": caller_data.get("decision"),
                         "decision_code": caller_data.get("decision_code"),
                         "enforcement_action": caller_data.get("enforcement_action"),
+                        "http_status": caller_response.get("status") if isinstance(caller_response, dict) else None,
+                        "error_message": caller_error.get("message") if isinstance(caller_error, dict)
+                        else caller_error if isinstance(caller_error, str) else None,
                         "observer_delta": after - before,
                         "file_unchanged": file_digest("build/attendance.csv") == caller_file_digest},
               expected={"decision": "ask_user", "call_delta": 0, "file_unchanged": True})
