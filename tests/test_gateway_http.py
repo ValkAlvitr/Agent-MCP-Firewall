@@ -76,8 +76,10 @@ class GatewayHTTPTests(unittest.TestCase):
         self.handler.close_sessions()
 
     def write_credentials(self):
-        self.credentials.write_text(json.dumps({"clients": self.rows}))
-        self.credentials.chmod(0o600)
+        temporary = self.credentials.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps({"clients": self.rows}))
+        temporary.chmod(0o600)
+        temporary.replace(self.credentials)
 
     def request(self, method="tools/list", *, sid=None, token=None, params=None, http_method="POST"):
         headers = {"Content-Type": "application/json", "Authorization": "Bearer " + (self.token if token is None else token)}
