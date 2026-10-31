@@ -277,21 +277,23 @@ class MCPStdioProxy:
                 self.state.denied_calls += 1
                 self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
                 return self._blocked_response(request, guard_response)
-            if guard_response["decision"] == Decision.ASK.value and approval_status == "approved":
-                user_confirmed = self.audit_store.consume_pending_approval(
-                    _approval_id(request), session_id=self.session_id,
-                )
-            if guard_response["decision"] == Decision.ASK.value and not user_confirmed:
-                history_entry["execution_status"] = "paused_for_approval"
+            if guard_response["decision"] == Decision.ASK.value:
+                # Decision-enforcement separation: ASK remains the policy
+                # classification but is enforced as a non-interactive denial.
+                # No pending approval is created; an attached approval ID
+                # cannot forward this call.
+                history_entry["execution_status"] = "blocked"
                 self._append_tool_history(history_entry)
-                self.state.paused_calls += 1
-                approval_id = _approval_id(request)
-                if approval_id is None or approval_status != "pending":
-                    approval_id = self._create_pending_approval(request, guard_response, guarded_call.tool)
-                if approval_id:
-                    guard_response = {**guard_response, "approval_id": approval_id}
-                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "paused_for_approval")
-                return self._paused_response(request, guard_response)
+                self.state.denied_calls += 1
+                denial_reason = "ASK decisions are denied by default in non-interactive contexts."
+                guard_response = {
+                    **guard_response,
+                    "action": "deny",
+                    "control_action": control_action(Decision.ASK),
+                    "reason": denial_reason,
+                }
+                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
+                return self._blocked_response(request, guard_response)
             self.state.forwarded_calls += 1
             history_entry["execution_status"] = "forwarded"
             self._append_tool_history(history_entry)
