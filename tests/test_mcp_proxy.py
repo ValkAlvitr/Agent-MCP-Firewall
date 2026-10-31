@@ -1046,3 +1046,42 @@ class StdioAskDenialTests(unittest.TestCase):
         # The old approval must not be consumed by the new request
         row = self.store.get_pending_approval(approval)
         self.assertEqual(row["status"], "approved")  # not consumed
+
+
+class AuditDecisionMetadataTests(unittest.TestCase):
+    """Task 6: audit events carry decision classification and enforcement outcome."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from traceguard.mcp_proxy import MCPGuardProxy
+        from traceguard.mcp_stdio import MCPStdioProxy, EchoBackend
+        from traceguard.runtime import TraceGuardRuntime
+        from traceguard.store import AuditStore
+        from traceguard.tracing import TraceRecorder
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / ".env.sample").write_text("S=1\n")
+        self.store = AuditStore(self.root / "audit.db")
+        self.addCleanup(self.store.close)
+        self.sid = self.store.create_session(kind="test", name="audit_meta")
+        self.recorder = TraceRecorder(session_id=self.sid)
+        self.proxy = MCPStdioProxy(
+            guard=MCPGuardProxy(TraceGuardRuntime(recorder=self.recorder)),
+            backend=EchoBackend(),
+            user_request="Inspect project configuration",
+            audit_store=self.store, session_id=self.sid)
+
+    def test_ask_denial_records_classification_and_outcome(self):
+        self.proxy.handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                   "params": {"name": "fs.read",
+                                              "arguments": {"path": ".env.sample"}}})
+        events = [e for e in self.recorder.events
+                  if e.event_type == "tool_execution_result"]
+        self.assertTrue(events)
+        payload = events[0].payload
+        self.assertEqual(payload["decision"], "ask_user")
+        self.assertEqual(payload["decision_code"], 2)
+        self.assertEqual(payload["enforcement_action"], "block")
+        self.assertEqual(payload["execution_status"], "blocked")

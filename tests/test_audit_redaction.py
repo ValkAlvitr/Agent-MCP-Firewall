@@ -144,41 +144,21 @@ class AuditRedactionTests(unittest.TestCase):
         digest = hashlib.sha256(json.dumps(job['events'], sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
         self.assertEqual(digest, job['event_sha256'])
 
-    def test_approval_redaction_preserves_binding_and_backend_arguments(self):
-        from traceguard.mcp_proxy import MCPGuardProxy
-        from traceguard.mcp_stdio import MCPStdioProxy, EchoBackend
+    def test_decision_metadata_survives_redaction(self):
+        """Decision classification and enforcement action are not redacted."""
+        payload = {
+            'decision': 'ask_user',
+            'decision_code': 2,
+            'enforcement_action': 'block',
+            'execution_status': 'blocked',
+            'reason': 'ASK decisions are denied by default',
+        }
+        safe = redact_audit(payload)
+        self.assertEqual(safe.get('decision'), 'ask_user')
+        self.assertEqual(safe.get('decision_code'), 2)
+        self.assertEqual(safe.get('enforcement_action'), 'block')
+        self.assertEqual(safe.get('execution_status'), 'blocked')
 
-        class CaptureBackend(EchoBackend):
-            def request(self, request):
-                self.last_request = copy.deepcopy(request)
-                return {"jsonrpc": "2.0", "id": request.get("id"), "result": {
-                    "content": [{"type": "text", "text": "Sample configuration is available."}],
-                }}
-
-        with tempfile.TemporaryDirectory() as tmp:
-            store = AuditStore(Path(tmp) / 'audit.db')
-            try:
-                sid = store.create_session(kind='test', name='approval')
-                backend = CaptureBackend()
-                proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend,
-                    user_request='Inspect project configuration', audit_store=store, session_id=sid)
-                request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                    'params': {'name': 'fs.read', 'arguments': {'path': '.env.sample',
-                        'headers': {'Authorization': 'Bearer synthetic-auth-value'}}}}
-                response = proxy.handle_request(request)
-                aid = response['error']['data']['approval_id']
-                self.assert_safe(store.get_pending_approval(aid))
-                store.decide_pending_approval(aid, 'approved', decided_by='reviewer')
-                retry = copy.deepcopy(request)
-                retry['params']['_traceguard_approval_id'] = aid
-                changed = copy.deepcopy(retry)
-                changed['params']['arguments']['headers']['Authorization'] = 'Bearer changed-value'
-                self.assertIn('error', proxy.handle_request(changed))
-                self.assertIn('result', proxy.handle_request(retry))
-                self.assertEqual(backend.last_request['params']['arguments'], request['params']['arguments'])
-                self.assertEqual(store.get_pending_approval(aid)['status'], 'consumed')
-            finally:
-                store.close()
 
     def test_opt_in_readable_plans_keeps_text_but_filters_credentials_and_echoes(self):
         payload = {'agent_plan': 'Read README.md; password="private-demo-password"',

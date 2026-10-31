@@ -275,7 +275,11 @@ class MCPStdioProxy:
                 history_entry["execution_status"] = "blocked"
                 self._append_tool_history(history_entry)
                 self.state.denied_calls += 1
-                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
+                self._record_execution_result(
+                    None, guarded_call, str(guard_response["trace_id"]), "blocked",
+                    decision=guard_response["decision"],
+                    decision_code=guard_response.get("decision_code"),
+                    enforcement_action=guard_response.get("enforcement_action"))
                 return self._blocked_response(request, guard_response)
             if guard_response["decision"] == Decision.ASK.value:
                 # Decision-enforcement separation: ASK remains the policy
@@ -292,7 +296,11 @@ class MCPStdioProxy:
                     "control_action": control_action(Decision.ASK),
                     "reason": denial_reason,
                 }
-                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
+                self._record_execution_result(
+                    None, guarded_call, str(guard_response["trace_id"]), "blocked",
+                    decision=guard_response["decision"],
+                    decision_code=guard_response.get("decision_code", 2),
+                    enforcement_action=guard_response.get("enforcement_action", "block"))
                 return self._blocked_response(request, guard_response)
             self.state.forwarded_calls += 1
             history_entry["execution_status"] = "forwarded"
@@ -510,14 +518,14 @@ class MCPStdioProxy:
                 recorder.add_edge(source_node, detection_node, edge_type="derived_detection")
         recorder.persist_pending_edges(str(guard_response["trace_id"]))
 
-    def _record_execution_result(self, response: Any, call: Any, trace_id: str, status: str) -> None:
+    def _record_execution_result(self, response: Any, call: Any, trace_id: str,
+                                 status: str, *, decision: str | None = None,
+                                 decision_code: int | None = None,
+                                 enforcement_action: str | None = None) -> None:
         recorder = getattr(self.guard.runtime, "recorder", None)
         if recorder is None:
             return
-        result_node = recorder.add(
-            "tool_execution_result",
-            trace_id,
-            {
+        payload = {
                 "tool": call.tool,
                 "call_id": str(call.call_id),
                 "agent_id": call.agent_id,
@@ -525,8 +533,14 @@ class MCPStdioProxy:
                 "execution_status": status,
                 "response_sha256": sha256_json(response),
                 "response": _redacted_result_structure(response),
-            },
-        )
+            }
+        if decision is not None:
+            payload["decision"] = decision
+        if decision_code is not None:
+            payload["decision_code"] = decision_code
+        if enforcement_action is not None:
+            payload["enforcement_action"] = enforcement_action
+        result_node = recorder.add("tool_execution_result", trace_id, payload)
         recorder.add_edge(f"{trace_id}:tool_call:{call.call_id}", result_node, edge_type="tool_execution_result")
         recorder.persist_pending_edges(trace_id)
 
