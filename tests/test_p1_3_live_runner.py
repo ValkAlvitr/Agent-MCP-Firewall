@@ -345,3 +345,39 @@ class TestP13LiveRunner(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCollectorStatusClassificationConsistency(unittest.TestCase):
+    """A denied transport status must never produce an allow record."""
+
+    def test_blocked_status_with_allow_decision_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "completed status"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "blocked",
+                approval_reference=False,
+                decision="allow", decision_code=0, enforcement_action="forward",
+            )
+
+    def test_unavailable_status_with_allow_decision_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "completed status"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "unavailable",
+                approval_reference=False,
+                decision="allow", decision_code=0, enforcement_action="forward",
+            )
+
+    def test_unavailable_status_with_ask_decision_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "blocked status"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "unavailable",
+                approval_reference=False,
+                decision="ask_user", decision_code=2, enforcement_action="block",
+            )
+
+    def test_completed_status_with_block_decision_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "allow classification"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "completed",
+                approval_reference=False,
+                decision="block", decision_code=1, enforcement_action="block",
+            )

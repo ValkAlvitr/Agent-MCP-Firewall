@@ -260,8 +260,18 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
             raise ValueError(
                 f"inconsistent gateway decision fields for {decision!r}: "
                 f"code={code}, enforcement={enforcement!r}")
+        # Status and classification must agree in both directions: a denied
+        # or unavailable transport status can never carry an allow, and an
+        # allow can never ride on anything but a completed call.
         if status == "completed" and classification != "allow":
             raise ValueError("completed call must carry an allow classification")
+        if classification == "allow" and status != "completed":
+            raise ValueError(
+                f"allow classification requires a completed status, got {status!r}")
+        if classification in ("ask", "block") and status != "blocked":
+            raise ValueError(
+                f"{classification!r} classification requires a blocked status, "
+                f"got {status!r}")
     elif decision is None and status == "completed":
         # Completed results carry no error envelope, hence no decision fields.
         classification, code, enforcement = "allow", 0, "forward"
