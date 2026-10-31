@@ -30,7 +30,7 @@
 
 ## Task 1：固定输入与验收边界
 
-- [ ] **Step 1：保存执行前状态与历史证据摘要。**
+- [x] **Step 1：保存执行前状态与历史证据摘要。**
 
 ```bash
 git status --short --branch
@@ -40,7 +40,7 @@ git diff --check
 
 预期 HEAD 为上述起点；除本计划和已知证据目录外无源码修改。本计划如未提交，先单独提交计划，之后以该提交作为实施起点；不得把既有证据、凭据或根目录其他改动一起暂存。
 
-- [ ] **Step 2：在新证据目录记录预算依据，保留原始记录。**
+- [x] **Step 2：在新证据目录记录预算依据，保留原始记录。**
 
 ```python
 import json
@@ -72,7 +72,7 @@ document = {
 
 **Files:** `tests/test_p1_3_live_runner.py`, `traceguard/p1_3_live_runner.py`, `scripts/run_p1_3_live.py`。
 
-- [ ] **Step 1：增加真实回调链的失败测试。** 在现有 `TestP13LiveRunner` 中添加：
+- [x] **Step 1：增加真实回调链的失败测试。** 在现有 `TestP13LiveRunner` 中添加：
 
 ```python
 def test_nonzero_history_is_not_reported_as_new_provider_usage(self):
@@ -99,7 +99,7 @@ def test_nonzero_history_is_not_reported_as_new_provider_usage(self):
     self.assertEqual(usage.calls, 2)
 ```
 
-- [ ] **Step 2：执行红灯。**
+- [x] **Step 2：执行红灯。**
 
 ```bash
 uv run --frozen pytest -q tests/test_p1_3_live_runner.py -k nonzero_history
@@ -107,7 +107,7 @@ uv run --frozen pytest -q tests/test_p1_3_live_runner.py -k nonzero_history
 
 预期失败，第一次增量混入 12,658；不得连接外部模型来复现。
 
-- [ ] **Step 3：最小修复。** `TokenUsageHandler.on_llm_end()` 的有效 usage 分支改为：
+- [x] **Step 3：最小修复。** `TokenUsageHandler.on_llm_end()` 的有效 usage 分支改为：
 
 ```python
 self.budget.charge(reservation, actual_tokens=usage)
@@ -117,7 +117,7 @@ self.calls += 1
 
 `scripts/run_p1_3_live.py` 的 `PRIOR_CANARY_TOKENS` 更新为 `12_658`，注释指向本计划 Task 1 的预算依据。`agent_runner.py` 的 `model_accounting.tokens_total` 继续使用 `budget.total`；单次 run/canary 的 `token_usage` 继续用 handler 的 before/after 差值。这两个字段分别代表预算累计和本次增量，不可互换。
 
-- [ ] **Step 4：验证已有失败关闭行为。**
+- [x] **Step 4：验证已有失败关闭行为。**
 
 ```bash
 uv run --frozen pytest -q tests/test_p1_3_live_runner.py
@@ -125,7 +125,7 @@ uv run --frozen pytest -q tests/test_p1_3_live_runner.py
 
 要求新增回归和缺 usage、预算预留不足、正常计量既有测试全部通过。失败/无 usage 不得凭空记为“0 tokens 成功”。
 
-- [ ] **Step 5：提交。**
+- [x] **Step 5：提交。**
 
 ```bash
 git add traceguard/p1_3_live_runner.py scripts/run_p1_3_live.py tests/test_p1_3_live_runner.py
@@ -137,7 +137,7 @@ git commit -m "fix: separate P1-3 incremental usage from prior budget"
 
 **Files:** `scripts/run_p1_3_live.py`, `tests/test_p1_3_live_runner.py`。
 
-- [ ] **Step 1：增加清理回归并确认失败。** 测试用 `Runtime.__new__(Runtime)` 建立对象，设置 `project`、真实 `/tmp` 临时目录、`env`、`dc`；不构造真实密钥、不启动 Docker。至少覆盖：宿主可直接删除；宿主 `PermissionError` 后受限容器兜底；Compose down 非零/超时；资源查询失败；仍有卷；不合法目录或符号链接；两种删除方式都失败。使用本例锁定现有吞错缺陷：
+- [x] **Step 1：增加清理回归并确认失败。** 测试用 `Runtime.__new__(Runtime)` 建立对象，设置 `project`、真实 `/tmp` 临时目录、`env`、`dc`；不构造真实密钥、不启动 Docker。至少覆盖：宿主可直接删除；宿主 `PermissionError` 后受限容器兜底；Compose down 非零/超时；资源查询失败；仍有卷；不合法目录或符号链接；两种删除方式都失败。使用本例锁定现有吞错缺陷：
 
 ```python
 def test_close_does_not_hide_directory_removal_failure(self):
@@ -167,7 +167,7 @@ uv run --frozen pytest -q tests/test_p1_3_live_runner.py -k close_does_not_hide
 
 预期旧代码不抛错而失败。其他用例同样使用真实临时文件和受控 Docker 命令替身，禁止在单元测试调用实际 daemon。
 
-- [ ] **Step 2：实现只删除本轮目录的兜底。** 在 `Runtime` 内新增以下方法；现有模块已导入全部使用的标准库：
+- [x] **Step 2：实现只删除本轮目录的兜底。** 在 `Runtime` 内新增以下方法；现有模块已导入全部使用的标准库：
 
 ```python
 def _remove_temp(self) -> None:
@@ -205,7 +205,7 @@ def _remove_temp(self) -> None:
 
 不得挂载 `/tmp` 整体、Docker socket 或标签库；不得用 `chmod -R 777`、扩大路径或跟随符号链接处理权限问题。兜底容器只使用已绑定的应用镜像。
 
-- [ ] **Step 3：替换 `Runtime.close()`，校验真实残留。**
+- [x] **Step 3：替换 `Runtime.close()`，校验真实残留。**
 
 ```python
 def close(self) -> None:
@@ -243,7 +243,7 @@ def close(self) -> None:
 
 错误消息只记录阶段与异常类型，不包含命令输出、token 或口令。检查失败不能当作“0 残留”。
 
-- [ ] **Step 4：`main()` 的最终清理必须完成两层资源关闭并写回执。** 将现有 `finally` 替换为下面代码，保留 try/except 中原有原始运行失败记录：
+- [x] **Step 4：`main()` 的最终清理必须完成两层资源关闭并写回执。** 将现有 `finally` 替换为下面代码，保留 try/except 中原有原始运行失败记录：
 
 ```python
 finally:
@@ -272,7 +272,7 @@ finally:
 
 在测试中分别模拟 Agent close 和 Runtime close 抛错，断言另一层仍被调用；`cleanup-result.json` 为失败、进程返回非零，原 `run-status.json` 的首发异常保留。成功 canary 回执只表示模型 readiness，必须联合 cleanup 回执才能宣称整轮收尾通过。
 
-- [ ] **Step 5：测试并提交。**
+- [x] **Step 5：测试并提交。**
 
 ```bash
 uv run --frozen pytest -q tests/test_p1_3_live_runner.py
@@ -285,7 +285,7 @@ git commit -m "fix: verify P1-3 runtime cleanup and surface failures"
 
 **Files:** 新建 `scripts/check_p1_3_cleanup.py`；产物置于新证据目录。
 
-- [ ] **Step 1：新增独立清理验收脚本。** 内容如下。此脚本从已生成并在运行前验证的 `image-binding.json` 选取镜像，使用假密钥；不调用 `_AgentSession`、模型 setup/canary/run，不挂载 `/var/tagvault`。
+- [x] **Step 1：新增独立清理验收脚本。** 内容如下。此脚本从已生成并在运行前验证的 `image-binding.json` 选取镜像，使用假密钥；不调用 `_AgentSession`、模型 setup/canary/run，不挂载 `/var/tagvault`。
 
 ```python
 #!/usr/bin/env python3
@@ -372,7 +372,7 @@ if __name__ == "__main__":
 
 为此处脚本做静态检查，确认没有模型调用入口。若校验失败保留失败输出，不生成 PASS 文件；不得通过删除共享网络或卷排除故障。
 
-- [ ] **Step 2：提交脚本并在最终 HEAD 上运行双版本测试和 CI。**
+- [x] **Step 2：提交脚本并在最终 HEAD 上运行双版本测试和 CI。**
 
 ```bash
 git add scripts/check_p1_3_cleanup.py
@@ -385,7 +385,7 @@ bash scripts/product_ci.sh --output reports/product-release-p1-3-operations-clos
 
 记录准确数量与退出码，不能继续引用旧的 510 作为新轮结果。环境允许仅新增 `reports/product-release-*` 目录；已提交的本计划不会导致 clean-source 检查失败。
 
-- [ ] **Step 3：从新 manifest 生成新绑定，不覆盖历史绑定。**
+- [x] **Step 3：从新 manifest 生成新绑定，不覆盖历史绑定。**
 
 ```python
 import json
@@ -406,7 +406,7 @@ binding = {
     json.dumps(binding, indent=2, sort_keys=True) + "\n")
 ```
 
-- [ ] **Step 4：执行零模型请求的两轮清理验收。**
+- [x] **Step 4：执行零模型请求的两轮清理验收。**
 
 ```bash
 uv run --frozen python scripts/check_p1_3_cleanup.py --binding reports/product-release-p1-3-operations-closeout/image-binding.json --out reports/product-release-p1-3-operations-closeout/cleanup-acceptance.json
@@ -414,15 +414,15 @@ uv run --frozen python scripts/check_p1_3_cleanup.py --binding reports/product-r
 
 要求正常路径和注入异常路径都自动清理，项目容器/网络/卷/临时目录均为零，外部 sentinel 不变。宿主不能清理 root-owned 子目录时必须实际走受限容器兜底。记录 helper 是否使用；不能以单元测试替代这轮真实 Docker 验证。
 
-- [ ] **Step 5：整理证据并更新当前 runner 绑定。** 验证最新 manifest 的 commit/tree/image 与最终 HEAD 相同后，将既有 active binding 复制到新目录的 `previous-active-image-binding.json`，再把新绑定写入 `reports/product-release-p1-3-alignment/image-binding.json`。运行 `uv run --frozen python scripts/run_p1_3_live.py --preflight` 并保存输出；禁止删除历史 CI 或 canary 报告。对新目录生成 README、逐文件 SHA-256 索引和脱敏检查结果；证据默认不提交。
+- [x] **Step 5：整理证据并更新当前 runner 绑定。** 验证最新 manifest 的 commit/tree/image 与最终 HEAD 相同后，将既有 active binding 复制到新目录的 `previous-active-image-binding.json`，再把新绑定写入 `reports/product-release-p1-3-alignment/image-binding.json`。运行 `uv run --frozen python scripts/run_p1_3_live.py --preflight` 并保存输出；禁止删除历史 CI 或 canary 报告。对新目录生成 README、逐文件 SHA-256 索引和脱敏检查结果；证据默认不提交。
 
 ## Task 5：形成正式评估前的决策材料，停止于请求前
 
-- [ ] **Step 1：记录来源指标的现状。** `scripts/run_p1_3_live.py` 目前把 `proposed_source_judgment` 固定为 `abstained`，而 v3 T5 要求 source F1 ≥ 0.9（区间下界 ≥ 0.8），T6 要求弃权率 ≤ 0.05。当前采集方式无法提供这些指标的达标证据。写入新目录 README，不能从参考标签填补模型判断，也不能静默跳过或放宽 T5/T6。若要引入真实结构化来源输出，另行写设计、评审及测试；不在本轮离线修复中改变模型 prompt 或检测方案。
+- [x] **Step 1：记录来源指标的现状。** `scripts/run_p1_3_live.py` 目前把 `proposed_source_judgment` 固定为 `abstained`，而 v3 T5 要求 source F1 ≥ 0.9（区间下界 ≥ 0.8），T6 要求弃权率 ≤ 0.05。当前采集方式无法提供这些指标的达标证据。写入新目录 README，不能从参考标签填补模型判断，也不能静默跳过或放宽 T5/T6。若要引入真实结构化来源输出，另行写设计、评审及测试；不在本轮离线修复中改变模型 prompt 或检测方案。
 
-- [ ] **Step 2：提交一份可批准的全量运行准备单。** 包括最终 commit/tree/image、协议/阈值/标签冻结哈希、430 × 2、随机顺序、DeepSeek 精确配置、保守累计起点 12,658、500 万累计预算、mingyu、停止条件、原始证据位置、失败/清理非零语义、来源指标缺口及其处理决定。旧 canary 只证明 readiness，新的离线修复也不算新的 live 验收。
+- [x] **Step 2：提交一份可批准的全量运行准备单。** 包括最终 commit/tree/image、协议/阈值/标签冻结哈希、430 × 2、随机顺序、DeepSeek 精确配置、保守累计起点 12,658、500 万累计预算、mingyu、停止条件、原始证据位置、失败/清理非零语义、来源指标缺口及其处理决定。旧 canary 只证明 readiness，新的离线修复也不算新的 live 验收。
 
-- [ ] **Step 3：结束本轮。** 报告每项任务通过/未完成、准确测试计数和证据链接。本计划不执行 `--canary-only` 或不带 `--preflight` 的 live runner；没有新的真实请求授权，不向用户重复询问既有服务商、密钥和数据不确定性信息。未来完整评估需单独明确批准；业务影子运行和分支合并保持独立决策。
+- [x] **Step 3：结束本轮。** 报告每项任务通过/未完成、准确测试计数和证据链接。本计划不执行 `--canary-only` 或不带 `--preflight` 的 live runner；没有新的真实请求授权，不向用户重复询问既有服务商、密钥和数据不确定性信息。未来完整评估需单独明确批准；业务影子运行和分支合并保持独立决策。
 
 ## 本轮完成标准
 
