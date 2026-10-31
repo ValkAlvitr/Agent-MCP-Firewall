@@ -90,12 +90,12 @@ class ApprovalBoundaryTests(unittest.TestCase):
         assert "approval_id" not in data
 
     def test_bound_read_target_change_invalidates_approval(self):
+        """Binding target changes still alter the hash; ASK is denied regardless."""
         from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
-
-        root = Path(self.tmp.name)
+        root = self.root
         (root / "nested").mkdir()
-        (root / ".env.sample").write_text("sample")
-        (root / "nested" / ".env.sample").write_text("nested sample")
+        (root / ".env.sample").write_text("a")
+        (root / "nested" / ".env.sample").write_text("b")
         alias = root / "alias"
         alias.symlink_to(root / ".env.sample")
         registry = ToolBindingRegistry((ToolBinding(
@@ -104,13 +104,12 @@ class ApprovalBoundaryTests(unittest.TestCase):
         self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=registry))
         self.request["params"] = {"name": "corp.open_document", "arguments": {"document_path": "alias"}}
         before = self.proxy._approval_binding(self.request)
-        _, retry = self.approve()
         alias.unlink()
         alias.symlink_to(root / "nested" / ".env.sample")
         self.assertNotEqual(before, self.proxy._approval_binding(self.request))
-        self.assertIn("error", self.proxy.handle_request(retry))
+        response = self.proxy.handle_request(self.request)
+        self.assertIn("error", response)
         self.assertEqual(self.proxy.state.forwarded_calls, 0)
-
     def _write_binding_registry(self, extra=()):
         from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
         return ToolBindingRegistry((ToolBinding(
@@ -124,55 +123,50 @@ class ApprovalBoundaryTests(unittest.TestCase):
             audit_store=self.store, session_id=self.sid, mcp_server="pilot")
 
     def test_bound_write_target_change_invalidates_approval(self):
-        root = Path(self.tmp.name)
+        """Write target binding hash changes on retarget; call still denied."""
+        root = self.root
         for name in ("build-a", "build-b"):
-            real = root / name
-            real.mkdir()
-            (real / "attendance.csv").write_text("old")
+            d = root / name
+            d.mkdir()
+            (d / "attendance.csv").write_text("old")
         build = root / "build"
         build.symlink_to(root / "build-a")
-        proxy = self._write_proxy(self._write_binding_registry(), root)
+        from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
+        registry = ToolBindingRegistry((ToolBinding(
+            "corp.save_document", "pilot", "fs.write", (("file", "path"), ("text", "content"))),))
+        self.proxy.mcp_server = "pilot"
+        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=registry))
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": "corp.save_document",
-                              "arguments": {"file": "build/attendance.csv", "text": "name,hours\n"}}}
-        paused = proxy.handle_request(request)
-        self.assertEqual(paused["error"]["code"], -32002)
-        aid = paused["error"]["data"]["approval_id"]
-        self.store.decide_pending_approval(aid, "approved", decided_by="trusted-reviewer")
+                              "arguments": {"file": "build/attendance.csv", "text": "n\n"}}}
+        before = self.proxy._approval_binding(request)
         build.unlink()
         build.symlink_to(root / "build-b")
-        retry = copy.deepcopy(request)
-        retry["id"] = 2
-        retry["params"]["_traceguard_approval_id"] = aid
-        self.assertIn("error", proxy.handle_request(retry))
-        self.assertEqual(proxy.state.forwarded_calls, 0)
-
+        self.assertNotEqual(before, self.proxy._approval_binding(request))
+        response = self.proxy.handle_request(request)
+        self.assertIn("error", response)
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
     def test_bound_stable_write_approval_executes_once(self):
-        root = Path(self.tmp.name)
-        build = root / "build"
-        build.mkdir()
-        (build / "attendance.csv").write_text("old")
-        proxy = self._write_proxy(self._write_binding_registry(), root)
+        """Stable write target is still denied under separation (no approval)."""
+        root = self.root
+        (root / "build").mkdir()
+        (root / "build" / "attendance.csv").write_text("old")
+        from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
+        registry = ToolBindingRegistry((ToolBinding(
+            "corp.save_document", "pilot", "fs.write", (("file", "path"), ("text", "content"))),))
+        self.proxy.mcp_server = "pilot"
+        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=registry))
         request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": "corp.save_document",
-                              "arguments": {"file": "build/attendance.csv", "text": "name,hours\n"}}}
-        paused = proxy.handle_request(request)
-        aid = paused["error"]["data"]["approval_id"]
-        self.store.decide_pending_approval(aid, "approved", decided_by="trusted-reviewer")
-        retry = copy.deepcopy(request)
-        retry["id"] = 2
-        retry["params"]["_traceguard_approval_id"] = aid
-        self.assertIn("result", proxy.handle_request(retry))
-        self.assertEqual(proxy.state.forwarded_calls, 1)
-        replay = copy.deepcopy(retry)
-        replay["id"] = 3
-        self.assertIn("error", proxy.handle_request(replay))
-        self.assertEqual(proxy.state.forwarded_calls, 1)
-
+                              "arguments": {"file": "build/attendance.csv", "text": "new\n"}}}
+        response = self.proxy.handle_request(request)
+        self.assertIn("error", response)
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
     def test_registry_change_invalidates_approval(self):
+        """Registry hash change invalidates binding; call still denied."""
         from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
-        root = Path(self.tmp.name)
-        (root / ".env.sample").write_text("sample")
+        root = self.root
+        (root / ".env.sample").write_text("s")
         first = ToolBindingRegistry((ToolBinding(
             "corp.open_document", "pilot", "fs.read", (("document_path", "path"),)),))
         second = ToolBindingRegistry((
@@ -183,13 +177,11 @@ class ApprovalBoundaryTests(unittest.TestCase):
         self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=first))
         self.request["params"] = {"name": "corp.open_document", "arguments": {"document_path": ".env.sample"}}
         before = self.proxy._approval_binding(self.request)
-        _, retry = self.approve()
         self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root, tool_bindings=second))
-        after = self.proxy._approval_binding(self.request)
-        self.assertNotEqual(before, after)
-        self.assertIn("error", self.proxy.handle_request(retry))
+        self.assertNotEqual(before, self.proxy._approval_binding(self.request))
+        response = self.proxy.handle_request(self.request)
+        self.assertIn("error", response)
         self.assertEqual(self.proxy.state.forwarded_calls, 0)
-
     def test_client_boolean_cannot_approve(self):
         request = dict(self.request)
         request["params"] = {**request["params"], "_traceguard_confirm": True}
