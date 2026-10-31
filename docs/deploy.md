@@ -602,3 +602,17 @@ python -m traceguard.cli alignment-ensemble-report \
 
 This command is evidence-only and does not override runtime decisions. It
 publishes reports for offline review and adds no Console UI.
+
+## Decision Enforcement Behavior
+
+The `allow`/`block`/`ask_user` policy classifications are preserved end to end.
+At every executable boundary (MCP stdio, HTTP gateway, SDK hooks), `ask_user`
+is enforced as a non-interactive denial: the tool call is not forwarded, no
+pending approval is created, and the original classification is recorded in the
+audit trail with `decision_code=2` and `enforcement_action="block"`.
+
+| Classification | Code | Enforcement | Control |
+|---|---|---|---|
+| allow | 0 | forward | allow |
+| block | 1 | block | block |
+| ask_user | 2 | block | block |

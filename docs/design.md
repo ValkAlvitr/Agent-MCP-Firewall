@@ -417,3 +417,12 @@ while optional script 48 is network-only with sanitized skip/hard-fail behavior.
   authenticated service mode adds local multi-user RBAC with admin,
   developer, and security_reviewer boundaries; auth events are sanitized before export.
 - The `agent-framework-hook` path remains a LangChain, AutoGen, and CrewAI pre-tool payload adapter. LangChain/LangGraph and AutoGen SDK-native wrappers are complete; CrewAI SDK-native wrapping and distributed cross-process trace stitching remain future integration work.
+
+### Decision-Enforcement Separation
+
+Policy decisions (`allow`/`block`/`ask_user`) are separated from enforcement
+actions (`forward`/`block`). The mapping is centralized in
+`traceguard.models` (`DECISION_CODES`, `ENFORCEMENT_ACTIONS`) and used
+consistently at every executable boundary. `ask_user` classification is
+preserved in audit data and decision distributions, but the enforcement
+outcome is always `block` in non-interactive contexts.

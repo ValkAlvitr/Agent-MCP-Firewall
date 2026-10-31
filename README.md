@@ -595,3 +595,24 @@ External configs map the judges to independent credential names such as
 `TRACEGUARD_ENSEMBLE_SECONDARY_TOKEN`; credentials are read from the process
 environment and never written to evidence. This is evidence-only analysis: it
 does not override runtime decisions, and this phase adds no Console UI.
+
+## Decision and Enforcement Separation
+
+TraceGuard's policy engine produces three distinct classifications: `allow`, `block`,
+and `ask_user`. At every executable boundary, these map to enforcement actions:
+
+| Classification | `decision_code` | `enforcement_action` | `control_action` | Behavior |
+|---|---|---|---|---|
+| `allow` | 0 | `forward` | `allow` | Tool call is forwarded to the backend |
+| `block` | 1 | `block` | `block` | Tool call is denied |
+| `ask_user` | 2 | `block` | `block` | Tool call is denied without waiting for a human |
+
+`ask_user` remains a distinct policy classification in audit data and metrics, but
+executable calls classified as `ask_user` are denied (not paused) in every
+integration path — MCP stdio proxy, HTTP gateway, and SDK framework hooks. No
+pending approval is created on the default executable path, and a client-supplied
+approval ID cannot forward a denied call.
+
+The existing approval management APIs (`create_pending_approval`,
+`decide_pending_approval`) are retained for legacy record management but do not
+participate in the default enforcement flow.
