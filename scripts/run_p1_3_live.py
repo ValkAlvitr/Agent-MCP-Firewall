@@ -218,9 +218,8 @@ class Runtime:
             try:
                 self._remove_temp()
             except Exception as cleanup_exc:
-                raise RuntimeError(
-                    "runtime_init_cleanup_failed: "
-                    + type(cleanup_exc).__name__) from cleanup_exc
+                raise RuntimeCleanupError(
+                    ["init_" + type(cleanup_exc).__name__]) from cleanup_exc
             raise
 
     def _prepare_files(self, key: str, prior_tokens: int) -> None:
@@ -402,6 +401,14 @@ def start_agent_session(runtime: Runtime) -> _AgentSession:
     return _AgentSession(runtime.compose, runtime.env)
 
 
+def final_cleanup_errors(init_cleanup_errors, agent, runtime) -> list[str]:
+    """Merge construction-phase residue errors with the closing errors so the
+    final receipt reports residue even when the runtime never constructed."""
+    errors = list(init_cleanup_errors or [])
+    errors.extend(close_run_resources(agent, runtime))
+    return errors
+
+
 def close_run_resources(agent, runtime) -> list[str]:
     """Close both resource layers; one layer failing must not skip the other."""
     errors = []
@@ -474,10 +481,17 @@ def main() -> int:
     admin_password = secrets.token_urlsafe(18)
     runtime = None
     agent = None
+    init_cleanup_errors: list[str] = []
     raw_path = output_dir / "raw-runtime.jsonl"
     row_count = 0
     try:
-        runtime = Runtime(args.image, admin_password, key)
+        try:
+            runtime = Runtime(args.image, admin_password, key)
+        except RuntimeCleanupError as exc:
+            # Construction failed AND its own cleanup failed: residue (and
+            # possibly credentials) remain; the final receipt must say so.
+            init_cleanup_errors = ["runtime_cleanup:" + ",".join(exc.stages)]
+            raise
         agent = start_agent_session(runtime)
         # Verify the Agent has no direct route to the backend before model calls.
         probe = runtime.dc("exec", "-T", "agent", "python", "-c",
@@ -630,7 +644,7 @@ def main() -> int:
               file=sys.stderr, flush=True)
         return 2
     finally:
-        cleanup_errors = close_run_resources(agent, runtime)
+        cleanup_errors = final_cleanup_errors(init_cleanup_errors, agent, runtime)
         write_private_json(output_dir / "cleanup-result.json", {
             "run_id": run_id,
             "cleanup_ok": not cleanup_errors,

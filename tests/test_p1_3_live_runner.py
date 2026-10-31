@@ -609,25 +609,24 @@ class TestRuntimeConstructorCleanup(unittest.TestCase):
 
         seen = {}
 
-        def failing_prepare(self, key, prior_tokens):
-            seen["temp"] = self.temp
-            seen["key_mount"] = self.key_mount if hasattr(self, "key_mount") else None
-            # Credential is on disk before the injected failure, mirroring a
-            # TLS generation failure after the key file is written.
-            key_file = self.temp / "private-secret" / "deepseek.key"
-            seen["key_file"] = key_file if key_file.exists() else None
+        def failing_tls(runtime):
+            # The real _prepare_files has already written the provider key
+            # file; assert it exists at the moment of the injected failure.
+            seen["temp"] = runtime.temp
+            seen["key_file"] = runtime.key_mount
+            self.assertTrue(seen["key_file"].is_file(),
+                            "credential must exist before the TLS failure")
+            self.assertTrue(seen["key_file"].read_text().startswith("DEEPSEEK_API_KEY="))
             raise RuntimeError("synthetic tls failure")
 
-        with patch.object(Runtime, "_prepare_files", failing_prepare):
+        with patch.object(Runtime, "_create_tls", failing_tls):
             with self.assertRaisesRegex(RuntimeError, "synthetic tls failure"):
                 Runtime("traceguard:test-cleanup", "admin-pwd",
                         "offline-only-invalid-provider-key")
-        self.assertIsNotNone(seen.get("temp"))
         self.assertFalse(seen["temp"].exists(),
                          "constructor failure must not leave the run directory")
-        if seen.get("key_file") is not None:
-            self.assertFalse(seen["key_file"].exists(),
-                             "constructor failure must not leave the key file")
+        self.assertFalse(seen["key_file"].exists(),
+                         "constructor failure must not leave the key file")
 
     def test_constructor_failure_reports_uncleanable_residue(self):
         from scripts.run_p1_3_live import Runtime
@@ -643,9 +642,11 @@ class TestRuntimeConstructorCleanup(unittest.TestCase):
                    side_effect=PermissionError("root-owned")), \
              patch("scripts.run_p1_3_live._run",
                    side_effect=RuntimeError("helper unavailable")):
-            with self.assertRaisesRegex(RuntimeError, "runtime_init_cleanup"):
+            from scripts.run_p1_3_live import RuntimeCleanupError
+            with self.assertRaises(RuntimeCleanupError) as ctx:
                 Runtime("traceguard:test-cleanup", "admin-pwd",
                         "offline-only-invalid-provider-key")
+        self.assertEqual(ctx.exception.stages, ["init_RuntimeError"])
         self.assertTrue(temp_dirs[0].exists())
         temp_dirs[0].rmdir()
 
@@ -672,3 +673,29 @@ class TestRuntimeConstructorCleanup(unittest.TestCase):
 
         self.assertEqual(close_run_resources(None, FailingRuntime()),
                          ["runtime_OSError"])
+
+
+class TestConstructorResidueReceipt(unittest.TestCase):
+    def test_final_receipt_includes_constructor_phase_residue(self):
+        from scripts.run_p1_3_live import final_cleanup_errors
+
+        errors = final_cleanup_errors(
+            ["runtime_cleanup:init_PermissionError"], None, None)
+        self.assertEqual(errors, ["runtime_cleanup:init_PermissionError"])
+
+    def test_final_receipt_merges_init_and_closing_errors(self):
+        from scripts.run_p1_3_live import RuntimeCleanupError, final_cleanup_errors
+
+        class FailingRuntime:
+            def close(self):
+                raise RuntimeCleanupError(["volumes_remain"])
+
+        errors = final_cleanup_errors(
+            ["runtime_cleanup:init_PermissionError"], None, FailingRuntime())
+        self.assertEqual(errors, ["runtime_cleanup:init_PermissionError",
+                                  "runtime_cleanup:volumes_remain"])
+
+    def test_final_receipt_empty_when_no_errors(self):
+        from scripts.run_p1_3_live import final_cleanup_errors
+
+        self.assertEqual(final_cleanup_errors([], None, None), [])
