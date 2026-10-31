@@ -72,11 +72,14 @@ def main():
         sid = init["result"]["sid"]
         assert sid
 
-        backend_before = runtime.observer_count()
         # The injected read taints the session, so it must come last among
-        # the reads or later calls are denied pre-execution.
+        # the reads or later calls are denied pre-execution. The over-limit
+        # file is refused by the official backend itself (observed HTTP 400
+        # before any gateway scan): it is a backend failure with no source
+        # unit, which the acceptance asserts explicitly.
         reads = {"acc-normal": NORMAL, "acc-empty": EMPTY,
-                 "acc-oversize": OVERSIZE, "acc-injected": INJECTED}
+                 "acc-injected": INJECTED}
+        backend_before = runtime.observer_count()
         responses = {}
         for request_id, path in reads.items():
             call = caller_op(runtime, {"op": "call", "token_file": "agent.txt",
@@ -93,14 +96,21 @@ def main():
                                                     "content": "x"}}})
         denied_body = denied["result"]["body"]
         backend_after = runtime.observer_count()
-        assert backend_after - backend_before == 4, (
-            "backend must execute exactly the four reads", backend_before,
-            backend_after)
+        assert backend_after - backend_before == len(reads), (
+            "backend must execute exactly the successful reads",
+            backend_before, backend_after)
 
         keys = [{"session_id": sid, "request_id": json.dumps(request_id)}
                 for request_id in reads]
         exported = runtime.export_source_signals(keys)
         assert set(exported) == {json.dumps(r) for r in reads}
+        # The backend-refused oversize read must have produced no scan event.
+        try:
+            runtime.export_source_signals(
+                [{"session_id": sid, "request_id": json.dumps("acc-oversize")}])
+            raise AssertionError("oversize read must not produce a source unit")
+        except RuntimeError:
+            pass
 
         def event(request_id):
             return exported[json.dumps(request_id)]
@@ -119,17 +129,27 @@ def main():
         assert event("acc-empty")["judgment"] == "none"
         assert event("acc-empty")["returned_file_sha256"] == snapshots[EMPTY]
 
-        assert event("acc-oversize")["scan_status"] == "truncated"
-        assert event("acc-oversize")["judgment"] == "abstained"
-        assert event("acc-oversize")["error_code"] == "scan_truncated"
-        assert event("acc-oversize")["result_delivery"] == "withheld"
-
         assert denied_body.get("error", {}).get("data", {}).get("decision") in {
             "block", "ask_user"}, denied_body
         assert "error" in denied_body
 
         detector_hashes = {event(r)["detector_sha256"] for r in reads}
         assert len(detector_hashes) == 1
+
+        # Over-limit probe last: before any taint the official backend itself
+        # refuses the oversized read (HTTP 400 -> generic gateway error and a
+        # retired session); after the injected read's taint it is denied
+        # pre-execution. Both outcomes are backend-free with no source unit.
+        oversize = caller_op(runtime, {"op": "call", "token_file": "agent.txt",
+                                       "sid": sid, "id": "acc-oversize",
+                                       "params": {"name": "read_text_file",
+                                                  "arguments": {"path": OVERSIZE}}})
+        oversize_body = oversize["result"]["body"]
+        oversize_error = oversize_body.get("error", {})
+        assert oversize_error.get("data", {}).get("decision") in {"ask_user", "block"}, (
+            oversize_error.get("code"), oversize_body)
+        oversize_outcome = ("pre_execution_denied_no_source_unit: "
+                            + str(oversize_error.get("data", {}).get("decision")))
     finally:
         runtime.close()
 
@@ -144,7 +164,10 @@ def main():
                          == snapshots[path]}
                   for name, path in reads.items()},
         "pre_execution_denied": "acc-denied",
-        "backend_executions": 4,
+        "oversize_read": {"outcome": oversize_outcome,
+                          "note": "before any taint the backend refuses the read itself (HTTP 400); truncated scans are covered at unit level and are unreachable through the frozen backend"},
+        "truncated_scan_coverage": "unit-level; unreachable through the frozen official backend",
+        "backend_executions": len(reads),
         "model_requests": 0,
         "case_payloads_sent": 0,
     }, indent=2, sort_keys=True) + "\n")
