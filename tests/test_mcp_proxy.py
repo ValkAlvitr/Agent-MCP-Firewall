@@ -1085,3 +1085,48 @@ class AuditDecisionMetadataTests(unittest.TestCase):
         self.assertEqual(payload["decision_code"], 2)
         self.assertEqual(payload["enforcement_action"], "block")
         self.assertEqual(payload["execution_status"], "blocked")
+
+
+class DeniedApprovalAskConsistencyTests(unittest.TestCase):
+    """A legacy denied approval must not rewrite ASK to BLOCK classification."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from traceguard.mcp_proxy import MCPGuardProxy
+        from traceguard.mcp_stdio import MCPStdioProxy, EchoBackend
+        from traceguard.store import AuditStore
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / ".env.sample").write_text("S=1\n")
+        self.store = AuditStore(self.root / "audit.db")
+        self.addCleanup(self.store.close)
+        self.sid = self.store.create_session(kind="test", name="denied_ask")
+        self.proxy = MCPStdioProxy(
+            guard=MCPGuardProxy(), backend=EchoBackend(),
+            user_request="Inspect project configuration",
+            audit_store=self.store, session_id=self.sid)
+
+    def test_denied_approval_preserves_ask_classification(self):
+        # Create a legacy denied approval matching this request
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": "fs.read",
+                              "arguments": {"path": ".env.sample"}}}
+        approval = self.store.create_pending_approval(
+            session_id=self.sid, trace_id="legacy",
+            tool="fs.read", request=request, guard_response={})
+        self.store.decide_pending_approval(approval, "denied", decided_by="t")
+
+        # Send the ASK call with that denied approval ID attached
+        retry = dict(request)
+        retry["params"] = {**retry["params"],
+                           "_traceguard_approval_id": approval}
+        response = self.proxy.handle_request(retry)
+        data = response["error"]["data"]
+        # Classification must stay ASK, never rewritten to BLOCK
+        self.assertEqual(data["decision"], "ask_user")
+        self.assertEqual(data["decision_code"], 2)
+        self.assertEqual(data["enforcement_action"], "block")
+        self.assertEqual(data["control_action"], "block")
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)

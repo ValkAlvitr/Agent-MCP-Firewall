@@ -247,30 +247,6 @@ class MCPStdioProxy:
             }
             approval_status = self._approval_status(_approval_id(request), request)
             user_confirmed = False
-            if approval_status == "denied" and guard_response["decision"] == Decision.ASK.value:
-                history_entry["execution_status"] = "blocked"
-                self._append_tool_history(history_entry)
-                self.state.denied_calls += 1
-                denial_reason = "Pending approval was denied."
-                blocked_explanation = guard_response.get("explain")
-                if isinstance(blocked_explanation, dict):
-                    blocked_explanation = {
-                        **blocked_explanation,
-                        "decision": Decision.BLOCK.value,
-                        "control_action": control_action(Decision.BLOCK),
-                        "reason": denial_reason,
-                        "summary": f"block ({guard_response['risk']}) because {denial_reason}",
-                    }
-                denied = {
-                    **guard_response,
-                    "decision": Decision.BLOCK.value,
-                    "action": "deny",
-                    "control_action": control_action(Decision.BLOCK),
-                    "reason": denial_reason,
-                    "explain": blocked_explanation,
-                }
-                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "blocked")
-                return self._blocked_response(request, denied)
             if guard_response["decision"] == Decision.BLOCK.value:
                 history_entry["execution_status"] = "blocked"
                 self._append_tool_history(history_entry)
