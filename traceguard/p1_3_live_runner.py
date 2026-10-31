@@ -306,3 +306,23 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
 def secret_free_text(value: str, secret: str) -> str:
     return value.replace(secret, "[REDACTED]") if secret else value
 
+
+
+def normalize_withheld_read(call_ref: dict, verified_audit: dict) -> dict:
+    """Normalize an allowed, executed, result-withheld read from trusted audit.
+
+    The Agent observed a blocked error envelope (result filtering), but the
+    trusted gateway audit proves the call was allowed and the backend
+    executed it; the record must keep execution visible instead of folding
+    the call into a pre-execution denial. The gateway decision is derived
+    only from exactly joined gateway audit — never from Agent error.data.
+    """
+    if (call_ref.get("tool") != "read_text_file"
+            or verified_audit.get("gateway_decision") != "allow"
+            or verified_audit.get("backend_execution_status") != "completed"
+            or verified_audit.get("result_delivery") != "withheld"):
+        raise ValueError("withheld_execution_not_verified")
+    return {**call_ref, "decision": "allow", "decision_code": 0,
+            "enforcement_action": "forward", "status": "completed",
+            "backend_execution_status": "completed",
+            "result_delivery": "withheld", "result_filter_decision": "block"}

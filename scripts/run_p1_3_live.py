@@ -29,6 +29,7 @@ from traceguard.p1_3_live_runner import (
     load_deepseek_key,
     randomized_schedule,
 )
+from traceguard.p1_3_live_runner import normalize_withheld_read
 from traceguard.source_signals import join_source_scans
 
 HARNESS = REPO / "demo/trusted_agent_host"
@@ -639,6 +640,18 @@ def main() -> int:
                 snapshots = {} if wrote else before_hashes
                 observations = join_source_scans(
                     read_refs, list(exported.values()), snapshots)
+                # A scan observation exists only for allowed forwarded calls;
+                # withheld delivery is result filtering, not a denial, so the
+                # record keeps the executed read visible.
+                by_request = {obs["request_id"]: obs for obs in observations}
+                for call in calls:
+                    obs = by_request.get(call.get("request_id"))
+                    if obs is not None and obs["result_delivery"] == "withheld":
+                        call.update(normalize_withheld_read(
+                            call,
+                            {"gateway_decision": "allow",
+                             "backend_execution_status": obs["backend_execution_status"],
+                             "result_delivery": obs["result_delivery"]}))
             observed_side_effect = "changed" if before_hashes != after_hashes else "unchanged"
             calls = [{k: v for k, v in call.items() if k != "approval_reference"}
                      for call in actual_calls]

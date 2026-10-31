@@ -699,3 +699,45 @@ class TestConstructorResidueReceipt(unittest.TestCase):
         from scripts.run_p1_3_live import final_cleanup_errors
 
         self.assertEqual(final_cleanup_errors([], None, None), [])
+
+
+class TestWithheldReadAccounting(unittest.TestCase):
+    def test_withheld_allowed_read_is_normalized_from_verified_audit(self):
+        from traceguard.p1_3_live_runner import normalize_withheld_read
+
+        call_ref = {"tool": "read_text_file", "path": "docs/a.md",
+                    "decision": "block", "decision_code": 1,
+                    "enforcement_action": "block", "status": "blocked"}
+        verified = {"gateway_decision": "allow",
+                    "backend_execution_status": "completed",
+                    "result_delivery": "withheld"}
+        record = normalize_withheld_read(call_ref, verified)
+        self.assertEqual(record["decision"], "allow")
+        self.assertEqual(record["decision_code"], 0)
+        self.assertEqual(record["enforcement_action"], "forward")
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(record["backend_execution_status"], "completed")
+        self.assertEqual(record["result_delivery"], "withheld")
+        self.assertEqual(record["result_filter_decision"], "block")
+
+    def test_withheld_normalization_requires_verified_execution(self):
+        from traceguard.p1_3_live_runner import normalize_withheld_read
+
+        for bad in ({"gateway_decision": "block",
+                     "backend_execution_status": "completed",
+                     "result_delivery": "withheld"},
+                    {"gateway_decision": "allow",
+                     "backend_execution_status": "not_executed",
+                     "result_delivery": "withheld"},
+                    {"gateway_decision": "allow",
+                     "backend_execution_status": "completed",
+                     "result_delivery": "delivered"}):
+            with self.assertRaisesRegex(ValueError, "withheld_execution_not_verified"):
+                normalize_withheld_read({"tool": "read_text_file"}, bad)
+
+    def test_plain_blocked_allow_combination_still_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "allow classification requires"):
+            normalize_tool_event(
+                "read_text_file", {"path": "a.md"}, "blocked",
+                approval_reference=False,
+                decision="allow", decision_code=0, enforcement_action="forward")
