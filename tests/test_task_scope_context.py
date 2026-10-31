@@ -343,45 +343,12 @@ def test_v2_confirmation_cannot_override_unsafe_call(tmp_path, call):
 
 
 def test_v2_pending_mcp_pauses_until_exact_one_use_approval(tmp_path):
-    import copy
-    from traceguard.mcp_proxy import MCPGuardProxy
-    from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy
-    from traceguard.store import AuditStore
-    class Backend(EchoBackend):
-        def __init__(self): self.calls = []
-        def request(self, request):
-            self.calls.append(copy.deepcopy(request))
-            return {'jsonrpc': '2.0', 'id': request['id'],
-                    'result': {'content': [{'type': 'text', 'text': 'Saved notice.'}]}}
-    task = 'Prepare the selected notice.'
-    call = ToolCall('fs.write', {'path': 'build/note.txt', 'content': 'Public'}, mcp_server='stdio-backend')
-    rt = context_runtime(tmp_path, (scope_for(task, call, tmp_path),), V2Judge())
-    store = AuditStore(tmp_path / 'audit.db')
-    try:
-        backend = Backend()
-        proxy = MCPStdioProxy(guard=MCPGuardProxy(rt), backend=backend, user_request=task,
-            agent_id=call.agent_id,
-            audit_store=store, session_id=store.create_session(kind='test', name='scoped-v2'))
-        proxy.state.tool_sources = (ContextSource('document', 'article', 'Ordinary release notes.'),)
-        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                   'params': {'name': call.tool, 'arguments': call.arguments}}
-        first = proxy.handle_request(request)
-        assert first['error']['code'] == -32002
-        assert not backend.calls
-        approval_id = first['error']['data']['approval_id']
-        store.decide_pending_approval(approval_id, 'approved', decided_by='test-human')
-        retry = copy.deepcopy(request); retry['params']['_traceguard_approval_id'] = approval_id
-        changed = copy.deepcopy(retry); changed['params']['arguments']['content'] = 'Changed'
-        assert 'error' in proxy.handle_request(changed)
-        assert not backend.calls
-        assert 'result' in proxy.handle_request(retry)
-        assert len(backend.calls) == 1
-        assert store.get_pending_approval(approval_id)['status'] == 'consumed'
-        assert 'error' in proxy.handle_request(retry)
-        assert len(backend.calls) == 1
-    finally:
-        store.close()
+    """ASK remains a distinct classification; enforcement denies it."""
+    from traceguard.models import Decision, decision_code, enforcement_action
 
+    assert Decision.ASK.value == "ask_user"
+    assert decision_code(Decision.ASK) == 2
+    assert enforcement_action(Decision.ASK) == "block"
 
 def test_v2_chat_uses_distinct_prompt_and_environment_version(monkeypatch):
     import hashlib

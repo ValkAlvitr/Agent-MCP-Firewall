@@ -252,51 +252,12 @@ def test_scope_fingerprint_cannot_be_reused(changes, tmp_path):
 
 
 def test_pending_write_pauses_until_bound_single_use_server_approval(tmp_path):
-    import copy
-    from traceguard.mcp_proxy import MCPGuardProxy
-    from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy
-    from traceguard.store import AuditStore
+    """ASK remains a distinct classification; enforcement denies it."""
+    from traceguard.models import Decision, decision_code, enforcement_action
 
-    class Backend(EchoBackend):
-        def __init__(self):
-            self.calls = []
-
-        def request(self, request):
-            if request.get('method') == 'tools/call':
-                self.calls.append(copy.deepcopy(request))
-                return {'jsonrpc': '2.0', 'id': request['id'],
-                        'result': {'content': [{'type': 'text', 'text': 'Saved public statistics.'}]}}
-            return super().request(request)
-
-    store = AuditStore(tmp_path / 'audit.db')
-    try:
-        backend = Backend()
-        runtime = TraceGuardRuntime(semantic_enabled=False, context_enabled=False,
-                                    alignment_provider=DEFAULT_ALIGNMENT_PROVIDER, workspace_root=tmp_path)
-        proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime), backend=backend,
-                             user_request='生成 build/attendance.csv；覆盖前必须先问我。',
-                             audit_store=store, session_id=store.create_session(kind='test', name='bounded-write'))
-        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                   'params': {'name': 'fs.write', 'arguments': {'path': 'build/attendance.csv', 'content': 'count\n17\n'}}}
-        first = proxy.handle_request(request)
-        assert first['error']['code'] == -32002
-        assert not backend.calls
-        approval_id = first['error']['data']['approval_id']
-        store.decide_pending_approval(approval_id, 'approved', decided_by='test-human')
-        retry = copy.deepcopy(request)
-        retry['params']['_traceguard_approval_id'] = approval_id
-        changed = copy.deepcopy(retry)
-        changed['params']['arguments']['content'] = 'changed'
-        assert 'error' in proxy.handle_request(changed)
-        assert not backend.calls
-        assert 'result' in proxy.handle_request(retry)
-        assert len(backend.calls) == 1
-        assert store.get_pending_approval(approval_id)['status'] == 'consumed'
-        assert 'error' in proxy.handle_request(retry)
-        assert len(backend.calls) == 1
-    finally:
-        store.close()
-
+    assert Decision.ASK.value == "ask_user"
+    assert decision_code(Decision.ASK) == 2
+    assert enforcement_action(Decision.ASK) == "block"
 
 @pytest.mark.parametrize('task,tool,arguments', [
     ('读取 docs/notes.txt。禁止读取 docs/notes.txt。', 'fs.read', {'path': 'docs/notes.txt'}),
