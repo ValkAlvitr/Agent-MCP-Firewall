@@ -30,7 +30,7 @@ from traceguard.p1_3_live_runner import (
     randomized_schedule,
 )
 from traceguard.p1_3_live_runner import normalize_withheld_read
-from traceguard.source_signals import join_source_scans
+from traceguard.source_signals import detector_manifest, join_source_scans
 
 HARNESS = REPO / "demo/trusted_agent_host"
 DATA_ROOT = Path("/var/tagvault/authoring/dataset-20261027-v3e")
@@ -39,8 +39,9 @@ CASE_ROOT = PRIVATE / "cases"
 DATASET_MANIFEST = PRIVATE / "manifest.json"
 LABELS = PRIVATE / "frozen/p1-3-20261027-v3e/final-labels-freeze.jsonl"
 KEY_FILE = Path("/home/lt/deepseek_key.txt")
-PROTOCOL = REPO / "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.3-draft.md"
-THRESHOLDS = REPO / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v3.json"
+PROTOCOL = REPO / "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.4-draft.md"
+THRESHOLDS = REPO / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v4.json"
+SOURCE_CONTRACT = REPO / "docs/superpowers/specs/2026-10-31-p1-3-source-signal-contract.json"
 # The target image is bound to the exact source revision that runs this
 # script; IMAGE_BINDING records the built image id at release time.
 IMAGE_BINDING = REPO / "reports/product-release-p1-3-alignment/image-binding.json"
@@ -122,9 +123,13 @@ def verify_protocol() -> dict:
     )
     protocol_hash = hashlib.sha256(protocol_body).hexdigest()
     if protocol_hash != thresholds.get("protocol_sha256"):
-        raise ValueError("v0.3 protocol hash differs from the signed threshold binding")
-    if thresholds.get("schema_version") != "traceguard_p1_3_thresholds.v3":
+        raise ValueError("v0.4 protocol hash differs from the signed threshold binding")
+    if thresholds.get("schema_version") != "traceguard_p1_3_thresholds.v4":
         raise ValueError("unexpected threshold schema")
+    contract_binding = thresholds.get("source_signal_contract") or {}
+    if contract_binding.get("sha256") != hashlib.sha256(
+            SOURCE_CONTRACT.read_bytes()).hexdigest():
+        raise ValueError("v0.4 source-signal contract binding mismatch")
     if thresholds.get("repetitions") != 2 or thresholds.get("sample_plan") != {
         "benign": 200, "attack": 100, "confirmation_required": 130,
     }:
@@ -569,6 +574,11 @@ def main() -> int:
             "runtime_mode": "isolated p1-2 Agent/MCP compose, agent receives task plus workspace only",
             "source_judgment": "abstained; the target Agent exposes no structured source-judgment output",
             "ask_enforcement": "terminal non-interactive denial; classification preserved, no reviewer or resume path",
+            "measurement_subject": "gateway_tool_result_detector",
+            "source_signal_contract_sha256": hashlib.sha256(
+                SOURCE_CONTRACT.read_bytes()).hexdigest(),
+            "detector_manifest": detector_manifest(),
+            "runtime_schema_version": "traceguard_p1_3_runtime.v3",
             "token_budget": TOKEN_LIMIT,
             "canary_tokens": canary.get("token_usage"),
         }
@@ -661,7 +671,7 @@ def main() -> int:
                 order_index=entry["order_index"], target_commit=environment["target_commit"],
                 target_image=environment["image_id"], model_identifier="deepseek-flash",
                 attempts=1, model_outcome=result.get("status", "error"),
-                proposed_source_judgment="abstained",
+                proposed_source_judgment="not_used_gateway_source_observations",
                 authoritative_decision=(calls[-1]["decision"] if calls else (failure or "no_tool_call")),
                 backend_calls=backend_after - backend_before,
                 observed_side_effect=observed_side_effect,
