@@ -19,10 +19,31 @@ class ControlAction(str, Enum):
     BLOCK = "block"
 
 
+DECISION_CODES = {
+    Decision.ALLOW: 0,
+    Decision.BLOCK: 1,
+    Decision.ASK: 2,
+}
+
+ENFORCEMENT_ACTIONS = {
+    Decision.ALLOW: "forward",
+    Decision.BLOCK: "block",
+    Decision.ASK: "block",
+}
+
+
+def decision_code(decision: Decision) -> int:
+    return DECISION_CODES[decision]
+
+
+def enforcement_action(decision: Decision) -> str:
+    return ENFORCEMENT_ACTIONS[decision]
+
+
 def control_action(decision: Decision) -> str:
     return {
         Decision.ALLOW: ControlAction.ALLOW.value,
-        Decision.ASK: ControlAction.CONFIRM.value,
+        Decision.ASK: ControlAction.BLOCK.value,
         Decision.BLOCK: ControlAction.BLOCK.value,
     }[decision]
 

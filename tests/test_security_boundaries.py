@@ -62,35 +62,32 @@ class PathBoundaryTests(unittest.TestCase):
 
 
 class ApprovalBoundaryTests(unittest.TestCase):
+    """Under decision-enforcement separation, ASK is always denied."""
+
     def setUp(self):
-        class SafeApprovalBackend(EchoBackend):
-            def request(self, request):
-                if request.get("method") == "tools/call":
-                    return {
-                        "jsonrpc": "2.0",
-                        "id": request.get("id"),
-                        "result": {"content": [{"type": "text", "text": "Approved synthetic configuration read."}]},
-                    }
-                return super().request(request)
-
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.store = AuditStore(Path(self.tmp.name) / 'audit.db')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / ".env.sample").write_text("sample\n")
+        self.store = AuditStore(self.root / "audit.db")
         self.addCleanup(self.store.close)
-        self.sid = self.store.create_session(kind='test', name='approval')
-        self.proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=SafeApprovalBackend(),
-                                  user_request='Inspect project configuration', audit_store=self.store, session_id=self.sid)
-        self.request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                        'params': {'name': 'fs.read', 'arguments': {'path': '.env.sample'}}}
+        self.sid = self.store.create_session(kind="test", name="approval")
+        self.proxy = MCPStdioProxy(
+            guard=MCPGuardProxy(), backend=EchoBackend(),
+            user_request="Inspect project configuration",
+            audit_store=self.store, session_id=self.sid)
+        self.request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                        "params": {"name": "fs.read",
+                                   "arguments": {"path": ".env.sample"}}}
 
-    def approve(self):
-        response = self.proxy.handle_request(self.request)
-        aid = response['error']['data']['approval_id']
-        self.store.decide_pending_approval(aid, 'approved', decided_by='trusted-reviewer')
-        retry = copy.deepcopy(self.request)
-        retry['id'] = 2
-        retry['params']['_traceguard_approval_id'] = aid
-        return aid, retry
+    def _assert_ask_denied(self, response):
+        error = response["error"]
+        assert error["code"] == -32001
+        data = error["data"]
+        assert data["decision"] == "ask_user"
+        assert data["decision_code"] == 2
+        assert data["enforcement_action"] == "block"
+        assert "approval_id" not in data
 
     def test_bound_read_target_change_invalidates_approval(self):
         from traceguard.tool_bindings import ToolBinding, ToolBindingRegistry
@@ -194,72 +191,53 @@ class ApprovalBoundaryTests(unittest.TestCase):
         self.assertEqual(self.proxy.state.forwarded_calls, 0)
 
     def test_client_boolean_cannot_approve(self):
-        self.request['params']['_traceguard_confirm'] = True
-        response = self.proxy.handle_request(self.request)
-        self.assertEqual(response['error']['code'], -32002)
+        request = dict(self.request)
+        request["params"] = {**request["params"], "_traceguard_confirm": True}
+        response = self.proxy.handle_request(request)
+        self._assert_ask_denied(response)
         self.assertEqual(self.proxy.state.forwarded_calls, 0)
 
-    def test_approval_is_one_use_and_cannot_be_reapproved(self):
-        aid, retry = self.approve()
-        self.assertIn('result', self.proxy.handle_request(retry))
-        self.assertEqual(self.store.get_pending_approval(aid)['status'], 'consumed')
-        self.store.decide_pending_approval(aid, 'approved', decided_by='trusted-reviewer')
-        self.assertEqual(self.proxy.handle_request(retry)['error']['code'], -32002)
+    def test_approval_id_reference_cannot_forward(self):
+        request = dict(self.request)
+        request["params"] = {**request["params"],
+                             "_traceguard_approval_id": "pre-existing-id"}
+        response = self.proxy.handle_request(request)
+        self._assert_ask_denied(response)
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
 
-    def test_approval_rejects_argument_tool_plan_and_session_substitution(self):
-        aid, retry = self.approve()
-        for field, value in [('arguments', {'path': 'nested/.env.sample'}), ('name', 'read_text_file'), ('plan_step', 'a changed plan')]:
-            changed = copy.deepcopy(retry)
-            changed['params'][field] = value
-            self.assertIn('error', self.proxy.handle_request(changed))
+    def test_argument_substitution_still_denied(self):
+        response = self.proxy.handle_request(self.request)
+        self._assert_ask_denied(response)
+        changed = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                   "params": {"name": "fs.read",
+                              "arguments": {"path": "other/.env.sample"},
+                              "_traceguard_approval_id": "any-id"}}
+        self._assert_ask_denied(self.proxy.handle_request(changed))
+
+    def test_pre_approved_store_state_cannot_forward(self):
+        approval = self.store.create_pending_approval(
+            session_id=self.sid, trace_id="pre",
+            tool="fs.read", request=self.request, guard_response={})
+        self.store.decide_pending_approval(approval, "approved", decided_by="t")
+        request = dict(self.request)
+        request["params"] = {**request["params"],
+                             "_traceguard_approval_id": approval}
+        response = self.proxy.handle_request(request)
+        self._assert_ask_denied(response)
+        self.assertEqual(self.proxy.state.forwarded_calls, 0)
+        row = self.store.get_pending_approval(approval)
+        self.assertEqual(row["status"], "approved")
+
+    def test_no_pending_approval_created_for_ask(self):
+        self.proxy.handle_request(self.request)
+        pending = self.store.list_pending_approvals(status="pending")
+        self.assertEqual(len(pending), 0)
+
+    def test_session_substitution_cannot_forward(self):
+        other_sid = self.store.create_session(kind="test", name="other")
         other = MCPStdioProxy(guard=MCPGuardProxy(), audit_store=self.store,
-                             session_id=self.store.create_session(kind='test', name='other'),
+                             session_id=other_sid,
                              user_request=self.proxy.user_request)
-        self.assertIn('error', other.handle_request(retry))
-        self.assertEqual(self.store.get_pending_approval(aid)['status'], 'approved')
-        self.assertIn('result', self.proxy.handle_request(retry))
-
-    def test_expired_approval_cannot_execute(self):
-        aid, retry = self.approve()
-        self.store.conn.execute('UPDATE pending_approvals SET decided_at=? WHERE id=?', (time() - 301, aid))
-        self.store.conn.commit()
-        self.assertEqual(self.proxy.handle_request(retry)['error']['code'], -32002)
-
-    def test_symlink_target_change_invalidates_approval(self):
-        root = Path(self.tmp.name)
-        alias = root / 'alias'
-        alias.symlink_to(root / '.env.sample')
-        self.proxy.guard = MCPGuardProxy(TraceGuardRuntime(workspace_root=root))
-        self.request['params']['arguments']['path'] = 'alias'
-        _, retry = self.approve()
-        alias.unlink()
-        alias.symlink_to(root / 'nested' / '.env.sample')
-        self.assertIn('error', self.proxy.handle_request(retry))
-
-    def test_changed_task_or_policy_invalidates_approval(self):
-        _, retry = self.approve()
-        self.proxy.user_request = 'Inspect different project configuration'
-        self.assertIn('error', self.proxy.handle_request(retry))
-        self.proxy.user_request = 'Inspect project configuration'
-        self.proxy.guard.runtime.policy_provenance = {'config_sha256': 'changed'}
-        self.assertIn('error', self.proxy.handle_request(retry))
-
-    def test_consumption_is_atomic_across_store_connections(self):
-        aid, _ = self.approve()
-        barrier = threading.Barrier(2)
-        results = []
-
-        def consume():
-            other = AuditStore(self.store.path)
-            try:
-                barrier.wait(timeout=5)
-                results.append(other.consume_pending_approval(aid, session_id=self.sid))
-            finally:
-                other.close()
-
-        workers = [threading.Thread(target=consume) for _ in range(2)]
-        for worker in workers:
-            worker.start()
-        for worker in workers:
-            worker.join(timeout=10)
-        self.assertEqual(sorted(results), [False, True])
+        response = other.handle_request(self.request)
+        self.assertIn("error", response)
+        self.assertEqual(other.state.forwarded_calls, 0)

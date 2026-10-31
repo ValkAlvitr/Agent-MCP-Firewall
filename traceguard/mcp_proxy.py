@@ -6,7 +6,8 @@ from traceguard.attribution import redact_evidence
 from traceguard.ir import build_guard_event
 from traceguard.detectors import detect_sources
 from traceguard.mcp_provenance import tool_provenance
-from traceguard.models import ContextSource, GuardResult, Risk, Taint, ToolCall, control_action
+from traceguard.models import (ContextSource, GuardResult, Risk, Taint, ToolCall,
+                               control_action, decision_code, enforcement_action)
 from traceguard.runtime import TraceGuardRuntime
 
 
@@ -63,7 +64,7 @@ class MCPGuardProxy:
             tool_history=tool_history,
         )
         result = self.runtime.evaluate_event(event, taints)
-        action = {"allow": "forward", "ask_user": "pause", "block": "deny"}[result.decision.value]
+        action = {"allow": "forward", "ask_user": "deny", "block": "deny"}[result.decision.value]
         return {
             "jsonrpc": request.get("jsonrpc", "2.0"),
             "id": request.get("id"),
@@ -71,6 +72,8 @@ class MCPGuardProxy:
             "action": action,
             "control_action": control_action(result.decision),
             "decision": result.decision.value,
+            "decision_code": decision_code(result.decision),
+            "enforcement_action": enforcement_action(result.decision),
             "risk": result.risk.value,
             "reason": result.reason,
             "explain": result.explain,

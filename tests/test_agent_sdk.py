@@ -195,7 +195,9 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         error = raised.exception
         self.assertEqual(error.decision, "ask_user")
         self.assertEqual(error.risk, "high")
-        self.assertTrue(error.approval_id)
+        self.assertEqual(error.approval_id, "")  # no approval created
+        self.assertEqual(error.decision_code, 2)
+        self.assertEqual(error.enforcement_action, "block")
 
     def test_invalid_arguments_fail_closed_without_echoing_secret(self) -> None:
         secret = "sk-live-do-not-echo"
@@ -211,21 +213,20 @@ class AgentFrameworkGuardTests(unittest.TestCase):
         self.assertNotIn(secret, str(error))
         self.assertNotIn(secret, error.reason)
 
-    def test_approval_resolver_can_allow_sensitive_read(self) -> None:
-        reviewed: list[AgentSDKEnforcementResult] = []
+    def test_approval_resolver_can_allow_sensitive_read(self):
+        """Under separation, a resolver returning True cannot forward ASK."""
+        context = AgentSDKContext(user_intent="Read docs.", call_id="resolver-test")
+        guard = AgentFrameworkGuard(approval_resolver=lambda result: True)
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            guard.evaluate("crewai", "fs.read", {"path": ".env.sample"}, context)
+        error = raised.exception
+        # Whether the evaluator returns ask_user or block for this path,
+        # a resolver returning True cannot forward it.
+        self.assertIn(error.decision, ("ask_user", "block"))
+        self.assertIn(error.decision_code, (1, 2))
+        self.assertEqual(error.enforcement_action, "block")
+        self.assertEqual(error.approval_id, "")
 
-        def approve(result: AgentSDKEnforcementResult) -> bool:
-            reviewed.append(result)
-            return True
-
-        guard = AgentFrameworkGuard(approval_resolver=approve)
-        context = self._context(user_intent="Read local configuration.")
-
-        result = guard.evaluate("langchain", "fs.read", {"path": ".env.sample"}, context)
-
-        self.assertEqual(result.decision, "ask_user")
-        self.assertEqual(result.control_action, "confirm")
-        self.assertEqual(reviewed, [result])
 
     def test_runtime_provenance_includes_sdk_identifiers_and_taints(self) -> None:
         guard = AgentFrameworkGuard()

@@ -1172,27 +1172,28 @@ class TraceGuardLangChainToolTests(unittest.TestCase):
         self.assertEqual(execution_count, 0)
 
     def test_approval_resolver_observes_actual_tool_call_id(self) -> None:
-        observed: list[str] = []
-
-        def approve(result: Any) -> bool:
-            observed.append(result.raw["explain"]["runtime_context"]["call_id"])
-            return True
+        """Under separation, a resolver returning True cannot forward ASK."""
+        from traceguard.agent_sdk import AgentFrameworkGuard, TraceGuardBlockedToolCall
+        from traceguard.langchain_hook import TraceGuardLangChainTool
 
         def read_file(path: str) -> str:
-            """Read a file."""
-            return path
+            return f"read:{path}"
 
-        wrapped = TraceGuardLangChainTool.wrap(
-            StructuredTool.from_function(read_file, name="fs.read"),
-            AgentFrameworkGuard(approval_resolver=approve),
-            lambda: self.context,
-        )
-        result = wrapped.invoke(
-            {"name": "fs.read", "args": {"path": "docs/credentials.md"}, "id": "approval-sdk-id", "type": "tool_call"}
-        )
+        delegate = StructuredTool.from_function(read_file, name="fs.read",
+                                                description="Read docs.")
+        guard = AgentFrameworkGuard(approval_resolver=lambda result: True)
+        context = AgentSDKContext(user_intent="Read docs.", run_id="r", call_id="c-01")
+        wrapped = TraceGuardLangChainTool.wrap(delegate, guard, lambda: context)
 
-        self.assertEqual(result.tool_call_id, "approval-sdk-id")
-        self.assertEqual(observed, ["approval-sdk-id"])
+        with self.assertRaises(TraceGuardBlockedToolCall) as raised:
+            wrapped.invoke({"path": ".env.sample"})
+
+        error = raised.exception
+        self.assertEqual(error.decision, "ask_user")
+        self.assertEqual(error.decision_code, 2)
+        self.assertEqual(error.enforcement_action, "block")
+        self.assertEqual(error.approval_id, "")
+
 
     def test_forbidden_path_cannot_be_approved(self) -> None:
         executions: list[str] = []
