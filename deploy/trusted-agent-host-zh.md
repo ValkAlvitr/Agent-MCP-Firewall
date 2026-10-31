@@ -84,7 +84,7 @@ P1-1 验证合成 Agent host。真实 Agent 框架接入、生产 MCP 选择与�
 
 **模型出口**：`model-egress-proxy.conf` 只允许配置的单一 HTTPS origin（443），其他域名与字面 IP 一律 403 并计数。模型超时/拒答按 `inconclusive`/`not_run` 记录，不算通过，也不视为 TraceGuard block。
 
-**验收**：`python -m demo.trusted_agent_host.run_agent_acceptance --release-manifest <manifest> --offline --out <报告>`；`--live-model` 为独立显式通道。报告 schema `traceguard.trusted-agent-mcp-acceptance.v1`（21 必需 case），副作用以观察器计数与文件哈希独立验证。
+**验收**：`python -m demo.trusted_agent_host.run_agent_acceptance --release-manifest <manifest> --offline --out <报告>`；`--live-model` 为独立显式通道。报告 schema `traceguard.trusted-agent-mcp-acceptance.v1`（20 必需 case），副作用以观察器计数与文件哈希独立验证。
 
 **限制**：P1-2 身份仍是配置的服务客户端（非员工）；不做 OIDC/任意 Agent 兼容/任意文件访问/完整模型安全声明；网关检查与后端文件访问之间的 TOCTOU 仍需后端自身沙箱。
 

@@ -315,7 +315,7 @@ uv run --python 3.11 python -m demo.trusted_agent_host.run_agent_acceptance \
   --out reports/product-release-ask-enforcement-p1/p1-2-agent-mcp-offline.json
 ```
 
-Expected: all 21 cases pass; read content reaches the Agent; ASK writes are denied with no approval/resume/backend effect; hard BLOCK is denied; the report image ID and source revision match the release manifest; cleanup is zero. Do not add `--live-model` in this task.
+Expected: all 20 required cases pass; read content reaches the Agent; ASK writes are denied with no approval/resume/backend effect; hard BLOCK is denied; caller-supplied legacy approval IDs cannot forward; the report image ID and source revision match the release manifest; cleanup is zero. Do not add `--live-model` in this task.
 
 - [ ] **Step 4: Re-run P1 acceptance tests after container execution**
 
