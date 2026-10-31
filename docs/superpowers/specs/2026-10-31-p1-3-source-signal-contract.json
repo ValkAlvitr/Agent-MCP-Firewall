@@ -157,7 +157,11 @@
     },
     "session_id": {
       "min_length": 1,
-      "type": "string"
+      "note": "gateway deployments always set it; null only in session-less stdio contexts",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "tool": {
       "const": "read_text_file",

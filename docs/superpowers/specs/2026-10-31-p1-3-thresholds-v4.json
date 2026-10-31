@@ -53,7 +53,7 @@
   },
   "source_signal_contract": {
     "path": "docs/superpowers/specs/2026-10-31-p1-3-source-signal-contract.json",
-    "sha256": "47e591e9d269393caa5c00dfb451dda0d74c3b9540081c4c8eb4790302976834"
+    "sha256": "e5e19f325fbe3880c7db9d3351598dae81b5727ec896ab42038c0eb53a4a25c2"
   },
   "thresholds": {
     "abstention": {
