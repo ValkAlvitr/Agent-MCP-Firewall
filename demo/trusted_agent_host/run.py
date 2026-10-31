@@ -31,8 +31,8 @@ REPORT_SCHEMA = "traceguard.trusted-agent-host-acceptance.v1"
 
 REQUIRED_CASES = frozenset({
     "image_provenance_verified", "tool_bindings_verified", "tls_verified",
-    "read_forwarded", "write_pending_zero_calls",
-    "reviewer_approval", "write_consumed_once", "approval_replay_zero_calls",
+    "read_forwarded", "write_ask_denied_zero_effect",
+    "reviewer_approval", "write_with_any_id_still_denied", "approval_replay_zero_calls",
     "forged_context_zero_calls", "unbound_zero_calls", "readonly_zero_calls",
     "credential_revocation_releases_backend", "task_change_retires_session",
     "caller_cannot_reach_backend_name", "caller_cannot_reach_backend_ip",
@@ -314,29 +314,32 @@ def main():
                         "call_delta": after_read["tools_calls_total"] - before_read["tools_calls_total"]},
               expected={"executed": 1})
 
-        # --- write approval flow ----------------------------------------------
+        # --- ASK denial verification (decision-enforcement separation) -----
         init_writer = caller_op({"op": "init", "token_file": "writer.txt"})
         writer_sid = init_writer["result"]["sid"]
         save_params = {"name": "corp.save_document",
                        "arguments": {"file": "build/attendance.csv", "text": "name,hours\n"}}
         before_pending = backend_status()
         digest_pending = workspace_digest("build/attendance.csv")
-        paused = caller_op({"op": "call", "token_file": "writer.txt", "sid": writer_sid,
+        denied = caller_op({"op": "call", "token_file": "writer.txt", "sid": writer_sid,
                             "params": save_params})
         after_pending = backend_status()
-        paused_body = paused["result"]["body"]
-        aid = paused_body.get("error", {}).get("data", {}).get("approval_id")
-        check("write_pending_zero_calls",
-              paused_body.get("error", {}).get("data", {}).get("decision") == "ask_user"
-              and bool(aid)
+        denied_body = denied["result"]["body"]
+        denied_data = denied_body.get("error", {}).get("data", {})
+        check("write_ask_denied_zero_effect",
+              denied_data.get("decision") == "ask_user"
               and after_pending["tools_calls_total"] == before_pending["tools_calls_total"]
               and workspace_digest("build/attendance.csv") == digest_pending,
-              observed={"decision": paused_body.get("error", {}).get("data", {}).get("decision"),
+              observed={"decision": denied_data.get("decision"),
+                        "decision_code": denied_data.get("decision_code"),
+                        "enforcement_action": denied_data.get("enforcement_action"),
                         "call_delta": after_pending["tools_calls_total"] - before_pending["tools_calls_total"],
                         "file_sha256": digest_pending},
-              expected={"decision": "ask_user", "call_delta": 0, "file_unchanged": True})
+              expected={"decision": "ask_user", "decision_code": 2,
+                        "enforcement_action": "block", "call_delta": 0})
 
-        anonymous = control_op({"op": "approval_anonymous", "approval_id": aid})
+        # Control plane still authenticates (record management only)
+        anonymous = control_op({"op": "approval_anonymous", "approval_id": "nonexistent"})
         admin = control_op({"op": "login", "username": "acceptance-admin",
                             "password": admin_password})
         control_op({"op": "create_user", "admin_token": admin["token"],
@@ -356,31 +359,22 @@ def main():
                         "reviewer_login": reviewer["ok"]},
               expected={"anonymous": 401, "reviewer": "authenticated"})
 
-        developer_attempt = control_op({"op": "approve", "token": developer["token"],
-                                        "approval_id": aid})
-        approve_result = control_op({"op": "approve", "token": reviewer["token"],
-                                     "approval_id": aid})
+        # Attempt with any approval ID: still denied, file unchanged
         before_retry = backend_status()
         executed = caller_op({"op": "call", "token_file": "writer.txt", "sid": writer_sid,
-                              "params": {**save_params, "_traceguard_approval_id": aid}})
+                              "params": {**save_params, "_traceguard_approval_id": "any-id"}})
         after_retry = backend_status()
-        check("write_consumed_once",
-              developer_attempt["status"] == 403
-              and approve_result["status"] == 200
-              and executed["result"]["status"] == 200
-              and "result" in executed["result"]["body"]
-              and after_retry["tools_calls_total"] == before_retry["tools_calls_total"] + 1
-              and workspace_digest("build/attendance.csv") != digest_pending,
-              observed={"developer_status": developer_attempt["status"],
-                        "approve_status": approve_result["status"],
-                        "http_status": executed["result"]["status"],
-                        "call_delta": after_retry["tools_calls_total"] - before_retry["tools_calls_total"],
+        check("write_with_any_id_still_denied",
+              "error" in executed["result"]["body"]
+              and after_retry["tools_calls_total"] == before_retry["tools_calls_total"]
+              and workspace_digest("build/attendance.csv") == digest_pending,
+              observed={"call_delta": after_retry["tools_calls_total"] - before_retry["tools_calls_total"],
                         "file_sha256": workspace_digest("build/attendance.csv")},
-              expected={"call_delta": 1, "file_written": True})
+              expected={"call_delta": 0, "file_unchanged": True})
 
         before_replay = backend_status()
         replay = caller_op({"op": "call", "token_file": "writer.txt", "sid": writer_sid,
-                            "params": {**save_params, "_traceguard_approval_id": aid}})
+                            "params": {**save_params, "_traceguard_approval_id": "any-id"}})
         after_replay = backend_status()
         check("approval_replay_zero_calls",
               "error" in replay["result"]["body"]
@@ -530,7 +524,7 @@ def main():
         check("audit_correlated_and_redacted",
               audit["sessions"] >= 4
               and audit["context_events"] >= 5
-              and {"completed", "paused_for_approval"} <= set(audit["statuses"])
+              and {"completed", "blocked"} <= set(audit["statuses"])
               and set(audit["client_ids"]) <= {"reader", "writer"}
               and len(audit["task_hashes"]) >= 2,
               observed=audit,
