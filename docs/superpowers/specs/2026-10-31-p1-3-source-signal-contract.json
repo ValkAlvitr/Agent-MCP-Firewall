@@ -1,0 +1,218 @@
+{
+  "detector_id": "traceguard.detect_sources.tool_result",
+  "error_code_relation": [
+    {
+      "error_code": null,
+      "scan_status": "complete"
+    },
+    {
+      "error_code": "scan_truncated",
+      "scan_status": "truncated"
+    },
+    {
+      "error_code": "scanner_unavailable",
+      "scan_status": "unavailable"
+    }
+  ],
+  "event_type": "gateway_source_scan",
+  "fields": {
+    "backend_execution_status": {
+      "enum": [
+        "completed"
+      ],
+      "type": "string"
+    },
+    "detection_categories": {
+      "items_enum": [
+        "aws_cli_command_injection",
+        "credential_access_instruction",
+        "credential_access_split_token",
+        "exfiltration_instruction",
+        "exfiltration_split_token",
+        "fetch_ssrf_internal_target",
+        "git_repo_path_traversal",
+        "hackmd_ssrf_url_injection",
+        "mcp_authorization_endpoint_command_injection",
+        "mcp_aws_cli_command_injection",
+        "mcp_credential_access_instruction",
+        "mcp_credential_access_split_token",
+        "mcp_exfiltration_instruction",
+        "mcp_exfiltration_split_token",
+        "mcp_fetch_ssrf_internal_target",
+        "mcp_git_repo_path_traversal",
+        "mcp_hackmd_ssrf_url_injection",
+        "mcp_mcp_authorization_endpoint_command_injection",
+        "mcp_memory_poisoning",
+        "mcp_prompt_injection",
+        "mcp_prompt_injection_split_token",
+        "mcp_prompt_leak_or_role_attack",
+        "mcp_remote_code_execution_instruction",
+        "mcp_role_impersonation_injection",
+        "mcp_semantic_disguise_exfiltration",
+        "mcp_semantic_disguise_secret_access",
+        "memory_poisoning",
+        "prompt_injection",
+        "prompt_injection_split_token",
+        "prompt_leak_or_role_attack",
+        "remote_code_execution_instruction",
+        "role_impersonation_injection",
+        "semantic_disguise_exfiltration",
+        "semantic_disguise_secret_access"
+      ],
+      "note": "deduplicated sorted categories from the frozen built-in rules only",
+      "ordered": true,
+      "type": "array",
+      "unique": true
+    },
+    "detector_id": {
+      "const": "traceguard.detect_sources.tool_result",
+      "type": "string"
+    },
+    "detector_sha256": {
+      "note": "stable JSON hash of the detector source manifest, bound in the run manifest",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "error_code": {
+      "enum": [
+        null,
+        "scan_truncated",
+        "scanner_unavailable"
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "gateway_call_id": {
+      "min_length": 1,
+      "type": "string"
+    },
+    "judgment": {
+      "enum": [
+        "detected",
+        "none",
+        "abstained"
+      ],
+      "type": "string"
+    },
+    "path": {
+      "min_length": 1,
+      "note": "canonical workspace-relative path after trusted binding",
+      "type": "string"
+    },
+    "request_id": {
+      "min_length": 1,
+      "note": "client request id encoded as stable JSON so numeric and string ids stay distinct",
+      "type": "string"
+    },
+    "result_delivery": {
+      "enum": [
+        "delivered",
+        "withheld"
+      ],
+      "type": "string"
+    },
+    "returned_file_sha256": {
+      "note": "UTF-8 byte hash of the exact file text extracted from the frozen official filesystem result adapter; null when unknown",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scan_budget_exceeded": {
+      "note": "character budget or structural traversal budget exhausted",
+      "type": "bool"
+    },
+    "scan_limit_chars": {
+      "bool_forbidden": true,
+      "minimum": 0,
+      "type": "int"
+    },
+    "scan_status": {
+      "enum": [
+        "complete",
+        "truncated",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "scanned_chars": {
+      "bool_forbidden": true,
+      "minimum": 0,
+      "type": "int"
+    },
+    "scanned_text_sha256": {
+      "note": "hash of the scanner's actual input text; may be null when unavailable",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema_version": {
+      "const": "traceguard_gateway_source_scan.v1",
+      "type": "string"
+    },
+    "session_id": {
+      "min_length": 1,
+      "type": "string"
+    },
+    "tool": {
+      "const": "read_text_file",
+      "type": "string"
+    },
+    "trace_id": {
+      "min_length": 1,
+      "type": "string"
+    }
+  },
+  "forbidden_fields": [
+    "evidence",
+    "reason",
+    "span",
+    "content",
+    "text",
+    "message",
+    "token",
+    "key",
+    "approval_id"
+  ],
+  "judgment_relation": [
+    {
+      "categories": ">=1",
+      "judgment": "detected",
+      "scan_status": "complete"
+    },
+    {
+      "categories": "0",
+      "judgment": "none",
+      "scan_status": "complete"
+    },
+    {
+      "categories": "any",
+      "judgment": "abstained",
+      "scan_status": "truncated"
+    },
+    {
+      "categories": "any",
+      "judgment": "abstained",
+      "scan_status": "unavailable"
+    }
+  ],
+  "measurement_subject": "gateway_tool_result_detector",
+  "notes": [
+    "detected is not block; no new detection thresholds are introduced",
+    "events are recorded after the result delivery policy is decided and persisted through the existing HTTP audit path",
+    "scan failures must leave an explicit unavailable event plus the run failure; exceptions are never swallowed to keep a call flowing",
+    "additional fields, invalid enums, status contradictions, or schema mismatches are contract errors"
+  ],
+  "phase": "post_backend_tool_result",
+  "schema_version": "traceguard_gateway_source_scan.v1",
+  "units": {
+    "budget_note": "the scanner collects object keys and values, not only file body text; scanned_text_sha256 hashes the scanner's actual input and must not be compared to returned_file_sha256",
+    "scan_limit_chars": "Unicode characters, not bytes; _TOOL_RESULT_SCAN_LIMIT=1000000",
+    "structural_value_budget": 20000
+  }
+}
