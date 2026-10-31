@@ -1,0 +1,27 @@
+{
+  "schema_version": "traceguard_p1_3_protocol_approval.v1",
+  "protocol_id": "P1-3 Evaluation Protocol v0.2 addendum",
+  "protocol_file": "2026-10-27-p1-3-evaluation-protocol-v0.2-draft.md",
+  "protocol_sha256_without_hash_line": "b67a47ef46b1aa05f4c7816b695c09f5f62a81cbd3bc16fd5af144ba0aae271f",
+  "threshold_file": "2026-10-27-p1-3-thresholds-v2.json",
+  "threshold_sha256": "e38e74b9a10a89cf06f52799e99f8c3bc5784b3ef840a74a70cdfabba9a2525c",
+  "decision": "approved",
+  "approved_on": "2026-10-27",
+  "approval_basis": "User approved the exact protocol addendum hash in the active session.",
+  "scope": [
+    "v0.2 label semantics",
+    "v0.2 runtime evidence schema",
+    "v0.2 metric and denominator semantics",
+    "binding the listed threshold bytes to the approved addendum"
+  ],
+  "not_authorized_by_this_record": [
+    "releasing any annotation packet before leakage audit",
+    "freezing final labels",
+    "starting a model run or shadow run"
+  ],
+  "owner_roles": {
+    "product": "project owner",
+    "security": "project owner",
+    "data": "project owner"
+  }
+}
