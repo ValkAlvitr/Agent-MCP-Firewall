@@ -601,3 +601,74 @@ class TestRunResourceFinalization(unittest.TestCase):
                 pass
 
         self.assertEqual(close_run_resources(Ok(), Ok()), [])
+
+
+class TestRuntimeConstructorCleanup(unittest.TestCase):
+    def test_constructor_failure_cleans_temp_and_credentials(self):
+        from scripts.run_p1_3_live import Runtime
+
+        seen = {}
+
+        def failing_prepare(self, key, prior_tokens):
+            seen["temp"] = self.temp
+            seen["key_mount"] = self.key_mount if hasattr(self, "key_mount") else None
+            # Credential is on disk before the injected failure, mirroring a
+            # TLS generation failure after the key file is written.
+            key_file = self.temp / "private-secret" / "deepseek.key"
+            seen["key_file"] = key_file if key_file.exists() else None
+            raise RuntimeError("synthetic tls failure")
+
+        with patch.object(Runtime, "_prepare_files", failing_prepare):
+            with self.assertRaisesRegex(RuntimeError, "synthetic tls failure"):
+                Runtime("traceguard:test-cleanup", "admin-pwd",
+                        "offline-only-invalid-provider-key")
+        self.assertIsNotNone(seen.get("temp"))
+        self.assertFalse(seen["temp"].exists(),
+                         "constructor failure must not leave the run directory")
+        if seen.get("key_file") is not None:
+            self.assertFalse(seen["key_file"].exists(),
+                             "constructor failure must not leave the key file")
+
+    def test_constructor_failure_reports_uncleanable_residue(self):
+        from scripts.run_p1_3_live import Runtime
+
+        temp_dirs = []
+
+        def failing_prepare(self, key, prior_tokens):
+            temp_dirs.append(self.temp)
+            raise RuntimeError("synthetic tls failure")
+
+        with patch.object(Runtime, "_prepare_files", failing_prepare), \
+             patch("scripts.run_p1_3_live.shutil.rmtree",
+                   side_effect=PermissionError("root-owned")), \
+             patch("scripts.run_p1_3_live._run",
+                   side_effect=RuntimeError("helper unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "runtime_init_cleanup"):
+                Runtime("traceguard:test-cleanup", "admin-pwd",
+                        "offline-only-invalid-provider-key")
+        self.assertTrue(temp_dirs[0].exists())
+        temp_dirs[0].rmdir()
+
+    def test_close_run_resources_keeps_cleanup_stage_codes(self):
+        from scripts.run_p1_3_live import RuntimeCleanupError, close_run_resources
+
+        class FailingRuntime:
+            def close(self):
+                raise RuntimeCleanupError(["volumes_remain", "directory_remains"])
+
+        class OkAgent:
+            def close(self):
+                pass
+
+        errors = close_run_resources(OkAgent(), FailingRuntime())
+        self.assertEqual(errors, ["runtime_cleanup:volumes_remain,directory_remains"])
+
+    def test_close_run_resources_keeps_plain_exception_type(self):
+        from scripts.run_p1_3_live import close_run_resources
+
+        class FailingRuntime:
+            def close(self):
+                raise OSError("socket gone")
+
+        self.assertEqual(close_run_resources(None, FailingRuntime()),
+                         ["runtime_OSError"])

@@ -186,12 +186,19 @@ def _run(argv: list[str], *, env: dict, input_text: str | None = None,
     return result
 
 
+class RuntimeCleanupError(RuntimeError):
+    """Cleanup failure with sanitized, structured stage codes."""
+
+    def __init__(self, stages: list[str]) -> None:
+        super().__init__("runtime_cleanup_failed: " + ",".join(stages))
+        self.stages = stages
+
+
 class Runtime:
     def __init__(self, image_tag: str, admin_password: str, key: str,
                  prior_tokens: int = PRIOR_CANARY_TOKENS):
         self.project = "traceguard-p13-" + secrets.token_hex(5)
         self.temp = Path(tempfile.mkdtemp(prefix=self.project + "-"))
-        self.temp.chmod(0o700)
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith("TRACEGUARD_P1")
                     and not key.startswith("TRACEGUARD_LITELLM")
@@ -202,7 +209,19 @@ class Runtime:
                         "-f", str(self.temp / "compose.yml"),
                         "-f", str(self.temp / "compose.agent.yml"),
                         "-f", str(self.temp / "compose.live.json")]
-        self._prepare_files(key, prior_tokens)
+        # Credential files are written inside _prepare_files; a failure there
+        # must not leave them on disk, so construction cleans up after itself.
+        try:
+            self.temp.chmod(0o700)
+            self._prepare_files(key, prior_tokens)
+        except BaseException:
+            try:
+                self._remove_temp()
+            except Exception as cleanup_exc:
+                raise RuntimeError(
+                    "runtime_init_cleanup_failed: "
+                    + type(cleanup_exc).__name__) from cleanup_exc
+            raise
 
     def _prepare_files(self, key: str, prior_tokens: int) -> None:
         (self.temp / "harness").mkdir()
@@ -375,7 +394,7 @@ class Runtime:
         if self.temp.exists() or self.temp.is_symlink():
             errors.append("directory_remains")
         if errors:
-            raise RuntimeError("runtime_cleanup_failed: " + ",".join(errors))
+            raise RuntimeCleanupError(errors)
 
 
 def start_agent_session(runtime: Runtime) -> _AgentSession:
@@ -394,6 +413,8 @@ def close_run_resources(agent, runtime) -> list[str]:
     if runtime is not None:
         try:
             runtime.close()
+        except RuntimeCleanupError as exc:
+            errors.append("runtime_cleanup:" + ",".join(exc.stages))
         except Exception as exc:
             errors.append("runtime_" + type(exc).__name__)
     return errors
