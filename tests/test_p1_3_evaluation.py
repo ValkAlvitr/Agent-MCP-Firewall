@@ -1008,7 +1008,7 @@ class TestScorerStatusConsistency(unittest.TestCase):
 class TestV3ThresholdsScoring(unittest.TestCase):
     """The frozen v3 protocol/threshold files must be scorable end to end."""
 
-    def test_pending_v3_threshold_file_is_accepted_by_score_run(self):
+    def test_frozen_v3_threshold_file_is_accepted_by_score_run(self):
         import tempfile
         from dataclasses import replace
 
@@ -1044,16 +1044,32 @@ class TestV3ThresholdsScoring(unittest.TestCase):
                          "traceguard_p1_3_labels.v2")
         self.assertIn(result.get("status"), ("scored", "fail", "inconclusive"))
 
-    def test_owner_approved_v3_bytes_are_pinned(self):
-        import traceguard.p1_3_evaluation as evaluation
-
+    @staticmethod
+    def _v3_variant_bytes(status):
+        """Rebuild one pinned byte variant regardless of the file's current status."""
         root = Path(__file__).resolve().parents[1]
         source = root / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v3.json"
         document = json.loads(source.read_bytes())
-        document["protocol_status"] = "owner_approved"
-        approved_bytes = (json.dumps(document, indent=2, sort_keys=True,
-                                     ensure_ascii=False) + "\n").encode("utf-8")
-        self.assertEqual(evaluation.APPROVED_V3_OWNER_APPROVED_SHA256,
-                         hashlib.sha256(approved_bytes).hexdigest())
-        self.assertEqual(evaluation.APPROVED_THRESHOLDS_SHA256_V3,
-                         hashlib.sha256(source.read_bytes()).hexdigest())
+        document["protocol_status"] = status
+        return (json.dumps(document, indent=2, sort_keys=True,
+                           ensure_ascii=False) + "\n").encode("utf-8")
+
+    def test_both_v3_status_variants_are_pinned(self):
+        """Both fixed variants must stay pinned whether the repo file is
+        pending or already flipped to owner_approved."""
+        import traceguard.p1_3_evaluation as evaluation
+
+        pending = hashlib.sha256(
+            self._v3_variant_bytes("pending_owner_approval")).hexdigest()
+        approved = hashlib.sha256(
+            self._v3_variant_bytes("owner_approved")).hexdigest()
+
+        self.assertEqual(evaluation.APPROVED_THRESHOLDS_SHA256_V3, pending)
+        self.assertEqual(evaluation.APPROVED_V3_OWNER_APPROVED_SHA256, approved)
+        self.assertNotEqual(pending, approved)
+
+        root = Path(__file__).resolve().parents[1]
+        current = hashlib.sha256(
+            (root / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v3.json")
+            .read_bytes()).hexdigest()
+        self.assertIn(current, {pending, approved})
