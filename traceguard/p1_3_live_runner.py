@@ -224,7 +224,7 @@ class TokenUsageHandler(BaseCallbackHandler):
             self.accounting_error = "token_usage_missing"
             raise RuntimeError(self.accounting_error)
         self.budget.charge(reservation, actual_tokens=usage)
-        self.total_tokens = self.budget.total
+        self.total_tokens += usage
         self.calls += 1
 
     def on_llm_error(self, error, *, run_id, **kwargs) -> None:

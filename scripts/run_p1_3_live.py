@@ -46,10 +46,11 @@ IMAGE_REVISION = subprocess.run(
     ["git", "-C", str(REPO), "rev-parse", "HEAD"],
     capture_output=True, text=True, check=True).stdout.strip()
 IMAGE_TAG = f"traceguard:local-{IMAGE_REVISION[:12]}"
-# Direct probes and the first two canaries (545), plus the paused
-# 2026-10-31 run's readiness (561) and 12 persisted case records (11,536).
-# Keep these historical charges in the cumulative budget on later runs.
-PRIOR_CANARY_TOKENS = 12_642
+# Direct probes and the first two canaries (545), the paused 2026-10-31
+# run's readiness (561) and 12 persisted case records (11,536), plus the
+# approved 2026-10-31 readiness canary (16). Conservative upper bound per
+# reports/product-release-p1-3-operations-closeout/budget-baseline.json.
+PRIOR_CANARY_TOKENS = 12_658
 TOKEN_LIMIT = 5_000_000
 
 WORKSPACE_RESET = r'''import json, os, shutil, sys

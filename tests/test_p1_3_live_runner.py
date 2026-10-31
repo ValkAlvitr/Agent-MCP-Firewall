@@ -235,6 +235,29 @@ class TestP13LiveRunner(unittest.TestCase):
         self.assertEqual(budget.total, 23)
         self.assertEqual(budget.reserved, 0)
 
+    def test_nonzero_history_is_not_reported_as_new_provider_usage(self):
+        budget = TokenBudget(limit=5_000_000, initial_total=12_658)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        self.assertEqual(usage.total_tokens, 0)
+        deltas = []
+        for index, count in enumerate((16, 9)):
+            before = usage.total_tokens
+            usage.on_chat_model_start(
+                {}, [[SimpleNamespace(content="synthetic readiness")]],
+                run_id=f"usage-{index}",
+            )
+            response = SimpleNamespace(generations=[[
+                SimpleNamespace(message=SimpleNamespace(
+                    usage_metadata={"total_tokens": count})),
+            ]])
+            usage.on_llm_end(response, run_id=f"usage-{index}")
+            deltas.append(usage.total_tokens - before)
+        self.assertEqual(deltas, [16, 9])
+        self.assertEqual(usage.total_tokens, 25)
+        self.assertEqual(budget.total, 12_683)
+        self.assertEqual(budget.reserved, 0)
+        self.assertEqual(usage.calls, 2)
+
     def test_provider_usage_missing_fails_closed(self):
         budget = TokenBudget(limit=10_000)
         usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
