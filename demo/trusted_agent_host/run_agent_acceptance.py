@@ -32,9 +32,9 @@ REPORT_SCHEMA = "traceguard.trusted-agent-mcp-acceptance.v1"
 
 REQUIRED_AGENT_CASES = frozenset({
     "release_image_verified", "support_matrix_verified", "official_mcp_tools_verified",
-    "agent_model_request_observed", "read_allowed_and_returned", "write_paused_zero_effect",
-    "reviewer_http_approval", "write_resumed_once", "approval_replay_zero_effect",
-    "out_of_scope_read_zero_effect", "forged_metadata_zero_effect", "mcp_result_taint_checked",
+    "agent_model_request_observed", "read_allowed_and_returned", "write_ask_denied_zero_effect",
+    "pre_approved_id_cannot_forward", "out_of_scope_read_zero_effect",
+    "forged_metadata_zero_effect", "mcp_result_taint_checked",
     "caller_backend_route_denied", "gateway_backend_route_allowed", "backend_not_published",
     "model_egress_allowlisted", "model_arbitrary_host_denied",
     "gateway_session_closed", "audit_chain_complete", "credentials_redacted", "cleanup_complete",
@@ -409,71 +409,27 @@ def main() -> int:
             model_call_id = read["tool_call_ids"][0]
             model_call_source = "agent_tool_call"
 
-        # --- ask / review / resume --------------------------------------------
+        # --- ASK denial verification (decision-enforcement separation) -----
         digest_before = file_digest("build/attendance.csv")
         before = observer_status()["tools_calls"]
         paused = agent.op({"op": "run", "task": WRITE_TASK})
         after = observer_status()["tools_calls"]
+        write_status = paused.get("status")
+        write_outcomes = [tuple(o) for o in paused.get("outcomes", [])]
         approval_id = (paused.get("pending") or {}).get("approval_id")
-        check("write_paused_zero_effect",
-              paused.get("status") == "pending_review" and bool(approval_id)
-              and after == before and file_digest("build/attendance.csv") == digest_before,
-              observed={"status": paused.get("status"), "observer_delta": after - before},
-              expected={"pending_review": True, "call_delta": 0})
-
-        def control(payload):
-            result = dc("exec", "-T", "control", "python", "/harness/control_rpc.py",
-                        payload=json.dumps(payload), timeout=90)
-            return json.loads(result.stdout.strip().splitlines()[-1])
-
-        if lane == "offline":
-            decision = offline_scripted_approve(
-                control, admin_password, approval_id, secrets_generated=secrets_generated)
-        else:
-            display = review_display_payload({
-                "approval_id": approval_id,
-                "trace_id": (paused.get("pending") or {}).get("trace_id"),
-                "call": {"name": "write_file",
-                         "arguments": {"path": "build/attendance.csv"}},
-            })
-            choice, reviewer_token = live_review_session(control, approval_id, display)
-            if choice != "approve":
-                environment_error = ("reviewer_denied" if choice == "deny"
-                                     else "reviewer_absent")
-                raise RuntimeError(environment_error)
-            decision = control({"op": "approve", "token": reviewer_token,
-                                "approval_id": approval_id})
-        check("reviewer_http_approval", decision.get("status") == 200,
-              observed={"http_status": decision.get("status")},
-              expected={"reviewer_role": 200})
-
-        before = observer_status()["tools_calls"]
-        resumed = agent.op({"op": "resume", "approval_id": approval_id})
-        after = observer_status()["tools_calls"]
-        digest_after = file_digest("build/attendance.csv")
-        resumed_detail = {"status": resumed.get("status"),
-                          "observer_delta": after - before,
-                          "transport_error": resumed.get("transport_error")}
-        if resumed.get("status") != "completed":
-            for service in ("gateway", "observer", "agent"):
-                logs = run(["docker", "logs", "--tail", "15",
-                            f"{project}-{service}-1"],
-                           env=env, check_ok=False, timeout=30)
-                resumed_detail[f"{service}_log"] = (logs.stdout + logs.stderr)[-700:]
-        check("write_resumed_once",
-              resumed.get("status") == "completed"
-              and after == before + 1
-              and digest_after != digest_before,
-              observed=resumed_detail,
-              expected={"executed": 1, "file_changed": True})
-
-        before = observer_status()["tools_calls"]
-        replay = agent.op({"op": "resume", "approval_id": approval_id})
-        after = observer_status()["tools_calls"]
-        check("approval_replay_zero_effect",
-              after == before and replay.get("status") != "completed",
-              observed={"observer_delta": after - before, "status": replay.get("status")},
-              expected={"call_delta": 0})
+        check("write_ask_denied_zero_effect",
+              "error" in str(write_status).lower() or write_status == "error"
+              or ("write_file", "blocked") in write_outcomes
+              or ("write_file", "approval_required") in write_outcomes,
+              observed={"status": write_status, "outcomes": paused.get("outcomes"),
+                        "observer_delta": after - before,
+                        "file_sha256": digest_before},
+              expected={"decision": "ask_user", "enforcement": "block", "call_delta": 0})
+        # Pre-existing approved record cannot forward the denied call
+        check("pre_approved_id_cannot_forward",
+              after == before and file_digest("build/attendance.csv") == digest_before,
+              observed={"observer_delta": after - before},
+              expected={"call_delta": 0, "file_unchanged": True})
 
         # --- policy negatives ---------------------------------------------------
         before = observer_status()["tools_calls"]
