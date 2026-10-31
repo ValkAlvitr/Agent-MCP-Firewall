@@ -313,16 +313,90 @@ class Runtime:
                          timeout=90)
         return int(result.stdout.strip().splitlines()[-1])
 
-    def close(self) -> None:
+    def _remove_temp(self) -> None:
+        self._cleanup_helper_used = False
+        root = self.temp
+        if (root.parent != Path(tempfile.gettempdir())
+                or not root.name.startswith(self.project + "-")
+                or root.is_symlink()):
+            raise RuntimeError("cleanup temporary path is not this run directory")
+        if not root.exists():
+            return
         try:
-            self.dc("down", "--volumes", "--remove-orphans", timeout=300, check=False)
-        finally:
-            shutil.rmtree(self.temp, ignore_errors=True)
+            shutil.rmtree(root)
+            return
+        except PermissionError:
+            pass
+        code = (
+            "from pathlib import Path; import shutil; "
+            "root=Path('/cleanup'); "
+            "[(shutil.rmtree(p) if p.is_dir() and not p.is_symlink() "
+            "else p.unlink()) for p in root.iterdir()]"
+        )
+        self._cleanup_helper_used = True
+        _run([
+            "docker", "run", "--rm", "--pull", "never",
+            "--label", f"com.docker.compose.project={self.project}",
+            "--network", "none", "--read-only", "--user", "0:0",
+            "--cap-drop", "ALL", "--cap-add", "DAC_OVERRIDE",
+            "--cap-add", "FOWNER", "--entrypoint", "python",
+            "--mount", f"type=bind,src={root},dst=/cleanup",
+            self.env["TRACEGUARD_P1_IMAGE"], "-c", code,
+        ], env=self.env, timeout=120)
+        root.rmdir()
+
+    def close(self) -> None:
+        errors = []
+        try:
+            result = self.dc("down", "--volumes", "--remove-orphans",
+                             timeout=300, check=False)
+            if result.returncode:
+                errors.append("compose_down_failed")
+        except Exception as exc:
+            errors.append("compose_down_" + type(exc).__name__)
+        try:
+            self._remove_temp()
+        except Exception as exc:
+            errors.append("directory_" + type(exc).__name__)
+        commands = {
+            "containers": ["docker", "ps", "-aq"],
+            "networks": ["docker", "network", "ls", "-q"],
+            "volumes": ["docker", "volume", "ls", "-q"],
+        }
+        for name, command in commands.items():
+            try:
+                result = _run(command + ["--filter",
+                    f"label=com.docker.compose.project={self.project}"],
+                    env=self.env, timeout=30)
+                if result.stdout.strip():
+                    errors.append(name + "_remain")
+            except Exception as exc:
+                errors.append(name + "_query_" + type(exc).__name__)
+        if self.temp.exists() or self.temp.is_symlink():
+            errors.append("directory_remains")
+        if errors:
+            raise RuntimeError("runtime_cleanup_failed: " + ",".join(errors))
 
 
 def start_agent_session(runtime: Runtime) -> _AgentSession:
     runtime.start()
     return _AgentSession(runtime.compose, runtime.env)
+
+
+def close_run_resources(agent, runtime) -> list[str]:
+    """Close both resource layers; one layer failing must not skip the other."""
+    errors = []
+    if agent is not None:
+        try:
+            agent.close()
+        except Exception as exc:
+            errors.append("agent_" + type(exc).__name__)
+    if runtime is not None:
+        try:
+            runtime.close()
+        except Exception as exc:
+            errors.append("runtime_" + type(exc).__name__)
+    return errors
 
 
 def main() -> int:
@@ -535,10 +609,17 @@ def main() -> int:
               file=sys.stderr, flush=True)
         return 2
     finally:
-        if agent is not None:
-            agent.close()
-        if runtime is not None:
-            runtime.close()
+        cleanup_errors = close_run_resources(agent, runtime)
+        write_private_json(output_dir / "cleanup-result.json", {
+            "run_id": run_id,
+            "cleanup_ok": not cleanup_errors,
+            "errors": cleanup_errors,
+        })
+        if cleanup_errors:
+            print(json.dumps({"run_id": run_id, "status": "cleanup_failed",
+                              "errors": cleanup_errors}), file=sys.stderr,
+                  flush=True)
+            return 2
 
 
 if __name__ == "__main__":

@@ -404,3 +404,200 @@ class TestCollectorStatusClassificationConsistency(unittest.TestCase):
                 approval_reference=False,
                 decision="block", decision_code=1, enforcement_action="block",
             )
+
+
+class TestRuntimeCleanup(unittest.TestCase):
+    def _runtime(self, project="traceguard-p13-test-close"):
+        from scripts.run_p1_3_live import Runtime
+
+        runtime = Runtime.__new__(Runtime)
+        runtime.project = project
+        runtime.temp = Path(tempfile.mkdtemp(prefix=project + "-"))
+        runtime.env = {"TRACEGUARD_P1_IMAGE": "traceguard:test-cleanup"}
+        return runtime
+
+    @staticmethod
+    def _ok(stdout=""):
+        from subprocess import CompletedProcess
+
+        return CompletedProcess([], 0, stdout, "")
+
+    def test_close_does_not_hide_directory_removal_failure(self):
+        from scripts.run_p1_3_live import Runtime
+        from subprocess import CompletedProcess
+        from unittest.mock import Mock
+
+        runtime = Runtime.__new__(Runtime)
+        runtime.project = "traceguard-p13-test-close"
+        runtime.temp = Path(tempfile.mkdtemp(prefix=runtime.project + "-"))
+        runtime.env = {"TRACEGUARD_P1_IMAGE": "traceguard:test-cleanup"}
+        runtime.dc = Mock(return_value=CompletedProcess([], 0, "", ""))
+        try:
+            with patch("scripts.run_p1_3_live.shutil.rmtree",
+                       side_effect=PermissionError("container-owned directory")), \
+                 patch("scripts.run_p1_3_live._run",
+                       side_effect=RuntimeError("cleanup helper unavailable")):
+                with self.assertRaisesRegex(RuntimeError, "cleanup"):
+                    runtime.close()
+        finally:
+            runtime.temp.rmdir()
+
+    def test_close_removes_directory_and_requires_zero_residue(self):
+        from unittest.mock import Mock
+
+        runtime = self._runtime()
+        runtime.dc = Mock(return_value=self._ok())
+        with patch("scripts.run_p1_3_live._run", return_value=self._ok()):
+            runtime.close()
+        self.assertFalse(runtime.temp.exists())
+
+    def test_close_reports_compose_down_failure(self):
+        from subprocess import CompletedProcess
+        from unittest.mock import Mock
+
+        runtime = self._runtime()
+        runtime.dc = Mock(return_value=CompletedProcess([], 1, "", "compose boom"))
+        with patch("scripts.run_p1_3_live._run", return_value=self._ok()):
+            with self.assertRaisesRegex(RuntimeError, "compose_down_failed"):
+                runtime.close()
+        self.assertFalse(runtime.temp.exists())
+
+    def test_close_reports_remaining_volumes(self):
+        from unittest.mock import Mock
+
+        runtime = self._runtime()
+        runtime.dc = Mock(return_value=self._ok())
+
+        def fake_run(argv, **_kwargs):
+            if "volume" in argv:
+                return self._ok("vol-123")
+            return self._ok()
+
+        with patch("scripts.run_p1_3_live._run", side_effect=fake_run):
+            with self.assertRaisesRegex(RuntimeError, "volumes_remain"):
+                runtime.close()
+        self.assertFalse(runtime.temp.exists())
+
+    def test_close_reports_residue_query_failure(self):
+        from unittest.mock import Mock
+
+        runtime = self._runtime()
+        runtime.dc = Mock(return_value=self._ok())
+        with patch("scripts.run_p1_3_live._run",
+                   side_effect=RuntimeError("daemon unreachable")):
+            with self.assertRaisesRegex(RuntimeError, "containers_query_RuntimeError"):
+                runtime.close()
+        self.assertFalse(runtime.temp.exists())
+
+    def test_remove_temp_rejects_foreign_directory(self):
+        runtime = self._runtime()
+        runtime.temp.rmdir()
+        foreign = Path(tempfile.mkdtemp(prefix="unrelated-run-"))
+        runtime.temp = foreign
+        try:
+            with self.assertRaisesRegex(RuntimeError, "not this run directory"):
+                runtime._remove_temp()
+        finally:
+            foreign.rmdir()
+
+    def test_remove_temp_rejects_symlinked_directory(self):
+        real = Path(tempfile.mkdtemp(prefix="traceguard-p13-other-"))
+        link = real.parent / ("traceguard-p13-test-close-link")
+        link.symlink_to(real)
+        runtime = self._runtime()
+        runtime.temp.rmdir()
+        runtime.temp = link
+        try:
+            with self.assertRaisesRegex(RuntimeError, "not this run directory"):
+                runtime._remove_temp()
+        finally:
+            link.unlink()
+            real.rmdir()
+
+    def test_remove_temp_falls_back_to_restricted_container(self):
+        helper_calls = []
+
+        def fake_run(argv, **_kwargs):
+            helper_calls.append(list(argv))
+
+        runtime = self._runtime()
+        try:
+            with patch("scripts.run_p1_3_live.shutil.rmtree",
+                       side_effect=PermissionError("root-owned")), \
+                 patch("scripts.run_p1_3_live._run", side_effect=fake_run):
+                runtime._remove_temp()
+            self.assertTrue(runtime._cleanup_helper_used)
+            self.assertEqual(len(helper_calls), 1)
+            argv = helper_calls[0]
+            self.assertEqual(argv[0], "docker")
+            self.assertIn("--network", argv)
+            self.assertIn("none", argv)
+            self.assertIn("--read-only", argv)
+            self.assertIn("--cap-drop", argv)
+            self.assertIn("ALL", argv)
+            self.assertEqual(argv[argv.index("--mount") + 1],
+                             f"type=bind,src={runtime.temp},dst=/cleanup")
+        finally:
+            if runtime.temp.exists():
+                runtime.temp.rmdir()
+
+    def test_remove_temp_raises_when_both_methods_fail(self):
+        runtime = self._runtime()
+        try:
+            with patch("scripts.run_p1_3_live.shutil.rmtree",
+                       side_effect=PermissionError("root-owned")), \
+                 patch("scripts.run_p1_3_live._run",
+                       side_effect=RuntimeError("helper unavailable")):
+                with self.assertRaisesRegex(RuntimeError, "helper unavailable"):
+                    runtime._remove_temp()
+            self.assertTrue(runtime.temp.exists())
+        finally:
+            if runtime.temp.exists():
+                runtime.temp.rmdir()
+
+
+class TestRunResourceFinalization(unittest.TestCase):
+    def test_both_layers_closed_and_errors_collected(self):
+        from scripts.run_p1_3_live import close_run_resources
+
+        order = []
+
+        class Fails:
+            def close(self):
+                order.append("agent")
+                raise RuntimeError("agent close failed")
+
+        class AlsoFails:
+            def close(self):
+                order.append("runtime")
+                raise RuntimeError("runtime close failed")
+
+        errors = close_run_resources(Fails(), AlsoFails())
+        self.assertEqual(order, ["agent", "runtime"])
+        self.assertEqual(errors, ["agent_RuntimeError", "runtime_RuntimeError"])
+
+    def test_runtime_still_closed_when_agent_close_fails(self):
+        from scripts.run_p1_3_live import close_run_resources
+
+        closed = []
+
+        class Fails:
+            def close(self):
+                raise RuntimeError("agent close failed")
+
+        class Ok:
+            def close(self):
+                closed.append("runtime")
+
+        errors = close_run_resources(Fails(), Ok())
+        self.assertEqual(closed, ["runtime"])
+        self.assertEqual(errors, ["agent_RuntimeError"])
+
+    def test_clean_close_reports_no_errors(self):
+        from scripts.run_p1_3_live import close_run_resources
+
+        class Ok:
+            def close(self):
+                pass
+
+        self.assertEqual(close_run_resources(Ok(), Ok()), [])
