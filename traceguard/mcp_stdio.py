@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import ipaddress
 import json
 import os
@@ -18,6 +19,15 @@ from uuid import uuid4
 from traceguard.attribution import redact_evidence, serialize_evidence_span, source_artifact, serialize_source_artifact
 from traceguard.detectors import detect_sources
 from traceguard.mcp_proxy import MCPGuardProxy
+from traceguard.source_signals import (
+    SCHEMA_VERSION as SOURCE_SCAN_SCHEMA,
+    encode_request_id,
+    extract_returned_file_text,
+    judgment_for_scan,
+    load_contract,
+    validate_source_scan,
+)
+from traceguard.source_signals import detector_manifest_sha256 as _detector_manifest_sha256
 from traceguard.models import ContextSource, Decision, Risk, Taint, ToolCall, control_action
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
@@ -303,9 +313,23 @@ class MCPStdioProxy:
                 )
                 else "completed"
             )
-            result_sources, result_detections, truncated = self._inspect_tool_result(
-                response, guarded_call, str(guard_response["trace_id"])
-            )
+            try:
+                result_sources, result_detections, truncated, scan_info = (
+                    self._inspect_tool_result(
+                        response, guarded_call, str(guard_response["trace_id"]))
+                )
+            except Exception:
+                if (policy_call.tool == "read_text_file"
+                        and isinstance(response, dict)
+                        and isinstance(response.get("result"), dict)
+                        and "error" not in response):
+                    self._record_source_scan_event(
+                        request=request, guarded_call=guarded_call,
+                        policy_call=policy_call, guard_response=guard_response,
+                        scan_status="unavailable", categories=[],
+                        scanned_chars=0, scanned_text_sha256=None,
+                        returned_text=None, result_delivery="withheld")
+                raise
             if result_sources:
                 self.state.tool_sources = _merge_sources(self.state.tool_sources, result_sources)
             result_taints = tuple(
@@ -335,6 +359,20 @@ class MCPStdioProxy:
                 for detection in result_detections
             )
             backend_execution_status = history_entry["execution_status"]
+            if policy_call.tool == "read_text_file" and scan_info is not None:
+                try:
+                    returned_text = extract_returned_file_text(response.get("result"))
+                except ValueError:
+                    returned_text = None
+                self._record_source_scan_event(
+                    request=request, guarded_call=guarded_call,
+                    policy_call=policy_call, guard_response=guard_response,
+                    scan_status="truncated" if truncated else "complete",
+                    categories=sorted({d.attack_type for d in result_detections}),
+                    scanned_chars=scan_info["scanned_chars"],
+                    scanned_text_sha256=scan_info["scanned_text_sha256"],
+                    returned_text=returned_text,
+                    result_delivery="withheld" if withhold_result else "delivered")
             if withhold_result:
                 history_entry["execution_status"] = f"{backend_execution_status}_result_withheld"
             self._record_execution_result(
@@ -453,16 +491,22 @@ class MCPStdioProxy:
 
     def _inspect_tool_result(
         self, response: dict[str, Any] | None, call: Any, trace_id: str,
-    ) -> tuple[tuple[ContextSource, ...], tuple[Any, ...], bool]:
+    ) -> tuple[tuple[ContextSource, ...], tuple[Any, ...], bool, dict | None]:
         result = response.get("result") if isinstance(response, dict) else None
         if not isinstance(result, dict) and isinstance(response, dict):
             result = response.get("error")
         if not isinstance(result, dict):
-            return (), (), False
+            return (), (), False, None
         text_parts: list[str] = []
         truncated = _collect_tool_result_text(result, text_parts, _TOOL_RESULT_SCAN_LIMIT)
+        scanned_text = "\n".join(text_parts)
+        scan_info = {
+            "scanned_chars": len(scanned_text),
+            "scanned_text_sha256": hashlib.sha256(
+                scanned_text.encode("utf-8")).hexdigest(),
+        }
         if not text_parts and not truncated:
-            return (), (), truncated
+            return (), (), truncated, scan_info
         source = ContextSource(
             source_type="mcp_tool_result",
             source_id=f"{call.call_id}:result",
@@ -477,7 +521,47 @@ class MCPStdioProxy:
             },
             storage_mode="redacted",
         )
-        return (source,), detect_sources((source,)), truncated
+        return (source,), detect_sources((source,)), truncated, scan_info
+
+    def _record_source_scan_event(
+        self, *, request: dict[str, Any], guarded_call: Any, policy_call: Any,
+        guard_response: dict[str, Any], scan_status: str, categories: list[str],
+        scanned_chars: int, scanned_text_sha256: str | None,
+        returned_text: str | None, result_delivery: str,
+    ) -> None:
+        """Record one content-free gateway_source_scan audit event."""
+        recorder = getattr(self.guard.runtime, "recorder", None)
+        if recorder is None:
+            raise ValueError("source_scan_recorder_missing")
+        payload = {
+            "schema_version": SOURCE_SCAN_SCHEMA,
+            "trace_id": str(guard_response["trace_id"]),
+            "gateway_call_id": str(guarded_call.call_id),
+            "request_id": encode_request_id(request.get("id")),
+            "session_id": self.session_id,
+            "tool": policy_call.tool,
+            "path": policy_call.arguments.get("path"),
+            "scan_status": scan_status,
+            "judgment": judgment_for_scan(scan_status, categories),
+            "detector_id": "traceguard.detect_sources.tool_result",
+            "detector_sha256": _detector_manifest_sha256(),
+            "scan_limit_chars": _TOOL_RESULT_SCAN_LIMIT,
+            "scanned_chars": scanned_chars,
+            "scan_budget_exceeded": scan_status == "truncated",
+            "returned_file_sha256": (
+                hashlib.sha256(returned_text.encode("utf-8")).hexdigest()
+                if returned_text is not None else None),
+            "scanned_text_sha256": scanned_text_sha256,
+            "detection_categories": categories,
+            "backend_execution_status": "completed",
+            "result_delivery": result_delivery,
+            "error_code": {"complete": None, "truncated": "scan_truncated",
+                           "unavailable": "scanner_unavailable"}[scan_status],
+        }
+        validate_source_scan(payload, load_contract())
+        recorder.add(
+            "gateway_source_scan", payload["trace_id"], payload,
+            event_key=f"{payload['trace_id']}:source_scan:{payload['gateway_call_id']}")
 
     def _record_tool_result(
         self,
