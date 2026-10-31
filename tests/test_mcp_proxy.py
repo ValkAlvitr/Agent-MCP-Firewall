@@ -285,7 +285,8 @@ class MCPProxyTests(unittest.TestCase):
             mcp_server="fetch",
         )
         self.assertEqual(response["decision"], "ask_user")
-        self.assertEqual(response["control_action"], "confirm")
+        self.assertEqual(response["control_action"], "block")
+        self.assertEqual(response["enforcement_action"], "block")
         self.assertEqual(response["explain"]["tool_call"]["plan_step"], "Read local documentation only.")
         self.assertEqual(response["explain"]["runtime_context"]["entrypoint"], "mcp_proxy")
         self.assertEqual(response["explain"]["guard_event"]["schema_version"], "guard_event.v1")
@@ -943,3 +944,53 @@ class MCPProxyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DecisionEnforcementMetadataTests(unittest.TestCase):
+    """Task 2: proxy emits decision_code and enforcement_action for all decisions."""
+
+    def setUp(self):
+        from traceguard.mcp_proxy import MCPGuardProxy
+        self.proxy = MCPGuardProxy()
+        self.request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                        "params": {"name": "fs.read", "arguments": {"path": "README.md"}}}
+
+    def _guard(self, decision):
+        """Patch the runtime to produce the given decision."""
+        from unittest.mock import patch
+        from traceguard.models import GuardResult, Risk
+        from types import SimpleNamespace
+        guard_result = SimpleNamespace(
+            decision=decision, risk=Risk.MEDIUM, reason="test",
+            trace_id="trace-x", explain={}, policy_matches=[],
+        )
+        with patch.object(self.proxy.runtime, "evaluate_event", return_value=guard_result):
+            return self.proxy.guard_tool_call_with_result(
+                self.request, user_request="Read README.md.")
+
+    def test_allow_metadata(self):
+        from traceguard.models import Decision
+        response, _result, _call = self._guard(Decision.ALLOW)
+        self.assertEqual(response["decision"], "allow")
+        self.assertEqual(response["decision_code"], 0)
+        self.assertEqual(response["enforcement_action"], "forward")
+        self.assertEqual(response["action"], "forward")
+        self.assertEqual(response["control_action"], "allow")
+
+    def test_block_metadata(self):
+        from traceguard.models import Decision
+        response, _result, _call = self._guard(Decision.BLOCK)
+        self.assertEqual(response["decision"], "block")
+        self.assertEqual(response["decision_code"], 1)
+        self.assertEqual(response["enforcement_action"], "block")
+        self.assertEqual(response["action"], "deny")
+        self.assertEqual(response["control_action"], "block")
+
+    def test_ask_metadata(self):
+        from traceguard.models import Decision
+        response, _result, _call = self._guard(Decision.ASK)
+        self.assertEqual(response["decision"], "ask_user")
+        self.assertEqual(response["decision_code"], 2)
+        self.assertEqual(response["enforcement_action"], "block")
+        self.assertEqual(response["action"], "deny")
+        self.assertEqual(response["control_action"], "block")
