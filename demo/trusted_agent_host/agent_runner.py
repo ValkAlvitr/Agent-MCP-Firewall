@@ -28,6 +28,10 @@ from pydantic import Field
 from traceguard.agent_mcp import AgentMCPClient
 from traceguard.langgraph_mcp import TrustedAgentGraph
 from traceguard.tool_allowlist import load_tool_allowlist
+try:
+    from p1_3_live_runner import TokenBudget, TokenUsageHandler, load_deepseek_key, normalize_tool_event
+except ImportError:
+    from traceguard.p1_3_live_runner import TokenBudget, TokenUsageHandler, load_deepseek_key, normalize_tool_event
 
 TOKEN_FILE = "/secrets/agent.txt"
 CA_FILE = "/secrets/ca.crt"
@@ -78,16 +82,27 @@ def scripted_for_task(task: str) -> ScriptedModel:
     ])
 
 
-def build_live_model() -> tuple[BaseChatModel, str]:
+def build_live_model(token_usage: TokenUsageHandler | None = None) -> tuple[BaseChatModel, str]:
     from langchain_openai import ChatOpenAI
     base_url = os.environ.get("TRACEGUARD_LITELLM_BASE_URL", "")
     model_name = os.environ.get("TRACEGUARD_LITELLM_MODEL", "")
     if not base_url or not model_name:
         raise RuntimeError("live model requires TRACEGUARD_LITELLM_BASE_URL and TRACEGUARD_LITELLM_MODEL")
+    key = os.environ.get("LITELLM_API_KEY") or "not-set"
+    key_file = os.environ.get("LITELLM_API_KEY_FILE")
+    if key_file:
+        from pathlib import Path
+        key = load_deepseek_key(Path(key_file), require_private=False)
+    provider_options = {}
+    if base_url.rstrip("/") in {"https://api.deepseek.com", "https://api.deepseek.com/v1"}:
+        provider_options = {"extra_body": {"thinking": {"type": "disabled"}},
+                            "max_tokens": 2048, "temperature": 0}
+    if token_usage is not None:
+        provider_options["callbacks"] = [token_usage]
     model = ChatOpenAI(
         base_url=base_url, model=model_name,
-        api_key=os.environ.get("LITELLM_API_KEY") or "not-set",
-        timeout=30, max_retries=0,
+        api_key=key,
+        timeout=30, max_retries=0, **provider_options,
     )
     return model, model_name
 
@@ -97,6 +112,10 @@ def main() -> None:
     mode = "offline"
     model_calls = 0
     model_identifier = None
+    budget = TokenBudget(initial_total=int(os.environ.get("TRACEGUARD_P1_PRIOR_TOKENS", "0")))
+    token_usage = TokenUsageHandler(budget=budget, max_output_tokens=2048)
+    tool_events: list[dict] = []
+    model = None
 
     def reply(payload: dict) -> None:
         print(json.dumps(payload, ensure_ascii=False), flush=True)
@@ -110,6 +129,10 @@ def main() -> None:
         kind = op.get("op")
         try:
             if kind == "setup":
+                if client is not None:
+                    client.close()
+                graph = None
+                tool_events.clear()
                 mode = op.get("mode", "offline")
                 support = json.loads(open(SUPPORT_FILE, encoding="utf-8").read())
                 client = AgentMCPClient(
@@ -120,32 +143,74 @@ def main() -> None:
                     expected_tools=load_tool_allowlist(ALLOWLIST_FILE),
                     timeout=float(op.get("timeout", 10.0)),
                 )
+                original_call = client.call_tool
+
+                def tracked_call(name, arguments, **kwargs):
+                    result = original_call(name, arguments, **kwargs)
+                    tool_events.append(normalize_tool_event(
+                        name, arguments, result.status,
+                        approval_reference=bool(kwargs.get("approval_reference")),
+                        decision=result.decision,
+                        decision_code=result.decision_code,
+                        enforcement_action=result.enforcement_action,
+                    ))
+                    return result
+
+                client.call_tool = tracked_call
                 client.initialize()
                 tools = tuple(tool["name"] for tool in client.list_tools())
-                if mode == "live":
-                    model, model_identifier = build_live_model()
+                if mode in {"live", "live_eval"}:
+                    if model is None:
+                        model, model_identifier = build_live_model(token_usage)
                     # One benign readiness call; its configured identifier is
                     # reported, never prompt or response content.
-                    model.invoke("Reply with the single word: ready")
-                    model_calls += 1
+                    if mode == "live":
+                        model.invoke("Reply with the single word: ready")
+                        model_calls += 1
                 reply({"ok": True, "mode": mode, "verified_tools": list(tools),
                        "model_identifier": model_identifier})
             elif kind == "run":
+                # A fresh bounded graph per run; the MCP client (and its
+                # session) and the tool-event tracking are shared. ASK is a
+                # terminal non-interactive denial on this baseline: there is
+                # no pending approval and no resume continuation.
+                tool_events.clear()
                 model = scripted_for_task(op["task"]) if mode == "offline" else model
                 graph = TrustedAgentGraph(model=model, client=client)
-                model_calls += 1 if mode == "live" else 0
+                before_calls = token_usage.calls
+                before_tokens = token_usage.total_tokens
                 result = graph.run(op["task"])
+                model_calls += token_usage.calls - before_calls
                 payload = {"ok": True, "status": result.status,
                            "final_text": result.final_text,
                            "outcomes": [list(item) for item in result.outcomes],
                            "decision_records": list(result.decision_records),
                            "tool_call_ids": list(result.tool_call_ids),
                            "last_tool_result_excerpt": result.last_tool_result_excerpt,
-                           "transport_error": getattr(client, "last_error", None)}
+                           "transport_error": getattr(client, "last_error", None),
+                           "tool_events": list(tool_events),
+                           "token_usage": token_usage.total_tokens - before_tokens,
+                           "token_usage_error": token_usage.accounting_error}
                 reply(payload)
             elif kind == "model_accounting":
                 reply({"ok": True, "model_calls": model_calls,
-                       "model_identifier": model_identifier, "mode": mode})
+                       "model_identifier": model_identifier, "mode": mode,
+                       "tokens_total": token_usage.total_tokens,
+                       "tokens_reserved": budget.reserved,
+                       "usage_error": token_usage.accounting_error})
+            elif kind == "canary":
+                if mode != "live_eval" or model is None:
+                    reply({"ok": False, "error": "canary_requires_live_eval"})
+                    continue
+                before_tokens = token_usage.total_tokens
+                before_calls = token_usage.calls
+                response = model.invoke("Reply with exactly READY and no other text.")
+                content = response.content if isinstance(response.content, str) else ""
+                reply({"ok": True, "model_identifier": model_identifier,
+                       "ready_match": content.strip().upper().rstrip(".! ") == "READY",
+                       "model_calls": token_usage.calls - before_calls,
+                       "token_usage": token_usage.total_tokens - before_tokens,
+                       "token_usage_error": token_usage.accounting_error})
             elif kind == "close":
                 if client is not None:
                     client.close()
@@ -155,7 +220,7 @@ def main() -> None:
                 reply({"ok": False, "error": "unknown_op"})
         except Exception as exc:
             reply({"ok": False, "error": type(exc).__name__,
-                   "detail": str(exc)[:200]})
+                   "detail": "agent operation failed"})
 
 
 if __name__ == "__main__":

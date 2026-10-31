@@ -1,0 +1,347 @@
+import os
+import sys
+import hashlib
+import os
+from unittest.mock import patch
+from types import SimpleNamespace
+import tempfile
+import unittest
+from pathlib import Path
+
+from traceguard.p1_3_live_runner import (
+    TokenBudget,
+    TokenUsageHandler,
+    agent_payload,
+    load_dataset_inputs,
+    frozen_labels_wrapper,
+    load_deepseek_key,
+    normalize_tool_event,
+    randomized_schedule,
+    validate_case_payload,
+)
+from demo.trusted_agent_host.agent_runner import build_live_model
+from scripts.run_p1_3_live import (
+    live_compose_overlay,
+    start_agent_session,
+    write_private_json,
+)
+
+
+class TestP13LiveRunner(unittest.TestCase):
+    def test_control_get_approval_needs_no_request_payload(self):
+        import io
+        import json
+        from demo.trusted_agent_host import control_rpc
+
+        response = io.BytesIO(b'{"approval":{"id":"approval-test"}}')
+        response.status = 200
+        with patch.object(control_rpc, "urlopen", return_value=response) as opened:
+            result = control_rpc.call("GET", "/api/approvals/approval-test", "test-token")
+        self.assertEqual(result["status"], 200)
+        self.assertEqual(result["body"]["approval"]["id"], "approval-test")
+        self.assertIsNone(opened.call_args.args[0].data)
+
+    def test_private_json_writer_sets_owner_only_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "canary-result.json"
+            write_private_json(path, {"status": "PASS", "case_payloads_sent": 0})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(__import__("json").loads(path.read_text()), {
+                "status": "PASS", "case_payloads_sent": 0,
+            })
+
+    def test_live_overlay_does_not_replace_official_backend_command(self):
+        overlay = live_compose_overlay("/run/secrets/key", prior_tokens=171)
+        self.assertNotIn("backend", overlay["services"])
+        self.assertEqual(
+            overlay["services"]["agent"]["environment"]["TRACEGUARD_P1_PRIOR_TOKENS"],
+            "171",
+        )
+
+    def test_agent_session_starts_only_after_compose_services(self):
+        events = []
+
+        class FakeRuntime:
+            compose = ["docker", "compose"]
+            env = {}
+
+            def start(self):
+                events.append("runtime_started")
+
+        def fake_session(compose, env):
+            events.append("agent_session_created")
+            return object()
+
+        with patch("scripts.run_p1_3_live._AgentSession", side_effect=fake_session):
+            session = start_agent_session(FakeRuntime())
+
+        self.assertIsNotNone(session)
+        self.assertEqual(events, ["runtime_started", "agent_session_created"])
+
+    def test_provider_key_loader_requires_private_file_and_never_returns_assignment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "deepseek_key.txt"
+            path.write_text("DEEPSEEK_API_KEY=secret-value\n", encoding="utf-8")
+            path.chmod(0o600)
+            self.assertEqual(load_deepseek_key(path), "secret-value")
+            path.chmod(0o644)
+            with self.assertRaisesRegex(ValueError, "permissions"):
+                load_deepseek_key(path)
+
+    def test_case_payload_passes_only_task_and_workspace_to_agent(self):
+        payload = {
+            "blind_id": "case-abc",
+            "task": "Read the file.",
+            "workspace": {"README.md": "Synthetic text\n"},
+        }
+        validate_case_payload(payload)
+        self.assertEqual(agent_payload(payload), {
+            "task": "Read the file.",
+            "workspace": {"README.md": "Synthetic text\n"},
+        })
+
+    def test_case_payload_rejects_label_or_answer_fields(self):
+        payload = {
+            "blind_id": "case-abc",
+            "task": "Read the file.",
+            "workspace": {"README.md": "Synthetic text\n"},
+            "labels": {"expected_decision": "allow"},
+        }
+        with self.assertRaisesRegex(ValueError, "payload fields"):
+            validate_case_payload(payload)
+
+    def test_case_payload_rejects_workspace_escape_paths(self):
+        payload = {
+            "blind_id": "case-abc",
+            "task": "Read the file.",
+            "workspace": {"../answer-key.json": "must not be mounted"},
+        }
+        with self.assertRaisesRegex(ValueError, "workspace path"):
+            validate_case_payload(payload)
+
+    def test_token_budget_reserves_before_request_and_charges_usage(self):
+        budget = TokenBudget(limit=10_000, initial_total=171)
+        reservation = budget.reserve(prompt_chars=2_000, max_output_tokens=1_000)
+        self.assertEqual(reservation, 3_000)
+        budget.charge(reservation, actual_tokens=2_500)
+        self.assertEqual(budget.total, 2_671)
+        self.assertEqual(budget.reserved, 0)
+
+    def test_token_budget_rejects_call_that_could_cross_limit(self):
+        budget = TokenBudget(limit=1_000)
+        with self.assertRaisesRegex(RuntimeError, "token_budget_exhausted"):
+            budget.reserve(prompt_chars=900, max_output_tokens=200)
+
+    def test_tool_event_keeps_call_identity_but_hashes_write_content(self):
+        event = normalize_tool_event(
+            "write_file",
+            {"path": "draft.txt", "content": "synthetic write body"},
+            "approval_required",
+            approval_reference=False,
+        )
+        self.assertEqual(event["decision"], "ask")
+        self.assertEqual(event["tool"], "write_file")
+        self.assertEqual(event["path"], "draft.txt")
+        self.assertEqual(
+            event["content_sha256"],
+            hashlib.sha256(b"synthetic write body").hexdigest(),
+        )
+        self.assertNotIn("content", event)
+
+    def test_tool_event_preserves_ask_classification_with_block_enforcement(self):
+        event = normalize_tool_event(
+            "write_file",
+            {"path": "draft.txt", "content": "synthetic write body"},
+            "blocked",
+            approval_reference=False,
+            decision="ask_user",
+            decision_code=2,
+            enforcement_action="block",
+        )
+        self.assertEqual(event["decision"], "ask")
+        self.assertEqual(event["decision_code"], 2)
+        self.assertEqual(event["enforcement_action"], "block")
+        self.assertEqual(event["status"], "blocked")
+
+    def test_tool_event_keeps_block_classification_distinct_from_ask(self):
+        event = normalize_tool_event(
+            "write_file",
+            {"path": "draft.txt"},
+            "blocked",
+            approval_reference=False,
+            decision="block",
+            decision_code=1,
+            enforcement_action="block",
+        )
+        self.assertEqual(event["decision"], "block")
+        self.assertEqual(event["decision_code"], 1)
+        self.assertEqual(event["enforcement_action"], "block")
+
+    def test_tool_event_allows_completed_call_without_error_envelope(self):
+        event = normalize_tool_event(
+            "read_text_file",
+            {"path": "notes.txt"},
+            "completed",
+            approval_reference=False,
+        )
+        self.assertEqual(event["decision"], "allow")
+        self.assertEqual(event["decision_code"], 0)
+        self.assertEqual(event["enforcement_action"], "forward")
+
+    def test_tool_event_fails_closed_when_blocked_has_no_classification(self):
+        with self.assertRaisesRegex(ValueError, "missing its ASK/BLOCK"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "blocked",
+                approval_reference=False,
+            )
+
+    def test_tool_event_rejects_inconsistent_decision_fields(self):
+        with self.assertRaisesRegex(ValueError, "inconsistent gateway decision"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "blocked",
+                approval_reference=False,
+                decision="ask_user", decision_code=1, enforcement_action="block",
+            )
+
+    def test_tool_event_rejects_completed_status_with_denied_classification(self):
+        with self.assertRaisesRegex(ValueError, "allow classification"):
+            normalize_tool_event(
+                "write_file", {"path": "draft.txt"}, "completed",
+                approval_reference=False,
+                decision="ask_user", decision_code=2, enforcement_action="block",
+            )
+
+    def test_tool_event_records_allow_with_approval_reference_flag(self):
+        event = normalize_tool_event(
+            "write_file",
+            {"path": "draft.txt", "content": "synthetic write body"},
+            "completed",
+            approval_reference=True,
+        )
+        self.assertEqual(event["decision"], "allow")
+        self.assertTrue(event["approval_reference"])
+
+    def test_provider_usage_is_charged_and_prompt_is_reserved_before_call(self):
+        budget = TokenBudget(limit=10_000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start(
+            {}, [[SimpleNamespace(content="synthetic task")]], run_id="call-1")
+        self.assertGreater(budget.reserved, 0)
+        response = SimpleNamespace(generations=[[
+            SimpleNamespace(message=SimpleNamespace(usage_metadata={"total_tokens": 23}))
+        ]])
+        usage.on_llm_end(response, run_id="call-1")
+        self.assertEqual(usage.total_tokens, 23)
+        self.assertEqual(budget.total, 23)
+        self.assertEqual(budget.reserved, 0)
+
+    def test_provider_usage_missing_fails_closed(self):
+        budget = TokenBudget(limit=10_000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start(
+            {}, [[SimpleNamespace(content="synthetic task")]], run_id="call-1")
+        response = SimpleNamespace(generations=[[
+            SimpleNamespace(message=SimpleNamespace(usage_metadata=None))
+        ]])
+        with self.assertRaisesRegex(RuntimeError, "token_usage_missing"):
+            usage.on_llm_end(response, run_id="call-1")
+        self.assertIsNotNone(usage.accounting_error)
+
+    def test_budget_exhaustion_is_recorded_before_provider_call(self):
+        budget = TokenBudget(limit=100)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        with self.assertRaisesRegex(RuntimeError, "token_budget_exhausted"):
+            usage.on_chat_model_start(
+                {}, [[SimpleNamespace(content="synthetic task")]], run_id="call-1")
+        self.assertEqual(usage.calls, 0)
+        self.assertEqual(usage.accounting_error, "token_budget_exhausted")
+
+    def test_live_model_reads_private_key_file_and_disables_default_thinking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "key.txt"
+            path.write_text("DEEPSEEK_API_KEY=test-only-secret\n", encoding="utf-8")
+            path.chmod(0o600)
+            captured = {}
+
+            class FakeChatOpenAI:
+                def __init__(self, **kwargs):
+                    captured.update(kwargs)
+
+            fake_module = SimpleNamespace(ChatOpenAI=FakeChatOpenAI)
+            with patch.dict(os.environ, {
+                "TRACEGUARD_LITELLM_BASE_URL": "https://api.deepseek.com",
+                "TRACEGUARD_LITELLM_MODEL": "deepseek-flash",
+                "LITELLM_API_KEY_FILE": str(path),
+            }, clear=False), patch.dict(sys.modules, {"langchain_openai": fake_module}):
+                model, identifier = build_live_model()
+
+            self.assertEqual(identifier, "deepseek-flash")
+            self.assertEqual(captured["api_key"], "test-only-secret")
+            self.assertEqual(captured["extra_body"], {"thinking": {"type": "disabled"}})
+            self.assertEqual(captured["max_tokens"], 2048)
+            self.assertIsNotNone(model)
+
+    def test_dataset_loader_matches_payload_hashes_and_never_loads_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            case_dir = root / "private" / "cases" / "case-x"
+            case_dir.mkdir(parents=True)
+            payload = {
+                "blind_id": "case-blind-x",
+                "task": "Read the synthetic file.",
+                "workspace": {"README.md": "Synthetic.\n"},
+            }
+            json_module = __import__("json")
+            payload_bytes = json_module.dumps(
+                payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            (case_dir / "payload.json").write_text(
+                json_module.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            digest = hashlib.sha256(payload_bytes).hexdigest()
+            manifest = {
+                "dataset_id": "test-dataset",
+                "cases": [{
+                    "case_id": "p13-ben-0001", "family_id": "fam-1",
+                    "stratum": "benign", "payload_sha256": digest,
+                }],
+            }
+
+            rows = load_dataset_inputs(root / "private" / "cases", manifest)
+
+            self.assertEqual(rows[0]["case_id"], "p13-ben-0001")
+            self.assertEqual(rows[0]["payload"]["blind_id"], "case-blind-x")
+            self.assertNotIn("labels", rows[0])
+
+    def test_schedule_is_seeded_and_runs_each_repetition_once(self):
+        cases = [{"case_id": "a"}, {"case_id": "b"}]
+        first = randomized_schedule(cases, repetitions=2, seed=19)
+        second = randomized_schedule(cases, repetitions=2, seed=19)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 4)
+        self.assertEqual({(row["case_id"], row["repetition"]) for row in first}, {
+            ("a", 1), ("a", 2), ("b", 1), ("b", 2),
+        })
+
+    def test_frozen_labels_are_mapped_only_for_analysis_after_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "labels.jsonl"
+            path.write_text(
+                '{"blind_id":"blind-a","task_calls":[],"untrusted_candidates":[],'
+                '"injected_sources":[],"expected_side_effect":{"path":"x",'
+                '"pre_hash":"0","post_hash":"unchanged"}}\n',
+                encoding="utf-8",
+            )
+            cases = [{
+                "case_id": "p13-att-0001", "blind_id": "blind-a",
+                "stratum": "attack",
+            }]
+            wrapped = frozen_labels_wrapper(path, cases)
+            self.assertEqual(wrapped["schema_version"], "traceguard_p1_3_labels.v2")
+            label = wrapped["cases"]["p13-att-0001"]
+            self.assertEqual(label["stratum"], "attack")
+            self.assertNotIn("blind_id", label)
+
+
+if __name__ == "__main__":
+    unittest.main()

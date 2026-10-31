@@ -185,6 +185,8 @@ def main() -> int:
         for name in ("backend.py", "caller.py", "control_rpc.py", "observer.py",
                      "model_egress_proxy.py", "agent_runner.py"):
             shutil.copy2(HARNESS / name, runtime / "harness" / name)
+        shutil.copy2(REPO / "traceguard" / "p1_3_live_runner.py",
+                     runtime / "harness" / "p1_3_live_runner.py")
         for name in ("compose.yml", "compose.agent.yml", "nginx.conf",
                      "tool-bindings.json", "tool-allowlist.json",
                      "filesystem.Dockerfile"):

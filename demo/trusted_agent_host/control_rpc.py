@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 BASE = "http://127.0.0.1:8765"
 
 
-def call(method: str, path: str, token: str | None, payload: dict | None):
+def call(method: str, path: str, token: str | None, payload: dict | None = None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
