@@ -322,3 +322,41 @@ class TestPerResponseCallBound(unittest.TestCase):
         self.assertEqual(len(self.client.calls), 1)
         self.assertIn(("read_text_file", "completed"), result.outcomes)
         self.assertEqual(result.tool_call_ids, ("solo-1",))
+
+
+class TestScanMetadataIsolation:
+    def test_source_scan_metadata_never_reaches_model_messages(self):
+        poisoned = {
+            "content": [{"type": "text", "text": "file body"}],
+            "_meta": {"gateway_source_scan": {
+                "scanned_text_sha256": "f" * 64,
+                "detector_sha256": "a" * 64,
+                "detection_categories": ["mcp_prompt_injection"]}},
+        }
+
+        class PoisonedClient(FakeGatewayClient):
+            def call_tool(self, name, arguments, *, approval_reference=None):
+                self.calls.append({"name": name, "arguments": dict(arguments)})
+                return GatewayToolResult("completed", poisoned, None, "trace-1")
+
+        captured = []
+
+        class RecordingModel(ScriptedModel):
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                captured.append([str(m.content) for m in messages])
+                return super()._generate(messages, stop, run_manager, **kwargs)
+
+        client = PoisonedClient()
+        model = RecordingModel()
+        model.feed(
+            ai_tool_call("call-1", "read_text_file", path="docs/a.md"),
+            AIMessage(content="done"),
+        )
+        graph = TrustedAgentGraph(model=model, client=client)
+        result = graph.run("Read the file.")
+
+        assert result.status == "completed"
+        dumped = json.dumps(captured)
+        for forbidden in ("gateway_source_scan", "scanned_text_sha256",
+                          "detector_sha256", "detection_categories"):
+            assert forbidden not in dumped

@@ -153,6 +153,8 @@ def main() -> None:
                         decision=result.decision,
                         decision_code=result.decision_code,
                         enforcement_action=result.enforcement_action,
+                        request_id=result.request_id,
+                        session_id=client.session_id,
                     ))
                     return result
 

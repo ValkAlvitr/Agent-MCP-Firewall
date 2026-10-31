@@ -181,6 +181,7 @@ class MCPStdioProxy:
     state: StdioProxyState = field(default_factory=StdioProxyState)
     audit_store: Any | None = None
     session_id: str | None = None
+    transport_session_id: str | None = None
     policy_network_url: str | None = None
     agent_id: str = "main-agent"
     parent_call_id: str = ""
@@ -538,7 +539,9 @@ class MCPStdioProxy:
             "trace_id": str(guard_response["trace_id"]),
             "gateway_call_id": str(guarded_call.call_id),
             "request_id": encode_request_id(request.get("id")),
-            "session_id": self.session_id,
+            "session_id": (self.transport_session_id
+                           if self.transport_session_id is not None
+                           else self.session_id),
             "tool": policy_call.tool,
             "path": policy_call.arguments.get("path"),
             "scan_status": scan_status,

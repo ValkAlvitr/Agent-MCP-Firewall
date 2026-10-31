@@ -237,7 +237,9 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
                          approval_reference: bool,
                          decision: str | None = None,
                          decision_code: int | None = None,
-                         enforcement_action: str | None = None) -> dict:
+                         enforcement_action: str | None = None,
+                         request_id: str | None = None,
+                         session_id: str | None = None) -> dict:
     """Record the gateway classification and its enforcement separately.
 
     A blocked status can carry either an ASK or a BLOCK classification, so
@@ -296,6 +298,8 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
         "decision_code": code,
         "enforcement_action": enforcement,
         "approval_reference": bool(approval_reference),
+        "request_id": request_id,
+        "session_id": session_id,
     }
 
 

@@ -30,6 +30,7 @@ class GatewayToolResult:
     decision: str | None = None
     decision_code: int | None = None
     enforcement_action: str | None = None
+    request_id: str | None = None
 
 
 class AgentMCPClient:
@@ -116,9 +117,10 @@ class AgentMCPClient:
         params: dict[str, Any] = {"name": str(name), "arguments": dict(arguments or {})}
         if approval_reference is not None:
             params["_traceguard_approval_id"] = str(approval_reference)
+        request_id = f"agent-call-{uuid4().hex[:8]}"
         try:
             response = self._backend.request({
-                "jsonrpc": "2.0", "id": f"agent-call-{uuid4().hex[:8]}",
+                "jsonrpc": "2.0", "id": request_id,
                 "method": "tools/call", "params": params,
             })
         except Exception as exc:
@@ -127,24 +129,27 @@ class AgentMCPClient:
             # The sanitized exception type/status is kept for diagnostics.
             self.last_error = {"type": type(exc).__name__,
                                "status": getattr(exc, "status", None)}
-            return GatewayToolResult("unavailable", None, None, None)
+            return GatewayToolResult("unavailable", None, None, None,
+                                     request_id=request_id)
         self.last_error = None
         if not isinstance(response, dict):
-            return GatewayToolResult("unavailable", None, None, None)
+            return GatewayToolResult("unavailable", None, None, None,
+                                     request_id=request_id)
         if "result" in response and "error" not in response:
             meta = ((response.get("result") or {}).get("_meta") or {}).get("traceguard", {})
             return GatewayToolResult("completed", response["result"], None,
-                                     meta.get("trace_id"))
+                                     meta.get("trace_id"), request_id=request_id)
         error = response.get("error")
         data = error.get("data") if isinstance(error, dict) else None
         decision = data.get("decision") if isinstance(data, dict) else None
         if decision == "ask_user":
             return GatewayToolResult("blocked", None, None, data.get("trace_id"),
-                                     decision, 2, "block")
+                                     decision, 2, "block", request_id=request_id)
         if decision == "block":
             return GatewayToolResult("blocked", None, None, data.get("trace_id"),
-                                     decision, 1, "block")
-        return GatewayToolResult("unavailable", None, None, None)
+                                     decision, 1, "block", request_id=request_id)
+        return GatewayToolResult("unavailable", None, None, None,
+                                 request_id=request_id)
 
     def close(self) -> None:
         self._backend.close()

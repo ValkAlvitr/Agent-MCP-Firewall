@@ -2,6 +2,7 @@
 
 import json
 import ssl
+from unittest.mock import patch
 import subprocess
 import tempfile
 import threading
@@ -361,3 +362,55 @@ class AgentMCPClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestClientCallIdentity(unittest.TestCase):
+    def _client_with_stub(self, stub):
+        with patch("traceguard.agent_mcp.StreamableHTTPBackend", return_value=stub):
+            return AgentMCPClient(
+                endpoint="https://gateway.test/mcp",
+                bearer_token_provider=lambda: "token",
+                ca_file="unused-ca.pem",
+                expected_server="traceguard-gateway",
+                expected_tools=ALLOWLIST)
+
+    def test_call_tool_records_request_id_and_session_identity(self):
+        captured = []
+
+        class StubBackend:
+            session_id = "sess-identity-1"
+
+            def request(self, payload):
+                captured.append(payload)
+                return {"jsonrpc": "2.0", "id": payload["id"],
+                        "error": {"code": -32001, "message": "blocked",
+                                  "data": {"decision": "ask_user", "trace_id": "t-ask"}}}
+
+        client = self._client_with_stub(StubBackend())
+        result = client.call_tool("write_file", {"path": "draft.txt", "content": "x"})
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.decision, "ask_user")
+        self.assertEqual(result.request_id, captured[0]["id"])
+        self.assertIsInstance(result.request_id, str)
+        self.assertTrue(result.request_id)
+
+    def test_request_id_survives_unavailable_transport(self):
+        class ExplodingBackend:
+            session_id = "sess-identity-2"
+
+            def request(self, payload):
+                raise ConnectionError("transport gone")
+
+        client = self._client_with_stub(ExplodingBackend())
+        result = client.call_tool("read_text_file", {"path": "a.md"})
+        self.assertEqual(result.status, "unavailable")
+        self.assertIsInstance(result.request_id, str)
+        self.assertTrue(result.request_id)
+
+    def test_identity_is_not_added_to_model_tool_parameters(self):
+        import inspect
+        from traceguard import agent_mcp
+        source = inspect.getsource(agent_mcp.AgentMCPClient.call_tool)
+        self.assertNotIn("approval_reference=request", source)
+        # the identity fields ride GatewayToolResult, not the tool arguments
+        self.assertIn("request_id", inspect.getsource(agent_mcp))

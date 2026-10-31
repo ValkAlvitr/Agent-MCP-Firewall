@@ -74,6 +74,7 @@ class RawRunRecord:
     completed: bool
     call_index: int = 0  # 0-based index into the case's expected_calls list
     actual_calls: list[dict] | None = None
+    source_observations: list[dict] | None = None
     runtime_schema_version: str = "traceguard_p1_3_runtime.v1"
 
 
@@ -435,6 +436,7 @@ def _parse_record(payload: dict) -> RawRunRecord:
     values = {key: payload[key] for key in allowed if key in payload}
     values.setdefault("call_index", 0)
     values.setdefault("actual_calls", None)
+    values.setdefault("source_observations", None)
     return RawRunRecord(**values)
 
 

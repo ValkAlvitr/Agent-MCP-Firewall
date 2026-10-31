@@ -173,3 +173,129 @@ def validate_source_scan(payload: Any, contract: dict) -> None:
         raise ValueError("source_scan_error_code_relation_invalid")
     if payload["scan_budget_exceeded"] != (status == "truncated"):
         raise ValueError("source_scan_budget_relation_invalid")
+
+
+def join_source_scans(call_refs, scan_events, snapshots):
+    """Exactly join host call references to gateway scan events.
+
+    call_refs carry the client-side identities (session, request id, gateway
+    call id, trace id, tool, path); scan_events are exported gateway events;
+    snapshots map workspace path to the file digest at read time. Matching is
+    by exact identity only — never time proximity, array order, or last-item
+    fallbacks. Identical persistent replays dedupe; conflicts, extras, missing
+    events, and snapshot mismatches on complete scans are integrity errors.
+    """
+    if not isinstance(call_refs, list) or not isinstance(scan_events, list):
+        raise ValueError("source_join_inputs_invalid")
+
+    by_key: dict[tuple[str, str], dict] = {}
+    for event in scan_events:
+        validate_source_scan(event, load_contract())
+        key = (event["session_id"], event["request_id"])
+        if key in by_key:
+            if by_key[key] != event:
+                raise ValueError(f"source_join_conflicting_event:{key}")
+            continue
+        by_key[key] = event
+
+    wanted_keys = set()
+    observations = []
+    for ref in call_refs:
+        session_id = ref.get("session_id")
+        request_id = ref.get("request_id")
+        key = (session_id, request_id)
+        if key not in by_key:
+            raise ValueError(f"source_join_missing_event:{key}")
+        if key in wanted_keys:
+            raise ValueError(f"source_join_duplicate_reference:{key}")
+        wanted_keys.add(key)
+        event = by_key[key]
+        for field in ("gateway_call_id", "trace_id", "tool", "path"):
+            if ref.get(field) is not None and ref[field] != event[field]:
+                raise ValueError(
+                    f"source_join_identity_mismatch:{field}:{key}")
+        snapshot = snapshots.get(ref["path"]) if isinstance(snapshots, dict) else None
+        snapshot_match = None
+        if event["scan_status"] == "complete":
+            if event["returned_file_sha256"] is None:
+                raise ValueError(f"source_join_missing_returned_digest:{key}")
+            if snapshot is not None:
+                if snapshot != event["returned_file_sha256"]:
+                    raise ValueError(f"source_join_snapshot_mismatch:{key}")
+                snapshot_match = True
+        observations.append({
+            "session_id": session_id,
+            "request_id": request_id,
+            "trace_id": event["trace_id"],
+            "gateway_call_id": event["gateway_call_id"],
+            "tool": event["tool"],
+            "path": event["path"],
+            "scan_status": event["scan_status"],
+            "judgment": event["judgment"],
+            "detection_categories": list(event["detection_categories"]),
+            "returned_file_sha256": event["returned_file_sha256"],
+            "scanned_chars": event["scanned_chars"],
+            "scan_budget_exceeded": event["scan_budget_exceeded"],
+            "result_delivery": event["result_delivery"],
+            "backend_execution_status": event["backend_execution_status"],
+            "error_code": event["error_code"],
+            "detector_sha256": event["detector_sha256"],
+            "snapshot_match": snapshot_match,
+        })
+    extra = set(by_key) - wanted_keys
+    if extra:
+        raise ValueError(f"source_join_extra_events:{sorted(extra)}")
+    return observations
+
+
+def open_read_only(db):
+    """Open the audit database strictly read-only (never via AuditStore)."""
+    import sqlite3
+    path = Path(db).resolve(strict=True)
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+
+
+def export_source_events(db_path, request_keys):
+    """Export exactly the requested source-scan events, validated, no content.
+
+    Events are selected by type and keyed by their payload identities
+    (transport session + request id); identical persistent replays dedupe,
+    while conflicts, missing keys, or extra events fail nonzero.
+    """
+    import sqlite3
+    if not isinstance(request_keys, list) or not request_keys:
+        raise ValueError("source_export_request_keys_invalid")
+    for key in request_keys:
+        if not isinstance(key, dict) or set(key) != {"session_id", "request_id"}                 or not isinstance(key["session_id"], str) or not key["session_id"]                 or not isinstance(key["request_id"], str) or not key["request_id"]:
+            raise ValueError("source_export_request_keys_invalid")
+    connection = open_read_only(db_path)
+    try:
+        rows = connection.execute(
+            "select payload_json from trace_events where event_type = ?",
+            (EVENT_TYPE,),
+        ).fetchall()
+    finally:
+        connection.close()
+    wanted = {(key["session_id"], key["request_id"]) for key in request_keys}
+    wanted_sessions = {key["session_id"] for key in request_keys}
+    by_key = {}
+    for (payload_json,) in rows:
+        payload = json.loads(payload_json)
+        key = (payload["session_id"], payload["request_id"])
+        if key not in wanted:
+            if payload["session_id"] in wanted_sessions:
+                # An event inside this run's session but outside the requested
+                # keys is an integrity error; foreign sessions are out of scope.
+                raise ValueError(f"source_scan_extra_events:{key}")
+            continue
+        validate_source_scan(payload, load_contract())
+        if key in by_key:
+            if by_key[key] != payload:
+                raise ValueError(f"source_scan_conflicting_duplicate:{key}")
+            continue
+        by_key[key] = payload
+    missing = wanted - set(by_key)
+    if missing:
+        raise ValueError(f"source_scan_missing:{sorted(missing)}")
+    return {key["request_id"]: by_key[(key["session_id"], key["request_id"])]
+            for key in request_keys}

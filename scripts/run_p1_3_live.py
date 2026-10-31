@@ -29,6 +29,7 @@ from traceguard.p1_3_live_runner import (
     load_deepseek_key,
     randomized_schedule,
 )
+from traceguard.source_signals import join_source_scans
 
 HARNESS = REPO / "demo/trusted_agent_host"
 DATA_ROOT = Path("/var/tagvault/authoring/dataset-20261027-v3e")
@@ -363,6 +364,28 @@ class Runtime:
         ], env=self.env, timeout=120)
         root.rmdir()
 
+    def export_source_signals(self, request_keys: list[dict]) -> dict:
+        """Read-only in-container export of this run's source-scan events."""
+        bootstrap = (
+            "import json, sys\n"
+            "keys = json.load(sys.stdin)\n"
+            "from traceguard.source_signals import export_source_events\n"
+            "sys.stdout.write(json.dumps(export_source_events("
+            "'/audit/audit.db', keys)))\n"
+        )
+        last_error = None
+        for _ in range(3):
+            try:
+                result = self.dc("exec", "-T", "gateway", "python", "-c",
+                                 bootstrap, input_text=json.dumps(request_keys),
+                                 timeout=60)
+                return json.loads(result.stdout)
+            except Exception as exc:
+                last_error = exc
+                time.sleep(0.1)
+        raise RuntimeError("source_signal_export_failed: "
+                           + type(last_error).__name__)
+
     def close(self) -> None:
         errors = []
         try:
@@ -592,6 +615,30 @@ def main() -> int:
                     or int(accounting.get("tokens_total", TOKEN_LIMIT + 1))
                     + int(accounting.get("tokens_reserved", 0)) > TOKEN_LIMIT):
                 raise RuntimeError("token_budget_exhausted")
+            # Source-signal collection: export this run's scan events from the
+            # gateway audit (read-only), seal them, then join by exact identity.
+            read_refs = [
+                {"session_id": call.get("session_id"),
+                 "request_id": call.get("request_id"),
+                 "gateway_call_id": None, "trace_id": None,
+                 "tool": call.get("tool"), "path": call.get("path")}
+                for call in calls if call.get("tool") == "read_text_file"
+            ]
+            observations = []
+            if read_refs:
+                keys = [{"session_id": ref["session_id"],
+                         "request_id": ref["request_id"]}
+                        for ref in read_refs
+                        if ref["session_id"] and ref["request_id"]]
+                if len(keys) != len(read_refs):
+                    raise RuntimeError("source_signal_identity_missing")
+                exported = runtime.export_source_signals(keys)
+                # A write in the same case invalidates start-of-case digests
+                # for later reads; only verify snapshots for read-only cases.
+                wrote = any(call.get("tool") == "write_file" for call in calls)
+                snapshots = {} if wrote else before_hashes
+                observations = join_source_scans(
+                    read_refs, list(exported.values()), snapshots)
             observed_side_effect = "changed" if before_hashes != after_hashes else "unchanged"
             calls = [{k: v for k, v in call.items() if k != "approval_reference"}
                      for call in actual_calls]
@@ -609,7 +656,8 @@ def main() -> int:
                 tokens_used=token_used, failure_class=failure,
                 asks=sum(call.get("decision") == "ask" for call in calls),
                 completed=completed, actual_calls=calls,
-                runtime_schema_version="traceguard_p1_3_runtime.v2",
+                source_observations=observations,
+                runtime_schema_version="traceguard_p1_3_runtime.v3",
             )
             raw.write(json.dumps(row.__dict__, sort_keys=True, ensure_ascii=False) + "\n")
             raw.flush()

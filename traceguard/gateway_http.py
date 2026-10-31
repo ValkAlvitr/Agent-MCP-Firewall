@@ -550,6 +550,9 @@ def build_gateway_handler(
                     runtime_context={"entrypoint": "gateway_http", "mcp_server": "gateway-backend"},
                 ))
                 proxy.audit_store, proxy.session_id = store, session.audit_id
+                # The client-visible Mcp-Session-Id is the identity shared
+                # with the host; audit ids stay internal to the store.
+                proxy.transport_session_id = sid
                 # Execution admission point: re-check credentials and session
                 # state immediately before dispatch. A slow request body or an
                 # audit-resource wait can straddle a snapshot change; observing

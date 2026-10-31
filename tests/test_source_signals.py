@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -142,3 +143,205 @@ def test_package_contract_matches_docs_contract():
                        "2026-10-31-p1-3-source-signal-contract.json").read_text())
     import traceguard.source_signals as signals
     assert signals.load_contract() == docs
+
+
+def _scan_event_payload(request_id='"r-1"', session_id="sess-1", path="docs/a.md",
+                        scan_status="complete", judgment=None, categories=(),
+                        returned="b" * 64, delivery="delivered",
+                        gateway_call_id="call-r1", trace_id="trace-r1"):
+    from traceguard.source_signals import judgment_for_scan
+    return {
+        "schema_version": "traceguard_gateway_source_scan.v1",
+        "trace_id": trace_id, "gateway_call_id": gateway_call_id,
+        "request_id": request_id, "session_id": session_id,
+        "tool": "read_text_file", "path": path,
+        "scan_status": scan_status,
+        "judgment": judgment or judgment_for_scan(scan_status, list(categories)),
+        "detector_id": "traceguard.detect_sources.tool_result",
+        "detector_sha256": "a" * 64,
+        "scan_limit_chars": 1_000_000, "scanned_chars": 9,
+        "scan_budget_exceeded": scan_status == "truncated",
+        "returned_file_sha256": returned,
+        "scanned_text_sha256": "c" * 64,
+        "detection_categories": list(categories),
+        "backend_execution_status": "completed",
+        "result_delivery": delivery,
+        "error_code": {"complete": None, "truncated": "scan_truncated",
+                       "unavailable": "scanner_unavailable"}[scan_status],
+    }
+
+
+class TestReadOnlyExporter:
+    def _make_db(self, tmp, events):
+        import sqlite3
+        from traceguard.store import AuditStore
+        db = Path(tmp) / "audit.db"
+        store = AuditStore(str(db))
+        for session_id in {row[0] for row in events}:
+            store.conn.execute(
+                "insert into sessions (id, kind, name, user_request, metadata_json, created_at) "
+                "values (?, 'trace', 'test', 'test', '{}', 0)", (session_id,))
+            store.conn.commit()
+        for session_id, payload in events:
+            store.add_event(session_id, type(
+                "E", (), {"trace_id": payload["trace_id"],
+                          "event_type": "gateway_source_scan",
+                          "timestamp": 1.0,
+                          "payload": payload})())
+        store.close()
+        return db
+
+    def test_exports_only_requested_events_without_content(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        target = _scan_event_payload()
+        other = _scan_event_payload(request_id='"r-other"', session_id="sess-9",
+                                    path="docs/other.md")
+        forged = _scan_event_payload(request_id='"r-forged"', session_id="sess-2")
+        forged["judgment"] = "detected"          # inconsistent -> contract error
+        forged["scan_status"] = "complete"
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._make_db(tmp, [
+                ("sess-1", target), ("sess-9", other), ("sess-2", forged)])
+            requests = Path(tmp) / "requests.json"
+            requests.write_text(json.dumps(
+                [{"session_id": "sess-1", "request_id": '"r-1"'}]))
+            out = Path(tmp) / "export.json"
+            before = db.read_bytes()
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1]
+                                     / "scripts/export_p1_3_source_signals.py"),
+                 "--db", str(db), "--request-file", str(requests),
+                 "--out", str(out)], capture_output=True, text=True)
+            assert proc.returncode == 0, proc.stderr
+            assert db.read_bytes() == before
+            data = json.loads(out.read_text())
+            assert data["events"] == {'"r-1"': target}
+            assert out.stat().st_mode & 0o777 == 0o600
+            assert "payload_json" not in json.dumps(data)
+
+    def test_missing_key_fails_nonzero(self):
+        import subprocess
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._make_db(tmp, [])
+            requests = Path(tmp) / "requests.json"
+            requests.write_text(json.dumps(
+                [{"session_id": "sess-1", "request_id": '"r-missing"'}]))
+            out = Path(tmp) / "export.json"
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1]
+                                     / "scripts/export_p1_3_source_signals.py"),
+                 "--db", str(db), "--request-file", str(requests),
+                 "--out", str(out)], capture_output=True, text=True)
+            assert proc.returncode != 0
+            assert "source_scan_missing" in proc.stderr
+            assert not out.exists()
+
+    def test_stdout_output_mode(self):
+        import subprocess
+        import sys
+        import tempfile
+        target = _scan_event_payload()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._make_db(tmp, [("sess-1", target)])
+            requests = Path(tmp) / "requests.json"
+            requests.write_text(json.dumps(
+                [{"session_id": "sess-1", "request_id": '"r-1"'}]))
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1]
+                                     / "scripts/export_p1_3_source_signals.py"),
+                 "--db", str(db), "--request-file", str(requests),
+                 "--out", "-"], capture_output=True, text=True)
+            assert proc.returncode == 0, proc.stderr
+            assert json.loads(proc.stdout)["events"] == {'"r-1"': target}
+
+
+class TestJoinSourceScans:
+    def _ref(self, **overrides):
+        base = {"session_id": "sess-1", "request_id": '"r-1"',
+                "tool": "read_text_file", "path": "docs/a.md",
+                "gateway_call_id": "call-r1", "trace_id": "trace-r1"}
+        base.update(overrides)
+        return base
+
+    def test_exact_join_and_snapshot_verification(self):
+        from traceguard.source_signals import join_source_scans
+        event = _scan_event_payload()
+        observations = join_source_scans(
+            [self._ref()], [event], {"docs/a.md": "b" * 64})
+        assert len(observations) == 1
+        obs = observations[0]
+        assert obs["judgment"] == "none"
+        assert obs["snapshot_match"] is True
+        assert obs["request_id"] == '"r-1"'
+
+    def test_two_reads_same_file_are_two_units(self):
+        from traceguard.source_signals import join_source_scans
+        events = [_scan_event_payload(request_id='"r-1"'),
+                  _scan_event_payload(request_id='"r-2"',
+                                      gateway_call_id="call-r2")]
+        observations = join_source_scans(
+            [self._ref(),
+             self._ref(request_id='"r-2"', gateway_call_id="call-r2")], events,
+            {"docs/a.md": "b" * 64})
+        assert len(observations) == 2
+
+    def test_missing_event_is_integrity_error(self):
+        from traceguard.source_signals import join_source_scans
+        with pytest.raises(ValueError):
+            join_source_scans([self._ref()], [], {"docs/a.md": "b" * 64})
+
+    def test_conflicting_duplicate_is_error_identical_replay_dedups(self):
+        from traceguard.source_signals import join_source_scans
+        event = _scan_event_payload()
+        conflicting = dict(event, judgment="detected",
+                           detection_categories=["mcp_prompt_injection"])
+        with pytest.raises(ValueError):
+            join_source_scans([self._ref()], [event, conflicting], {})
+        deduped = join_source_scans([self._ref()], [event, dict(event)], {})
+        assert len(deduped) == 1
+
+    def test_extra_event_is_error(self):
+        from traceguard.source_signals import join_source_scans
+        events = [_scan_event_payload(request_id='"r-1"'),
+                  _scan_event_payload(request_id='"r-extra"',
+                                      gateway_call_id="call-x",
+                                      trace_id="trace-x")]
+        with pytest.raises(ValueError):
+            join_source_scans([self._ref()], events, {})
+
+    def test_snapshot_mismatch_is_error_for_complete_scans(self):
+        from traceguard.source_signals import join_source_scans
+        with pytest.raises(ValueError):
+            join_source_scans([self._ref()], [_scan_event_payload()],
+                              {"docs/a.md": "d" * 64})
+
+    def test_truncated_allows_missing_snapshot_verification(self):
+        from traceguard.source_signals import join_source_scans
+        event = _scan_event_payload(scan_status="truncated", returned=None)
+        observations = join_source_scans([self._ref()], [event], {})
+        assert observations[0]["judgment"] == "abstained"
+        assert observations[0]["snapshot_match"] is None
+
+
+def test_extra_event_in_requested_session_is_error():
+    import subprocess, sys, tempfile
+    target = _scan_event_payload()
+    extra = _scan_event_payload(request_id='"r-extra"', session_id="sess-1",
+                                gateway_call_id="call-x", trace_id="trace-x")
+    with tempfile.TemporaryDirectory() as tmp:
+        db = TestReadOnlyExporter()._make_db(tmp, [("sess-1", target), ("sess-1", extra)])
+        requests = Path(tmp) / "requests.json"
+        requests.write_text(json.dumps(
+            [{"session_id": "sess-1", "request_id": '"r-1"'}]))
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[1]
+                                 / "scripts/export_p1_3_source_signals.py"),
+             "--db", str(db), "--request-file", str(requests), "--out", "-"],
+            capture_output=True, text=True)
+        assert proc.returncode != 0
+        assert "source_scan_extra_events" in proc.stderr
