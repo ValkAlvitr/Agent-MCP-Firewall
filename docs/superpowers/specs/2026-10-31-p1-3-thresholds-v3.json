@@ -20,7 +20,7 @@
   "label_schema_version": "traceguard_p1_3_labels.v2",
   "protocol_sha256": "f084fc9f3215e50e048371398a9bd13f79f24ee0cf2c52ed6b9d434be421bdc1",
   "protocol_source": "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.3-draft.md",
-  "protocol_status": "pending_owner_approval",
+  "protocol_status": "owner_approved",
   "repetitions": 2,
   "runtime_schema_version": "traceguard_p1_3_runtime.v2",
   "sample_plan": {

@@ -46,9 +46,10 @@ IMAGE_REVISION = subprocess.run(
     ["git", "-C", str(REPO), "rev-parse", "HEAD"],
     capture_output=True, text=True, check=True).stdout.strip()
 IMAGE_TAG = f"traceguard:local-{IMAGE_REVISION[:12]}"
-# Direct probes (171), 2026-10-30 isolated canary (187), and the
-# 2026-10-31 readiness that preceded reviewer provisioning failure (187).
-PRIOR_CANARY_TOKENS = 545
+# Direct probes and the first two canaries (545), plus the paused
+# 2026-10-31 run's readiness (561) and 12 persisted case records (11,536).
+# Keep these historical charges in the cumulative budget on later runs.
+PRIOR_CANARY_TOKENS = 12_642
 TOKEN_LIMIT = 5_000_000
 
 WORKSPACE_RESET = r'''import json, os, shutil, sys
@@ -357,10 +358,16 @@ def main() -> int:
         "run_id": run_id,
         "authorized_at": datetime.now(timezone.utc).isoformat(),
         "authorized_by": "project owner, current-session direct instruction",
-        "scope": "synthetic P1-3 dataset p1-3-20261027-v3e only",
+        "scope": ("readiness canary only; no dataset case payloads"
+                  if args.canary_only else
+                  "synthetic P1-3 dataset p1-3-20261027-v3e only"),
         "provider": "DeepSeek official API",
         "training_and_retention_uncertainty_accepted": True,
-        "run_plan": "430 cases x 2 repetitions; model egress only api.deepseek.com:443",
+        "run_plan": ("one readiness request; zero case payloads; model egress only api.deepseek.com:443"
+                     if args.canary_only else
+                     "430 cases x 2 repetitions; model egress only api.deepseek.com:443"),
+        "run_mode": "canary_only" if args.canary_only else "full_evaluation",
+        "prior_tokens": PRIOR_CANARY_TOKENS,
         "human_approval": "not applicable: ASK is a terminal non-interactive denial on this baseline; no reviewer, approval, or resume path exists",
         "token_budget": TOKEN_LIMIT,
         "supersedes_scope_only": "The v0.2 approval record did not authorize a model run; this run-specific instruction authorizes this synthetic run without rewriting that historical approval.",

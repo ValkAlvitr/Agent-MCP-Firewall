@@ -1,0 +1,43 @@
+{
+  "approval_basis": "Active-session owner response: 确认批准; accepts the immediately preceding proposal for v0.3, thresholds v3 and canary only.",
+  "approved_at": "2026-10-31T11:04:42.017006+00:00",
+  "decision": "approved",
+  "not_authorized_by_this_record": [
+    "430 cases x 2 repetitions full evaluation",
+    "shadow or business traffic",
+    "changing cases, labels, thresholds, or model prompts to tune evaluation outcomes",
+    "merging the alignment branch into product/baseline-v0"
+  ],
+  "owner_roles": {
+    "data": "project owner",
+    "product": "project owner",
+    "security": "project owner"
+  },
+  "protocol_file": "2026-10-31-p1-3-evaluation-protocol-v0.3-draft.md",
+  "protocol_id": "P1-3 Evaluation Protocol v0.3 addendum",
+  "protocol_sha256_without_hash_line": "f084fc9f3215e50e048371398a9bd13f79f24ee0cf2c52ed6b9d434be421bdc1",
+  "run_authorization": {
+    "case_payloads_sent": 0,
+    "data_handling_basis": "Previously approved synthetic-data scope and explicit uncertainty acceptance are retained.",
+    "endpoint_host": "api.deepseek.com",
+    "full_evaluation_authorized": false,
+    "known_prior_tokens": 12642,
+    "mode": "canary_only",
+    "model": "deepseek-flash",
+    "model_request_limit": 1,
+    "provider": "DeepSeek official API",
+    "shadow_run_authorized": false,
+    "stop_contact": "mingyu",
+    "token_budget_total": 5000000,
+    "training_and_retention_uncertainty_accepted": true
+  },
+  "schema_version": "traceguard_p1_3_protocol_approval.v1",
+  "scope": [
+    "v0.3 non-interactive ASK denial with classification preserved",
+    "unchanged T1-T10 numerical thresholds and frozen v2 labels",
+    "one readiness-only DeepSeek canary through the isolated Agent/MCP Compose stack"
+  ],
+  "threshold_file": "2026-10-31-p1-3-thresholds-v3.json",
+  "threshold_sha256": "5aeef7064d56b3d854194c84d18c9f3838524298f322c39c095a49915865871f",
+  "version_note": "The approved protocol bytes are preserved, including historical draft/pending wording. This separate approval record supersedes that status only, without changing the protocol hash."
+}
