@@ -360,3 +360,67 @@ class TestScanMetadataIsolation:
         for forbidden in ("gateway_source_scan", "scanned_text_sha256",
                           "detector_sha256", "detection_categories"):
             assert forbidden not in dumped
+
+class ModelFailureEvidenceTests(unittest.TestCase):
+    def test_timeout_preserves_category_without_exception_message(self):
+        model = ScriptedModel().feed(TimeoutError('SECRET prompt and token'))
+        result = TrustedAgentGraph(model=model, client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(result.status, 'error')
+        self.assertEqual(getattr(result, 'error_evidence', None), {
+            'exception_type': 'TimeoutError', 'category': 'timeout',
+            'http_status': None, 'provider_request_id': None,
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))
+
+    def test_api_status_retains_only_bounded_status_and_request_id(self):
+        import httpx
+        from openai import RateLimitError
+        response = httpx.Response(429, request=httpx.Request('POST', 'https://example.invalid'),
+                                  headers={'x-request-id': 'req_synthetic-123'})
+        error = RateLimitError('SECRET body', response=response, body={'secret': 'SECRET'})
+        result = TrustedAgentGraph(model=ScriptedModel().feed(error),
+                                   client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(getattr(result, 'error_evidence', None), {
+            'exception_type': 'RateLimitError', 'category': 'http_status',
+            'http_status': 429, 'provider_request_id': 'req_synthetic-123',
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))
+
+    def test_failure_after_execution_keeps_tool_identity_and_outcomes(self):
+        model = ScriptedModel().feed(
+            ai_tool_call('synthetic-call', 'read_text_file', path='README.md'),
+            TimeoutError('do not serialize'))
+        result = TrustedAgentGraph(model=model, client=FakeGatewayClient()).run('Read README.md')
+        self.assertEqual(result.status, 'error')
+        self.assertEqual(result.tool_call_ids, ('synthetic-call',))
+        self.assertEqual(result.outcomes, (('read_text_file', 'completed'),))
+        self.assertEqual(getattr(result, 'error_evidence', {}).get('category'), 'timeout')
+
+    def test_unknown_exception_type_and_malicious_metadata_do_not_leak(self):
+        error_type = type('SECRET_CLASS', (Exception,), {})
+        error = error_type('SECRET message')
+        error.status_code = True
+        error.request_id = 'req_SECRET\nAuthorization: SECRET'
+        result = TrustedAgentGraph(model=ScriptedModel().feed(error),
+                                   client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(getattr(result, 'error_evidence', None), {
+            'exception_type': 'Exception', 'category': 'unknown',
+            'http_status': None, 'provider_request_id': None,
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))
+
+    def test_exception_metadata_properties_cannot_escape_projection(self):
+        class BrokenMetadataError(Exception):
+            @property
+            def status_code(self):
+                raise RuntimeError('SECRET metadata')
+            @property
+            def request_id(self):
+                raise RuntimeError('SECRET metadata')
+        result = TrustedAgentGraph(model=ScriptedModel().feed(BrokenMetadataError('x')),
+                                   client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(getattr(result, 'error_evidence', None), {
+            'exception_type': 'Exception', 'category': 'unknown',
+            'http_status': None, 'provider_request_id': None,
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))

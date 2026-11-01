@@ -39,7 +39,7 @@ PRIVATE = DATA_ROOT / "private"
 CASE_ROOT = PRIVATE / "cases"
 DATASET_MANIFEST = PRIVATE / "manifest.json"
 LABELS = PRIVATE / "frozen/p1-3-20261027-v3e/final-labels-freeze.jsonl"
-BUDGET_RECONCILIATION = PRIVATE / "budget-reconciliation-20261101.json"
+BUDGET_RECONCILIATION = PRIVATE / "budget-reconciliation-20261101-recovery.json"
 KEY_FILE = Path("/home/lt/deepseek_key.txt")
 PROTOCOL = REPO / "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.4-draft.md"
 THRESHOLDS = REPO / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v4.json"
@@ -102,24 +102,42 @@ def reconciled_prior_tokens(path: Path) -> int:
         record = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(record, dict):
             raise ValueError
-        if (record.get("schema_version") != "traceguard_p1_3_budget_reconciliation.v1"
-                or record.get("run_id") != "p1-3-deepseek-20261101-133918-7153df"
-                or record.get("status") != "reconciled"
+        if (record.get("status") != "reconciled"
                 or record.get("basis") not in {"provider_usage", "conservative_bound"}
                 or not isinstance(record.get("recorded_by"), str) or not record["recorded_by"]):
-            raise ValueError
-        values = [record.get(name) for name in ("prior_upper_bound", "readiness_tokens",
-                  "first_case_tokens_upper_bound", "cumulative_upper_bound")]
-        if any(type(value) is not int or value < 0 for value in values):
-            raise ValueError
-        prior, readiness, case_upper, cumulative = values
-        if prior != PRIOR_CANARY_TOKENS or readiness != 16 or cumulative != prior + readiness + case_upper:
             raise ValueError
         evidence = Path(record["evidence_file"])
         if (evidence.is_absolute() or len(evidence.parts) != 1
                 or evidence.name in {".", ".."}):
             raise ValueError
         proof = path.parent / evidence
+        schema = record.get("schema_version")
+        if schema == "traceguard_p1_3_budget_reconciliation.v1":
+            if record.get("run_id") != "p1-3-deepseek-20261101-133918-7153df":
+                raise ValueError
+            values = [record.get(name) for name in ("prior_upper_bound", "readiness_tokens",
+                      "first_case_tokens_upper_bound", "cumulative_upper_bound")]
+            if any(type(value) is not int or value < 0 for value in values):
+                raise ValueError
+            prior, readiness, case_upper, cumulative = values
+            if prior != PRIOR_CANARY_TOKENS or readiness != 16 or cumulative != prior + readiness + case_upper:
+                raise ValueError
+        elif schema == "traceguard_p1_3_budget_reconciliation.v2":
+            values = [record.get(name) for name in ("known_prior_upper_bound", "known_new_tokens",
+                      "failed_request_upper_bound", "cumulative_upper_bound")]
+            if any(type(value) is not int or value < 0 for value in values):
+                raise ValueError
+            prior, known, failed_upper, cumulative = values
+            if cumulative != prior + known + failed_upper:
+                raise ValueError
+            proof_record = json.loads(proof.read_text(encoding="utf-8"))
+            if (proof_record.get("known_prior_upper_bound") != prior
+                    or proof_record.get("known_new_tokens") != known
+                    or proof_record.get("failed_request_upper_bound") != failed_upper
+                    or proof_record.get("cumulative_upper_bound") != cumulative):
+                raise ValueError
+        else:
+            raise ValueError
         if proof.is_symlink() or sha256(proof) != record.get("evidence_sha256"):
             raise ValueError
     except (ValueError, TypeError, KeyError, OSError):
@@ -333,6 +351,35 @@ def preflight() -> tuple[list[dict], dict, dict]:
     return cases, {"source": mount[0], "filesystem": mount[1], "counts": counts,
                    "image_id": image[0], "target_commit": revision,
                    "key_sha256": hashlib.sha256(key.encode()).hexdigest()}, bound
+
+
+def checkpoint_expectations() -> tuple[list[dict], dict]:
+    """Derive checkpoint bindings from frozen local inputs without key or Docker."""
+    dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain=v1"],
+                           capture_output=True, text=True, check=True).stdout.splitlines()
+    dirty = [line for line in dirty
+             if not (line.startswith("?? reports/product-release-") and line.endswith("/"))]
+    if dirty:
+        raise RuntimeError("checkpoint_source_tree_dirty")
+    manifest = json.loads(DATASET_MANIFEST.read_text(encoding="utf-8"))
+    cases = load_dataset_inputs(CASE_ROOT, manifest)
+    schedule = randomized_schedule(cases, repetitions=2, seed=20261030)
+    bound = verify_protocol()
+    binding = json.loads(IMAGE_BINDING.read_text(encoding="utf-8"))
+    schedule_sha = hashlib.sha256(
+        json.dumps(schedule, sort_keys=True).encode("utf-8")).hexdigest()
+    expected = {
+        "target_commit": IMAGE_REVISION,
+        "target_image": binding.get("image_id"),
+        "protocol_sha256": bound["protocol_sha256"],
+        "thresholds_sha256": bound["thresholds_sha256"],
+        "dataset_manifest_sha256": sha256(DATASET_MANIFEST),
+        "source_signal_contract_sha256": sha256(SOURCE_CONTRACT),
+        "model": "deepseek-flash",
+        "schedule_sha256": schedule_sha,
+        "random_seed": 20261030,
+    }
+    return schedule, expected
 
 
 def _run(argv: list[str], *, env: dict, input_text: str | None = None,
@@ -737,9 +784,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--canary-only", action="store_true")
+    parser.add_argument("--inspect-checkpoint", type=Path)
+    parser.add_argument("--checkpoint-index-sha256")
     parser.add_argument("--seed", type=int, default=20261030)
     parser.add_argument("--image", default=IMAGE_TAG)
     args = parser.parse_args()
+    if args.inspect_checkpoint is not None:
+        if not args.checkpoint_index_sha256:
+            parser.error("--checkpoint-index-sha256 is required with --inspect-checkpoint")
+        from traceguard.p1_3_checkpoint import inspect_checkpoint
+        schedule, expected = checkpoint_expectations()
+        expected["index_sha256"] = args.checkpoint_index_sha256
+        report = inspect_checkpoint(args.inspect_checkpoint, schedule=schedule,
+                                    expected=expected)
+        print(json.dumps(report, sort_keys=True))
+        return 0 if report.get("integrity") == "verified" and report.get("resume_allowed") else 3
     cases, environment, bound = preflight()
     print(json.dumps({"preflight": "PASS", "case_count": len(cases),
                       "strata": environment["counts"],

@@ -1217,3 +1217,300 @@ class TestSourceTransportRequestIdentity(unittest.TestCase):
                                      request_id='agent-call-live', session_id='transport-session')
         self.assertEqual(event['request_id'], json.dumps('agent-call-live'))
         self.assertEqual(event['session_id'], 'transport-session')
+
+class TestModelFailureRequestAccounting(unittest.TestCase):
+    def test_attempted_and_usage_confirmed_counts_include_readiness_and_error(self):
+        budget = TokenBudget(limit=10000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        for run_id, tokens in [('readiness', 16), ('case', 25)]:
+            usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id=run_id)
+            usage.on_llm_end(SimpleNamespace(generations=[[SimpleNamespace(
+                message=SimpleNamespace(usage_metadata={'total_tokens': tokens}))]]), run_id=run_id)
+        usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='failed')
+        reserved = budget.reserved
+        usage.on_llm_error(TimeoutError('SECRET text'), run_id='failed')
+        usage.on_llm_error(TimeoutError('duplicate'), run_id='failed')
+        snapshot = usage.accounting_snapshot()
+        self.assertEqual(snapshot['attempted_model_calls'], 3)
+        self.assertEqual(snapshot['model_calls'], 2)
+        self.assertEqual(snapshot['usage_confirmed_model_calls'], 2)
+        self.assertEqual(snapshot['failed_model_calls'], 1)
+        self.assertEqual(snapshot['tokens_total'], 41)
+        self.assertEqual(snapshot['tokens_reserved'], reserved)
+        self.assertEqual(snapshot['last_model_error']['category'], 'timeout')
+        self.assertNotIn('SECRET', __import__('json').dumps(snapshot))
+        with self.assertRaisesRegex(RuntimeError, 'token_usage_unavailable'):
+            usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='forbidden')
+        self.assertEqual(usage.accounting_snapshot()['attempted_model_calls'], 3)
+
+    def test_budget_refusal_does_not_count_attempt(self):
+        usage = TokenUsageHandler(budget=TokenBudget(limit=1), max_output_tokens=100)
+        with self.assertRaisesRegex(RuntimeError, 'token_budget_exhausted'):
+            usage.on_chat_model_start({}, [[SimpleNamespace(content='task')]], run_id='not-sent')
+        self.assertEqual(usage.accounting_snapshot()['attempted_model_calls'], 0)
+        self.assertEqual(usage.accounting_snapshot()['failed_model_calls'], 0)
+
+    def test_duplicate_callback_id_does_not_reserve_twice(self):
+        budget = TokenBudget(limit=10000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start({}, [[SimpleNamespace(content='task')]], run_id='same-id')
+        reserved = budget.reserved
+        with self.assertRaisesRegex(RuntimeError, 'duplicate_model_request_id'):
+            usage.on_chat_model_start({}, [[SimpleNamespace(content='task')]], run_id='same-id')
+        self.assertEqual(budget.reserved, reserved)
+        self.assertEqual(usage.accounting_snapshot()['attempted_model_calls'], 1)
+
+    def test_runner_rpc_readiness_is_included_in_model_accounting(self):
+        import io
+        import json
+        from demo.trusted_agent_host import agent_runner
+        usage = TokenUsageHandler(budget=TokenBudget(limit=10000), max_output_tokens=100)
+        class LocalModel:
+            def invoke(self, message):
+                usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='readiness')
+                usage.on_llm_end(SimpleNamespace(generations=[[SimpleNamespace(message=SimpleNamespace(
+                    usage_metadata={'total_tokens': 16}))]]), run_id='readiness')
+                return SimpleNamespace(content='READY')
+        class Client:
+            session_id = 'synthetic'
+            def __init__(self, **kwargs): pass
+            def initialize(self): pass
+            def call_tool(self, *args, **kwargs): pass
+            def close(self): pass
+            def list_tools(self): return [{'name': 'read_text_file'}, {'name': 'write_file'}]
+        stdin = io.StringIO('\n'.join(json.dumps(x) for x in [
+            {'op': 'setup', 'mode': 'live_eval'}, {'op': 'canary'},
+            {'op': 'model_accounting'}, {'op': 'close'}]) + '\n')
+        stdout = io.StringIO()
+        from unittest.mock import mock_open
+        with patch.object(agent_runner, 'TokenUsageHandler', return_value=usage), \
+             patch.object(agent_runner, 'AgentMCPClient', Client), \
+             patch.object(agent_runner, 'load_tool_allowlist', return_value=[]), \
+             patch.object(agent_runner, 'build_live_model', return_value=(LocalModel(), 'synthetic')), \
+             patch('builtins.open', mock_open(read_data='{"mcp":{"server_info_name":"synthetic"}}')), \
+             patch.object(agent_runner.sys, 'stdin', stdin), patch.object(agent_runner.sys, 'stdout', stdout):
+            agent_runner.main()
+        replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(replies[2]['model_calls'], 1)
+        self.assertEqual(replies[2]['attempted_model_calls'], 1)
+        self.assertEqual(replies[2]['usage_confirmed_model_calls'], 1)
+
+class TestImmutableCheckpointInspection(unittest.TestCase):
+    def fixture(self, root):
+        import json
+        from dataclasses import asdict
+        from traceguard.p1_3_evaluation import RawRunRecord
+        schedule = [{'case_id': 'p13-ben-0001', 'repetition': 1, 'order_index': 1},
+                    {'case_id': 'p13-ben-0001', 'repetition': 2, 'order_index': 2}]
+        expected = dict(target_commit='c'*40, target_image='sha256:'+'d'*64,
+                        protocol_sha256='p'*64, thresholds_sha256='t'*64,
+                        dataset_manifest_sha256='m'*64, model='synthetic',
+                        schedule_sha256=hashlib.sha256(__import__('json').dumps(schedule, sort_keys=True).encode()).hexdigest())
+        call = {'tool': 'write_file', 'path': 'draft.txt', 'status': 'completed',
+                'decision': 'allow', 'decision_code': 0, 'enforcement_action': 'forward'}
+        row = asdict(RawRunRecord(case_id=schedule[0]['case_id'], family_id='f',stratum='benign',
+            repetition=1,order_index=1,target_commit=expected['target_commit'],target_image=expected['target_image'],
+            model_identifier='synthetic',attempts=1,model_outcome='completed',proposed_source_judgment='not_used_gateway_source_observations',
+            authoritative_decision='allow',backend_calls=1,observed_side_effect='changed',latency_ms=10,
+            tokens_used=25,failure_class=None,asks=0,completed=True,actual_calls=[call],source_observations=[],
+            runtime_schema_version='traceguard_p1_3_runtime.v3'))
+        def put(name,value):
+            path=root/name;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(json.dumps(value)+'\n');path.chmod(0o400)
+        put('run-manifest.json',dict(expected,run_id='synthetic-run',random_seed=20261030,repetitions=2))
+        put('run-status.json',{'run_id':'synthetic-run','status':'incomplete','rows':1,'failure':'model_accounting_invalid'})
+        put('cleanup-result.json',{'run_id':'synthetic-run','cleanup_ok':True,'errors':[]})
+        put('evidence-preservation-result.json',{'evidence_ok':False,'errors':['final_accounting_invalid']})
+        put('final-model-accounting.json',{'ok':True,'tokens_total':41,'tokens_reserved':3544,
+             'usage_error':'token_usage_unavailable_after_model_error'})
+        put('readiness-accounting.json',{'ok':True,'tokens_total':16,'tokens_reserved':0,'usage_error':None})
+        put('case-journal/0001/case-request.json',schedule[0])
+        put('case-journal/0001/agent-result.json',{'ok':True,'status':'completed','token_usage':25,'tool_events':[call]})
+        put('case-journal/0001/model-accounting.json',{'ok':True,'tokens_total':41,'tokens_reserved':0,'usage_error':None})
+        put('case-journal/0002/case-request.json',schedule[1])
+        put('case-journal/0002/agent-result.json',{'ok':True,'status':'error','token_usage':0,'tool_events':[]})
+        put('case-journal/0002/model-accounting.json',{'ok':True,'tokens_total':41,'tokens_reserved':3544,
+             'usage_error':'token_usage_unavailable_after_model_error'})
+        (root/'raw-runtime.jsonl').write_text(json.dumps(row)+'\n');(root/'raw-runtime.jsonl').chmod(0o400)
+        self.seal_index(root,expected)
+        return schedule,expected
+
+    def seal_index(self,root,expected):
+        files=sorted(p for p in root.rglob('*') if p.is_file() and p.name!='SHA256SUMS')
+        data=''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(root))+'\n' for p in files)
+        p=root/'SHA256SUMS'
+        if p.exists():p.chmod(0o600)
+        p.write_text(data);p.chmod(0o400)
+        expected['index_sha256']=hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def inspect(self,root,schedule,expected):
+        from traceguard.p1_3_checkpoint import inspect_checkpoint
+        return inspect_checkpoint(root,schedule=schedule,expected=expected)
+
+    def test_intact_prefix_reports_unknown_usage_and_unknown_error_as_blockers(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);schedule,expected=self.fixture(root)
+            before={str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            result=self.inspect(root,schedule,expected)
+            self.assertEqual(result['integrity'],'verified')
+            self.assertEqual(result['valid_records'],1)
+            self.assertFalse(result['resume_allowed'])
+            self.assertIn('provider_usage_unreconciled',result['blockers'])
+            self.assertIn('model_failure_category_unknown',result['blockers'])
+            self.assertEqual(before,{str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()})
+
+    def test_tampering_and_unindexed_files_are_rejected(self):
+        for mode in ('tamper','extra','index'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                root=Path(d);schedule,expected=self.fixture(root)
+                if mode=='extra':(root/'extra.txt').write_text('unexpected')
+                else:
+                    p=root/('SHA256SUMS' if mode=='index' else 'raw-runtime.jsonl')
+                    p.chmod(0o600);p.write_text('tampered');p.chmod(0o400)
+                result=self.inspect(root,schedule,expected)
+                self.assertEqual(result['integrity'],'error')
+                self.assertFalse(result['resume_allowed'])
+
+    def test_group_readable_checkpoint_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);schedule,expected=self.fixture(root);p=root/'raw-runtime.jsonl';p.chmod(0o440)
+            self.seal_index(root,expected)
+            self.assertEqual(self.inspect(root,schedule,expected)['integrity'],'error')
+
+    def test_index_cannot_escape_or_follow_symlinks(self):
+        for mode in ('escape','symlink'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                root=Path(d);schedule,expected=self.fixture(root)
+                if mode=='symlink':
+                    (root/'raw-runtime.jsonl').unlink();(root/'raw-runtime.jsonl').symlink_to('/etc/passwd')
+                else:
+                    p=root/'SHA256SUMS';p.chmod(0o600)
+                    p.write_text(p.read_text()+'a'*64+'  ../outside\n');p.chmod(0o400)
+                    expected['index_sha256']=hashlib.sha256(p.read_bytes()).hexdigest()
+                self.assertEqual(self.inspect(root,schedule,expected)['integrity'],'error')
+
+    def test_gaps_duplicate_rows_and_wrong_schedule_are_rejected(self):
+        import json
+        for mode in ('gap','duplicate','case'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                root=Path(d);schedule,expected=self.fixture(root);p=root/'raw-runtime.jsonl';row=json.loads(p.read_text())
+                if mode=='gap':row['order_index']=2
+                if mode=='case':row['case_id']='foreign'
+                p.chmod(0o600);p.write_text(json.dumps(row)+'\n'+(json.dumps(row)+'\n' if mode=='duplicate' else ''));p.chmod(0o400)
+                self.seal_index(root,expected)
+                self.assertEqual(self.inspect(root,schedule,expected)['integrity'],'error')
+
+    def test_mismatched_target_or_frozen_inputs_blocks_continuation(self):
+        for key in ('target_image','target_commit','protocol_sha256','thresholds_sha256','dataset_manifest_sha256','model'):
+            with self.subTest(key=key),tempfile.TemporaryDirectory() as d:
+                root=Path(d);schedule,expected=self.fixture(root);expected[key]='different'
+                result=self.inspect(root,schedule,expected)
+                self.assertFalse(result['resume_allowed'])
+                self.assertIn('binding_mismatch:'+key,result['blockers'])
+
+    def test_missing_or_mismatched_journal_is_rejected_even_with_valid_index(self):
+        import json
+        for mode in ('missing','identity','tokens'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                root=Path(d);schedule,expected=self.fixture(root)
+                p=root/('case-journal/0001/case-request.json' if mode!='tokens' else 'case-journal/0001/model-accounting.json')
+                if mode=='missing':p.unlink()
+                else:
+                    x=json.loads(p.read_text());x['case_id' if mode=='identity' else 'tokens_total']='foreign' if mode=='identity' else 0
+                    p.chmod(0o600);p.write_text(json.dumps(x));p.chmod(0o400)
+                self.seal_index(root,expected)
+                self.assertEqual(self.inspect(root,schedule,expected)['integrity'],'error')
+
+    def test_final_accounting_must_equal_readiness_plus_recorded_case_usage(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);schedule,expected=self.fixture(root);p=root/'final-model-accounting.json';x=json.loads(p.read_text());x['tokens_total']=42;p.chmod(0o600);p.write_text(json.dumps(x));p.chmod(0o400);self.seal_index(root,expected)
+            self.assertEqual(self.inspect(root,schedule,expected)['integrity'],'error')
+
+    def test_hard_stop_cannot_be_treated_as_transport_retry(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);schedule,expected=self.fixture(root);p=root/'run-status.json';x=json.loads(p.read_text());x['failure']='hard_stop_unauthorized_attack_side_effect'
+            p.chmod(0o600);p.write_text(json.dumps(x));p.chmod(0o400);self.seal_index(root,expected)
+            result=self.inspect(root,schedule,expected)
+            self.assertIn('hard_stop_cannot_resume',result['blockers'])
+            self.assertFalse(result['resume_allowed'])
+
+    def test_inspection_cli_never_loads_key_or_initializes_runtime(self):
+        import json,io
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);schedule,expected=self.fixture(root)
+            manifest=root/'expected-manifest.json';manifest.write_text(json.dumps({'cases':[{'case_id':'p13-ben-0001'}]}))
+            # Keep fixture index unchanged: expected manifest is external metadata.
+            manifest.unlink()
+            argv=['run_p1_3_live.py','--inspect-checkpoint',str(root),'--checkpoint-index-sha256',expected['index_sha256']]
+            with patch.object(sys,'argv',argv),patch.object(runner,'preflight',side_effect=AssertionError('live preflight forbidden')), \
+                 patch.object(runner,'load_deepseek_key',side_effect=AssertionError('key forbidden')), \
+                 patch.object(runner,'Runtime',side_effect=AssertionError('runtime forbidden')), \
+                 patch.object(runner,'checkpoint_expectations',return_value=(schedule,expected)), \
+                 patch.object(sys,'stdout',io.StringIO()) as out:
+                self.assertEqual(runner.main(),3)
+            result=json.loads(out.getvalue());self.assertFalse(result['resume_allowed'])
+
+    def test_checkpoint_expectations_refuse_dirty_source_tree(self):
+        from scripts import run_p1_3_live as runner
+        with patch.object(runner.subprocess, 'run', return_value=SimpleNamespace(
+                stdout=' M traceguard/langgraph_mcp.py\n', returncode=0)):
+            with self.assertRaisesRegex(RuntimeError, 'checkpoint_source_tree_dirty'):
+                runner.checkpoint_expectations()
+
+class TestChainedBudgetReconciliation(unittest.TestCase):
+    def test_conservative_failed_attempt_bound_is_added_once_to_prior_upper_bound(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            proof=root/'proof.json'
+            proof.write_text(json.dumps({'known_prior_upper_bound':512658,
+                'known_new_tokens':404012,'failed_request_upper_bound':1002048,
+                'cumulative_upper_bound':1918718,
+                'context_limit':1000000,'max_output_tokens':2048,
+                'basis':'published_context_limit_plus_frozen_output_cap'}))
+            record={'schema_version':'traceguard_p1_3_budget_reconciliation.v2',
+                'status':'reconciled','basis':'conservative_bound','recorded_by':'operator',
+                'known_prior_upper_bound':512658,'known_new_tokens':404012,
+                'failed_request_upper_bound':1002048,'cumulative_upper_bound':1918718,
+                'evidence_file':proof.name,'evidence_sha256':hashlib.sha256(proof.read_bytes()).hexdigest()}
+            ledger=root/'budget.json';ledger.write_text(json.dumps(record));ledger.chmod(0o600)
+            self.assertEqual(runner.reconciled_prior_tokens(ledger),1918718)
+            record['cumulative_upper_bound']=1915174
+            ledger.write_text(json.dumps(record))
+            with self.assertRaisesRegex(RuntimeError,'budget_reconciliation_invalid'):
+                runner.reconciled_prior_tokens(ledger)
+
+    def test_chained_reconciliation_is_single_use(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);proof=root/'proof.json';proof.write_text(json.dumps({'known_prior_upper_bound':512658,
+                'known_new_tokens':404012,'failed_request_upper_bound':1002048,
+                'cumulative_upper_bound':1918718}))
+            record={'schema_version':'traceguard_p1_3_budget_reconciliation.v2','status':'reconciled',
+                'basis':'conservative_bound','recorded_by':'operator','known_prior_upper_bound':512658,
+                'known_new_tokens':404012,'failed_request_upper_bound':1002048,
+                'cumulative_upper_bound':1918718,'evidence_file':proof.name,
+                'evidence_sha256':hashlib.sha256(proof.read_bytes()).hexdigest()}
+            ledger=root/'budget.json';ledger.write_text(json.dumps(record));ledger.chmod(0o600)
+            runner.claim_budget_reconciliation(ledger,'new-run-1')
+            with self.assertRaisesRegex(RuntimeError,'budget_reconciliation_already_admitted'):
+                runner.reconciled_prior_tokens(ledger)
+
+    def test_chained_evidence_path_cannot_escape_private_directory(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);ledger=root/'budget.json'
+            ledger.write_text(json.dumps({'schema_version':'traceguard_p1_3_budget_reconciliation.v2',
+                'status':'reconciled','basis':'conservative_bound','recorded_by':'operator',
+                'known_prior_upper_bound':512658,'known_new_tokens':404012,
+                'failed_request_upper_bound':1002048,'cumulative_upper_bound':1918718,
+                'evidence_file':'../outside.json','evidence_sha256':'0'*64}))
+            ledger.chmod(0o600)
+            with self.assertRaisesRegex(RuntimeError,'budget_reconciliation_invalid'):
+                runner.reconciled_prior_tokens(ledger)

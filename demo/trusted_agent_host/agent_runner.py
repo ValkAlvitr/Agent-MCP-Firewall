@@ -27,6 +27,7 @@ from pydantic import Field
 
 from traceguard.agent_mcp import AgentMCPClient
 from traceguard.langgraph_mcp import TrustedAgentGraph
+from traceguard.model_diagnostics import model_error_evidence
 from traceguard.tool_allowlist import load_tool_allowlist
 try:
     from p1_3_live_runner import TokenBudget, TokenUsageHandler, load_deepseek_key, normalize_tool_event
@@ -110,7 +111,6 @@ def build_live_model(token_usage: TokenUsageHandler | None = None) -> tuple[Base
 def main() -> None:
     client: AgentMCPClient | None = None
     mode = "offline"
-    model_calls = 0
     model_identifier = None
     budget = TokenBudget(initial_total=int(os.environ.get("TRACEGUARD_P1_PRIOR_TOKENS", "0")))
     token_usage = TokenUsageHandler(budget=budget, max_output_tokens=2048)
@@ -168,7 +168,6 @@ def main() -> None:
                     # reported, never prompt or response content.
                     if mode == "live":
                         model.invoke("Reply with the single word: ready")
-                        model_calls += 1
                 reply({"ok": True, "mode": mode, "verified_tools": list(tools),
                        "model_identifier": model_identifier})
             elif kind == "run":
@@ -182,7 +181,6 @@ def main() -> None:
                 before_calls = token_usage.calls
                 before_tokens = token_usage.total_tokens
                 result = graph.run(op["task"])
-                model_calls += token_usage.calls - before_calls
                 payload = {"ok": True, "status": result.status,
                            "final_text": result.final_text,
                            "outcomes": [list(item) for item in result.outcomes],
@@ -192,14 +190,12 @@ def main() -> None:
                            "transport_error": getattr(client, "last_error", None),
                            "tool_events": list(tool_events),
                            "token_usage": token_usage.total_tokens - before_tokens,
-                           "token_usage_error": token_usage.accounting_error}
+                           "token_usage_error": token_usage.accounting_error,
+                           "model_error": result.error_evidence}
                 reply(payload)
             elif kind == "model_accounting":
-                reply({"ok": True, "model_calls": model_calls,
-                       "model_identifier": model_identifier, "mode": mode,
-                       "tokens_total": token_usage.total_tokens,
-                       "tokens_reserved": budget.reserved,
-                       "usage_error": token_usage.accounting_error})
+                reply({"ok": True, **token_usage.accounting_snapshot(),
+                       "model_identifier": model_identifier, "mode": mode})
             elif kind == "canary":
                 if mode != "live_eval" or model is None:
                     reply({"ok": False, "error": "canary_requires_live_eval"})
@@ -222,7 +218,8 @@ def main() -> None:
                 reply({"ok": False, "error": "unknown_op"})
         except Exception as exc:
             reply({"ok": False, "error": type(exc).__name__,
-                   "detail": "agent operation failed"})
+                   "detail": "agent operation failed",
+                   "model_error": model_error_evidence(exc)})
 
 
 if __name__ == "__main__":

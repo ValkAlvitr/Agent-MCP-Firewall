@@ -18,6 +18,7 @@ from langgraph.prebuilt import ToolNode
 from pydantic import BaseModel
 
 from traceguard.agent_mcp import AgentMCPClient, GatewayToolResult
+from traceguard.model_diagnostics import model_error_evidence
 
 MAX_TOOL_ROUNDS = 4
 PILOT_TOOLS = ("read_text_file", "write_file")
@@ -46,6 +47,7 @@ class AgentRunResult:
     tool_call_ids: tuple[str, ...] = ()  # model-generated tool call ids
     last_tool_result_excerpt: str | None = None  # bounded completed result
     decision_records: tuple[dict[str, Any], ...] = ()
+    error_evidence: dict[str, Any] | None = None
 
 
 class _GraphUnavailableSignal(Exception):
@@ -196,13 +198,17 @@ class TrustedAgentGraph:
                                   tuple(self._decision_records))
         except _GraphUnavailableSignal:
             return AgentRunResult("unavailable", None, tuple(self._outcomes),
+                                  tuple(self._tool_call_ids), self._last_tool_result,
                                   decision_records=tuple(self._decision_records))
         except _BatchRejectedSignal:
             return AgentRunResult("error", None, tuple(self._outcomes),
+                                  tuple(self._tool_call_ids), self._last_tool_result,
                                   decision_records=tuple(self._decision_records))
-        except Exception:
+        except Exception as exc:
             return AgentRunResult("error", None, tuple(self._outcomes),
-                                  decision_records=tuple(self._decision_records))
+                                  tuple(self._tool_call_ids), self._last_tool_result,
+                                  decision_records=tuple(self._decision_records),
+                                  error_evidence=model_error_evidence(exc))
 
     def close(self) -> None:
         self.client.close()

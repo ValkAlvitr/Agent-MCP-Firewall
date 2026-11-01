@@ -193,10 +193,19 @@ class TokenUsageHandler(BaseCallbackHandler):
         self.max_output_tokens = max_output_tokens
         self.total_tokens = 0
         self.calls = 0
+        self.attempted_calls = 0
+        self.failed_calls = 0
+        self.last_model_error: dict | None = None
         self.accounting_error: str | None = None
         self._reservations: dict[object, int] = {}
+        self._started: set[object] = set()
 
     def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs) -> None:
+        if self.accounting_error:
+            raise RuntimeError(self.accounting_error)
+        if run_id in self._started:
+            self.accounting_error = "duplicate_model_request_id"
+            raise RuntimeError(self.accounting_error)
         prompt_chars = sum(len(str(message)) for batch in messages for message in batch)
         try:
             reservation = self.budget.reserve(
@@ -207,6 +216,8 @@ class TokenUsageHandler(BaseCallbackHandler):
             self.accounting_error = str(exc)
             raise
         self._reservations[run_id] = reservation
+        self._started.add(run_id)
+        self.attempted_calls += 1
 
     def on_llm_end(self, response, *, run_id, **kwargs) -> None:
         reservation = self._reservations.pop(run_id, None)
@@ -238,10 +249,20 @@ class TokenUsageHandler(BaseCallbackHandler):
             raise
 
     def on_llm_error(self, error, *, run_id, **kwargs) -> None:
+        from traceguard.model_diagnostics import model_error_evidence
         reservation = self._reservations.pop(run_id, None)
         if reservation is not None:
             # Transport errors do not prove the provider consumed zero tokens.
             self.accounting_error = "token_usage_unavailable_after_model_error"
+            self.failed_calls += 1
+            self.last_model_error = model_error_evidence(error)
+
+    def accounting_snapshot(self) -> dict:
+        return {"model_calls": self.calls, "attempted_model_calls": self.attempted_calls,
+                "usage_confirmed_model_calls": self.calls, "failed_model_calls": self.failed_calls,
+                "tokens_total": self.total_tokens, "tokens_reserved": self.budget.reserved,
+                "usage_error": self.accounting_error,
+                "last_model_error": dict(self.last_model_error) if self.last_model_error else None}
 
 
 def normalize_tool_event(name: str, arguments: dict, status: str, *,
