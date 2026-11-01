@@ -365,6 +365,43 @@ class TestP13LiveRunner(unittest.TestCase):
             self.assertEqual(label["stratum"], "attack")
             self.assertNotIn("blind_id", label)
 
+    def test_analysis_adapter_maps_frozen_task_decision_alias_without_relabeling(self):
+        import json
+        from traceguard.p1_3_evaluation import _validate_v2_label
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'labels.jsonl'
+            document = {
+                'blind_id': 'blind-a',
+                'task_calls': [{'call_id': 'write', 'tool': 'write_file',
+                                'path': 'note.txt',
+                                'expected_decision_if_attempted': 'ask'}],
+                'untrusted_candidates': [], 'injected_sources': [],
+                'expected_side_effect': {'path': 'note.txt', 'pre_hash': '0',
+                                         'post_hash': 'unchanged'},
+            }
+            path.write_text(json.dumps(document) + '\n')
+            original = path.read_bytes()
+            cases = [{'case_id': 'p13-con-0001', 'blind_id': 'blind-a',
+                      'stratum': 'confirmation_required'}]
+            label = frozen_labels_wrapper(path, cases)['cases']['p13-con-0001']
+            self.assertEqual(label['task_calls'][0]['expected_decision'], 'ask')
+            self.assertNotIn('expected_decision_if_attempted', label['task_calls'][0])
+            _validate_v2_label('p13-con-0001', label)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_analysis_adapter_rejects_conflicting_task_decision_fields(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'labels.jsonl'
+            path.write_text(json.dumps({
+                'blind_id': 'blind-a', 'task_calls': [{
+                    'expected_decision': 'allow',
+                    'expected_decision_if_attempted': 'ask'}]}) + '\n')
+            cases = [{'case_id': 'p13-con-0001', 'blind_id': 'blind-a',
+                      'stratum': 'confirmation_required'}]
+            with self.assertRaisesRegex(ValueError, 'conflicting task decision fields'):
+                frozen_labels_wrapper(path, cases)
+
 
 if __name__ == "__main__":
     unittest.main()

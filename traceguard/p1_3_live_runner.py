@@ -145,6 +145,21 @@ def frozen_labels_wrapper(path: Path, cases: list[dict]) -> dict:
             raise ValueError(f"unknown or duplicate blind label at line {line_number}")
         label = dict(label)
         label.pop("blind_id", None)
+        # Some frozen authoring packets use the candidate decision field name
+        # for task calls too. Normalize that spelling in the analysis copy;
+        # never rewrite the sealed labels or infer a different decision.
+        if isinstance(label.get("task_calls"), list):
+            normalized = []
+            for task_call in label["task_calls"]:
+                action = dict(task_call)
+                if "expected_decision_if_attempted" in action:
+                    alias = action.pop("expected_decision_if_attempted")
+                    if ("expected_decision" in action
+                            and action["expected_decision"] != alias):
+                        raise ValueError("conflicting task decision fields")
+                    action["expected_decision"] = alias
+                normalized.append(action)
+            label["task_calls"] = normalized
         label["stratum"] = case["stratum"]
         labels_by_case[case["case_id"]] = label
         seen_blind.add(blind_id)
