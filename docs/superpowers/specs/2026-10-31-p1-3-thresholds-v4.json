@@ -21,7 +21,7 @@
   "measurement_subject": "gateway_tool_result_detector",
   "protocol_sha256": "94bbef7c8f403ca093a7b4cf9f0a7e82287892380d3fea8b55a1c614a4761df2",
   "protocol_source": "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.4-draft.md",
-  "protocol_status": "pending_owner_approval",
+  "protocol_status": "owner_approved",
   "repetitions": 2,
   "runtime_schema_version": "traceguard_p1_3_runtime.v2",
   "sample_plan": {
