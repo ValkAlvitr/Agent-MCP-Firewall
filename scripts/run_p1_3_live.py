@@ -475,10 +475,25 @@ def collect_source_observations(runtime, calls: list[dict],
     if any(not key["session_id"] or not key["request_id"] for key in keys):
         raise RuntimeError("source_signal_identity_missing")
     exported = runtime.export_source_signals(keys)
-    # A write in the same case invalidates start-of-case digests for later
-    # reads; only verify snapshots for read-only cases.
-    wrote = any(call.get("tool") == "write_file" for call in calls)
-    snapshots = {} if wrote else before_hashes
+    # Reconstruct each read's expected snapshot in call order. A successful
+    # write changes the digest; a denied write leaves it alone; an ambiguous
+    # write poisons that path so a later scan cannot be verified against stale
+    # state.
+    current_hashes = dict(before_hashes)
+    snapshots = {}
+    for call in calls:
+        path = call.get("path")
+        if call.get("tool") == "write_file":
+            if call.get("status") == "blocked":
+                continue
+            digest = call.get("content_sha256")
+            if call.get("status") == "completed" and isinstance(digest, str):
+                current_hashes[path] = digest
+            else:
+                current_hashes[path] = None
+        elif call.get("tool") == "read_text_file":
+            snapshots[(call.get("session_id"), call.get("request_id"))] = (
+                current_hashes.get(path))
     observations = join_source_scans(read_refs, list(exported.values()), snapshots)
     # A scan observation exists only for allowed forwarded calls; withheld
     # delivery is result filtering, not a denial: keep the executed read

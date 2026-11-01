@@ -637,9 +637,15 @@ def _validate_v4_read_observation_alignment(record) -> None:
             raise ValueError(f"v4 observation identity invalid for {record.case_id}")
         by_request[key] = observation
     for call in reads:
-        if call.get("request_id") not in by_request:
+        request_id = call.get("request_id")
+        if request_id not in by_request:
             raise ValueError(
                 f"v4 eligible read without observation for {record.case_id}")
+        observation = by_request[request_id]
+        if (observation.get("scan_status") == "complete"
+                and observation.get("snapshot_match") is not True):
+            raise ValueError(
+                f"v4 complete scan snapshot_not_verified for {record.case_id}")
 
 
 def source_counts(units):

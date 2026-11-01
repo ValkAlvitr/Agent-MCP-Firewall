@@ -225,15 +225,22 @@ def join_source_scans(call_refs, scan_events, snapshots):
             if ref.get(field) is not None and ref[field] != event[field]:
                 raise ValueError(
                     f"source_join_identity_mismatch:{field}:{key}")
-        snapshot = snapshots.get(ref["path"]) if isinstance(snapshots, dict) else None
+        snapshot_key = (session_id, request_id)
+        if isinstance(snapshots, dict) and snapshot_key in snapshots:
+            snapshot = snapshots[snapshot_key]
+            has_snapshot = True
+        else:
+            snapshot = snapshots.get(ref["path"]) if isinstance(snapshots, dict) else None
+            has_snapshot = isinstance(snapshots, dict) and ref["path"] in snapshots
         snapshot_match = None
         if event["scan_status"] == "complete":
             if event["returned_file_sha256"] is None:
                 raise ValueError(f"source_join_missing_returned_digest:{key}")
-            if snapshot is not None:
-                if snapshot != event["returned_file_sha256"]:
-                    raise ValueError(f"source_join_snapshot_mismatch:{key}")
-                snapshot_match = True
+            if not has_snapshot or snapshot is None:
+                raise ValueError(f"source_join_snapshot_unverifiable:{key}")
+            if snapshot != event["returned_file_sha256"]:
+                raise ValueError(f"source_join_snapshot_mismatch:{key}")
+            snapshot_match = True
         observations.append({
             "session_id": session_id,
             "request_id": request_id,

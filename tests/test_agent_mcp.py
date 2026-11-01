@@ -407,6 +407,20 @@ class TestClientCallIdentity(unittest.TestCase):
         self.assertIsInstance(result.request_id, str)
         self.assertTrue(result.request_id)
 
+    def test_mcp_is_error_result_is_not_treated_as_successful_execution(self):
+        class ErrorResultBackend:
+            session_id = "sess-write-error"
+
+            def request(self, payload):
+                return {"jsonrpc": "2.0", "id": payload["id"],
+                        "result": {"isError": True,
+                                   "content": [{"type": "text", "text": "write failed"}]}}
+
+        client = self._client_with_stub(ErrorResultBackend())
+        result = client.call_tool("write_file", {"path": "draft.txt", "content": "x"})
+        self.assertEqual(result.status, "unavailable")
+        self.assertIsNone(result.result)
+
     def test_identity_is_not_added_to_model_tool_parameters(self):
         import inspect
         from traceguard import agent_mcp

@@ -318,8 +318,10 @@ class TestJoinSourceScans:
         conflicting = dict(event, judgment="detected",
                            detection_categories=["mcp_prompt_injection"])
         with pytest.raises(ValueError):
-            join_source_scans([self._ref()], [event, conflicting], {})
-        deduped = join_source_scans([self._ref()], [event, dict(event)], {})
+            join_source_scans([self._ref()], [event, conflicting],
+                              {"docs/a.md": "b" * 64})
+        deduped = join_source_scans([self._ref()], [event, dict(event)],
+                                    {"docs/a.md": "b" * 64})
         assert len(deduped) == 1
 
     def test_extra_event_is_error(self):

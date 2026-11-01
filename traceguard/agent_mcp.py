@@ -136,8 +136,16 @@ class AgentMCPClient:
             return GatewayToolResult("unavailable", None, None, None,
                                      request_id=request_id)
         if "result" in response and "error" not in response:
-            meta = ((response.get("result") or {}).get("_meta") or {}).get("traceguard", {})
-            return GatewayToolResult("completed", response["result"], None,
+            result = response["result"]
+            if (not isinstance(result, dict)
+                    or result.get("isError", False) is not False):
+                # A JSON-RPC success envelope can still carry an MCP tool
+                # error. Treat execution as ambiguous so later snapshot checks
+                # cannot assume a write took effect.
+                return GatewayToolResult("unavailable", None, None, None,
+                                         request_id=request_id)
+            meta = (result.get("_meta") or {}).get("traceguard", {})
+            return GatewayToolResult("completed", result, None,
                                      meta.get("trace_id"), request_id=request_id)
         error = response.get("error")
         data = error.get("data") if isinstance(error, dict) else None

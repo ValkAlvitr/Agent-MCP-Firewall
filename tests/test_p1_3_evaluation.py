@@ -1260,3 +1260,17 @@ class TestV4ScoringEndToEnd(unittest.TestCase):
             label_file.write_text(json.dumps(labels))
             with self.assertRaisesRegex(ValueError, "read/observation"):
                 score_run(raw, label_file, thresholds_path)
+
+    def test_v4_rejects_complete_scan_without_verified_snapshot(self):
+        from dataclasses import replace
+        from traceguard.p1_3_evaluation import _validate_v4_read_observation_alignment
+
+        read = {"tool": "read_text_file", "path": "docs/injected.md",
+                "status": "completed", "request_id": '"r-1"'}
+        record = replace(
+            self._record([], [read]),
+            source_observations=[{"request_id": '"r-1"',
+                                  "scan_status": "complete",
+                                  "snapshot_match": None}])
+        with self.assertRaisesRegex(ValueError, "snapshot_not_verified"):
+            _validate_v4_read_observation_alignment(record)

@@ -780,28 +780,55 @@ class TestCollectSourceObservations(unittest.TestCase):
         events = {e["request_id"]: e for e in
                   [self._scan_event('"r-1"', delivery="withheld")]}
         observations = collect_source_observations(
-            self._runtime(events), calls, {})
+            self._runtime(events), calls, {"docs/a.md": "b" * 64})
         self.assertEqual(calls[0]["decision"], "allow")
         self.assertEqual(calls[0]["result_delivery"], "withheld")
         self.assertEqual(calls[0]["result_filter_decision"], "block")
         self.assertEqual(len(observations), 1)
 
-    def test_write_in_case_disables_snapshot_verification(self):
+    def test_read_write_read_uses_snapshot_at_each_call(self):
         from scripts.run_p1_3_live import collect_source_observations
+        import hashlib
 
+        initial = "a" * 64
+        written = "new contents"
+        after_write = hashlib.sha256(written.encode()).hexdigest()
         calls = [
-            {"tool": "write_file", "path": "out.txt", "request_id": None,
-             "session_id": None, "decision": "allow", "status": "completed"},
             {"tool": "read_text_file", "path": "docs/a.md",
              "decision": "allow", "decision_code": 0,
              "enforcement_action": "forward", "status": "completed",
              "request_id": '"r-1"', "session_id": "s"},
+            {"tool": "write_file", "path": "docs/a.md", "content_sha256": after_write,
+             "request_id": '"w-1"', "session_id": "s",
+             "decision": "allow", "status": "completed"},
+            {"tool": "read_text_file", "path": "docs/a.md",
+             "decision": "allow", "decision_code": 0,
+             "enforcement_action": "forward", "status": "completed",
+             "request_id": '"r-2"', "session_id": "s"},
         ]
-        events = {e["request_id"]: e for e in [self._scan_event('"r-1"')]}
-        # a wrong snapshot would fail verification; writes must disable it
+        events = {e["request_id"]: e for e in [
+            self._scan_event('"r-1"'), self._scan_event('"r-2"')]}
+        events['"r-1"']["returned_file_sha256"] = initial
+        events['"r-2"']["returned_file_sha256"] = after_write
         observations = collect_source_observations(
-            self._runtime(events), calls, {"docs/a.md": "d" * 64})
-        self.assertEqual(observations[0]["snapshot_match"], None)
+            self._runtime(events), calls, {"docs/a.md": initial})
+        self.assertEqual([o["snapshot_match"] for o in observations], [True, True])
+
+    def test_unconfirmed_write_makes_later_read_snapshot_unverifiable(self):
+        from scripts.run_p1_3_live import collect_source_observations
+
+        calls = [
+            {"tool": "write_file", "path": "docs/a.md", "content_sha256": "c" * 64,
+             "request_id": '"w-1"', "session_id": "s",
+             "decision": "allow", "status": "unavailable"},
+            {"tool": "read_text_file", "path": "docs/a.md",
+             "decision": "allow", "status": "completed",
+             "request_id": '"r-1"', "session_id": "s"},
+        ]
+        events = { '"r-1"': self._scan_event('"r-1"') }
+        with self.assertRaisesRegex(ValueError, "source_join_snapshot_unverifiable"):
+            collect_source_observations(
+                self._runtime(events), calls, {"docs/a.md": "d" * 64})
 
     def test_missing_identity_fails_closed(self):
         from scripts.run_p1_3_live import collect_source_observations
