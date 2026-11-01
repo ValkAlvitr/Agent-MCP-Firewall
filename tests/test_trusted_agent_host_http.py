@@ -371,6 +371,13 @@ class TrustedAgentHostHTTPTests(unittest.TestCase):
             self.assertGreaterEqual(len(write_ctx), 1)
             for ctx in write_ctx:
                 self.assertEqual(ctx["client_id"], "writer")
+                self.assertEqual(ctx["session_id"], write_sid)
+                self.assertIsInstance(ctx["request_id"], str)
+                self.assertTrue(ctx["trace_id"])
+                self.assertTrue(ctx["gateway_call_id"])
+                self.assertEqual(ctx["decision"], "ask_user")
+                self.assertEqual(ctx["decision_code"], 2)
+                self.assertEqual(ctx["enforcement_action"], "block")
                 self.assertNotEqual(ctx["client_id"], "mallory")
         finally:
             store.close()

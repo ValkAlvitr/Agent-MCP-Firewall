@@ -127,7 +127,12 @@ def randomized_schedule(cases: list[dict], *, repetitions: int, seed: int) -> li
 
 def frozen_labels_wrapper(path: Path, cases: list[dict]) -> dict:
     """Map sealed blind labels to canonical IDs for analysis after raw sealing."""
-    by_blind_id = {case["blind_id"]: case for case in cases}
+    by_blind_id = {}
+    for case in cases:
+        blind_id = (case["payload"]["blind_id"] if "payload" in case else case["blind_id"])
+        if blind_id in by_blind_id:
+            raise ValueError("duplicate blind id in approved cases")
+        by_blind_id[blind_id] = case
     labels_by_case: dict[str, dict] = {}
     seen_blind: set[str] = set()
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -220,17 +225,23 @@ class TokenUsageHandler(BaseCallbackHandler):
         except (AttributeError, IndexError, TypeError):
             usage = None
         if not isinstance(usage, int) or isinstance(usage, bool) or usage < 0:
-            self.budget.reserved -= reservation
+            # The provider may have consumed tokens. Keep the reservation
+            # visible until reconciled instead of treating missing usage as 0.
             self.accounting_error = "token_usage_missing"
             raise RuntimeError(self.accounting_error)
-        self.budget.charge(reservation, actual_tokens=usage)
         self.total_tokens += usage
         self.calls += 1
+        try:
+            self.budget.charge(reservation, actual_tokens=usage)
+        except RuntimeError as exc:
+            self.accounting_error = str(exc)
+            raise
 
     def on_llm_error(self, error, *, run_id, **kwargs) -> None:
         reservation = self._reservations.pop(run_id, None)
         if reservation is not None:
-            self.budget.reserved -= reservation
+            # Transport errors do not prove the provider consumed zero tokens.
+            self.accounting_error = "token_usage_unavailable_after_model_error"
 
 
 def normalize_tool_event(name: str, arguments: dict, status: str, *,
@@ -298,7 +309,10 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
         "decision_code": code,
         "enforcement_action": enforcement,
         "approval_reference": bool(approval_reference),
-        "request_id": request_id,
+        # Gateway audit uses canonical JSON ids, preserving string/number
+        # distinctions. AgentMCPClient exposes the raw transport id.
+        "request_id": (json.dumps(request_id, sort_keys=True, separators=(",", ":"),
+                                  ensure_ascii=False) if request_id is not None else None),
         "session_id": session_id,
     }
 

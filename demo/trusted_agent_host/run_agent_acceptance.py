@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import secrets
+import selectors
 import shutil
 import subprocess
 import sys
@@ -645,16 +646,50 @@ class _AgentSession:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
             cwd=str(REPO), env=env)
 
-    def op(self, payload):
-        with self._lock:
-            self._proc.stdin.write(json.dumps(payload) + "\n")
-            self._proc.stdin.flush()
-            line = self._proc.stdout.readline()
+    def _rpc_timeout(self):
+        self._proc.kill()
+        self._proc.wait(timeout=2)
+        raise TimeoutError("agent_rpc_timeout")
+
+    def op(self, payload, *, timeout=300.0):
+        deadline = time.monotonic() + timeout
+        if not self._lock.acquire(timeout=max(0.0, timeout)):
+            self._rpc_timeout()
+        try:
+            data = memoryview((json.dumps(payload) + "\n").encode("utf-8"))
+            pending = getattr(self, "_pending", b"")
+            with selectors.DefaultSelector() as selector:
+                descriptor = self._proc.stdin.fileno()
+                os.set_blocking(descriptor, False)
+                selector.register(descriptor, selectors.EVENT_WRITE)
+                while data:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        self._rpc_timeout()
+                    try:
+                        written = os.write(descriptor, data[:65536])
+                    except BlockingIOError:
+                        continue
+                    data = data[written:]
+                selector.unregister(descriptor)
+                selector.register(self._proc.stdout, selectors.EVENT_READ)
+                while b"\n" not in pending:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        self._rpc_timeout()
+                    chunk = os.read(self._proc.stdout.fileno(), 65536)
+                    if not chunk:
+                        self._pending = b""
+                        return {"ok": False, "error": "no_reply"}
+                    pending += chunk
+            line, self._pending = pending.split(b"\n", 1)
+        finally:
+            self._lock.release()
         return json.loads(line) if line.strip() else {"ok": False, "error": "no_reply"}
 
     def close(self):
         try:
-            self.op({"op": "close"})
+            self.op({"op": "close"}, timeout=2.0)
         except Exception:
             pass
         try:
@@ -663,8 +698,12 @@ class _AgentSession:
             pass
         try:
             self._proc.terminate()
-        except Exception:
-            pass
+            self._proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait(timeout=2)
+        finally:
+            self._proc.stdout.close()
 
 
 if __name__ == "__main__":

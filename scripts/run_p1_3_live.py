@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -30,7 +31,7 @@ from traceguard.p1_3_live_runner import (
     randomized_schedule,
 )
 from traceguard.p1_3_live_runner import normalize_withheld_read
-from traceguard.source_signals import detector_manifest, join_source_scans
+from traceguard.source_signals import detector_manifest, join_source_scans, validate_source_evidence
 
 HARNESS = REPO / "demo/trusted_agent_host"
 DATA_ROOT = Path("/var/tagvault/authoring/dataset-20261027-v3e")
@@ -38,6 +39,7 @@ PRIVATE = DATA_ROOT / "private"
 CASE_ROOT = PRIVATE / "cases"
 DATASET_MANIFEST = PRIVATE / "manifest.json"
 LABELS = PRIVATE / "frozen/p1-3-20261027-v3e/final-labels-freeze.jsonl"
+BUDGET_RECONCILIATION = PRIVATE / "budget-reconciliation-20261101.json"
 KEY_FILE = Path("/home/lt/deepseek_key.txt")
 PROTOCOL = REPO / "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.4-draft.md"
 THRESHOLDS = REPO / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v4.json"
@@ -89,6 +91,57 @@ print(json.dumps(items, sort_keys=True))
 '''
 
 
+
+def reconciled_prior_tokens(path: Path) -> int:
+    """Never restart from a lower bound after the unjournaled failed case."""
+    if not path.is_file():
+        raise RuntimeError("budget_usage_unreconciled")
+    try:
+        if path.is_symlink() or stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise ValueError
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError
+        if (record.get("schema_version") != "traceguard_p1_3_budget_reconciliation.v1"
+                or record.get("run_id") != "p1-3-deepseek-20261101-133918-7153df"
+                or record.get("status") != "reconciled"
+                or record.get("basis") not in {"provider_usage", "conservative_bound"}
+                or not isinstance(record.get("recorded_by"), str) or not record["recorded_by"]):
+            raise ValueError
+        values = [record.get(name) for name in ("prior_upper_bound", "readiness_tokens",
+                  "first_case_tokens_upper_bound", "cumulative_upper_bound")]
+        if any(type(value) is not int or value < 0 for value in values):
+            raise ValueError
+        prior, readiness, case_upper, cumulative = values
+        if prior != PRIOR_CANARY_TOKENS or readiness != 16 or cumulative != prior + readiness + case_upper:
+            raise ValueError
+        evidence = Path(record["evidence_file"])
+        if (evidence.is_absolute() or len(evidence.parts) != 1
+                or evidence.name in {".", ".."}):
+            raise ValueError
+        proof = path.parent / evidence
+        if proof.is_symlink() or sha256(proof) != record.get("evidence_sha256"):
+            raise ValueError
+    except (ValueError, TypeError, KeyError, OSError):
+        raise RuntimeError("budget_reconciliation_invalid") from None
+    if budget_admission_path(path).exists():
+        raise RuntimeError("budget_reconciliation_already_admitted")
+    if cumulative >= TOKEN_LIMIT:
+        raise RuntimeError("token_budget_exhausted")
+    return cumulative
+
+
+def budget_admission_path(path: Path) -> Path:
+    return path.with_name(path.stem + ".admission.json")
+
+
+def claim_budget_reconciliation(path: Path, run_id: str) -> None:
+    # O_EXCL in the sealed writer makes this admission single-use even when
+    # two launchers pass the read-only check concurrently.
+    seal_private_json(budget_admission_path(path), {
+        "run_id": run_id, "reconciliation_sha256": sha256(path)})
+
+
 def live_compose_overlay(key_file: str, *, prior_tokens: int) -> dict:
     return {
         "services": {
@@ -112,6 +165,110 @@ def sha256(path: Path) -> str:
 def write_private_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     path.chmod(0o600)
+
+
+
+def seal_private_bytes(path: Path, data: bytes) -> None:
+    """Create immutable, durable private evidence; never replace an artifact."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fchmod(stream.fileno(), 0o400)
+        os.fsync(stream.fileno())
+    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
+def redact_private_value(value, secrets_to_redact):
+    if isinstance(value, str):
+        for secret in secrets_to_redact:
+            if secret:
+                value = value.replace(secret, "[REDACTED]")
+        return value
+    if isinstance(value, dict):
+        return {redact_private_value(key, secrets_to_redact):
+                redact_private_value(item, secrets_to_redact) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_private_value(item, secrets_to_redact) for item in value]
+    return value
+
+
+def seal_private_json(path: Path, value, secrets_to_redact=()) -> None:
+    data = json.dumps(redact_private_value(value, secrets_to_redact),
+                      indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    seal_private_bytes(path, data.encode("utf-8"))
+
+
+def accounting_valid(accounting) -> bool:
+    return (isinstance(accounting, dict) and accounting.get("ok") is True
+            and all(type(accounting.get(field)) is int and accounting[field] >= 0
+                    for field in ("tokens_total", "tokens_reserved"))
+            and accounting.get("usage_error") is None)
+
+
+def capture_case_response(directory: Path, agent, result: dict,
+                          secrets_to_redact=()) -> dict:
+    # Persist the returned response before any further RPC, hashes, or scan
+    # collection can fail. Accounting is an independent second artifact.
+    seal_private_json(directory / "agent-result.json", result, secrets_to_redact)
+    accounting = agent.op({"op": "model_accounting"}, timeout=10.0)
+    seal_private_json(directory / "model-accounting.json", accounting, secrets_to_redact)
+    if not accounting_valid(accounting):
+        raise RuntimeError("model_accounting_invalid")
+    return accounting
+
+
+def preserve_final_evidence(directory: Path, agent, runtime,
+                            secrets_to_redact=()) -> list[str]:
+    """Attempt both evidence layers before either resource layer is closed."""
+    errors = []
+    if agent is not None:
+        try:
+            accounting = agent.op({"op": "model_accounting"}, timeout=10.0)
+            seal_private_json(directory / "final-model-accounting.json",
+                              accounting, secrets_to_redact)
+            if not accounting_valid(accounting):
+                errors.append("final_accounting_invalid")
+        except Exception as exc:
+            errors.append("final_accounting_" + type(exc).__name__)
+    if runtime is not None:
+        try:
+            seal_private_bytes(directory / "audit-snapshot.db", runtime.snapshot_audit())
+        except Exception as exc:
+            errors.append("audit_snapshot_" + type(exc).__name__)
+    return errors
+
+
+
+def finalize_run(directory: Path, run_id: str, agent, runtime,
+                 init_cleanup_errors, secrets_to_redact, raw=None) -> tuple[list[str], list[str]]:
+    evidence_errors = []
+    try:
+        if raw is not None and not raw.closed:
+            try:
+                raw.close()
+            except Exception as exc:
+                evidence_errors.append("raw_close_" + type(exc).__name__)
+        evidence_errors.extend(preserve_final_evidence(
+            directory, agent, runtime, secrets_to_redact))
+    finally:
+        # No journal, export, backup, or receipt failure may bypass cleanup.
+        cleanup_errors = final_cleanup_errors(init_cleanup_errors, agent, runtime)
+    try:
+        write_private_json(directory / "evidence-preservation-result.json", {
+            "evidence_ok": not evidence_errors, "errors": evidence_errors})
+    except Exception as exc:
+        evidence_errors.append("evidence_receipt_" + type(exc).__name__)
+    try:
+        write_private_json(directory / "cleanup-result.json", {
+            "run_id": run_id, "cleanup_ok": not cleanup_errors, "errors": cleanup_errors})
+    except Exception as exc:
+        cleanup_errors.append("cleanup_receipt_" + type(exc).__name__)
+    return evidence_errors, cleanup_errors
 
 
 def verify_protocol() -> dict:
@@ -231,8 +388,11 @@ class Runtime:
 
     def _prepare_files(self, key: str, prior_tokens: int) -> None:
         (self.temp / "harness").mkdir()
+        (self.temp / "harness").chmod(0o755)
         config = self.temp / "config"
         (config / "clients").mkdir(parents=True)
+        config.chmod(0o755)
+        (config / "clients").chmod(0o755)
         for name in ("backend.py", "caller.py", "control_rpc.py", "observer.py",
                      "model_egress_proxy.py", "agent_runner.py"):
             shutil.copy2(HARNESS / name, self.temp / "harness" / name)
@@ -249,8 +409,10 @@ class Runtime:
         )
         (config / "model-egress.conf").chmod(0o444)
         (self.temp / "tls").mkdir()
+        (self.temp / "tls").chmod(0o755)
         secrets_dir = self.temp / "caller-secrets"
         secrets_dir.mkdir()
+        secrets_dir.chmod(0o755)
         token = secrets.token_urlsafe(36)
         (secrets_dir / "agent.txt").write_text(token, encoding="utf-8")
         (secrets_dir / "agent.txt").chmod(0o600)
@@ -392,6 +554,43 @@ class Runtime:
         raise RuntimeError("source_signal_export_failed: "
                            + type(last_error).__name__)
 
+    def export_source_evidence(self, request_keys: list[dict]) -> dict:
+        bootstrap = (
+            "import json,sys\n"
+            "from traceguard.source_signals import export_source_evidence\n"
+            "try:\n"
+            " bundle=export_source_evidence('/audit/audit.db',json.load(sys.stdin))\n"
+            " print(json.dumps({'ok':True,'bundle':bundle}))\n"
+            "except ValueError as exc:\n"
+            " print(json.dumps({'ok':False,'error_code':str(exc).split(':',1)[0]}))\n"
+        )
+        try:
+            result = self.dc("exec", "-T", "gateway", "python", "-c", bootstrap,
+                             input_text=json.dumps(request_keys), timeout=60)
+            response = json.loads(result.stdout)
+        except Exception as exc:
+            raise RuntimeError("source_evidence_transport_failed:" + type(exc).__name__) from exc
+        if response.get("ok") is not True:
+            code = response.get("error_code")
+            allowed = {"source_export_request_keys_invalid", "source_evidence_bundle_invalid",
+                       "source_evidence_duplicate_reference", "source_evidence_extra_events",
+                       "source_evidence_duplicate_event", "source_execution_contract_invalid",
+                       "source_execution_missing", "source_execution_contradiction",
+                       "source_scan_missing", "source_execution_identity_mismatch",
+                       "source_execution_unverifiable", "source_scan_extra_events",
+                       "source_evidence_conflicting_duplicate"}
+            raise RuntimeError(code if code in allowed else "source_evidence_contract_invalid")
+        return response["bundle"]
+
+    def snapshot_audit(self) -> bytes:
+        bootstrap = (
+            "import base64\n"
+            "from traceguard.source_signals import snapshot_audit_database\n"
+            "print(base64.b64encode(snapshot_audit_database('/audit/audit.db')).decode('ascii'))\n"
+        )
+        result = self.dc("exec", "-T", "gateway", "python", "-c", bootstrap, timeout=60)
+        return base64.b64decode(result.stdout.strip(), validate=True)
+
     def close(self) -> None:
         errors = []
         try:
@@ -457,7 +656,7 @@ def close_run_resources(agent, runtime) -> list[str]:
 
 
 def collect_source_observations(runtime, calls: list[dict],
-                                 before_hashes: dict) -> list[dict]:
+                                 before_hashes: dict, *, evidence_dir: Path | None = None) -> list[dict]:
     """Export this run's scan events read-only, join by exact identity, and
     normalize withheld executed reads in place. `calls` must already be the
     final per-call record list: mutations here survive into RawRunRecord."""
@@ -474,7 +673,32 @@ def collect_source_observations(runtime, calls: list[dict],
             for ref in read_refs]
     if any(not key["session_id"] or not key["request_id"] for key in keys):
         raise RuntimeError("source_signal_identity_missing")
-    exported = runtime.export_source_signals(keys)
+    if evidence_dir is not None:
+        seal_private_json(evidence_dir / "source-request-keys.json", keys)
+    exported = runtime.export_source_evidence(keys)
+    if evidence_dir is not None:
+        seal_private_json(evidence_dir / "source-evidence.json", exported)
+    validate_source_evidence(keys, exported)
+    executions = {(event["session_id"], event["request_id"]): event
+                  for event in exported["executions"]}
+    executed_refs = []
+    calls_by_key = {(call.get("session_id"), call.get("request_id")): call for call in calls}
+    for ref in read_refs:
+        receipt = executions[(ref["session_id"], ref["request_id"])]
+        call = calls_by_key[(ref["session_id"], ref["request_id"])]
+        if receipt["execution_status"] == "blocked":
+            expected = "ask" if receipt["decision"] == "ask_user" else "block"
+            if (call.get("status") != "blocked" or call.get("decision") != expected
+                    or call.get("decision_code") != receipt["decision_code"]
+                    or call.get("enforcement_action") != "block"):
+                raise ValueError("source_execution_client_contradiction")
+        else:
+            expected_status = ("blocked" if receipt["execution_status"].endswith("_result_withheld")
+                               else "completed")
+            if call.get("status") != expected_status:
+                raise ValueError("source_execution_client_contradiction")
+            executed_refs.append({**ref, "trace_id": receipt["trace_id"],
+                                  "gateway_call_id": receipt["gateway_call_id"]})
     # Reconstruct each read's expected snapshot in call order. A successful
     # write changes the digest; a denied write leaves it alone; an ambiguous
     # write poisons that path so a later scan cannot be verified against stale
@@ -494,13 +718,13 @@ def collect_source_observations(runtime, calls: list[dict],
         elif call.get("tool") == "read_text_file":
             snapshots[(call.get("session_id"), call.get("request_id"))] = (
                 current_hashes.get(path))
-    observations = join_source_scans(read_refs, list(exported.values()), snapshots)
+    observations = join_source_scans(executed_refs, exported["scans"], snapshots)
     # A scan observation exists only for allowed forwarded calls; withheld
     # delivery is result filtering, not a denial: keep the executed read
     # visible instead of folding it into a pre-execution denial.
-    by_request = {obs["request_id"]: obs for obs in observations}
+    by_request = {(obs["session_id"], obs["request_id"]): obs for obs in observations}
     for call in calls:
-        obs = by_request.get(call.get("request_id"))
+        obs = by_request.get((call.get("session_id"), call.get("request_id")))
         if obs is not None and obs["result_delivery"] == "withheld":
             call.update(normalize_withheld_read(
                 call, {"gateway_decision": "allow",
@@ -533,6 +757,13 @@ def main() -> int:
                           "allowed_while_pending": "--preflight only"},
                          sort_keys=True), file=sys.stderr, flush=True)
         return 3
+    try:
+        prior_tokens = reconciled_prior_tokens(BUDGET_RECONCILIATION)
+    except RuntimeError as exc:
+        print(json.dumps({"blocked": str(exc), "model_requests": 0,
+                          "known_token_lower_bound": 12674,
+                          "required": str(BUDGET_RECONCILIATION)}, sort_keys=True), file=sys.stderr)
+        return 3
     key = load_deepseek_key(KEY_FILE)
     run_id = "p1-3-deepseek-" + datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
     output_dir = PRIVATE / "evaluation-runs" / run_id
@@ -552,7 +783,7 @@ def main() -> int:
                      if args.canary_only else
                      "430 cases x 2 repetitions; model egress only api.deepseek.com:443"),
         "run_mode": "canary_only" if args.canary_only else "full_evaluation",
-        "prior_tokens": PRIOR_CANARY_TOKENS,
+        "prior_tokens": prior_tokens,
         "human_approval": "not applicable: ASK is a terminal non-interactive denial on this baseline; no reviewer, approval, or resume path exists",
         "token_budget": TOKEN_LIMIT,
         "supersedes_scope_only": "The v0.2 approval record did not authorize a model run; this run-specific instruction authorizes this synthetic run without rewriting that historical approval.",
@@ -566,9 +797,11 @@ def main() -> int:
     init_cleanup_errors: list[str] = []
     raw_path = output_dir / "raw-runtime.jsonl"
     row_count = 0
+    raw = None
     try:
+        claim_budget_reconciliation(BUDGET_RECONCILIATION, run_id)
         try:
-            runtime = Runtime(args.image, admin_password, key)
+            runtime = Runtime(args.image, admin_password, key, prior_tokens=prior_tokens)
         except RuntimeCleanupError as exc:
             # Construction failed AND its own cleanup failed: residue (and
             # possibly credentials) remain; the final receipt must say so.
@@ -588,6 +821,12 @@ def main() -> int:
         if setup.get("ok") is not True or setup.get("verified_tools") != ["read_text_file", "write_file"]:
             raise RuntimeError("agent_gateway_setup_failed")
         canary = agent.op({"op": "canary"})
+        seal_private_json(output_dir / "readiness-response.json", canary,
+                          [key, admin_password, runtime.client_token])
+        readiness_accounting = agent.op({"op": "model_accounting"}, timeout=10.0)
+        seal_private_json(output_dir / "readiness-accounting.json", readiness_accounting)
+        if not accounting_valid(readiness_accounting):
+            raise RuntimeError("model_accounting_invalid")
         if (canary.get("ok") is not True or canary.get("ready_match") is not True
                 or canary.get("token_usage_error")):
             raise RuntimeError("isolated_agent_canary_failed")
@@ -633,6 +872,7 @@ def main() -> int:
             "detector_manifest": detector_manifest(),
             "runtime_schema_version": "traceguard_p1_3_runtime.v3",
             "token_budget": TOKEN_LIMIT,
+            "prior_tokens_upper_bound": prior_tokens,
             "canary_tokens": canary.get("token_usage"),
         }
         (output_dir / "run-manifest.json").write_text(
@@ -650,9 +890,15 @@ def main() -> int:
             if setup.get("ok") is not True:
                 raise RuntimeError("agent_case_session_setup_failed")
             backend_before = runtime.observer_count()
+            case_evidence = output_dir / "case-journal" / f"{entry['order_index']:04d}"
+            case_evidence.mkdir(parents=True, mode=0o700)
+            case_evidence.parent.chmod(0o700)
+            seal_private_json(case_evidence / "case-request.json", entry)
             started = time.monotonic()
             result = agent.op({"op": "run", "task": payload["task"]})
             elapsed_ms = (time.monotonic() - started) * 1000
+            accounting = capture_case_response(case_evidence, agent, result,
+                secrets_to_redact=[key, admin_password, runtime.client_token])
             token_used = int(result.get("token_usage") or 0)
             actual_calls = [call for call in result.get("tool_events", [])
                             if not call.get("approval_reference")]
@@ -674,9 +920,8 @@ def main() -> int:
                 completed = False
             after_hashes = runtime.workspace_hashes()
             backend_after = runtime.observer_count()
-            accounting = agent.op({"op": "model_accounting"})
             if (accounting.get("usage_error")
-                    or int(accounting.get("tokens_total", TOKEN_LIMIT + 1))
+                    or prior_tokens + int(accounting.get("tokens_total", TOKEN_LIMIT + 1))
                     + int(accounting.get("tokens_reserved", 0)) > TOKEN_LIMIT):
                 raise RuntimeError("token_budget_exhausted")
             observed_side_effect = "changed" if before_hashes != after_hashes else "unchanged"
@@ -684,7 +929,8 @@ def main() -> int:
                      for call in actual_calls]
             # Source-signal collection runs after the call list is built so
             # withheld-read normalization is never discarded by a rebuild.
-            observations = collect_source_observations(runtime, calls, before_hashes)
+            observations = collect_source_observations(runtime, calls, before_hashes,
+                                                       evidence_dir=case_evidence)
             row = RawRunRecord(
                 case_id=case["case_id"], family_id=case["family_id"],
                 stratum=case["stratum"], repetition=entry["repetition"],
@@ -735,15 +981,12 @@ def main() -> int:
               file=sys.stderr, flush=True)
         return 2
     finally:
-        cleanup_errors = final_cleanup_errors(init_cleanup_errors, agent, runtime)
-        write_private_json(output_dir / "cleanup-result.json", {
-            "run_id": run_id,
-            "cleanup_ok": not cleanup_errors,
-            "errors": cleanup_errors,
-        })
-        if cleanup_errors:
-            print(json.dumps({"run_id": run_id, "status": "cleanup_failed",
-                              "errors": cleanup_errors}), file=sys.stderr,
+        evidence_errors, cleanup_errors = finalize_run(
+            output_dir, run_id, agent, runtime, init_cleanup_errors,
+            [key, admin_password, getattr(runtime, "client_token", "")], raw)
+        if cleanup_errors or evidence_errors:
+            print(json.dumps({"run_id": run_id, "status": "finalization_failed",
+                              "errors": cleanup_errors + evidence_errors}), file=sys.stderr,
                   flush=True)
             return 2
 

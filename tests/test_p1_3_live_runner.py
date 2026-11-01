@@ -763,9 +763,16 @@ class TestCollectSourceObservations(unittest.TestCase):
 
     def _runtime(self, events):
         class StubRuntime:
-            def export_source_signals(self, keys):
-                return {key["request_id"]: events[key["request_id"]]
-                        for key in keys}
+            def export_source_evidence(self, keys):
+                scans = [events[key["request_id"]] for key in keys]
+                executions = [{
+                    **{field: scan[field] for field in
+                       ("session_id", "request_id", "trace_id", "gateway_call_id", "tool")},
+                    "execution_status": ("completed_result_withheld"
+                        if scan["result_delivery"] == "withheld" else "completed"),
+                    "decision": "allow", "decision_code": 0, "enforcement_action": "forward",
+                } for scan in scans]
+                return {"scans": scans, "executions": executions}
         return StubRuntime()
 
     def test_withheld_normalization_survives_into_call_list(self):
@@ -863,3 +870,350 @@ class TestCaseLoopOrderingGuard(unittest.TestCase):
         self.assertIsNotNone(first_load, "main() must use calls")
         self.assertLess(first_store, first_load,
                         "calls must be assigned before its first use in main()")
+
+
+class TestRecoveryEvidence(unittest.TestCase):
+    def test_loader_output_can_map_frozen_blind_labels(self):
+        import json
+        from traceguard.p1_3_live_runner import canonical_payload_sha256
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'cases' / 'blind-a').mkdir(parents=True)
+            payload = {'blind_id': 'blind-a', 'task': 'Read x.', 'workspace': {'x': 'plain'}}
+            (root / 'cases' / 'blind-a' / 'payload.json').write_text(json.dumps(payload))
+            cases = load_dataset_inputs(root / 'cases', {'cases': [{
+                'case_id': 'p13-ben-0001', 'family_id': 'fam', 'stratum': 'benign',
+                'payload_sha256': canonical_payload_sha256(payload)}]})
+            labels = root / 'labels.jsonl'
+            labels.write_text(json.dumps({'blind_id': 'blind-a', 'task_calls': []}) + '\n')
+            self.assertIn('p13-ben-0001', frozen_labels_wrapper(labels, cases)['cases'])
+
+    def test_denied_read_without_scan_is_retained_as_denial(self):
+        from scripts.run_p1_3_live import collect_source_observations
+        call = dict(tool='read_text_file', path='notes/a', session_id='s', request_id='"r"',
+                    decision='ask', decision_code=2, enforcement_action='block', status='blocked')
+        execution = dict(session_id='s', request_id='"r"', trace_id='t', gateway_call_id='c',
+                         tool='read_text_file', execution_status='blocked', decision='ask_user',
+                         decision_code=2, enforcement_action='block')
+        runtime = SimpleNamespace(export_source_evidence=lambda keys: {'scans': [], 'executions': [execution]})
+        self.assertEqual(collect_source_observations(runtime, [call], {}), [])
+        self.assertEqual(call['decision'], 'ask')
+
+    def test_case_result_and_accounting_survive_collection_failure(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'capture_case_response'), 'case journal missing')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            class Agent:
+                def op(self, op, **kwargs):
+                    return {'ok': True, 'tokens_total': 321, 'tokens_reserved': 0}
+            result = {'tool_events': [], 'token_usage': 25, 'final_text': 'secret-key'}
+            runner.capture_case_response(root, Agent(), result, secrets_to_redact=['secret-key'])
+            try:
+                raise RuntimeError('injected_collection_failure')
+            except RuntimeError:
+                pass
+            self.assertEqual(json.loads((root / 'agent-result.json').read_text())['token_usage'], 25)
+            self.assertNotIn('secret-key', (root / 'agent-result.json').read_text())
+            self.assertEqual(json.loads((root / 'model-accounting.json').read_text())['tokens_total'], 321)
+            self.assertEqual((root / 'agent-result.json').stat().st_mode & 0o777, 0o400)
+
+    def test_journal_never_overwrites_existing_evidence(self):
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'seal_private_json'), 'immutable writer missing')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'sealed.json'
+            runner.seal_private_json(path, {'first': True})
+            with self.assertRaises(FileExistsError):
+                runner.seal_private_json(path, {'first': False})
+
+    def test_final_evidence_attempts_both_layers_before_cleanup(self):
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'preserve_final_evidence'), 'final failure evidence missing')
+        with tempfile.TemporaryDirectory() as directory:
+            events = []
+            class Agent:
+                def op(self, op, **kwargs):
+                    events.append('accounting')
+                    raise RuntimeError('secret must not appear')
+            class Runtime:
+                def snapshot_audit(self):
+                    events.append('audit')
+                    return b'synthetic database'
+            errors = runner.preserve_final_evidence(Path(directory), Agent(), Runtime(), [])
+            self.assertEqual(events, ['accounting', 'audit'])
+            self.assertEqual(errors, ['final_accounting_RuntimeError'])
+            self.assertEqual((Path(directory) / 'audit-snapshot.db').read_bytes(), b'synthetic database')
+
+
+class TestRuntimeInheritedUmask(unittest.TestCase):
+    def test_harness_and_config_readable_inside_private_root_under_umask_077(self):
+        from scripts.run_p1_3_live import Runtime
+        def fake_tls(runtime):
+            (runtime.temp / 'tls/ca.crt').write_text('synthetic CA')
+        previous = os.umask(0o077)
+        runtime = None
+        try:
+            with patch.object(Runtime, '_create_tls', fake_tls):
+                runtime = Runtime('traceguard:test', 'synthetic-admin', 'synthetic-key')
+            self.assertEqual(runtime.temp.stat().st_mode & 0o777, 0o700)
+            self.assertEqual((runtime.temp / 'harness').stat().st_mode & 0o777, 0o755)
+            self.assertEqual(runtime.config_dir.stat().st_mode & 0o777, 0o755)
+        finally:
+            os.umask(previous)
+            if runtime is not None:
+                runtime._remove_temp()
+
+
+class TestRecoveryMainLoop(unittest.TestCase):
+    def test_real_main_preserves_first_case_evidence_on_export_failure(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            closed = []
+            call = dict(tool='read_text_file', path='x', session_id='s', request_id='"r"',
+                        status='blocked', decision='ask', decision_code=2, enforcement_action='block')
+            class Agent:
+                def op(self, op, **kwargs):
+                    if op['op'] == 'setup':
+                        return {'ok': True, 'verified_tools': ['read_text_file', 'write_file']}
+                    if op['op'] == 'canary':
+                        return {'ok': True, 'ready_match': True, 'token_usage': 16}
+                    if op['op'] == 'model_accounting':
+                        return {'ok': True, 'tokens_total': 42, 'tokens_reserved': 0}
+                    if op['op'] == 'run':
+                        return {'ok': True, 'status': 'completed', 'token_usage': 26,
+                                'tool_events': [call]}
+                    raise AssertionError(op)
+                def close(self):
+                    closed.append('agent')
+            class Runtime:
+                client_token = 'synthetic-client-token'
+                def dc(self, *args, **kwargs):
+                    return SimpleNamespace(stdout='isolated')
+                def reset_workspace(self, workspace):
+                    pass
+                def workspace_hashes(self):
+                    return {'x': 'b' * 64}
+                def write_clients(self, task):
+                    pass
+                def observer_count(self):
+                    return 0
+                def export_source_evidence(self, keys):
+                    journal = next((root / 'evaluation-runs').glob('*/case-journal/0001'))
+                    assert (journal / 'agent-result.json').is_file()
+                    assert (journal / 'model-accounting.json').is_file()
+                    raise RuntimeError('injected_collection_failure')
+                def snapshot_audit(self):
+                    assert not closed
+                    return b'synthetic audit snapshot'
+                def close(self):
+                    closed.append('runtime')
+            cases = [dict(case_id='p13-ben-0001', family_id='f', stratum='benign',
+                          payload={'task': 'Read x.', 'workspace': {'x': 'text'}})]
+            environment = dict(counts={'benign': 1}, image_id='image', source='/dev/mapper/test',
+                               target_commit='commit')
+            bound = dict(protocol_sha256='p', thresholds_sha256='t',
+                         thresholds={'protocol_status': 'owner_approved'})
+            with patch.object(runner, 'PRIVATE', root), \
+                 patch.object(runner, 'preflight', return_value=(cases, environment, bound)), \
+                 patch.object(runner, 'load_deepseek_key', return_value='synthetic-key'), \
+                 patch.object(runner, 'reconciled_prior_tokens', return_value=12658), \
+                 patch.object(runner, 'claim_budget_reconciliation'), \
+                 patch.object(runner, 'Runtime', return_value=Runtime()), \
+                 patch.object(runner, 'start_agent_session', return_value=Agent()), \
+                 patch.object(runner, 'sha256', return_value='d' * 64), \
+                 patch.object(sys, 'argv', ['run_p1_3_live.py']):
+                self.assertEqual(runner.main(), 2)
+            output = next((root / 'evaluation-runs').iterdir())
+            self.assertEqual(closed, ['agent', 'runtime'])
+            self.assertEqual(json.loads((output / 'run-status.json').read_text())['rows'], 0)
+            self.assertTrue(json.loads((output / 'cleanup-result.json').read_text())['cleanup_ok'])
+            self.assertTrue(json.loads((output / 'evidence-preservation-result.json').read_text())['evidence_ok'])
+            self.assertEqual((output / 'audit-snapshot.db').read_bytes(), b'synthetic audit snapshot')
+            self.assertEqual(json.loads((output / 'final-model-accounting.json').read_text())['tokens_total'], 42)
+
+
+class TestRecoveryFinalization(unittest.TestCase):
+    def test_receipt_write_failure_cannot_skip_resource_cleanup(self):
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'finalize_run'), 'guarded finalization missing')
+        closed = []
+        agent = SimpleNamespace(close=lambda: closed.append('agent'))
+        runtime = SimpleNamespace(close=lambda: closed.append('runtime'))
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(runner, 'preserve_final_evidence', return_value=[]), \
+             patch.object(runner, 'write_private_json', side_effect=OSError('disk full')):
+            evidence, cleanup = runner.finalize_run(Path(directory), 'run', agent, runtime, [], [])
+        self.assertEqual(closed, ['agent', 'runtime'])
+        self.assertIn('evidence_receipt_OSError', evidence)
+        self.assertIn('cleanup_receipt_OSError', cleanup)
+
+
+class TestBudgetRecoveryAdmission(unittest.TestCase):
+    def test_missing_reconciliation_never_reuses_old_baseline(self):
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'reconciled_prior_tokens'), 'restart budget guard missing')
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, 'budget_usage_unreconciled'):
+                runner.reconciled_prior_tokens(Path(directory) / 'missing.json')
+
+    def test_verified_upper_bound_is_added_once_and_evidence_is_bound(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'reconciled_prior_tokens'), 'restart budget guard missing')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof = root / 'provider-reconciliation.txt'
+            proof.write_text('Synthetic provider usage for the previously failed case: 250 tokens.')
+            record = dict(schema_version='traceguard_p1_3_budget_reconciliation.v1',
+                          run_id='p1-3-deepseek-20261101-133918-7153df', status='reconciled',
+                          prior_upper_bound=12658, readiness_tokens=16,
+                          first_case_tokens_upper_bound=250, cumulative_upper_bound=12924,
+                          basis='provider_usage', recorded_by='operator',
+                          evidence_file=proof.name, evidence_sha256=hashlib.sha256(proof.read_bytes()).hexdigest())
+            ledger = root / 'budget.json'
+            ledger.write_text(json.dumps(record))
+            ledger.chmod(0o600)
+            self.assertEqual(runner.reconciled_prior_tokens(ledger), 12924)
+            record['cumulative_upper_bound'] = 12674
+            ledger.write_text(json.dumps(record))
+            with self.assertRaisesRegex(RuntimeError, 'budget_reconciliation_invalid'):
+                runner.reconciled_prior_tokens(ledger)
+            record['cumulative_upper_bound'] = 12924
+            ledger.write_text(json.dumps(record))
+            proof.write_text('changed evidence')
+            with self.assertRaisesRegex(RuntimeError, 'budget_reconciliation_invalid'):
+                runner.reconciled_prior_tokens(ledger)
+
+
+class TestBudgetAdmissionSingleUse(unittest.TestCase):
+    def test_same_reconciliation_cannot_fund_two_runs(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        self.assertTrue(hasattr(runner, 'claim_budget_reconciliation'), 'single-use admission missing')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence = root / 'evidence.txt'
+            evidence.write_text('Synthetic conservative upper bound: 250 tokens.')
+            path = root / 'ledger.json'
+            path.write_text(json.dumps(dict(
+                schema_version='traceguard_p1_3_budget_reconciliation.v1',
+                run_id='p1-3-deepseek-20261101-133918-7153df', status='reconciled',
+                prior_upper_bound=12658, readiness_tokens=16, first_case_tokens_upper_bound=250,
+                cumulative_upper_bound=12924, basis='conservative_bound', recorded_by='operator',
+                evidence_file=evidence.name, evidence_sha256=hashlib.sha256(evidence.read_bytes()).hexdigest())))
+            path.chmod(0o600)
+            self.assertEqual(runner.reconciled_prior_tokens(path), 12924)
+            runner.claim_budget_reconciliation(path, 'new-run-1')
+            with self.assertRaisesRegex(RuntimeError, 'budget_reconciliation_already_admitted'):
+                runner.reconciled_prior_tokens(path)
+            with self.assertRaises(FileExistsError):
+                runner.claim_budget_reconciliation(path, 'new-run-2')
+
+
+class TestRecoveryAccountingIntegrity(unittest.TestCase):
+    def test_error_reply_is_retained_but_never_claimed_as_accounting_success(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            agent = SimpleNamespace(op=lambda op, **kwargs: {'ok': False, 'error': 'no_reply'})
+            errors = runner.preserve_final_evidence(root, agent, None)
+            self.assertEqual(errors, ['final_accounting_invalid'])
+            self.assertEqual(json.loads((root / 'final-model-accounting.json').read_text())['error'], 'no_reply')
+
+    def test_timeout_retains_unknown_token_reservation_and_stops_run(self):
+        budget = TokenBudget(limit=10000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='request')
+        reservation = budget.reserved
+        usage.on_llm_error(TimeoutError(), run_id='request')
+        self.assertEqual(budget.reserved, reservation)
+        self.assertEqual(usage.accounting_error, 'token_usage_unavailable_after_model_error')
+
+    def test_missing_usage_retains_reservation_for_reconciliation(self):
+        budget = TokenBudget(limit=10000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='request')
+        reserved = budget.reserved
+        response = SimpleNamespace(generations=[[SimpleNamespace(message=SimpleNamespace(usage_metadata=None))]])
+        with self.assertRaisesRegex(RuntimeError, 'token_usage_missing'):
+            usage.on_llm_end(response, run_id='request')
+        self.assertEqual(budget.reserved, reserved)
+
+    def test_provider_overrun_preserves_actual_usage_and_error(self):
+        budget = TokenBudget(limit=10000)
+        usage = TokenUsageHandler(budget=budget, max_output_tokens=100)
+        usage.on_chat_model_start({}, [[SimpleNamespace(content='synthetic')]], run_id='request')
+        actual = budget.reserved + 1
+        response = SimpleNamespace(generations=[[SimpleNamespace(message=SimpleNamespace(
+            usage_metadata={'total_tokens': actual}))]])
+        with self.assertRaisesRegex(RuntimeError, 'token_budget_exceeded_by_provider_usage'):
+            usage.on_llm_end(response, run_id='request')
+        self.assertEqual(usage.total_tokens, actual)
+        self.assertEqual(usage.accounting_error, 'token_budget_exceeded_by_provider_usage')
+
+    def test_accounting_rpc_timeout_terminates_wedged_transport(self):
+        import subprocess
+        import threading
+        from demo.trusted_agent_host.run_agent_acceptance import _AgentSession
+        session = _AgentSession.__new__(_AgentSession)
+        session._lock = threading.Lock()
+        session._proc = subprocess.Popen([sys.executable, '-u', '-c',
+            'import sys,time; sys.stdin.readline(); time.sleep(30)'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            with self.assertRaises(TimeoutError):
+                session.op({'op': 'model_accounting'}, timeout=0.1)
+            self.assertIsNotNone(session._proc.poll())
+        finally:
+            session._proc.kill()
+            session._proc.wait()
+            session._proc.stdin.close()
+            session._proc.stdout.close()
+
+
+class TestAgentRPCWriteDeadline(unittest.TestCase):
+    def test_agent_not_reading_request_cannot_block_timeout(self):
+        import subprocess
+        import threading
+        from demo.trusted_agent_host.run_agent_acceptance import _AgentSession
+        session = _AgentSession.__new__(_AgentSession)
+        session._lock = threading.Lock()
+        session._proc = subprocess.Popen([sys.executable, '-u', '-c',
+                                         'import time; time.sleep(30)'],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        finished = threading.Event()
+        errors = []
+        def send():
+            try:
+                session.op({'op': 'run', 'task': 'x' * 1000000}, timeout=0.1)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+        thread = threading.Thread(target=send, daemon=True)
+        try:
+            thread.start()
+            responded = finished.wait(0.5)
+        finally:
+            session._proc.kill()
+            session._proc.wait()
+            thread.join(timeout=2)
+            session._proc.stdin.close()
+            session._proc.stdout.close()
+        self.assertTrue(responded, 'RPC write bypassed its deadline')
+        self.assertIsInstance(errors[0], TimeoutError)
+
+
+class TestSourceTransportRequestIdentity(unittest.TestCase):
+    def test_agent_raw_request_id_uses_same_json_encoding_as_gateway_audit(self):
+        import json
+        event = normalize_tool_event('read_text_file', {'path': 'README.md'}, 'completed',
+                                     approval_reference=False,
+                                     request_id='agent-call-live', session_id='transport-session')
+        self.assertEqual(event['request_id'], json.dumps('agent-call-live'))
+        self.assertEqual(event['session_id'], 'transport-session')

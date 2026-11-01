@@ -364,3 +364,74 @@ def test_extra_event_in_requested_session_is_error():
             capture_output=True, text=True)
         assert proc.returncode != 0
         assert "source_scan_extra_events" in proc.stderr
+
+
+class TestSourceExecutionEvidence:
+    def _db(self, tmp, scans=(), executions=()):
+        import sqlite3
+        db = Path(tmp) / 'evidence.db'
+        connection = sqlite3.connect(db)
+        connection.execute('create table trace_events (event_type text, payload_json text)')
+        connection.executemany('insert into trace_events values (?, ?)',
+                              [('gateway_source_scan', json.dumps(s)) for s in scans]
+                              + [('gateway_request_context', json.dumps(e)) for e in executions])
+        connection.commit()
+        connection.close()
+        return db
+
+    def _execution(self, **overrides):
+        result = dict(session_id='sess-1', request_id='"r-1"', trace_id='trace-1',
+                      gateway_call_id='call-1', tool='read_text_file',
+                      execution_status='blocked', decision='ask_user',
+                      decision_code=2, enforcement_action='block')
+        result.update(overrides)
+        return result
+
+    def test_denied_read_requires_execution_proof_not_a_scan(self, tmp_path):
+        from traceguard import source_signals as signals
+        assert hasattr(signals, 'export_source_evidence'), 'trusted evidence exporter missing'
+        db = self._db(tmp_path, executions=[self._execution()])
+        before = db.read_bytes()
+        bundle = signals.export_source_evidence(db, [dict(session_id='sess-1', request_id='"r-1"')])
+        assert bundle == {'scans': [], 'executions': [self._execution()]}
+        assert db.read_bytes() == before
+
+    @pytest.mark.parametrize('mutation,scans,error', [
+        ({}, [], 'execution_missing'),
+        ({'execution_status': 'completed', 'decision': 'allow', 'decision_code': 0,
+          'enforcement_action': 'forward'}, [], 'scan_missing'),
+        ({'decision': 'allow', 'decision_code': 0, 'enforcement_action': 'forward'}, [], 'execution_contradiction'),
+        ({}, [_scan_event_payload()], 'execution_contradiction'),
+    ])
+    def test_missing_or_contradictory_proof_fails_closed(self, tmp_path, mutation, scans, error):
+        from traceguard import source_signals as signals
+        assert hasattr(signals, 'export_source_evidence'), 'trusted evidence exporter missing'
+        executions = [] if error == 'execution_missing' else [self._execution(**mutation)]
+        db = self._db(tmp_path, scans=scans, executions=executions)
+        with pytest.raises(ValueError, match=error):
+            signals.export_source_evidence(db, [dict(session_id='sess-1', request_id='"r-1"')])
+
+    def test_withheld_scan_kept_and_context_metadata_not_exported(self, tmp_path):
+        from traceguard import source_signals as signals
+        assert hasattr(signals, 'export_source_evidence'), 'trusted evidence exporter missing'
+        scan = _scan_event_payload(delivery='withheld')
+        execution = self._execution(execution_status='completed_result_withheld',
+                                    decision='allow', decision_code=0, enforcement_action='forward',
+                                    trace_id=scan['trace_id'], gateway_call_id=scan['gateway_call_id'])
+        db = self._db(tmp_path, scans=[scan], executions=[dict(execution, arbitrary='secret')])
+        bundle = signals.export_source_evidence(db, [dict(session_id='sess-1', request_id='"r-1"')])
+        assert bundle == {'scans': [scan], 'executions': [execution]}
+
+    def test_backup_is_a_consistent_independent_sqlite_snapshot(self, tmp_path):
+        import sqlite3
+        from traceguard import source_signals as signals
+        assert hasattr(signals, 'snapshot_audit_database'), 'read-only backup missing'
+        db = self._db(tmp_path, executions=[self._execution()])
+        before = db.read_bytes()
+        snapshot = tmp_path / 'snapshot.db'
+        snapshot.write_bytes(signals.snapshot_audit_database(db))
+        connection = sqlite3.connect(snapshot)
+        assert connection.execute('select count(*) from trace_events').fetchone()[0] == 1
+        assert connection.execute('pragma integrity_check').fetchone()[0] == 'ok'
+        connection.close()
+        assert db.read_bytes() == before

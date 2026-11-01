@@ -317,3 +317,125 @@ def export_source_events(db_path, request_keys):
         raise ValueError(f"source_scan_missing:{sorted(missing)}")
     return {key["request_id"]: by_key[(key["session_id"], key["request_id"])]
             for key in request_keys}
+
+
+_EXECUTION_FIELDS = (
+    "session_id", "request_id", "trace_id", "gateway_call_id", "tool",
+    "execution_status", "decision", "decision_code", "enforcement_action",
+)
+
+
+def validate_source_evidence(request_keys: list[dict], bundle: dict) -> None:
+    """Prove which requested reads ran, independently of the client status.
+
+    A denied read has an execution receipt and no scan. An executed read
+    requires both receipts, with exactly matching trusted identities.
+    """
+    if not isinstance(bundle, dict) or set(bundle) != {"scans", "executions"}:
+        raise ValueError("source_evidence_bundle_invalid")
+    wanted = {(key["session_id"], key["request_id"]) for key in request_keys}
+    if len(wanted) != len(request_keys):
+        raise ValueError("source_evidence_duplicate_reference")
+    by_type = {}
+    for kind in ("scans", "executions"):
+        if not isinstance(bundle[kind], list):
+            raise ValueError("source_evidence_bundle_invalid")
+        indexed = {}
+        for event in bundle[kind]:
+            if not isinstance(event, dict):
+                raise ValueError("source_evidence_bundle_invalid")
+            key = (event.get("session_id"), event.get("request_id"))
+            if key not in wanted:
+                raise ValueError("source_evidence_extra_events")
+            if key in indexed:
+                raise ValueError("source_evidence_duplicate_event")
+            if kind == "scans":
+                validate_source_scan(event, load_contract())
+            else:
+                if (set(event) != set(_EXECUTION_FIELDS)
+                        or any(not isinstance(event.get(field), str) or not event[field]
+                               for field in _EXECUTION_FIELDS if field != "decision_code")
+                        or type(event["decision_code"]) is not int
+                        or event["tool"] != "read_text_file"):
+                    raise ValueError("source_execution_contract_invalid")
+            indexed[key] = event
+        by_type[kind] = indexed
+    if wanted - set(by_type["executions"]):
+        raise ValueError("source_execution_missing")
+    for key, execution in by_type["executions"].items():
+        scan = by_type["scans"].get(key)
+        state = execution["execution_status"]
+        decision = (execution["decision"], execution["decision_code"],
+                    execution["enforcement_action"])
+        if state == "blocked":
+            if decision not in {("ask_user", 2, "block"), ("block", 1, "block")} or scan:
+                raise ValueError("source_execution_contradiction")
+        elif state in {"completed", "completed_result_withheld"}:
+            if decision != ("allow", 0, "forward"):
+                raise ValueError("source_execution_contradiction")
+            if scan is None:
+                raise ValueError("source_scan_missing")
+            if any(scan[field] != execution[field] for field in
+                   ("trace_id", "gateway_call_id", "tool")):
+                raise ValueError("source_execution_identity_mismatch")
+            expected_delivery = "withheld" if state.endswith("_result_withheld") else "delivered"
+            if (scan["backend_execution_status"] != "completed"
+                    or scan["result_delivery"] != expected_delivery):
+                raise ValueError("source_execution_contradiction")
+        else:
+            raise ValueError("source_execution_unverifiable")
+
+
+def export_source_evidence(db_path, request_keys: list[dict]) -> dict:
+    """Read a single SQLite snapshot, projecting only content-free receipts.
+
+    The legacy strict scan exporter intentionally keeps its original contract.
+    This separate bundle supports pre-execution denials without fabricating
+    source observations or weakening executed-read checks.
+    """
+    if (not isinstance(request_keys, list) or not request_keys
+            or any(not isinstance(key, dict)
+                   or set(key) != {"session_id", "request_id"}
+                   or any(not isinstance(value, str) or not value for value in key.values())
+                   for key in request_keys)):
+        raise ValueError("source_export_request_keys_invalid")
+    wanted = {(key["session_id"], key["request_id"]) for key in request_keys}
+    sessions = {key["session_id"] for key in request_keys}
+    connection = open_read_only(db_path)
+    try:
+        rows = connection.execute(
+            "select event_type, payload_json from trace_events where event_type in (?, ?)",
+            (EVENT_TYPE, "gateway_request_context")).fetchall()
+    finally:
+        connection.close()
+    projected = {"scans": {}, "executions": {}}
+    for event_type, encoded in rows:
+        payload = json.loads(encoded)
+        key = (payload.get("session_id"), payload.get("request_id"))
+        if key not in wanted:
+            if event_type == EVENT_TYPE and payload.get("session_id") in sessions:
+                raise ValueError("source_scan_extra_events")
+            continue
+        kind = "scans" if event_type == EVENT_TYPE else "executions"
+        event = payload if kind == "scans" else {field: payload.get(field) for field in _EXECUTION_FIELDS}
+        previous = projected[kind].get(key)
+        if previous is not None and previous != event:
+            raise ValueError("source_evidence_conflicting_duplicate")
+        projected[kind][key] = event
+    bundle = {kind: [events[key] for key in sorted(events)]
+              for kind, events in projected.items()}
+    validate_source_evidence(request_keys, bundle)
+    return bundle
+
+
+def snapshot_audit_database(db_path) -> bytes:
+    """Consistent backup including WAL, without migrations or source writes."""
+    import sqlite3
+    source = open_read_only(db_path)
+    destination = sqlite3.connect(":memory:")
+    try:
+        source.backup(destination)
+        return destination.serialize()
+    finally:
+        destination.close()
+        source.close()

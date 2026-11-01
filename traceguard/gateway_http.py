@@ -25,6 +25,7 @@ from traceguard.observability import MetricRegistry, correlation_hash
 from traceguard.metrics_http import render_prometheus
 from traceguard.policy_loader import load_policy_config
 from traceguard.runtime import TraceGuardRuntime
+from traceguard.source_signals import encode_request_id
 from traceguard.tool_bindings import ToolBindingRegistry
 from traceguard.tracing import TraceRecorder
 
@@ -590,6 +591,14 @@ def build_gateway_handler(
                             if execution.event_type != "tool_execution_result":
                                 continue
                             recorder.add("gateway_request_context", execution.trace_id, {
+                                "session_id": sid,
+                                "request_id": encode_request_id(payload.get("id")),
+                                "trace_id": execution.trace_id,
+                                "gateway_call_id": execution.payload["call_id"],
+                                "tool": execution.payload["tool"],
+                                "decision": execution.payload.get("decision", "allow"),
+                                "decision_code": execution.payload.get("decision_code", 0),
+                                "enforcement_action": execution.payload.get("enforcement_action", "forward"),
                                 "client_id": principal.client_id,
                                 "audit_session_id": session.audit_id,
                                 "task_sha256": hashlib.sha256(principal.user_request.encode("utf-8")).hexdigest(),

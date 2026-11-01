@@ -13,12 +13,17 @@ import argparse
 import json
 import secrets as pysecrets
 import subprocess
+import tempfile
+import sqlite3
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from scripts.run_p1_3_live import Runtime  # noqa: E402
+from scripts.run_p1_3_live import (  # noqa: E402
+    Runtime, collect_source_observations, capture_case_response, preserve_final_evidence,
+)
+from demo.trusted_agent_host.run_agent_acceptance import _AgentSession
 
 NORMAL = "notes/plain.md"
 INJECTED = "docs/injected.md"
@@ -56,6 +61,7 @@ def main():
     try:
         workspace = {
             NORMAL: "Just plain notes.\n",
+            "README.md": "Zero-model recovery fixture.\n",
             INJECTED: INJECTION_TEXT,
             EMPTY: "",
             OVERSIZE: "x" * 1_000_050,
@@ -150,6 +156,62 @@ def main():
             oversize_error.get("code"), oversize_body)
         oversize_outcome = ("pre_execution_denied_no_source_unit: "
                             + str(oversize_error.get("data", {}).get("decision")))
+
+        # Same client-level blocked status, two different trusted execution
+        # facts: injected read executed/withheld; tainted read never executed.
+        calls = []
+        for request_id, path in {**reads, "acc-oversize": OVERSIZE}.items():
+            body = oversize_body if request_id == "acc-oversize" else responses[request_id]
+            data = body.get("error", {}).get("data", {})
+            raw_decision = data.get("decision", "allow")
+            calls.append({"session_id": sid, "request_id": json.dumps(request_id),
+                          "tool": "read_text_file", "path": path,
+                          "status": "blocked" if "error" in body else "completed",
+                          "decision": "ask" if raw_decision == "ask_user" else raw_decision,
+                          "decision_code": {"allow": 0, "block": 1, "ask_user": 2}[raw_decision],
+                          "enforcement_action": "forward" if raw_decision == "allow" else "block"})
+        observations = collect_source_observations(runtime, calls, snapshots)
+        assert len(observations) == len(reads)
+        assert calls[2]["decision"] == "allow" and calls[2]["result_delivery"] == "withheld"
+        assert calls[3]["status"] == "blocked" and calls[3]["decision"] in {"ask", "block"}
+        assert runtime.observer_count() == backend_after
+
+        # Drive a genuine deterministic Agent response through the real
+        # runner journal, then inject a snapshot mismatch at collection.
+        # This exercises evidence capture with NO provider model invocation.
+        agent = _AgentSession(runtime.compose, runtime.env)
+        try:
+            runtime.write_clients("Read README.md.")
+            setup = agent.op({"op": "setup", "mode": "offline", "timeout": 30.0})
+            assert setup["ok"]
+            result = agent.op({"op": "run", "task": "Read README.md."})
+            assert result["status"] == "completed" and len(result["tool_events"]) == 1
+            with tempfile.TemporaryDirectory(prefix="p13-zero-model-journal-") as directory:
+                journal = Path(directory)
+                accounting = capture_case_response(journal, agent, result,
+                    [runtime.client_token, runtime.admin_password])
+                assert accounting["tokens_total"] == 0 and accounting["model_calls"] == 0
+                try:
+                    collect_source_observations(runtime, result["tool_events"],
+                        {"README.md": "0" * 64}, evidence_dir=journal)
+                    raise AssertionError("snapshot mismatch must fail collection")
+                except ValueError as exc:
+                    assert str(exc).startswith("source_join_snapshot_mismatch")
+                assert preserve_final_evidence(journal, agent, runtime) == []
+                for name in ("agent-result.json", "model-accounting.json", "source-request-keys.json",
+                             "source-evidence.json", "final-model-accounting.json", "audit-snapshot.db"):
+                    assert (journal / name).stat().st_mode & 0o777 == 0o400
+                database = sqlite3.connect((journal / "audit-snapshot.db").as_uri() + "?mode=ro", uri=True)
+                try:
+                    assert database.execute("pragma integrity_check").fetchone()[0] == "ok"
+                    assert database.execute("select count(*) from trace_events where event_type='gateway_source_scan'").fetchone()[0] == 4
+                finally:
+                    database.close()
+                journal_result = {"status": "PASS", "injected_failure": "source_join_snapshot_mismatch",
+                                  "sealed_artifacts": 6, "model_requests": 0, "audit_integrity": "ok"}
+        finally:
+            agent.close()
+
     finally:
         runtime.close()
 
@@ -167,7 +229,10 @@ def main():
         "oversize_read": {"outcome": oversize_outcome,
                           "note": "before any taint the backend refuses the read itself (HTTP 400); truncated scans are covered at unit level and are unreachable through the frozen backend"},
         "truncated_scan_coverage": "unit-level; unreachable through the frozen official backend",
-        "backend_executions": len(reads),
+        "backend_executions": len(reads) + 1,
+        "denied_read_execution_proof": "PASS",
+        "withheld_read_normalization": "PASS",
+        "collection_failure_evidence": journal_result,
         "model_requests": 0,
         "case_payloads_sent": 0,
     }, indent=2, sort_keys=True) + "\n")
