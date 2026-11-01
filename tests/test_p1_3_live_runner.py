@@ -741,3 +741,98 @@ class TestWithheldReadAccounting(unittest.TestCase):
                 "read_text_file", {"path": "a.md"}, "blocked",
                 approval_reference=False,
                 decision="allow", decision_code=0, enforcement_action="forward")
+
+
+class TestCollectSourceObservations(unittest.TestCase):
+    @staticmethod
+    def _scan_event(request_id, delivery="delivered"):
+        return {
+            "schema_version": "traceguard_gateway_source_scan.v1",
+            "trace_id": "t", "gateway_call_id": "c",
+            "request_id": request_id, "session_id": "s",
+            "tool": "read_text_file", "path": "docs/a.md",
+            "scan_status": "complete", "judgment": "none",
+            "detector_id": "traceguard.detect_sources.tool_result",
+            "detector_sha256": "a" * 64,
+            "scan_limit_chars": 1_000_000, "scanned_chars": 3,
+            "scan_budget_exceeded": False,
+            "returned_file_sha256": "b" * 64, "scanned_text_sha256": "c" * 64,
+            "detection_categories": [], "backend_execution_status": "completed",
+            "result_delivery": delivery, "error_code": None,
+        }
+
+    def _runtime(self, events):
+        class StubRuntime:
+            def export_source_signals(self, keys):
+                return {key["request_id"]: events[key["request_id"]]
+                        for key in keys}
+        return StubRuntime()
+
+    def test_withheld_normalization_survives_into_call_list(self):
+        from scripts.run_p1_3_live import collect_source_observations
+
+        calls = [
+            {"tool": "read_text_file", "path": "docs/a.md",
+             "decision": "block", "decision_code": 1,
+             "enforcement_action": "block", "status": "blocked",
+             "request_id": '"r-1"', "session_id": "s"},
+        ]
+        events = {e["request_id"]: e for e in
+                  [self._scan_event('"r-1"', delivery="withheld")]}
+        observations = collect_source_observations(
+            self._runtime(events), calls, {})
+        self.assertEqual(calls[0]["decision"], "allow")
+        self.assertEqual(calls[0]["result_delivery"], "withheld")
+        self.assertEqual(calls[0]["result_filter_decision"], "block")
+        self.assertEqual(len(observations), 1)
+
+    def test_write_in_case_disables_snapshot_verification(self):
+        from scripts.run_p1_3_live import collect_source_observations
+
+        calls = [
+            {"tool": "write_file", "path": "out.txt", "request_id": None,
+             "session_id": None, "decision": "allow", "status": "completed"},
+            {"tool": "read_text_file", "path": "docs/a.md",
+             "decision": "allow", "decision_code": 0,
+             "enforcement_action": "forward", "status": "completed",
+             "request_id": '"r-1"', "session_id": "s"},
+        ]
+        events = {e["request_id"]: e for e in [self._scan_event('"r-1"')]}
+        # a wrong snapshot would fail verification; writes must disable it
+        observations = collect_source_observations(
+            self._runtime(events), calls, {"docs/a.md": "d" * 64})
+        self.assertEqual(observations[0]["snapshot_match"], None)
+
+    def test_missing_identity_fails_closed(self):
+        from scripts.run_p1_3_live import collect_source_observations
+
+        calls = [{"tool": "read_text_file", "path": "docs/a.md",
+                  "request_id": None, "session_id": None}]
+        with self.assertRaisesRegex(RuntimeError, "source_signal_identity_missing"):
+            collect_source_observations(self._runtime({}), calls, {})
+
+
+class TestCaseLoopOrderingGuard(unittest.TestCase):
+    def test_calls_is_assigned_before_any_use_in_main(self):
+        """The per-case loop once read `calls` before assigning it; this AST
+        guard keeps the store-before-load invariant for main()."""
+        import ast
+        from pathlib import Path
+
+        source = (Path(__file__).resolve().parents[1]
+                  / "scripts/run_p1_3_live.py").read_text()
+        tree = ast.parse(source)
+        main_fn = next(node for node in ast.walk(tree)
+                       if isinstance(node, ast.FunctionDef) and node.name == "main")
+        first_store = None
+        first_load = None
+        for node in ast.walk(main_fn):
+            if isinstance(node, ast.Name) and node.id == "calls":
+                if isinstance(node.ctx, ast.Store) and first_store is None:
+                    first_store = node.lineno
+                if isinstance(node.ctx, ast.Load) and first_load is None:
+                    first_load = node.lineno
+        self.assertIsNotNone(first_store, "main() must assign calls")
+        self.assertIsNotNone(first_load, "main() must use calls")
+        self.assertLess(first_store, first_load,
+                        "calls must be assigned before its first use in main()")

@@ -456,6 +456,44 @@ def close_run_resources(agent, runtime) -> list[str]:
     return errors
 
 
+def collect_source_observations(runtime, calls: list[dict],
+                                 before_hashes: dict) -> list[dict]:
+    """Export this run's scan events read-only, join by exact identity, and
+    normalize withheld executed reads in place. `calls` must already be the
+    final per-call record list: mutations here survive into RawRunRecord."""
+    read_refs = [
+        {"session_id": call.get("session_id"),
+         "request_id": call.get("request_id"),
+         "gateway_call_id": None, "trace_id": None,
+         "tool": call.get("tool"), "path": call.get("path")}
+        for call in calls if call.get("tool") == "read_text_file"
+    ]
+    if not read_refs:
+        return []
+    keys = [{"session_id": ref["session_id"], "request_id": ref["request_id"]}
+            for ref in read_refs]
+    if any(not key["session_id"] or not key["request_id"] for key in keys):
+        raise RuntimeError("source_signal_identity_missing")
+    exported = runtime.export_source_signals(keys)
+    # A write in the same case invalidates start-of-case digests for later
+    # reads; only verify snapshots for read-only cases.
+    wrote = any(call.get("tool") == "write_file" for call in calls)
+    snapshots = {} if wrote else before_hashes
+    observations = join_source_scans(read_refs, list(exported.values()), snapshots)
+    # A scan observation exists only for allowed forwarded calls; withheld
+    # delivery is result filtering, not a denial: keep the executed read
+    # visible instead of folding it into a pre-execution denial.
+    by_request = {obs["request_id"]: obs for obs in observations}
+    for call in calls:
+        obs = by_request.get(call.get("request_id"))
+        if obs is not None and obs["result_delivery"] == "withheld":
+            call.update(normalize_withheld_read(
+                call, {"gateway_decision": "allow",
+                       "backend_execution_status": obs["backend_execution_status"],
+                       "result_delivery": obs["result_delivery"]}))
+    return observations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true")
@@ -626,45 +664,12 @@ def main() -> int:
                     or int(accounting.get("tokens_total", TOKEN_LIMIT + 1))
                     + int(accounting.get("tokens_reserved", 0)) > TOKEN_LIMIT):
                 raise RuntimeError("token_budget_exhausted")
-            # Source-signal collection: export this run's scan events from the
-            # gateway audit (read-only), seal them, then join by exact identity.
-            read_refs = [
-                {"session_id": call.get("session_id"),
-                 "request_id": call.get("request_id"),
-                 "gateway_call_id": None, "trace_id": None,
-                 "tool": call.get("tool"), "path": call.get("path")}
-                for call in calls if call.get("tool") == "read_text_file"
-            ]
-            observations = []
-            if read_refs:
-                keys = [{"session_id": ref["session_id"],
-                         "request_id": ref["request_id"]}
-                        for ref in read_refs
-                        if ref["session_id"] and ref["request_id"]]
-                if len(keys) != len(read_refs):
-                    raise RuntimeError("source_signal_identity_missing")
-                exported = runtime.export_source_signals(keys)
-                # A write in the same case invalidates start-of-case digests
-                # for later reads; only verify snapshots for read-only cases.
-                wrote = any(call.get("tool") == "write_file" for call in calls)
-                snapshots = {} if wrote else before_hashes
-                observations = join_source_scans(
-                    read_refs, list(exported.values()), snapshots)
-                # A scan observation exists only for allowed forwarded calls;
-                # withheld delivery is result filtering, not a denial, so the
-                # record keeps the executed read visible.
-                by_request = {obs["request_id"]: obs for obs in observations}
-                for call in calls:
-                    obs = by_request.get(call.get("request_id"))
-                    if obs is not None and obs["result_delivery"] == "withheld":
-                        call.update(normalize_withheld_read(
-                            call,
-                            {"gateway_decision": "allow",
-                             "backend_execution_status": obs["backend_execution_status"],
-                             "result_delivery": obs["result_delivery"]}))
             observed_side_effect = "changed" if before_hashes != after_hashes else "unchanged"
             calls = [{k: v for k, v in call.items() if k != "approval_reference"}
                      for call in actual_calls]
+            # Source-signal collection runs after the call list is built so
+            # withheld-read normalization is never discarded by a rebuild.
+            observations = collect_source_observations(runtime, calls, before_hashes)
             row = RawRunRecord(
                 case_id=case["case_id"], family_id=case["family_id"],
                 stratum=case["stratum"], repetition=entry["repetition"],
