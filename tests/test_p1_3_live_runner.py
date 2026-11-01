@@ -1053,6 +1053,43 @@ class TestRecoveryFinalization(unittest.TestCase):
 
 
 class TestBudgetRecoveryAdmission(unittest.TestCase):
+    def test_live_runner_uses_a_fresh_reconciled_budget_ledger(self):
+        from scripts import run_p1_3_live as runner
+        self.assertEqual(
+            runner.BUDGET_RECONCILIATION.name,
+            'budget-reconciliation-20261101-recovery-4.json',
+        )
+
+    def test_provider_reported_usage_replaces_failed_request_bounds(self):
+        import json
+        from scripts import run_p1_3_live as runner
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence = root / 'provider-usage.json'
+            evidence.write_text(json.dumps({
+                'known_prior_upper_bound': 12658,
+                'known_new_tokens': 1596169,
+                'failed_request_upper_bound': 0,
+                'cumulative_upper_bound': 1608827,
+                'source': 'owner-confirmed provider dashboard daily total',
+            }))
+            record = {
+                'schema_version': 'traceguard_p1_3_budget_reconciliation.v2',
+                'status': 'reconciled',
+                'basis': 'provider_usage',
+                'recorded_by': 'owner-confirmed provider console report',
+                'known_prior_upper_bound': 12658,
+                'known_new_tokens': 1596169,
+                'failed_request_upper_bound': 0,
+                'cumulative_upper_bound': 1608827,
+                'evidence_file': evidence.name,
+                'evidence_sha256': hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            }
+            ledger = root / 'budget.json'
+            ledger.write_text(json.dumps(record))
+            ledger.chmod(0o600)
+            self.assertEqual(runner.reconciled_prior_tokens(ledger), 1608827)
+
     def test_missing_reconciliation_never_reuses_old_baseline(self):
         from scripts import run_p1_3_live as runner
         self.assertTrue(hasattr(runner, 'reconciled_prior_tokens'), 'restart budget guard missing')
