@@ -590,15 +590,22 @@ def build_gateway_handler(
                         for execution in tuple(recorder.events):
                             if execution.event_type != "tool_execution_result":
                                 continue
+                            # Unlisted tools use an early blocked receipt
+                            # without optional decision fields. They must
+                            # never acquire the forwarded-call defaults.
+                            default_decision = ("block" if execution.payload["execution_status"] == "blocked"
+                                                else "allow")
+                            execution_decision = execution.payload.get("decision", default_decision)
+                            default_code = {"allow": 0, "block": 1, "ask_user": 2}[execution_decision]
                             recorder.add("gateway_request_context", execution.trace_id, {
                                 "session_id": sid,
                                 "request_id": encode_request_id(payload.get("id")),
                                 "trace_id": execution.trace_id,
                                 "gateway_call_id": execution.payload["call_id"],
                                 "tool": execution.payload["tool"],
-                                "decision": execution.payload.get("decision", "allow"),
-                                "decision_code": execution.payload.get("decision_code", 0),
-                                "enforcement_action": execution.payload.get("enforcement_action", "forward"),
+                                "decision": execution_decision,
+                                "decision_code": execution.payload.get("decision_code", default_code),
+                                "enforcement_action": execution.payload.get("enforcement_action", "forward" if execution_decision == "allow" else "block"),
                                 "client_id": principal.client_id,
                                 "audit_session_id": session.audit_id,
                                 "task_sha256": hashlib.sha256(principal.user_request.encode("utf-8")).hexdigest(),

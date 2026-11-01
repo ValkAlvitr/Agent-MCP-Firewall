@@ -201,6 +201,19 @@ class GatewayIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(blocked["error"]["data"]["decision"], "block")
         self.assertEqual(len(self.backend.requests), before)
+        store = AuditStore(self.root / "audit.db")
+        try:
+            rows = store.conn.execute(
+                "select payload_json from trace_events where event_type = ?",
+                ("gateway_request_context",)).fetchall()
+            self.assertEqual(len(rows), 1)
+            context = json.loads(rows[0][0])
+            self.assertEqual(context["execution_status"], "blocked")
+            self.assertEqual(context["decision"], "block")
+            self.assertEqual(context["decision_code"], 1)
+            self.assertEqual(context["enforcement_action"], "block")
+        finally:
+            store.close()
 
 
 if __name__ == "__main__":
