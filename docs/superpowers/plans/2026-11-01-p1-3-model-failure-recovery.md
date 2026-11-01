@@ -56,15 +56,31 @@ A changed source/image requires a fresh full run; no cross-target row reuse.
 
 ## Task 4 — validation and closure
 
-- [x] Run changed P1-3 suites on Python3.11 and3.13. Results: 275 passed on
-  each version; JUnit is stored in the formal-restart report.
+- [x] Run changed P1-3 suites on Python 3.11 and 3.13 before the second live
+  launch: 192 passed on each; no-request preflight passed on the then-current
+  binding.
+- [x] Inspect the 340-record formal restart checkpoint. Integrity verified;
+  continuation refused for unknown failure category, retained token
+  reservation, unreconciled provider usage and (against current binding)
+  source/image mismatch.
+- [x] Start a new full run only after a conservative budget reconciliation.
+  The run stopped at order 177 with 176 valid rows; one request had unknown
+  usage. Its response/accounting, raw prefix, audit snapshot and cleanup result
+  are preserved privately. It is not resumed or scored.
+- [x] Reconcile the second failed request with a one-million context + 2,048
+  output token upper bound. The 3,546 callback reservation is superseded, not
+  double-counted. New cumulative upper bound: 3,129,680 / 5,000,000; new
+  single-use budget ledger is separate from the consumed prior admission.
+- [x] Add a failing test for provider metadata wrapped by framework exceptions;
+  bounded cause-chain projection now preserves only allowlisted type/status/
+  request ID. Add a failing test for attaching safe error evidence to the
+  incomplete run receipt; both targeted suites pass (12 tests).
+- [x] Run updated P1-3 focused suites on Python 3.11 and 3.13: 194 passed on
+  each.
 - [ ] Commit the reviewed source/tests/plan, then run product CI with a clean
-  tracked tree. Do not rotate the old active binding until a complete new
+  tracked tree. Do not rotate the active image binding until a complete new
   release binding is available.
-- [x] Run inspector against the sealed real run (no payload output) and verify
-  its index remains byte-identical. Record known404012+unknown3544 reservation
-  explicitly; do not promote a reservation to provider-reported actual usage.
-- [ ] Preserve recovery report with new source/image, test evidence, inspector
-  results, secret scan and final checksums. Any fresh run remains gated on a
-  justified usage reconciliation and full target binding; the old admission is
-  never deleted. No fresh model request is needed to validate these repairs.
+- [ ] Build and bind the repaired source; run zero-model source-signal and
+  cleanup Docker acceptance, secret scan and final evidence checksums.
+- [ ] Only after those gates, start a fresh full 430 x 2 run on the exact new
+  bound image. Do not reuse the 176-record prefix from the previous image.

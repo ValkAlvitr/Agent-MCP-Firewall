@@ -386,6 +386,28 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
 
+    def test_wrapped_provider_error_preserves_safe_cause_metadata(self):
+        import httpx
+        from openai import RateLimitError
+        response = httpx.Response(429, request=httpx.Request('POST', 'https://example.invalid'),
+                                  headers={'x-request-id': 'req_nested-456'})
+        provider_error = RateLimitError('SECRET provider body', response=response,
+                                        body={'secret': 'SECRET'})
+        try:
+            raise provider_error
+        except RateLimitError as cause:
+            try:
+                raise RuntimeError('SECRET framework wrapper') from cause
+            except RuntimeError as wrapped:
+                result = TrustedAgentGraph(
+                    model=ScriptedModel().feed(wrapped),
+                    client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(result.error_evidence, {
+            'exception_type': 'RateLimitError', 'category': 'http_status',
+            'http_status': 429, 'provider_request_id': 'req_nested-456',
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))
+
     def test_failure_after_execution_keeps_tool_identity_and_outcomes(self):
         model = ScriptedModel().feed(
             ai_tool_call('synthetic-call', 'read_text_file', path='README.md'),

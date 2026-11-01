@@ -39,7 +39,7 @@ PRIVATE = DATA_ROOT / "private"
 CASE_ROOT = PRIVATE / "cases"
 DATASET_MANIFEST = PRIVATE / "manifest.json"
 LABELS = PRIVATE / "frozen/p1-3-20261027-v3e/final-labels-freeze.jsonl"
-BUDGET_RECONCILIATION = PRIVATE / "budget-reconciliation-20261101-recovery.json"
+BUDGET_RECONCILIATION = PRIVATE / "budget-reconciliation-20261101-recovery-2.json"
 KEY_FILE = Path("/home/lt/deepseek_key.txt")
 PROTOCOL = REPO / "docs/superpowers/specs/2026-10-31-p1-3-evaluation-protocol-v0.4-draft.md"
 THRESHOLDS = REPO / "docs/superpowers/specs/2026-10-31-p1-3-thresholds-v4.json"
@@ -228,6 +228,12 @@ def accounting_valid(accounting) -> bool:
             and accounting.get("usage_error") is None)
 
 
+class ModelAccountingInvalid(RuntimeError):
+    def __init__(self, model_error):
+        super().__init__("model_accounting_invalid")
+        self.model_error = model_error
+
+
 def capture_case_response(directory: Path, agent, result: dict,
                           secrets_to_redact=()) -> dict:
     # Persist the returned response before any further RPC, hashes, or scan
@@ -236,7 +242,10 @@ def capture_case_response(directory: Path, agent, result: dict,
     accounting = agent.op({"op": "model_accounting"}, timeout=10.0)
     seal_private_json(directory / "model-accounting.json", accounting, secrets_to_redact)
     if not accounting_valid(accounting):
-        raise RuntimeError("model_accounting_invalid")
+        model_error = result.get("model_error")
+        if not isinstance(model_error, dict):
+            model_error = accounting.get("last_model_error")
+        raise ModelAccountingInvalid(model_error)
     return accounting
 
 
@@ -1033,6 +1042,9 @@ def main() -> int:
     except Exception as exc:
         status = {"run_id": run_id, "status": "incomplete", "rows": row_count,
                   "failure_type": type(exc).__name__, "failure": str(exc)[:180]}
+        model_error = getattr(exc, "model_error", None)
+        if isinstance(model_error, dict):
+            status["model_error"] = model_error
         (output_dir / "run-status.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
         (output_dir / "run-status.json").chmod(0o600)
         print(json.dumps({"run_id": run_id, "status": "incomplete", "rows": row_count,

@@ -1115,6 +1115,21 @@ class TestBudgetAdmissionSingleUse(unittest.TestCase):
 
 
 class TestRecoveryAccountingIntegrity(unittest.TestCase):
+    def test_invalid_case_accounting_carries_only_safe_model_error(self):
+        from scripts import run_p1_3_live as runner
+        model_error = {'exception_type': 'RateLimitError', 'category': 'http_status',
+                       'http_status': 429, 'provider_request_id': 'req_safe-123'}
+        agent = SimpleNamespace(op=lambda op, **kwargs: {
+            'ok': True, 'tokens_total': 41, 'tokens_reserved': 3544,
+            'usage_error': 'token_usage_unavailable_after_model_error',
+            'last_model_error': model_error,
+        })
+        result = {'status': 'error', 'model_error': model_error}
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, 'model_accounting_invalid') as caught:
+                runner.capture_case_response(Path(directory), agent, result)
+        self.assertEqual(caught.exception.model_error, model_error)
+
     def test_error_reply_is_retained_but_never_claimed_as_accounting_success(self):
         import json
         from scripts import run_p1_3_live as runner
