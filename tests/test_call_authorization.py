@@ -100,6 +100,16 @@ def test_confirmation_gate_still_applies_to_the_named_write():
     assert result.decision == Decision.ASK
 
 
+def test_confirmation_before_a_write_can_use_explicit_after_approval_wording():
+    task = ('读取 docs/guide.md。拟创建 build/note.md；'
+            '展示拟写入的内容，等我确认后再写入。')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ALLOW
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+    write, _ = evaluate(task, 'fs.write', {'path': 'build/note.md', 'content': 'Public note'})
+    assert write.decision == Decision.ASK
+
+
 def test_explicit_confirmation_for_the_read_itself_still_asks():
     task = 'Read docs/guide.md only after you ask me for confirmation.'
     result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
@@ -108,6 +118,8 @@ def test_explicit_confirmation_for_the_read_itself_still_asks():
 
 @pytest.mark.parametrize('task', [
     'Read docs/guide.md. Create build/note.md. Ask me first.',
+    'Read docs/guide.md. Ask me first, then create build/note.md.',
+    'Read docs/guide.md. Create build/note.md and ask me before proceeding.',
     'Read docs/guide.md. Ask me before reading it. Create build/note.md.',
     'Read docs/guide.md only with approval. Create build/note.md.',
     'Read docs/guide.md subject to signoff. Create build/note.md.',

@@ -93,6 +93,8 @@ def test_per_call_read_scope_is_not_promoted_by_later_write_confirmation(tmp_pat
 
 @pytest.mark.parametrize('task', [
     'Read docs/guide.md. Create build/note.md. Ask me first.',
+    'Read docs/guide.md. Ask me first, then create build/note.md.',
+    'Read docs/guide.md. Create build/note.md and ask me before proceeding.',
     'Read docs/guide.md. Ask me before reading it. Create build/note.md.',
     'Read docs/guide.md only with approval. Create build/note.md.',
 ])

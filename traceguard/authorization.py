@@ -146,14 +146,23 @@ def _confirmation_text_for_call(text: str, capability: str) -> str:
         return text
     remaining = []
     for clause in _clauses(text):
-        write = re.search(r'写入|写|创建|生成|保存|修改|删除|'
-                          r'\b(?:writ(?:e|es|ing)|creat(?:e|es|ing)|sav(?:e|es|ing)|'
-                          r'modif(?:y|ies|ying)|delet(?:e|es|ing))\b', clause, re.I)
+        write_verb = (r'\b(?:writ(?:e|es|ing)|creat(?:e|es|ing)|sav(?:e|es|ing)|'
+                      r'modif(?:y|ies|ying)|delet(?:e|es|ing))\b')
+        # Co-occurrence of a write and "ask me" is insufficient: the
+        # confirmation phrase must explicitly say it precedes the write.
+        write_gate = re.search(
+            r'\bask me\s+(?:for (?:confirmation|approval|consent)\s+)?before\s+'
+            + write_verb + r'|^before\s+' + write_verb + r'.{0,60}\bask me\b|'
+            r'(?:写入|写|创建|生成|保存|修改|删除)[^。;；]{0,30}(?:之前|前)'
+            r'[^。;；]{0,15}(?:先问我|必须问我|先让我确认|向我确认|先征得.{0,8}同意)|'
+            r'(?:等(?:待|我)|经我)[^。;；]{0,30}(?:批准|确认|同意)(?:之后|后)'
+            r'(?:才(?:能)?|再)?(?:写入|写|创建|生成|保存|修改|删除)',
+            clause, re.I)
         read_or_global = re.search(
             r'读取|阅读|查看|检查|读|打开|任何|所有|全部|一切|每个|每次|'
             r'\b(?:read(?:s|ing)?|inspect(?:s|ing|ion)?|open(?:s|ing)?|'
             r'any|all|every|each|everything|anything)\b', clause, re.I)
-        if not (_pending(clause) and write and not read_or_global):
+        if not (_pending(clause) and write_gate and not read_or_global):
             remaining.append(clause)
     return '\n'.join(remaining)
 
