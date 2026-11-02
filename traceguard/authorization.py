@@ -329,6 +329,14 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
         elif capability == 'fs.write':
             valid = _file_write_scope(task.strip(), path, args.get('content'))
         else:
+            # Unsupported read-approval wording is a restriction, not absence
+            # of authority. Returning unrecognized here would let the default
+            # read-only contract silently allow the conditioned read.
+            if (not pending and re.search(
+                    r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|subject to|provided that|unless)\b|'
+                    r'等待|待批准|待确认|经批准|经确认', confirmation_text, re.I)):
+                return replace(unsupported, state='denied',
+                               reason_code='ambiguous_read_confirmation')
             valid = _read_scope(directive, path)
     elif capability == 'net.fetch':
         valid = _http_scope(task, directive, call, pending)

@@ -129,6 +129,7 @@ def test_explicit_confirmation_for_the_read_itself_still_asks():
 def test_ambiguous_or_read_approval_never_becomes_unconditional(task):
     result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
     assert result.explain['call_scope_assessment']['state'] != 'authorized'
+    assert result.decision != Decision.ALLOW
 
 
 @pytest.mark.parametrize('task,path', [
