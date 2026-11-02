@@ -133,7 +133,12 @@ def build_components(cases, *, threshold: float = 0.8, deadline=None) -> list[Co
         union_find.union(prior, case.case_id)
 
     shingles = {case.case_id: _case_shingles(case) for case in ordered}
+    import time
+
     for index, left in enumerate(ordered):
+        if deadline is not None and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(
+                f"deadline_exceeded in clustering at case {index}")
         for right in ordered[index + 1:]:
             if _jaccard(shingles[left.case_id], shingles[right.case_id]) >= threshold:
                 union_find.union(left.case_id, right.case_id)
@@ -180,8 +185,13 @@ def bounded_subset_sums(components, target, *, deadline=None):
                               key=lambda item: (item.representative_hash, item.case_ids)))
     if len({item.component_id for item in components}) != len(components):
         raise ValueError("component_id_duplicate")
+    import time
+
     states = {ZERO: 0}
     for index, component in enumerate(components):
+        if deadline is not None and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(
+                f"deadline_exceeded in subset DP at component {index}")
         vector = _target_vector(component.counts)
         priority_bit = 1 << (len(components) - index - 1)
         updates = {}
@@ -275,6 +285,9 @@ def exact_subset_solution(components, target, *, deadline=None):
     remaining = list(target)
     chosen = []
     for index, component in enumerate(components):
+        if deadline is not None and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(
+                f"deadline_exceeded in backtracking at component {index}")
         vector = _target_vector(component.counts)
         if any(remaining[dim] < vector[dim] for dim in range(3)):
             continue
@@ -287,11 +300,16 @@ def exact_subset_solution(components, target, *, deadline=None):
     return tuple(chosen)
 
 
-def select_validation_target(initial_target, reachable_states):
+def select_validation_target(initial_target, reachable_states, *, deadline=None):
+    import time
+
     initial_target = _target_vector(initial_target)
     attempts = []
     ranges = [range(value, -1, -1) for value in initial_target]
     for target in itertools.product(*ranges):
+        if deadline is not None and len(attempts) % 64 == 0                 and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(
+                "deadline_exceeded enumerating validation targets")
         attempts.append(target)
         if target in reachable_states:
             return target, tuple(attempts)
@@ -341,7 +359,8 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
         remaining_counts[index] * numerator // denominator for index in range(3))
     validation_states = bounded_subset_sums(remaining, initial_validation,
                                             deadline=deadline)
-    validation_target, attempts = select_validation_target(initial_validation, validation_states)
+    validation_target, attempts = select_validation_target(
+        initial_validation, validation_states, deadline=deadline)
     validation_ids = set(validation_states[validation_target])
     for component in remaining:
         if component.component_id in validation_ids:

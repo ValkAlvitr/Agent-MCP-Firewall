@@ -288,22 +288,44 @@ def test_oversized_components_are_skipped_not_fatal():
         [comp("wide", (1, 2, 0), 1), comp("fit", (1, 0, 0), 2)], (1, 0, 0)) == ("fit",)
 
 
-def test_stop_budget_covers_validation_and_clustering(tmp_path, monkeypatch):
-    """A unified deadline must cover every compute phase, not only the
-    holdout suffix build."""
+def test_stop_budget_covers_validation_after_entering_it(tmp_path, monkeypatch):
+    """A controllable clock proves the pipeline reached validation and the
+    deadline there still trips; an early holdout timeout would NOT pass."""
     import json
     import time as time_module
 
     from traceguard import corpus_partition
 
     real_bounded = corpus_partition.bounded_subset_sums
+    entered = {"validation": False}
+    clock = {"tripped": False, "start": time_module.monotonic()}
+    deadline_value = clock["start"] + 3600.0
 
-    def slow_bounded(components, target, **kwargs):
-        time_module.sleep(0.05)
-        return real_bounded(components, target, **kwargs)
+    def fake_monotonic():
+        if clock["tripped"]:
+            return deadline_value + 100.0
+        return clock["start"]
 
-    monkeypatch.setattr(corpus_partition, "bounded_subset_sums", slow_bounded)
-    # make the holdout suffix build fast, then let validation blow the budget
+    monkeypatch.setattr(time_module, "monotonic", fake_monotonic)
+
+    real_load = corpus_partition.load_cases_jsonl
+
+    def counted_load(path, **kwargs):
+        return real_load(path, deadline=None)
+
+    monkeypatch.setattr(corpus_partition, "load_cases_jsonl", counted_load)
+
+    def bounded_with_marker(components, target, *, deadline=None):
+        # the second full-map solve inside allocate_partition is validation:
+        # holdout uses exact_subset_solution, so any bounded_subset_sums call
+        # IS the validation phase.
+        entered["validation"] = True
+        clock["tripped"] = True
+        return real_bounded(components, target, deadline=deadline)
+
+    monkeypatch.setattr(corpus_partition, "bounded_subset_sums",
+                        bounded_with_marker)
+
     rows = [{
         "case_id": f"c{index}",
         "family_id": f"f{index}",
@@ -316,7 +338,9 @@ def test_stop_budget_covers_validation_and_clustering(tmp_path, monkeypatch):
     out = tmp_path / "out.json"
     code = corpus_partition.main([
         "--input", str(source), "--output", str(out),
-        "--holdout", "3", "3", "3", "--stop-seconds", "0.0001"])
+        "--holdout", "3", "3", "3", "--stop-seconds", "3600"])
+    assert entered["validation"], "test never reached the validation phase"
     assert code == 4
     result = json.loads(out.read_text())
     assert result["status"] == "capacity_budget_exceeded"
+    assert "unsatisfiable" not in result["status"]
