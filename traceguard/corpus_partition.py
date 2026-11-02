@@ -217,6 +217,13 @@ class CapacityBudgetExceeded(RuntimeError):
     """Wall-clock stop budget hit; stopping is not infeasibility."""
 
 
+def _check_deadline(deadline, phase):
+    import time
+
+    if deadline is not None and time.monotonic() > deadline:
+        raise CapacityBudgetExceeded(f"deadline_exceeded at {phase}")
+
+
 def _repeat_pattern(block_bits: int, block: int, repeats: int) -> int:
     return ((1 << (block_bits * repeats)) - 1) // ((1 << block_bits) - 1) * block
 
@@ -335,8 +342,7 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
                                    deadline=deadline)
 
     def check_deadline(phase):
-        if deadline is not None and time.monotonic() > deadline:
-            raise CapacityBudgetExceeded(f"deadline_exceeded at {phase}")
+        _check_deadline(deadline, phase)
 
     # A stop is never an infeasibility verdict: no terminal conclusion may be
     # produced after the deadline, even when the last compute phase finished.
@@ -346,13 +352,15 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
     check_deadline("holdout solve completion")
     if holdout_ids is None:
         check_deadline("unsatisfiable verdict")
-        return {
+        result = {
             "status": "unsatisfiable",
             "reason": "holdout_quota_unreachable",
             "holdout_target": holdout_target,
             "assignments": {},
             "components": [_component_dict(component, None) for component in components],
         }
+        check_deadline("unsatisfiable result assembly")
+        return result
 
     assignments = {}
     selected_holdout = set(holdout_ids)
@@ -390,7 +398,7 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
         component.component_id: assignments[component.case_ids[0]]
         for component in components
     }
-    return {
+    result = {
         "status": "ok",
         "holdout_target": holdout_target,
         "validation_initial_target": initial_validation,
@@ -401,6 +409,8 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
         "components": [_component_dict(component, component_assignment[component.component_id])
                        for component in components],
     }
+    check_deadline("successful result assembly")
+    return result
 
 
 def _component_dict(component, assignment):
@@ -477,6 +487,7 @@ def main(argv=None) -> int:
             similarity_threshold=args.similarity_threshold,
             deadline=deadline,
         )
+        _check_deadline(deadline, "allocation return")
     except CapacityBudgetExceeded as exc:
         result = {"schema": "traceguard_p1_3_partition_plan.v1",
                   "status": "capacity_budget_exceeded",
@@ -497,7 +508,26 @@ def main(argv=None) -> int:
 
     result["peak_rss_kb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        try:
+            if result["status"] != "capacity_budget_exceeded":
+                _check_deadline(deadline, "receipt metadata completion")
+            serialized = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            if result["status"] != "capacity_budget_exceeded":
+                _check_deadline(deadline, "receipt serialization completion")
+        except CapacityBudgetExceeded as exc:
+            # Discard every terminal-result field, retaining only provenance.
+            # Writing a stop receipt is intentionally allowed after expiry.
+            result = {
+                "schema": result["schema"],
+                "status": "capacity_budget_exceeded",
+                "reason": str(exc),
+                "input_sha256": result["input_sha256"],
+                "partitioner_sha256": result["partitioner_sha256"],
+                "model_requests": 0,
+                "peak_rss_kb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            }
+            serialized = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        stream.write(serialized)
         stream.flush()
         os.fsync(stream.fileno())
     if result["status"] == "unsatisfiable":

@@ -445,3 +445,84 @@ def test_deadline_trips_before_unsatisfiable_verdict(tmp_path, monkeypatch):
     result = json.loads(out.read_text())
     assert result["status"] == "capacity_budget_exceeded"
     assert "unsatisfiable" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("target", [(1, 0, 0), (2, 0, 0)])
+def test_final_result_assembly_deadline_is_enforced(tmp_path, monkeypatch, target):
+    from traceguard import corpus_partition
+    import time
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    real_component_dict = corpus_partition._component_dict
+    assembled = []
+
+    def assemble_then_expire(*args, **kwargs):
+        result = real_component_dict(*args, **kwargs)
+        assembled.append(result)
+        clock[0] = 10.0
+        return result
+
+    monkeypatch.setattr(corpus_partition, "_component_dict", assemble_then_expire)
+    rows = [case("a", "family-a", "attack", "1" * 64, "synthetic content")]
+    with pytest.raises(corpus_partition.CapacityBudgetExceeded):
+        corpus_partition.allocate_partition(rows, holdout_target=target, deadline=1.0)
+    assert assembled, "must reach final result assembly"
+
+
+@pytest.mark.parametrize("stage", ["allocation_return", "input_hash", "serialization"])
+@pytest.mark.parametrize("terminal_status", ["ok", "unsatisfiable"])
+def test_cli_checks_deadline_before_writing_terminal_receipt(
+        tmp_path, monkeypatch, stage, terminal_status):
+    from traceguard import corpus_partition
+    import time
+
+    clock = [0.0]
+    entered = []
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "receipt.json"
+    source.write_text(json.dumps({
+        "case_id": "a", "family_id": "fa", "stratum": "attack",
+        "payload_sha256": "1" * 64, "texts": ["synthetic content"],
+    }) + "\n")
+
+    def allocation(*args, **kwargs):
+        if stage == "allocation_return":
+            entered.append(stage)
+            clock[0] = 10.0
+        return {"status": terminal_status, "assignments": {"a": "holdout"}}
+
+    monkeypatch.setattr(corpus_partition, "allocate_partition", allocation)
+    real_read_bytes = type(source).read_bytes
+
+    def read_then_expire(path):
+        content = real_read_bytes(path)
+        if path == source and stage == "input_hash":
+            entered.append(stage)
+            clock[0] = 10.0
+        return content
+
+    monkeypatch.setattr(type(source), "read_bytes", read_then_expire)
+    real_dumps = json.dumps
+
+    def serialize_then_expire(value, *args, **kwargs):
+        text = real_dumps(value, *args, **kwargs)
+        if stage == "serialization" and value.get("status") == terminal_status:
+            entered.append(stage)
+            clock[0] = 10.0
+        return text
+
+    monkeypatch.setattr(json, "dumps", serialize_then_expire)
+    exit_code = corpus_partition.main([
+        "--input", str(source), "--output", str(output), "--stop-seconds", "1"])
+
+    assert entered, "the named receipt stage must execute"
+    assert exit_code == 4
+    receipt = json.loads(output.read_text())
+    assert receipt["status"] == "capacity_budget_exceeded"
+    assert "assignments" not in receipt
+    assert receipt["model_requests"] == 0
+    assert len(receipt["input_sha256"]) == 64
+    assert "peak_rss_kb" in receipt
+    assert output.stat().st_mode & 0o777 == 0o600
