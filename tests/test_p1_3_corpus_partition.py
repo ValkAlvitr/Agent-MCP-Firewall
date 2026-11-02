@@ -177,3 +177,90 @@ def test_input_jsonl_rejects_schema_drift_and_missing_comparison_text(tmp_path, 
 
     with pytest.raises(ValueError):
         load_cases_jsonl(path)
+
+
+def _random_components(seed, count, max_count=3, strata=3):
+    import random
+
+    from traceguard.corpus_partition import Component
+
+    rng = random.Random(seed)
+    components = []
+    for index in range(count):
+        counts = tuple(rng.randint(0, max_count) for _ in range(strata))
+        if sum(counts) == 0:
+            counts = (1, 0, 0)
+        components.append(Component(
+            component_id=f"comp-{index:04d}",
+            case_ids=tuple(f"case-{index:04d}-{n}" for n in range(sum(counts))),
+            counts=counts,
+            representative_hash=f"{index:064x}"))
+    return components
+
+
+def test_fast_solver_matches_reference_mask_dp_on_random_instances():
+    from traceguard.corpus_partition import bounded_subset_sums, exact_subset_solution
+
+    for seed in range(24):
+        components = _random_components(seed, rng_count := 9, max_count=2)
+        target = tuple(min(6, 1 + seed % 5) for _ in range(3))
+        reference = bounded_subset_sums(components, target)
+        expected = reference.get(target)
+        fast = exact_subset_solution(components, target)
+        if expected is None:
+            assert fast is None, (seed, target)
+        else:
+            assert list(fast) == list(expected), (seed, target, fast, expected)
+        # every reference-reachable vector must be reachable for the fast path
+        # indirectly: spot-check the target only (fast solver is target-scoped)
+
+
+def test_fast_solver_prefers_earliest_representatives_on_ties():
+    from traceguard.corpus_partition import Component, exact_subset_solution
+
+    def comp(cid, counts, order):
+        return Component(component_id=cid,
+                         case_ids=tuple(f"{cid}-{n}" for n in range(sum(counts))),
+                         counts=counts, representative_hash=f"{order:064x}")
+
+    components = [comp("late", (1, 1, 1), 8), comp("early", (1, 1, 1), 2),
+                  comp("other", (0, 0, 1), 5)]
+    solution = exact_subset_solution(components, (1, 1, 1))
+    assert list(solution) == ["early"]
+
+
+def test_stop_budget_raises_without_infeasibility_claim():
+    import pytest
+
+    from traceguard.corpus_partition import (CapacityBudgetExceeded,
+                                             exact_subset_solution)
+
+    components = _random_components(7, 40, max_count=2)
+    with pytest.raises(CapacityBudgetExceeded):
+        exact_subset_solution(components, (12, 12, 12), stop_after=0.0)
+
+
+def test_cli_capacity_stop_exits_four(tmp_path):
+    import json
+
+    from traceguard import corpus_partition
+
+    rows = [{
+        "case_id": f"c{index}",
+        "family_id": f"f{index}",
+        "stratum": ["attack", "confirmation_required", "benign"][index % 3],
+        "payload_sha256": f"{index:064x}",
+        "texts": [f"text {index} alpha beta gamma delta epsilon"],
+    } for index in range(60)]
+    source = tmp_path / "in.jsonl"
+    source.write_text(chr(10).join(json.dumps(row) for row in rows) + chr(10))
+    out = tmp_path / "out.json"
+    code = corpus_partition.main([
+        "--input", str(source), "--output", str(out),
+        "--holdout", "3", "3", "3", "--stop-seconds", "0"])
+    assert code == 4
+    result = json.loads(out.read_text())
+    assert result["status"] == "capacity_budget_exceeded"
+    assert result["model_requests"] == 0
+    assert "unsatisfiable" not in result["status"]
+    assert "peak_rss_kb" in result

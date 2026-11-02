@@ -203,6 +203,90 @@ def bounded_subset_sums(components, target):
     }
 
 
+class CapacityBudgetExceeded(RuntimeError):
+    """Wall-clock stop budget hit; stopping is not infeasibility."""
+
+
+def _repeat_pattern(block_bits: int, block: int, repeats: int) -> int:
+    return ((1 << (block_bits * repeats)) - 1) // ((1 << block_bits) - 1) * block
+
+
+def _dim_masks(caps, vector):
+    """Legal-target masks and shifts for adding `vector` dimension-wise."""
+    a, c, b = caps
+    va, vc, vb = vector
+    row = b + 1
+    plane = (c + 1) * row
+    # Legal RESULT positions after adding v in a dimension are coordinates
+    # in [v, cap]: the low (cap+1-v) block shifted up by v.
+    masks = []
+    if vb:
+        row_mask = ((1 << (b + 1 - vb)) - 1) << vb
+        masks.append((vb, _repeat_pattern(row, row_mask, (a + 1) * (c + 1))))
+    if vc:
+        low = ((1 << ((c + 1 - vc) * row)) - 1) << (vc * row)
+        masks.append((vc * row, _repeat_pattern(plane, low, a + 1)))
+    if va:
+        low = ((1 << ((a + 1 - va) * plane)) - 1) << (va * plane)
+        masks.append((va * plane, low))
+    return masks
+
+
+def exact_subset_solution(components, target, *, stop_after=None):
+    """Exact earliest-preferring subset reaching `target`, or None.
+
+    Same output as the reference mask-maximizing DP (maximal mask == include
+    the earliest representative hashes that any exact solution admits), but
+    reachability is kept as suffix bitsets over the capped state box, so the
+    work is bounded by (A+1)(C+1)(B+1) bits per component instead of a
+    per-state big-integer comparison. Stop budget raises
+    CapacityBudgetExceeded; that is a stop, never an infeasibility verdict.
+    """
+    import time
+
+    target = _target_vector(target)
+    components = tuple(sorted(components,
+                              key=lambda item: (item.representative_hash, item.case_ids)))
+    if len({item.component_id for item in components}) != len(components):
+        raise ValueError("component_id_duplicate")
+    a, c, b = target
+    row, plane = b + 1, (c + 1) * (b + 1)
+    total_bits = (a + 1) * plane
+
+    def flat(vector):
+        return vector[0] * plane + vector[1] * row + vector[2]
+
+    suffix = [0] * (len(components) + 1)
+    suffix[-1] = 1  # the ZERO state
+    started = time.monotonic()
+    for index in range(len(components) - 1, -1, -1):
+        vector = _target_vector(components[index].counts)
+        source = suffix[index + 1]
+        shifted = source
+        for shift, legal in _dim_masks(target, vector):
+            shifted = (shifted << shift) & legal
+        suffix[index] = source | shifted
+        if stop_after is not None and time.monotonic() - started > stop_after:
+            raise CapacityBudgetExceeded(
+                f"solver_stop_after={stop_after}s at component {index}")
+    target_bit = 1 << flat(target)
+    if not suffix[0] & target_bit:
+        return None
+    remaining = list(target)
+    chosen = []
+    for index, component in enumerate(components):
+        vector = _target_vector(component.counts)
+        if any(remaining[dim] < vector[dim] for dim in range(3)):
+            continue
+        previous = [remaining[dim] - vector[dim] for dim in range(3)]
+        if suffix[index + 1] >> flat(previous) & 1:
+            chosen.append(component.component_id)
+            remaining = previous
+    if any(remaining):
+        raise AssertionError("suffix_backtrack_inconsistent")
+    return tuple(chosen)
+
+
 def select_validation_target(initial_target, reachable_states):
     initial_target = _target_vector(initial_target)
     attempts = []
@@ -215,7 +299,8 @@ def select_validation_target(initial_target, reachable_states):
 
 
 def allocate_partition(cases, holdout_target=(100, 130, 200),
-                       validation_fraction=(1, 5), similarity_threshold=0.8):
+                       validation_fraction=(1, 5), similarity_threshold=0.8,
+                       stop_after=None):
     if (not isinstance(validation_fraction, (tuple, list))
             or len(validation_fraction) != 2
             or any(type(value) is not int or value <= 0 for value in validation_fraction)):
@@ -225,8 +310,8 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
         raise ValueError("validation_fraction_invalid")
     holdout_target = _target_vector(holdout_target)
     components = build_components(cases, threshold=similarity_threshold)
-    holdout_states = bounded_subset_sums(components, holdout_target)
-    holdout_ids = holdout_states.get(holdout_target)
+    holdout_ids = exact_subset_solution(
+        components, holdout_target, stop_after=stop_after)
     if holdout_ids is None:
         return {
             "status": "unsatisfiable",
@@ -333,6 +418,9 @@ def main(argv=None) -> int:
     parser.add_argument("--validation-fraction", nargs=2, type=int, default=(1, 5),
                         metavar=("NUMERATOR", "DENOMINATOR"))
     parser.add_argument("--similarity-threshold", type=float, default=0.8)
+    parser.add_argument("--stop-seconds", type=float, default=None,
+                        help="wall-clock stop budget; exceeding exits 4 and is "
+                             "never reported as unsatisfiable")
     args = parser.parse_args(argv)
     try:
         cases = load_cases_jsonl(args.input)
@@ -340,7 +428,13 @@ def main(argv=None) -> int:
             cases, holdout_target=tuple(args.holdout),
             validation_fraction=tuple(args.validation_fraction),
             similarity_threshold=args.similarity_threshold,
+            stop_after=args.stop_seconds,
         )
+    except CapacityBudgetExceeded as exc:
+        result = {"schema": "traceguard_p1_3_partition_plan.v1",
+                  "status": "capacity_budget_exceeded",
+                  "reason": str(exc),
+                  "model_requests": 0}
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     result["schema"] = "traceguard_p1_3_partition_plan.v1"
@@ -352,12 +446,17 @@ def main(argv=None) -> int:
         descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         parser.error("output_exists")
+    import resource
+
+    result["peak_rss_kb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
         stream.write(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
     if result["status"] == "unsatisfiable":
         return 3
+    if result["status"] == "capacity_budget_exceeded":
+        return 4
     return 0
 
 
