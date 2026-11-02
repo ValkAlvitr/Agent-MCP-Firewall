@@ -45,7 +45,7 @@ uv run --python 3.11 --frozen --extra dev python -m pytest -q tests/test_p1_3_co
 uv run --python 3.13 --frozen --extra dev python -m pytest -q tests/test_p1_3_corpus_admission.py tests/test_p1_3_corpus_partition.py tests/test_product_ci.py
 ```
 
-- [x] 加入 CI 必需清单并用合同测试锁定。源码已进入版本控制；下一轮从干净源码树运行 `product_ci.sh`，证据使用全新目录，保留完整提交/镜像对应关系。工具实现不构成真实语料验收。
+- [x] 加入 CI 必需清单并用合同测试锁定；干净源码树完整 `product_ci.sh` 为 736 passed，密钥扫描 126 文件通过、镜像冒烟通过。工具实现不构成真实语料验收。
 
 ## Task 3：真实来源准入与污染排除（受控环境）
 
