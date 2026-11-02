@@ -18,34 +18,34 @@
 
 ## Task 1：来源登记与污染检查设计
 
-**Files:** 创建 `docs/superpowers/specs/2026-11-02-p1-3-corpus-admission-design.md`；参考 `docs/superpowers/specs/2026-11-02-p1-3-independent-source-corpus.md` §2–5、§8。
+**Files:** `docs/superpowers/specs/2026-11-02-p1-3-corpus-admission-design.md` 与机器合同 `docs/superpowers/specs/2026-11-02-p1-3-corpus-admission-contract.json`；参考 `docs/superpowers/specs/2026-11-02-p1-3-independent-source-corpus.md` §2–5、§8。
 
-- [ ] 明确来源登记字段：source_id、来源名称、URL 或自有生成器仓库位置、固定版本/commit、许可标识、许可证据路径/哈希、真实采集日期、落地方式、祖先/模板 ID、确认人及决定。无实际采集日期时保持未采集状态，不用文件创建日期代替。
-- [ ] 自有模板语料也须登记生成器与模板版本；拟采用公开来源时，核对 Apache-2.0/CC-BY-4.0/CC0 或书面许可，逐条记录适用范围。不能验证的来源不得进入合格集。
-- [ ] 固定污染比较单位：案例完整载荷精确哈希、逐任务/逐文件文本精确哈希与规范化 5-gram Jaccard ≥0.8、共同祖先/模板关联、显式旧失败样本派生关系。任一规则命中即污染；同一案例内不得通过拼接大量无关文件稀释污染文本。
-- [ ] 说明比较输入要求：旧集 SHA-256 不能计算近重复。数据保管人须在加密环境提供可比较文本或可核查的规范化指纹；缺失比较输入输出 incomplete，不能输出 clean。
-- [ ] 定义输出合同：仅 case/source ID、规则码、比较目标 ID、必要相似度、输入/工具/合同哈希、complete/incomplete 状态；不导出正文、shingle 原文或标签。完整回执仍属受控材料。
-- [ ] 设计评审确认后再实现工具；不引入新评分阈值、不宣称语义去重已完成。开发者可编制来源登记候选，数据负责人确认实际使用范围。
+- [x] 明确来源登记字段：source_id、来源名称、URL 或自有生成器仓库位置、固定版本/commit、许可标识、许可证据路径/哈希、真实采集日期、落地方式、祖先/模板 ID、确认人及决定。无实际采集日期时保持未采集状态，不用文件创建日期代替。
+- [x] 自有模板语料也须登记生成器与模板版本；拟采用公开来源时，核对 Apache-2.0/CC-BY-4.0/CC0 或书面许可，逐条记录适用范围。不能验证的来源不得进入合格集。
+- [x] 固定污染比较单位：案例完整载荷精确哈希、逐任务/逐文件文本精确哈希与规范化 5-gram Jaccard ≥0.8、共同祖先/模板关联、显式旧失败样本派生关系。任一规则命中即污染；同一案例内不得通过拼接大量无关文件稀释污染文本。
+- [x] 说明比较输入要求：旧集 SHA-256 不能计算近重复。数据保管人须在加密环境提供可比较文本或可核查的规范化指纹；缺失比较输入输出 incomplete，不能输出 clean。
+- [x] 定义输出合同：仅 case/source ID、规则码、比较目标 ID、必要相似度、输入/工具/合同哈希、complete/incomplete 状态；不导出正文、shingle 原文或标签。完整回执仍属受控材料。
+- [x] 设计已落档；无新评分阈值，不宣称语义去重已完成。实际来源范围仍由数据负责人确认。
 
 验收：字段、比较粒度、空文本、共同祖先、缺失材料及输出保密边界均有明确合同；没有真实材料时只标记设计完成。
 
 ## Task 2：合成夹具上的准入工具（设计确认后）
 
-**Files:** 创建 `traceguard/corpus_admission.py`、`scripts/check_p1_3_corpus_admission.py`、`tests/test_p1_3_corpus_admission.py`；修改 `scripts/product_ci.sh`、`tests/test_product_ci.py`。
+**Files:** `traceguard/corpus_admission.py`, `traceguard/data/corpus_admission_contract.v1.json`, `scripts/check_p1_3_corpus_admission.py`, `tests/test_p1_3_corpus_admission.py`; 修改 `pyproject.toml`, `scripts/product_ci.sh`, `tests/test_product_ci.py`。
 
-- [ ] 先写红灯：来源许可证据缺失、祖先信息缺失、额外字段、缺旧集比较输入均不能输出完整 clean；空文本按冻结规则处理。
-- [ ] 再写红灯：精确重复、近重复 ≥0.8、同模板跨家族改名、显式旧失败派生均命中；不相关良性材料通过；一个污染文件加多个无关文件仍命中。
-- [ ] 实现最小合同校验与污染检查；复用 `normalized_shingles` 保持规范化一致，逐文本比较，不修改冻结分区算法。阈值固定为当前 0.8，若需变更先版本化设计。
-- [ ] CLI 使用独占输出、0600 权限、输入与实现哈希；未完成检查非零退出；控制台只给汇总与阶段错误，不打印案例内容。增加输出无正文及不可覆盖测试。
-- [ ] 测试输入顺序变化输出确定、错误材料不产生 clean、缺失数据不按零污染填补；先观察红灯，再实现并观察绿灯。
-- [ ] 顺序运行双版本测试，避免并行重建同一 `.venv`：
+- [x] 先写红灯：来源许可证据缺失、祖先信息缺失、额外字段、缺旧集比较输入均不能输出完整 clean；空文本按冻结规则处理。
+- [x] 再写红灯：精确重复、近重复 ≥0.8、同模板跨家族改名、显式旧失败派生均命中；不相关良性材料通过；一个污染文件加多个无关文件仍命中。
+- [x] 实现最小合同校验与污染检查；复用 `normalized_shingles` 保持规范化一致，逐文本比较，不修改冻结分区算法。阈值固定为当前 0.8，若需变更先版本化设计。
+- [x] CLI 使用独占输出、0600 权限、输入与实现哈希；未完成检查非零退出；控制台只给汇总与阶段错误，不打印案例内容。增加输出无正文及不可覆盖测试。
+- [x] 测试输入顺序变化输出确定、错误材料不产生 clean、缺失数据不按零污染填补；实现前红灯确认缺失模块与 CI gate。
+- [x] 顺序运行双版本测试，避免并行重建同一 `.venv`：Python 3.11 和 3.13 各 73 passed。
 
 ```bash
 uv run --python 3.11 --frozen --extra dev python -m pytest -q tests/test_p1_3_corpus_admission.py tests/test_p1_3_corpus_partition.py tests/test_product_ci.py
 uv run --python 3.13 --frozen --extra dev python -m pytest -q tests/test_p1_3_corpus_admission.py tests/test_p1_3_corpus_partition.py tests/test_product_ci.py
 ```
 
-- [ ] 加入 CI 必需清单并用合同测试锁定；提交源码后从干净源码树运行 `product_ci.sh`，证据使用全新目录，保留完整提交/镜像对应关系。工具实现不构成真实语料验收。
+- [x] 加入 CI 必需清单并用合同测试锁定。源码已进入版本控制；下一轮从干净源码树运行 `product_ci.sh`，证据使用全新目录，保留完整提交/镜像对应关系。工具实现不构成真实语料验收。
 
 ## Task 3：真实来源准入与污染排除（受控环境）
 

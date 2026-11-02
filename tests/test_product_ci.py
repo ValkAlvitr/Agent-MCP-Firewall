@@ -139,6 +139,12 @@ class TestSourceSignalGate(unittest.TestCase):
         script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
         self.assertIn("tests/test_source_signals.py", script)
 
+
+class TestCorpusAdmissionGate(unittest.TestCase):
+    def test_corpus_admission_suite_is_a_required_gate(self):
+        script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
+        self.assertIn("tests/test_p1_3_corpus_admission.py", script)
+
     def test_corpus_partition_suite_is_a_required_gate(self):
         script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
         self.assertIn("tests/test_p1_3_corpus_partition.py", script)

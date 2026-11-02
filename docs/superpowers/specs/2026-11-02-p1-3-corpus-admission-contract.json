@@ -1,0 +1,19 @@
+{
+  "schema": "traceguard_corpus_admission_contract.v1",
+  "similarity_threshold": 0.8,
+  "normalization": {
+    "form": "NFKC",
+    "characters": "retain_unicode_letters_numbers_else_space",
+    "case": "lower",
+    "whitespace": "collapse_and_strip",
+    "shingle": "word_5gram",
+    "short_text": "whole_normalized_text_as_single_shingle",
+    "empty_text": "payload_sha256_scoped_and_not_cross_compared"
+  },
+  "source_schema": "traceguard_corpus_sources.v1",
+  "reference_index_schema": "traceguard_corpus_reference_index.v1",
+  "receipt_schema": "traceguard_corpus_admission.v1",
+  "statuses": ["clean", "contaminated", "incomplete"],
+  "exit_codes": {"clean": 0, "contaminated": 3, "incomplete": 2},
+  "privacy": "no_payload_text_paths_labels_or_shingles_in_receipt_or_console"
+}

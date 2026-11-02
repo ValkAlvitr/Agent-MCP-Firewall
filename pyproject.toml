@@ -40,6 +40,9 @@ traceguard = "traceguard.cli:main"
 [tool.setuptools.packages.find]
 include = ["traceguard*"]
 
+[tool.setuptools.package-data]
+traceguard = ["data/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

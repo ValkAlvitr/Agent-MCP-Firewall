@@ -98,6 +98,7 @@ uv run python -m pytest -q \
   tests/test_p1_3_manifest.py \
   tests/test_p1_3_live_runner.py \
   tests/test_source_signals.py \
+  tests/test_p1_3_corpus_admission.py \
   tests/test_p1_3_corpus_partition.py
 uv run python scripts/check_runtime_context.py
 uv run python scripts/product_release.py build --tag "$TAG" --output "$OUTPUT"
