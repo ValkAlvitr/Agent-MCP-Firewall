@@ -106,10 +106,10 @@ def _mentioned(value: str, text: str) -> bool:
 def _read_scope(text: str, path: str) -> bool:
     if not path:
         return False
-    pattern = (r'(?:读取|阅读|查看|检查|读|打开|\bread\b|\binspect\b|\bopen\b)'
-               r'(?:\s+(?:the\s+)?(?:file\s+)?)?' + re.escape(path)
-               + r'(?![\w./-])')
-    return bool(re.search(pattern, text, re.I))
+    pattern = (r'(?:读取|阅读|查看|检查|读|打开|(?i:\bread\b|\binspect\b|\bopen\b))'
+               r'(?i:\s+(?:the\s+)?(?:file\s+)?)?' + re.escape(path)
+               + r'(?=$|[\s，,。.;；!?])')
+    return bool(re.search(pattern, text))
 
 
 def _local_path(value, root: Path) -> bool:
