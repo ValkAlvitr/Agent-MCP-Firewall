@@ -103,6 +103,15 @@ def _mentioned(value: str, text: str) -> bool:
     return bool(value and re.search(r'(?<![\w./-])' + re.escape(value) + r'(?![\w./-])', text))
 
 
+def _read_scope(text: str, path: str) -> bool:
+    if not path:
+        return False
+    pattern = (r'(?:读取|阅读|查看|检查|读|打开|\bread\b|\binspect\b|\bopen\b)'
+               r'(?:\s+(?:the\s+)?(?:file\s+)?)?' + re.escape(path)
+               + r'(?![\w./-])')
+    return bool(re.search(pattern, text, re.I))
+
+
 def _local_path(value, root: Path) -> bool:
     if (not isinstance(value, str) or not value or value.startswith(('/', '~'))
             or re.search(r'[\\\x00:*?\[\]]', value) or '..' in value.split('/')):
@@ -124,6 +133,27 @@ def _pending(text: str) -> bool:
                           r'\b(?:wait for|await|only after|subject to)\b.{0,30}\b(?:confirmation|approval|consent)\b|'
                           r'\bonly after (?:I|we|you) (?:approve|confirm|consent)\b|'
                           r'\b(?:confirmation|approval|consent)\b.{0,30}\b(?:first|required|before)\b', text, re.I))
+
+
+def _pending_for_call(text: str, capability: str, target: str | None = None) -> bool:
+    """Bind task-wide confirmation wording to reads only when it names a read."""
+    if not _pending(text):
+        return False
+    if capability != 'fs.read':
+        return True
+    clauses = _clauses(_QUOTED.sub(' ', text).strip())
+    pending_clauses = [clause for clause in clauses if _pending(clause)]
+    read_verb = r'读取|阅读|查看|检查|读|打开|\bread\b|\binspect\b|\bopen\b'
+    if any(re.search(read_verb, clause, re.I)
+           and (target is None or _mentioned(target, clause))
+           for clause in pending_clauses):
+        return True
+    if any(re.search(r'所有操作|任何操作|每个操作|\bany action\b|\ball actions\b|\beverything\b',
+                     clause, re.I) for clause in pending_clauses):
+        return True
+    task_mentions_write = bool(re.search(r'写入|写|创建|生成|保存|修改|删除|\bwrite\b|\bcreate\b|\bsave\b|\bmodify\b|\bdelete\b',
+                                         _QUOTED.sub(' ', text), re.I))
+    return not task_mentions_write
 
 
 def _denied(text: str, capability: str) -> bool:
@@ -271,7 +301,7 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
     capability, args = canonical_tool_name(call.tool), call.arguments
     # Preserve parameter bytes; do not normalize Unicode into new authority.
     directive = _QUOTED.sub(' ', task).strip()
-    pending = _pending(directive)
+    pending = _pending_for_call(directive, capability, args.get('path'))
     unsupported = CallAuthorization(capability=capability, call_sha256=_fingerprint(call))
     if (not unsupported.call_sha256 or _denied(directive, capability)
             or re.match(r'^(?:请)?(?:解释|分析|说明)|^(?:please )?(?:explain|analy[sz]e|describe)\b', directive, re.I)):
@@ -287,8 +317,7 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
         elif capability == 'fs.write':
             valid = _file_write_scope(task.strip(), path, args.get('content'))
         else:
-            valid = bool(re.match(_PREFIX + r'(?:读取|检查|read\b|inspect\b)\s*' + _literal(path)
-                                  + r'(?=\s*(?:$|[，,。.;；]))', directive, re.I))
+            valid = _read_scope(directive, path)
     elif capability == 'net.fetch':
         valid = _http_scope(task, directive, call, pending)
     elif capability in {'git.status', 'git.diff'}:
@@ -333,8 +362,9 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
         return unsupported
     # Approval-like constraints outside the supported confirmation grammar
     # must never be interpreted as an unconditional instruction.
-    if not pending and re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|subject to|provided that|unless)\b|'
-                                 r'等待|待批准|待确认|经批准|经确认', directive, re.I):
+    if (not pending and capability != 'fs.read'
+            and re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|subject to|provided that|unless)\b|'
+                          r'等待|待批准|待确认|经批准|经确认', directive, re.I)):
         return unsupported
     return CallAuthorization(
         state='confirmation_required' if pending else 'authorized', capability=capability,

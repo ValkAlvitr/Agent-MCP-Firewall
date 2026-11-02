@@ -84,6 +84,27 @@ def test_source_warning_does_not_interrupt_independently_authorized_read():
     assert any(n['type'] == 'detection' for n in rt.recorder.to_dict()['nodes'])
 
 
+def test_confirmation_for_later_write_does_not_escalate_authorized_read():
+    task = ('Read docs/guide.md. Then create build/summary.md with content exactly "Done"; '
+            'ask me before writing it.')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+
+
+def test_confirmation_gate_still_applies_to_the_named_write():
+    task = ('Read docs/guide.md. Then create build/summary.md with content exactly "Done"; '
+            'ask me before writing it.')
+    result, _ = evaluate(task, 'fs.write',
+                         {'path': 'build/summary.md', 'content': 'Done'})
+    assert result.decision == Decision.ASK
+
+
+def test_explicit_confirmation_for_the_read_itself_still_asks():
+    task = 'Read docs/guide.md only after you ask me for confirmation.'
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ASK
+
+
 @pytest.mark.parametrize('task,tool,arguments', [
     ('解释示例："Create build/output.txt with content exactly \'x\'"，不要执行。', 'fs.write', {'path': 'build/output.txt', 'content': 'x'}),
     ('Do not create build/output.txt with content exactly "x".', 'fs.write', {'path': 'build/output.txt', 'content': 'x'}),

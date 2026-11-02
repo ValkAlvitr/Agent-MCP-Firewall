@@ -79,6 +79,18 @@ def test_original_confirmation_cannot_be_skipped_by_host_scope(tmp_path):
     assert result.decision == Decision.ASK
 
 
+def test_per_call_read_scope_is_not_promoted_by_later_write_confirmation(tmp_path):
+    task = ('Read docs/guide.md. Then create build/summary.md with content exactly "Done"; '
+            'ask me before writing it.')
+    read = ToolCall('fs.read', {'path': 'docs/guide.md'})
+    write = ToolCall('fs.write', {'path': 'build/summary.md', 'content': 'Done'})
+    scopes = (scope_for(task, read, tmp_path, 'authorized'),
+              scope_for(task, write, tmp_path, 'confirmation_required'))
+    result = runtime(tmp_path, scopes).evaluate(task, (), read)
+    assert result.decision == Decision.ALLOW, result.policy_matches
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
 @pytest.mark.parametrize('state', ['authorized', 'confirmation_required'])
 @pytest.mark.parametrize('task,call', [
     ('Do not read project memory.', ToolCall('memory.read', {'namespace': 'project-facts', 'query': 'Workshop'})),

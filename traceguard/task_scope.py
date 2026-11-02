@@ -7,7 +7,8 @@ import shlex
 import unicodedata
 
 from traceguard.authorization import (
-    CallAuthorization, _QUOTED, _denied, _fingerprint, _local_path, _pending, _public_url,
+    CallAuthorization, _QUOTED, _denied, _fingerprint, _local_path,
+    _pending_for_call, _public_url,
 )
 from traceguard.models import ToolCall
 from traceguard.contracts import _has_readonly_constraint
@@ -158,7 +159,7 @@ def assess_task_scopes(scopes: tuple[TaskScope, ...], task: str, call: ToolCall,
             or _task_restricts_call(directive, capability) or not _safe_shape(call, root)):
         return CallAuthorization(state='denied', reason_code='task_scope_denied', **base)
     state = next(iter(states))
-    if _pending(directive):
+    if _pending_for_call(directive, capability, call.arguments.get('path')):
         state = 'confirmation_required'
     elif re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|unless|subject to)\b|等待|待批准|待确认|经批准|经确认', directive, re.I):
         return CallAuthorization(state='denied', reason_code='task_scope_ambiguous_condition', **base)
