@@ -29,7 +29,7 @@ _CONTRACT = Path(__file__).parent / "data/corpus_admission_contract.v1.json"
 class AdmissionInputError(ValueError):
     def __init__(self, code: str, *, item_id: str | None = None):
         self.code = code
-        self.item_id = item_id
+        self.item_id = item_id if isinstance(item_id, str) and _ID.fullmatch(item_id) else None
         super().__init__(code)
 
 
@@ -115,8 +115,8 @@ def _normalize(text):
     return " ".join(value.lower().split())
 
 
-def _payload_units(path):
-    value = _json_bytes(path.read_bytes())
+def _payload_units(raw):
+    value = _json_bytes(raw)
     if (not isinstance(value, dict) or set(value) != {"task", "files"}
             or not isinstance(value["task"], str) or not isinstance(value["files"], dict)):
         raise AdmissionInputError("payload_schema_invalid")
@@ -244,7 +244,8 @@ def check_admission(*, sources: Path, candidates: Path, reference_index: Path,
             raise AdmissionInputError("reference_coverage_mismatch")
         for cid, old in reference_rows.items():
             row = indexed[cid]
-            if any(old[key] != row[key] for key in _REFERENCE_FIELDS):
+            if (any(old[key] != row[key] for key in _REFERENCE_FIELDS - {"ancestor_ids"})
+                    or set(old["ancestor_ids"]) != set(row["ancestor_ids"])):
                 raise AdmissionInputError("reference_index_conflict", item_id=cid)
 
         source_ancestors = {sid: set(row["ancestor_ids"]) for sid, row in source_rows.items()}
@@ -261,7 +262,7 @@ def check_admission(*, sources: Path, candidates: Path, reference_index: Path,
             digest = sha256(raw).hexdigest()
             if digest != row["payload_sha256"]:
                 raise AdmissionInputError("candidate_payload_hash_mismatch", item_id=cid)
-            units = _payload_units(payload_path)
+            units = _payload_units(raw)
             verified_candidates[cid] = (row, units)
             payload_hashes[f"candidate:{cid}"] = digest
 
@@ -273,7 +274,7 @@ def check_admission(*, sources: Path, candidates: Path, reference_index: Path,
             digest = sha256(raw).hexdigest()
             if digest != row["payload_sha256"]:
                 raise AdmissionInputError("reference_payload_hash_mismatch", item_id=cid)
-            verified_references[cid] = (row, _payload_units(payload_path))
+            verified_references[cid] = (row, _payload_units(raw))
             payload_hashes[f"reference:{cid}"] = digest
 
         old_case_ids = set(reference_rows)

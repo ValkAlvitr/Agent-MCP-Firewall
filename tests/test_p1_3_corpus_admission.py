@@ -210,3 +210,33 @@ def test_cli_contamination_is_nonzero(bundle):
 def test_docs_and_packaged_contract_match():
     package=ROOT/'traceguard/data/corpus_admission_contract.v1.json'
     assert package.read_bytes()==(ROOT/'docs/superpowers/specs/2026-11-02-p1-3-corpus-admission-contract.json').read_bytes()
+
+
+def test_malformed_id_content_is_never_echoed(bundle):
+    bundle['candidates'][0]['case_id']='SECRET_PAYLOAD\nnot-an-id'
+    report=check(bundle)
+    assert report['status']=='incomplete'
+    assert 'SECRET_PAYLOAD' not in json.dumps(report)
+
+
+def test_payload_is_read_once_for_hash_and_comparison(bundle,monkeypatch):
+    paths=inputs(bundle)
+    target=bundle['root']/'new.json'
+    original=Path.read_bytes
+    reads=[]
+    def guarded(path):
+        if path==target:
+            reads.append(path)
+            assert len(reads)==1, 'payload reopened after hashing'
+        return original(path)
+    monkeypatch.setattr(Path,'read_bytes',guarded)
+    from traceguard.corpus_admission import check_admission
+    report=check_admission(**paths)
+    assert report['status']=='clean' and len(reads)==1
+
+
+def test_reference_ancestry_order_is_not_a_conflict(bundle):
+    old=bundle['references'][0]
+    old['ancestor_ids']=['old-template','second-template']
+    bundle['reference_index'][0]['ancestor_ids']=['second-template','old-template']
+    assert check(bundle)['status']=='clean'
