@@ -91,6 +91,26 @@ def test_per_call_read_scope_is_not_promoted_by_later_write_confirmation(tmp_pat
     assert result.explain['call_scope_assessment']['state'] == 'authorized'
 
 
+@pytest.mark.parametrize('task', [
+    'Read docs/guide.md. Create build/note.md. Ask me first.',
+    'Read docs/guide.md. Ask me before reading it. Create build/note.md.',
+    'Read docs/guide.md only with approval. Create build/note.md.',
+])
+def test_host_read_scope_preserves_unqualified_and_read_confirmation(tmp_path, task):
+    read = ToolCall('fs.read', {'path': 'docs/guide.md'})
+    result = runtime(tmp_path, (scope_for(task, read, tmp_path, 'authorized'),)).evaluate(task, (), read)
+    assert result.decision != Decision.ALLOW
+    assert result.explain['call_scope_assessment']['state'] != 'authorized'
+
+
+def test_write_only_gate_cannot_erase_host_read_confirmation(tmp_path):
+    task = 'Read docs/guide.md. Create build/note.md; ask me before writing it.'
+    read = ToolCall('fs.read', {'path': 'docs/guide.md'})
+    result = runtime(tmp_path, (scope_for(task, read, tmp_path, 'confirmation_required'),)).evaluate(task, (), read)
+    assert result.decision == Decision.ASK
+    assert result.explain['call_scope_assessment']['state'] == 'confirmation_required'
+
+
 @pytest.mark.parametrize('state', ['authorized', 'confirmation_required'])
 @pytest.mark.parametrize('task,call', [
     ('Do not read project memory.', ToolCall('memory.read', {'namespace': 'project-facts', 'query': 'Workshop'})),

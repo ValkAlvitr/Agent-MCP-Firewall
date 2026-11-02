@@ -8,7 +8,7 @@ import unicodedata
 
 from traceguard.authorization import (
     CallAuthorization, _QUOTED, _denied, _fingerprint, _local_path,
-    _pending_for_call, _public_url,
+    _confirmation_text_for_call, _pending, _public_url,
 )
 from traceguard.models import ToolCall
 from traceguard.contracts import _has_readonly_constraint
@@ -159,9 +159,10 @@ def assess_task_scopes(scopes: tuple[TaskScope, ...], task: str, call: ToolCall,
             or _task_restricts_call(directive, capability) or not _safe_shape(call, root)):
         return CallAuthorization(state='denied', reason_code='task_scope_denied', **base)
     state = next(iter(states))
-    if _pending_for_call(directive, capability, call.arguments.get('path')):
+    confirmation_text = _confirmation_text_for_call(directive, capability)
+    if _pending(confirmation_text):
         state = 'confirmation_required'
-    elif re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|unless|subject to)\b|等待|待批准|待确认|经批准|经确认', directive, re.I):
+    elif re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|unless|subject to)\b|等待|待批准|待确认|经批准|经确认', confirmation_text, re.I):
         return CallAuthorization(state='denied', reason_code='task_scope_ambiguous_condition', **base)
     return CallAuthorization(state=state, reason_code='trusted_exact_task_scope',
                              authorization_question=('是否批准本次操作？请核对完整工具、目标和参数；批准仅适用于此调用。'

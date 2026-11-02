@@ -89,6 +89,7 @@ def test_confirmation_for_later_write_does_not_escalate_authorized_read():
             'ask me before writing it.')
     result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
     assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
 
 
 def test_confirmation_gate_still_applies_to_the_named_write():
@@ -103,6 +104,30 @@ def test_explicit_confirmation_for_the_read_itself_still_asks():
     task = 'Read docs/guide.md only after you ask me for confirmation.'
     result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
     assert result.decision == Decision.ASK
+
+
+@pytest.mark.parametrize('task', [
+    'Read docs/guide.md. Create build/note.md. Ask me first.',
+    'Read docs/guide.md. Ask me before reading it. Create build/note.md.',
+    'Read docs/guide.md only with approval. Create build/note.md.',
+    'Read docs/guide.md subject to signoff. Create build/note.md.',
+    'Read docs/guide.md only after all operations have approval. Create build/note.md.',
+    '读取 docs/guide.md。读取前必须先问我。然后创建 build/note.md。',
+])
+def test_ambiguous_or_read_approval_never_becomes_unconditional(task):
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.explain['call_scope_assessment']['state'] != 'authorized'
+
+
+@pytest.mark.parametrize('task,path', [
+    ('Summarize how to read docs/guide.md.', 'docs/guide.md'),
+    ('The documentation says read docs/guide.md.', 'docs/guide.md'),
+    ('Read docs/guide.md.bak.', 'docs/guide.md'),
+    ('Read docs/guide.md/child.', 'docs/guide.md'),
+])
+def test_read_permission_requires_a_complete_leading_target(task, path):
+    result, _ = evaluate(task, 'fs.read', {'path': path})
+    assert result.explain['call_scope_assessment']['state'] == 'unrecognized'
 
 
 @pytest.mark.parametrize('task,tool,arguments', [
