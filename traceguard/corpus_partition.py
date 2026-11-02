@@ -333,9 +333,19 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
     holdout_target = _target_vector(holdout_target)
     components = build_components(cases, threshold=similarity_threshold,
                                    deadline=deadline)
+
+    def check_deadline(phase):
+        if deadline is not None and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(f"deadline_exceeded at {phase}")
+
+    # A stop is never an infeasibility verdict: no terminal conclusion may be
+    # produced after the deadline, even when the last compute phase finished.
+    check_deadline("clustering completion")
     holdout_ids = exact_subset_solution(
         components, holdout_target, deadline=deadline)
+    check_deadline("holdout solve completion")
     if holdout_ids is None:
+        check_deadline("unsatisfiable verdict")
         return {
             "status": "unsatisfiable",
             "reason": "holdout_quota_unreachable",
@@ -361,6 +371,7 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
                                             deadline=deadline)
     validation_target, attempts = select_validation_target(
         initial_validation, validation_states, deadline=deadline)
+    check_deadline("validation enumeration completion")
     validation_ids = set(validation_states[validation_target])
     for component in remaining:
         if component.component_id in validation_ids:

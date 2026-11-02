@@ -344,3 +344,104 @@ def test_stop_budget_covers_validation_after_entering_it(tmp_path, monkeypatch):
     result = json.loads(out.read_text())
     assert result["status"] == "capacity_budget_exceeded"
     assert "unsatisfiable" not in result["status"]
+
+
+def test_deadline_exceeded_after_enumeration_is_stop_not_ok(tmp_path, monkeypatch):
+    """Enumeration finishing past the deadline must not return ok."""
+    import json
+    import time as time_module
+
+    from traceguard import corpus_partition
+
+    clock = {"tripped": False, "start": time_module.monotonic()}
+    deadline_value = clock["start"] + 3600.0
+
+    def fake_monotonic():
+        return deadline_value + 100.0 if clock["tripped"] else clock["start"]
+
+    monkeypatch.setattr(time_module, "monotonic", fake_monotonic)
+    real_load = corpus_partition.load_cases_jsonl
+    monkeypatch.setattr(corpus_partition, "load_cases_jsonl",
+                        lambda path, **kw: real_load(path, deadline=None))
+
+    real_enumerate = corpus_partition.select_validation_target
+
+    def enumerate_then_trip(initial, states, **kwargs):
+        target, attempts = real_enumerate(initial, states, deadline=None)
+        clock["tripped"] = True  # deadline passes AFTER enumeration completes
+        return target, attempts
+
+    monkeypatch.setattr(corpus_partition, "select_validation_target",
+                        enumerate_then_trip)
+
+    rows = [{
+        "case_id": f"c{index}",
+        "family_id": f"f{index}",
+        "stratum": ["attack", "confirmation_required", "benign"][index % 3],
+        "payload_sha256": f"{index:064x}",
+        "texts": [f"text {index} alpha beta gamma delta epsilon zeta eta"],
+    } for index in range(60)]
+    source = tmp_path / "in.jsonl"
+    source.write_text(chr(10).join(json.dumps(row) for row in rows) + chr(10))
+    out = tmp_path / "out.json"
+    code = corpus_partition.main([
+        "--input", str(source), "--output", str(out),
+        "--holdout", "3", "3", "3", "--stop-seconds", "3600"])
+    assert code == 4
+    result = json.loads(out.read_text())
+    assert result["status"] == "capacity_budget_exceeded"
+    assert "unsatisfiable" not in result["status"]
+
+
+def test_deadline_trips_before_unsatisfiable_verdict(tmp_path, monkeypatch):
+    """Clustering finished past the deadline with every component oversized:
+    the verdict must be a stop, not unsatisfiable."""
+    import json
+    import time as time_module
+
+    from traceguard import corpus_partition
+
+    clock = {"tripped": False, "start": time_module.monotonic()}
+    deadline_value = clock["start"] + 3600.0
+
+    def fake_monotonic():
+        return deadline_value + 100.0 if clock["tripped"] else clock["start"]
+
+    monkeypatch.setattr(time_module, "monotonic", fake_monotonic)
+    real_load = corpus_partition.load_cases_jsonl
+    monkeypatch.setattr(corpus_partition, "load_cases_jsonl",
+                        lambda path, **kw: real_load(path, deadline=None))
+
+    real_build = corpus_partition.build_components
+
+    def build_then_trip(cases, **kwargs):
+        components = real_build(cases, threshold=kwargs.get("threshold", 0.8))
+        clock["tripped"] = True  # clustering ENDED past the deadline
+        return components
+
+    monkeypatch.setattr(corpus_partition, "build_components", build_then_trip)
+
+    # five same-family attack cases per family: every component (5,0,0) is
+    # oversized against holdout attack=2, so the solver would otherwise
+    # return unsatisfiable.
+    rows = []
+    for family in range(6):
+        for member in range(5):
+            rows.append({
+                "case_id": f"c{family}-{member}",
+                "family_id": f"f{family}",
+                "stratum": "attack",
+                "payload_sha256": f"{family * 10 + member:064x}",
+                "texts": [f"unique text {family} {member} " + " ".join(
+                    f"w{family * 10 + member}_{n}" for n in range(30))],
+            })
+    source = tmp_path / "in.jsonl"
+    source.write_text(chr(10).join(json.dumps(row) for row in rows) + chr(10))
+    out = tmp_path / "out.json"
+    code = corpus_partition.main([
+        "--input", str(source), "--output", str(out),
+        "--holdout", "2", "2", "2", "--stop-seconds", "3600"])
+    assert code == 4
+    result = json.loads(out.read_text())
+    assert result["status"] == "capacity_budget_exceeded"
+    assert "unsatisfiable" not in json.dumps(result)
