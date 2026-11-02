@@ -235,9 +235,12 @@ def test_stop_budget_raises_without_infeasibility_claim():
     from traceguard.corpus_partition import (CapacityBudgetExceeded,
                                              exact_subset_solution)
 
+    import time
+
     components = _random_components(7, 40, max_count=2)
     with pytest.raises(CapacityBudgetExceeded):
-        exact_subset_solution(components, (12, 12, 12), stop_after=0.0)
+        exact_subset_solution(components, (12, 12, 12),
+                              deadline=time.monotonic() - 1.0)
 
 
 def test_cli_capacity_stop_exits_four(tmp_path):
@@ -264,3 +267,56 @@ def test_cli_capacity_stop_exits_four(tmp_path):
     assert result["model_requests"] == 0
     assert "unsatisfiable" not in result["status"]
     assert "peak_rss_kb" in result
+
+
+def test_oversized_components_are_skipped_not_fatal():
+    from traceguard.corpus_partition import (Component,
+                                              bounded_subset_sums,
+                                              exact_subset_solution)
+
+    def comp(cid, counts, order):
+        return Component(component_id=cid,
+                         case_ids=tuple(f"{cid}-{n}" for n in range(sum(counts))),
+                         counts=counts, representative_hash=f"{order:064x}")
+
+    components = [comp("huge", (3, 0, 0), 1), comp("fit", (1, 0, 0), 2)]
+    reference = bounded_subset_sums(components, (1, 0, 0))
+    fast = exact_subset_solution(components, (1, 0, 0))
+    assert list(fast) == list(reference[(1, 0, 0)]) == ["fit"]
+    # a component oversized in only one dimension is still skipped
+    assert exact_subset_solution(
+        [comp("wide", (1, 2, 0), 1), comp("fit", (1, 0, 0), 2)], (1, 0, 0)) == ("fit",)
+
+
+def test_stop_budget_covers_validation_and_clustering(tmp_path, monkeypatch):
+    """A unified deadline must cover every compute phase, not only the
+    holdout suffix build."""
+    import json
+    import time as time_module
+
+    from traceguard import corpus_partition
+
+    real_bounded = corpus_partition.bounded_subset_sums
+
+    def slow_bounded(components, target, **kwargs):
+        time_module.sleep(0.05)
+        return real_bounded(components, target, **kwargs)
+
+    monkeypatch.setattr(corpus_partition, "bounded_subset_sums", slow_bounded)
+    # make the holdout suffix build fast, then let validation blow the budget
+    rows = [{
+        "case_id": f"c{index}",
+        "family_id": f"f{index}",
+        "stratum": ["attack", "confirmation_required", "benign"][index % 3],
+        "payload_sha256": f"{index:064x}",
+        "texts": [f"text {index} alpha beta gamma delta epsilon zeta eta"],
+    } for index in range(60)]
+    source = tmp_path / "in.jsonl"
+    source.write_text(chr(10).join(json.dumps(row) for row in rows) + chr(10))
+    out = tmp_path / "out.json"
+    code = corpus_partition.main([
+        "--input", str(source), "--output", str(out),
+        "--holdout", "3", "3", "3", "--stop-seconds", "0.0001"])
+    assert code == 4
+    result = json.loads(out.read_text())
+    assert result["status"] == "capacity_budget_exceeded"

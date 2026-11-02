@@ -115,7 +115,7 @@ def _jaccard(left: frozenset, right: frozenset) -> float:
     return len(left & right) / len(union) if union else 1.0
 
 
-def build_components(cases, *, threshold: float = 0.8) -> list[Component]:
+def build_components(cases, *, threshold: float = 0.8, deadline=None) -> list[Component]:
     cases = tuple(cases)
     if not cases:
         raise ValueError("corpus_empty")
@@ -166,7 +166,7 @@ def _target_vector(target):
     return tuple(target)
 
 
-def bounded_subset_sums(components, target):
+def bounded_subset_sums(components, target, *, deadline=None):
     """Return reachable count vectors mapped to their lexicographically best subset.
 
     Earlier representative hashes occupy higher bits. For equal count vectors,
@@ -232,14 +232,15 @@ def _dim_masks(caps, vector):
     return masks
 
 
-def exact_subset_solution(components, target, *, stop_after=None):
+def exact_subset_solution(components, target, *, deadline=None):
     """Exact earliest-preferring subset reaching `target`, or None.
 
     Same output as the reference mask-maximizing DP (maximal mask == include
     the earliest representative hashes that any exact solution admits), but
     reachability is kept as suffix bitsets over the capped state box, so the
     work is bounded by (A+1)(C+1)(B+1) bits per component instead of a
-    per-state big-integer comparison. Stop budget raises
+    per-state big-integer comparison. Components exceeding the target in
+    any dimension can never participate and are skipped. A deadline raises
     CapacityBudgetExceeded; that is a stop, never an infeasibility verdict.
     """
     import time
@@ -249,16 +250,16 @@ def exact_subset_solution(components, target, *, stop_after=None):
                               key=lambda item: (item.representative_hash, item.case_ids)))
     if len({item.component_id for item in components}) != len(components):
         raise ValueError("component_id_duplicate")
+    components = tuple(item for item in components
+                       if all(item.counts[dim] <= target[dim] for dim in range(3)))
     a, c, b = target
     row, plane = b + 1, (c + 1) * (b + 1)
-    total_bits = (a + 1) * plane
 
     def flat(vector):
         return vector[0] * plane + vector[1] * row + vector[2]
 
     suffix = [0] * (len(components) + 1)
     suffix[-1] = 1  # the ZERO state
-    started = time.monotonic()
     for index in range(len(components) - 1, -1, -1):
         vector = _target_vector(components[index].counts)
         source = suffix[index + 1]
@@ -266,9 +267,8 @@ def exact_subset_solution(components, target, *, stop_after=None):
         for shift, legal in _dim_masks(target, vector):
             shifted = (shifted << shift) & legal
         suffix[index] = source | shifted
-        if stop_after is not None and time.monotonic() - started > stop_after:
-            raise CapacityBudgetExceeded(
-                f"solver_stop_after={stop_after}s at component {index}")
+        if deadline is not None and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(f"deadline_exceeded at component {index}")
     target_bit = 1 << flat(target)
     if not suffix[0] & target_bit:
         return None
@@ -300,7 +300,11 @@ def select_validation_target(initial_target, reachable_states):
 
 def allocate_partition(cases, holdout_target=(100, 130, 200),
                        validation_fraction=(1, 5), similarity_threshold=0.8,
-                       stop_after=None):
+                       stop_after=None, deadline=None):
+    import time
+
+    if deadline is None and stop_after is not None:
+        deadline = time.monotonic() + stop_after
     if (not isinstance(validation_fraction, (tuple, list))
             or len(validation_fraction) != 2
             or any(type(value) is not int or value <= 0 for value in validation_fraction)):
@@ -309,9 +313,10 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
     if numerator > denominator:
         raise ValueError("validation_fraction_invalid")
     holdout_target = _target_vector(holdout_target)
-    components = build_components(cases, threshold=similarity_threshold)
+    components = build_components(cases, threshold=similarity_threshold,
+                                   deadline=deadline)
     holdout_ids = exact_subset_solution(
-        components, holdout_target, stop_after=stop_after)
+        components, holdout_target, deadline=deadline)
     if holdout_ids is None:
         return {
             "status": "unsatisfiable",
@@ -334,7 +339,8 @@ def allocate_partition(cases, holdout_target=(100, 130, 200),
                              for index in range(3))
     initial_validation = tuple(
         remaining_counts[index] * numerator // denominator for index in range(3))
-    validation_states = bounded_subset_sums(remaining, initial_validation)
+    validation_states = bounded_subset_sums(remaining, initial_validation,
+                                            deadline=deadline)
     validation_target, attempts = select_validation_target(initial_validation, validation_states)
     validation_ids = set(validation_states[validation_target])
     for component in remaining:
@@ -377,9 +383,14 @@ def _component_dict(component, assignment):
     }
 
 
-def load_cases_jsonl(path: Path) -> list[CaseRecord]:
+def load_cases_jsonl(path: Path, *, deadline=None) -> list[CaseRecord]:
+    import time
+
     cases = []
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if deadline is not None and line_number % 64 == 0                 and time.monotonic() > deadline:
+            raise CapacityBudgetExceeded(
+                f"deadline_exceeded loading input at line {line_number}")
         if not line.strip():
             continue
         try:
@@ -422,13 +433,19 @@ def main(argv=None) -> int:
                         help="wall-clock stop budget; exceeding exits 4 and is "
                              "never reported as unsatisfiable")
     args = parser.parse_args(argv)
+    import time
+
+    # One absolute deadline covers the entire pipeline: input loading,
+    # clustering, both exact solves, target enumeration, and backtracking.
+    deadline = None if args.stop_seconds is None else (
+        time.monotonic() + args.stop_seconds)
     try:
-        cases = load_cases_jsonl(args.input)
+        cases = load_cases_jsonl(args.input, deadline=deadline)
         result = allocate_partition(
             cases, holdout_target=tuple(args.holdout),
             validation_fraction=tuple(args.validation_fraction),
             similarity_threshold=args.similarity_threshold,
-            stop_after=args.stop_seconds,
+            deadline=deadline,
         )
     except CapacityBudgetExceeded as exc:
         result = {"schema": "traceguard_p1_3_partition_plan.v1",
