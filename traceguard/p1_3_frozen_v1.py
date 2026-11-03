@@ -213,19 +213,88 @@ def require_private_file(path: Path, code: str) -> None:
         raise ValueError(code)
 
 
+_PRIOR_RUN = Path("/var/tagvault/authoring/dataset-20261027-v3e/private/evaluation-runs/"
+                  "p1-3-deepseek-20261101-215001-37b925")
+SEALED_LEDGER_PINS = {
+    str(_PRIOR_RUN / "run-manifest.json"):
+        "10d8c594e853a73c261d3a8238317504967d235b8e8f6d1595e5f99aa71c3035",
+    str(_PRIOR_RUN / "final-model-accounting.json"):
+        "c182cdeb74890dc05725e07d703823ac03c1f85a0b2c782b9b3b6a9e7c4214fb",
+    str(_PRIOR_RUN / "cleanup-result.json"):
+        "f97c8f9cef6bd753e1dc02655029f6e6f7785de6ce5b28d360d270fd75ab4bca",
+    str(_PRIOR_RUN / "evidence-preservation-result.json"):
+        "aa6a6d3d86e4fee3ab5cde29778895cf0c4ff3eb5320b21b6cf15005474b78f7",
+}
+
+
+def _verified_ledger_total(value: dict, baseline_path: Path) -> int:
+    """Owner-approved alternative evidence; never masquerade as a console read."""
+    if value.get("ledger_inputs_sha256") != SEALED_LEDGER_PINS:
+        raise ValueError("frozen_v1_budget_ledger_pins")
+    documents = {}
+    for name, digest in SEALED_LEDGER_PINS.items():
+        path = Path(name)
+        if (path.resolve() != path.absolute() or not path.is_file()
+                or file_sha256(path) != digest):
+            raise ValueError("frozen_v1_budget_ledger_changed")
+        documents[path.name] = _json(path)
+    accounting = documents["final-model-accounting.json"]
+    prior = documents["run-manifest.json"]["prior_tokens_upper_bound"]
+    increment = accounting.get("tokens_total")
+    if (accounting.get("ok") is not True or accounting.get("usage_error") is not None
+            or accounting.get("tokens_reserved") != 0
+            or type(prior) is not int or type(increment) is not int
+            or prior < 0 or increment < 0
+            or documents["cleanup-result.json"].get("cleanup_ok") is not True
+            or documents["cleanup-result.json"].get("errors") != []
+            or documents["evidence-preservation-result.json"].get("evidence_ok") is not True
+            or documents["evidence-preservation-result.json"].get("errors") != []):
+        raise ValueError("frozen_v1_budget_ledger_incomplete")
+    attestation_path = Path(value["owner_attestation_path"])
+    require_private_file(attestation_path, "frozen_v1_budget_attestation_file")
+    if (attestation_path.resolve().parent != baseline_path.resolve().parent
+            or attestation_path.resolve() != attestation_path.absolute()
+            or file_sha256(attestation_path) != value["owner_attestation_sha256"]):
+        raise ValueError("frozen_v1_budget_attestation_hash")
+    attestation = _json(attestation_path)
+    expected = {
+        "schema_version": "traceguard_p1_3_no_use_attestation.v1",
+        "attested_by": "project_owner",
+        "attested_at": value["observed_at"],
+        "ledger_run_id": "p1-3-deepseek-20261101-215001-37b925",
+        "no_use_since_ledger_run": True,
+        "no_other_use_until_this_run": True,
+        "approved_baseline_source": "sealed_ledger_plus_owner_attestation",
+        "scope": "p1-3-20261102-v1-single-run",
+    }
+    if any(type(attestation.get(k)) is not type(v) or attestation.get(k) != v
+           for k, v in expected.items()):
+        raise ValueError("frozen_v1_budget_attestation_scope")
+    return prior + increment
+
+
 def read_usage_baseline(path: Path, *, now: datetime | None = None) -> dict:
-    """Read an operator observation, never query a provider or infer usage."""
+    """Verify a console observation or the approved sealed-ledger admission."""
     require_private_file(path, "frozen_v1_budget_file")
     try:
         value = _json(path)
         observed = datetime.fromisoformat(value["observed_at"])
         age = ((now or datetime.now(timezone.utc)) - observed).total_seconds()
+        source = value.get("source")
+        max_age = 600
+        if source == "sealed_ledger_plus_owner_attestation":
+            # This session's explicit owner approval admits a single sealed
+            # ledger/no-use attestation for preparation and one run, at most
+            # 24 hours. Its timestamp is never refreshed by the runner.
+            max_age = 86400
+            if value.get("observed_total_tokens") != _verified_ledger_total(value, path):
+                raise ValueError("frozen_v1_budget_ledger_total")
         if (value.get("schema_version") != "traceguard_p1_3_provider_usage_baseline.v1"
                 or value.get("provider") != "DeepSeek"
-                or value.get("source") != "provider_console_same_key"
+                or source not in {"provider_console_same_key", "sealed_ledger_plus_owner_attestation"}
                 or type(value.get("observed_total_tokens")) is not int
                 or not 0 <= value["observed_total_tokens"] < 5_000_000
-                or observed.tzinfo is None or not 0 <= age <= 600):
+                or observed.tzinfo is None or not 0 <= age <= max_age):
             raise ValueError("frozen_v1_budget_invalid")
         return value
     except (ValueError, TypeError, KeyError, OSError):

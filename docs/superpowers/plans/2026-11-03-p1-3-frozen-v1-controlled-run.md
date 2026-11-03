@@ -271,6 +271,15 @@ Set `RELEASE_DIR=reports/product-release-p1-3-frozen-v1` and `ZERO_REQUEST_REPOR
 
 ## Task 8: Execute the Approved 430 x 2 Run
 
+Approved budget-source addendum (2026-11-03): the owner explicitly accepted
+`sealed_ledger_plus_owner_attestation` in place of a fresh console lookup for
+this single run. Verify the four pinned prior receipts, recompute 2,631,376,
+bind the owner's unchanged-use statement and consume it once. Its original
+timestamp remains unchanged; the admission window is at most 24 hours and any
+intervening key use invalidates it. The console route still requires a
+10-minute observation. All other scope, budget and no-retry requirements below
+remain unchanged. See the dedicated budget-source addendum for exact hashes.
+
 **Files:** New private run directory under `/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs/`; no frozen labels or raw payloads in the repository.
 
 - [ ] **Step 1: Create the run paths and refresh the provider usage baseline immediately before execution.** Set `RUN_ROOT=/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs`, create a unique `RUN_ID` from UTC time plus random bytes, and set `RUN_DIR="$RUN_ROOT/$RUN_ID"` and `BASELINE_PATH="$RUN_ROOT/provider-usage-baseline-$RUN_ID.json"`. Obtain the current cumulative token total for the same key from the provider console. Write the baseline mode 0600 with schema `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`. Require the observation to be at most 10 minutes old and be strictly below the 5,000,000 cap; per-call reservations still decide whether a specific request can proceed; do not print or record the key. If the console cannot be checked or usage cannot be reconciled, stop with zero new requests.

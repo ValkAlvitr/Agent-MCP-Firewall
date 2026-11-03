@@ -219,6 +219,19 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
         # irreversible even if later setup fails: re-observe usage before restart.
         admission = directory.parent / ("baseline-admitted-" + binding["budget_baseline_sha256"] + ".json")
         seal_private_json(admission, {"run_id": run_id, "baseline_sha256": binding["budget_baseline_sha256"]})
+        if binding["budget_baseline"].get("source") == "sealed_ledger_plus_owner_attestation":
+            statement_hash = binding["budget_baseline"]["owner_attestation_sha256"]
+            if (not isinstance(statement_hash, str) or len(statement_hash) != 64
+                    or any(c not in "0123456789abcdef" for c in statement_hash)):
+                raise ValueError("frozen_v1_budget_attestation_digest")
+            seal_private_json(directory.parent / ("attestation-admitted-" + statement_hash + ".json"),
+                              {"run_id": run_id, "attestation_sha256": statement_hash})
+            # This owner grant authorizes one run, not one serialization of
+            # an attestation. A changed format/timestamp cannot reset scope.
+            approval_id = "p1-3-20261102-v1-owner-ledger-approval-20261103"
+            seal_private_json(directory.parent / ("scope-admitted-" + approval_id + ".json"),
+                              {"run_id": run_id, "approval_id": approval_id,
+                               "attestation_sha256": statement_hash})
         manifest = {**binding, "run_id": run_id, "dataset_id": "p1-3-20261102-v1",
                     "repetitions": 2, "random_seed": args.seed, "canary_requests": 0,
                     "schedule_sha256": hashlib.sha256(json.dumps(schedule, sort_keys=True).encode()).hexdigest(),

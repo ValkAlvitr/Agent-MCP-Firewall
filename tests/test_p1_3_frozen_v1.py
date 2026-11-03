@@ -701,3 +701,92 @@ class TestCleanupBeforeScoring:
         monkeypatch.setattr(runner,"score_run",lambda *a:{"status":verdict,"verdict":verdict},raising=False)
         assert runner.execute_run(args,cases,binding)!=0
         assert json.loads((args.run_dir/"run-status.json").read_text())["status"]==verdict
+
+class TestSealedLedgerBaseline:
+    @pytest.fixture
+    def ledger(self,tmp_path,monkeypatch):
+        historical=tmp_path/"historical";historical.mkdir()
+        documents={"run-manifest.json":{"prior_tokens_upper_bound":1_608_827},
+                   "final-model-accounting.json":{"ok":True,"tokens_total":1_022_549,
+                       "tokens_reserved":0,"usage_error":None},
+                   "cleanup-result.json":{"cleanup_ok":True,"errors":[]},
+                   "evidence-preservation-result.json":{"evidence_ok":True,"errors":[]}}
+        pins={}
+        for name,value in documents.items():
+            path=historical/name;write_json(path,value);pins[str(path)]=frozen.file_sha256(path)
+        monkeypatch.setattr(frozen,"SEALED_LEDGER_PINS",pins,raising=False)
+        attestation=tmp_path/"owner-attestation.json"
+        write_json(attestation,{"schema_version":"traceguard_p1_3_no_use_attestation.v1",
+            "attested_by":"project_owner","attested_at":"2026-11-03T01:00:00+00:00",
+            "ledger_run_id":"p1-3-deepseek-20261101-215001-37b925",
+            "no_use_since_ledger_run":True,"no_other_use_until_this_run":True,
+            "approved_baseline_source":"sealed_ledger_plus_owner_attestation",
+            "scope":"p1-3-20261102-v1-single-run"})
+        attestation.chmod(0o600)
+        baseline=tmp_path/"baseline.json"
+        write_json(baseline,{"schema_version":"traceguard_p1_3_provider_usage_baseline.v1",
+            "provider":"DeepSeek","source":"sealed_ledger_plus_owner_attestation",
+            "observed_total_tokens":2_631_376,"observed_at":"2026-11-03T01:00:00+00:00",
+            "ledger_inputs_sha256":pins,"owner_attestation_path":str(attestation),
+            "owner_attestation_sha256":frozen.file_sha256(attestation)})
+        baseline.chmod(0o600)
+        return baseline,attestation,historical
+
+    def test_verified_ledger_with_owner_no_use_statement_is_distinct_source(self,ledger):
+        baseline,_,_=ledger
+        # A sealed ledger + continuing no-use attestation is not a console
+        # observation. Building/zero-request acceptance does not age token use.
+        value=frozen.read_usage_baseline(baseline,now=datetime(2026,11,3,5,tzinfo=timezone.utc))
+        assert value["observed_total_tokens"]==2_631_376
+        assert value["source"]=="sealed_ledger_plus_owner_attestation"
+
+    @pytest.mark.parametrize("fault",["total","hash","modified","scope","use","other_use","missing_other_use","future","attestation_hash"])
+    def test_ledger_tampering_or_unsupported_attestation_fails(self,ledger,fault):
+        baseline,attestation,historical=ledger
+        value=json.loads(baseline.read_text())
+        if fault=="total":value["observed_total_tokens"]-=1
+        elif fault=="hash":value["ledger_inputs_sha256"][str(historical/"run-manifest.json")]="0"*64
+        elif fault=="modified":(historical/"final-model-accounting.json").write_bytes(b"changed")
+        elif fault=="attestation_hash":value["owner_attestation_sha256"]="0"*64
+        else:
+            statement=json.loads(attestation.read_text())
+            if fault=="scope":statement["scope"]="other-run"
+            elif fault=="use":statement["no_use_since_ledger_run"]=False
+            elif fault=="other_use":statement["no_other_use_until_this_run"]=False
+            elif fault=="missing_other_use":statement.pop("no_other_use_until_this_run")
+            else:statement["attested_at"]="2026-11-04T01:00:00+00:00"
+            write_json(attestation,statement)
+            value["owner_attestation_sha256"]=frozen.file_sha256(attestation)
+        write_json(baseline,value)
+        with pytest.raises(ValueError,match="^frozen_v1_budget"):
+            frozen.read_usage_baseline(baseline,now=datetime(2026,11,3,5,tzinfo=timezone.utc))
+
+    def test_expired_no_use_attestation_rejected_without_restamping(self,ledger):
+        baseline,_,_=ledger
+        with pytest.raises(ValueError,match="^frozen_v1_budget"):
+            frozen.read_usage_baseline(baseline,now=datetime(2026,11,5,5,tzinfo=timezone.utc))
+
+class TestAttestationSingleUse:
+    def test_reencoding_baseline_cannot_spend_same_attestation_twice(self,execution,monkeypatch):
+        runner,args,cases,binding,agents=execution
+        binding["budget_baseline"]["source"]="sealed_ledger_plus_owner_attestation"
+        binding["budget_baseline"]["owner_attestation_sha256"]="e"*64
+        runner.execute_run(args,cases,binding)
+        # Same statement and count, different JSON byte formatting.
+        args.budget_baseline.write_bytes(args.budget_baseline.read_bytes()+b" ")
+        binding["budget_baseline_sha256"]=frozen.file_sha256(args.budget_baseline)
+        args.run_dir=args.run_dir.with_name("another")
+        assert runner.execute_run(args,cases,binding)!=0
+        assert len(agents)==1
+
+    def test_reencoding_attestation_does_not_reauthorize_single_scope(self,execution):
+        runner,args,cases,binding,agents=execution
+        binding["budget_baseline"]["source"]="sealed_ledger_plus_owner_attestation"
+        binding["budget_baseline"]["owner_attestation_sha256"]="e"*64
+        runner.execute_run(args,cases,binding)
+        binding["budget_baseline"]["owner_attestation_sha256"]="f"*64
+        args.budget_baseline.write_bytes(args.budget_baseline.read_bytes()+b" ")
+        binding["budget_baseline_sha256"]=frozen.file_sha256(args.budget_baseline)
+        args.run_dir=args.run_dir.with_name("same-scope-new-statement")
+        assert runner.execute_run(args,cases,binding)!=0
+        assert len(agents)==1

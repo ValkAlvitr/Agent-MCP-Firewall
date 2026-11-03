@@ -110,6 +110,31 @@ and time, never the key. A baseline can be admitted for spending once. A failed
 attempt still consumes that admission: do not restart under another directory
 with the same baseline or silently create a new observation to retry.
 
+## Approved sealed-ledger alternative (2026-11-03)
+
+The owner additionally approved using the sealed previous-run ledger plus the
+in-session statement that the key has not been used since that run ended.
+This is recorded as `source="sealed_ledger_plus_owner_attestation"`, never as a
+fresh console observation. The verified start 1,608,827 plus actual increment
+1,022,549 gives 2,631,376 cumulative tokens and 2,368,624 remaining.
+
+The baseline must bind the four exact prior-run artifact hashes in
+`SEALED_LEDGER_PINS`: manifest, final accounting, cleanup receipt and evidence
+receipt. Each artifact is rehashed and the total is independently recomputed;
+final accounting must be valid with zero reservations, and both receipts must
+report success. Bind a separate mode-0600 owner-attestation JSON by path and
+SHA-256, with its original timestamp, exact dataset/single-run scope and
+`no_use_since_ledger_run=true` and `no_other_use_until_this_run=true`. The statement is valid for this single approved
+run for at most 24 hours, including zero-request preparation, and is never
+restamped by the runner. It is invalidated by any intervening key use.
+
+Both the baseline bytes and the attestation hash receive exclusive admission
+receipts plus a stable owner-approval scope receipt before runtime startup.
+Reformatting either document or changing its timestamp cannot reuse the same scope; even a failed setup consumes admission. The console method
+retains its original ten-minute limit. The model, dataset, thresholds, 5,000,000-token ceiling, reservation logic and no-retry rule are
+unchanged. See the exact approval and hashes in
+`superpowers/specs/2026-11-03-p1-3-frozen-v1-budget-source-addendum.md`.
+
 ## Explicit preflight and run
 
 Read the image tag from the final binding and run explicit no-request preflight:
