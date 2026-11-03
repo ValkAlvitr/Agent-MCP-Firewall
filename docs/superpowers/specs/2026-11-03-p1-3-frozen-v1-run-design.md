@@ -19,6 +19,12 @@ measurement inputs are:
   `ae29f488db616f8179f509960acbc388105b511f2900042900005759f5970fb7`.
 - Freeze manifest SHA-256
   `0482e1beecc48839ce26e010dedb4b4078f31f3496b9e27148c2c11e62cce857`.
+- Case manifest SHA-256
+  `11fb3942a92b10e26d817490eb5e3991dc726185c1e8db65271a41c103a1affe`.
+- Holdout partition plan SHA-256
+  `08f4933a7bef125015e2d2389756078eca2a884eb03afdbb48b1e8bd06eec33d`.
+- Blind-ID map SHA-256
+  `04ca4ea24e70847e629ddeef622a5efc669ac512d7c89ea057ca64b4ae075605`.
 - Protocol v0.4 body SHA-256
   `94bbef7c8f403ca093a7b4cf9f0a7e82287892380d3fea8b55a1c614a4761df2`.
 - Owner-approved thresholds v4 bytes SHA-256
@@ -31,8 +37,15 @@ The protocol source file still carries its historical `Draft / pending`
 status text. Its bytes are hash-bound and must not be edited in place. The
 owner's exact-byte approval is represented by a separate run authorization
 record that binds the protocol hash, approved thresholds hash, source contract,
-labels, dataset manifest, source revision, and runtime image. No protocol or
-threshold byte is changed by this run.
+labels, case manifest, partition plan, blind-ID map, payload hashes, source
+revision, and runtime image. The partition plan is also byte-identical to the
+freeze-manifest-bound `private/partition-audit-tool-recheck.json`; its
+assignments, components, and counts match the auditor's recheck (the only
+difference is measured peak RSS). The blind-ID map hash matches the existing
+auditor review index. All 860 canonical payload hashes and A/B packet
+projections were rechecked using the generator's canonical JSON serialization
+including its final newline. No protocol or threshold byte is changed by this
+run.
 
 ## Data Flow and Isolation
 
@@ -108,9 +121,10 @@ usage under the 5,000,000-token cap.
   vault, and all resources are removed after both normal and injected-failure
   paths.
 - The final no-request preflight binds the exact source commit/tree, runtime
-  image, dataset manifest, label file, protocol, thresholds, source contract,
-  key-use baseline, and evidence directory. Only then may the already
-  approved run authorization be materialized and the 430 x 2 schedule start.
+  image, case manifest, partition plan, blind-ID map, all payload hashes,
+  label file, protocol, thresholds, source contract, key-use baseline, and
+  evidence directory. Only then may the already approved run authorization
+  be materialized and the 430 x 2 schedule start.
 
 ## Exclusions
 
