@@ -1,6 +1,8 @@
 # P1-3 frozen-v1 budget-source addendum
 
-Status: approved by the project owner in-session on 2026-11-03. The owner
+Status: **superseded** by `2026-11-03-p1-3-frozen-v1-budget-source-addendum-v2.md`.
+The owner later corrected the no-use statement and this baseline must not be
+used. Historical text follows. The owner
 stated “我们这个key自从上次结束之后就没用过” and explicitly chose
 “批准使用封存账本＋未使用声明”. This supplements the approved frozen-v1
 run design; it changes the accepted budget evidence source only.

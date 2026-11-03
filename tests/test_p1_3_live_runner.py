@@ -57,6 +57,19 @@ class TestP13LiveRunner(unittest.TestCase):
             overlay["services"]["agent"]["environment"]["TRACEGUARD_P1_PRIOR_TOKENS"],
             "171",
         )
+        self.assertEqual(
+            overlay["services"]["agent"]["environment"]["TRACEGUARD_P1_TOKEN_LIMIT"],
+            "5000000",
+        )
+
+    def test_approved_cumulative_limit_is_passed_to_agent_budget(self):
+        overlay = live_compose_overlay("/run/secrets/key", prior_tokens=4_243_543,
+                                       token_limit=20_000_000)
+        environment = overlay["services"]["agent"]["environment"]
+        self.assertEqual(environment["TRACEGUARD_P1_PRIOR_TOKENS"], "4243543")
+        self.assertEqual(environment["TRACEGUARD_P1_TOKEN_LIMIT"], "20000000")
+        source = Path("demo/trusted_agent_host/agent_runner.py").read_text()
+        self.assertIn('os.environ.get("TRACEGUARD_P1_TOKEN_LIMIT", "5000000")', source)
 
     def test_agent_session_starts_only_after_compose_services(self):
         events = []
@@ -670,7 +683,7 @@ class TestRuntimeConstructorCleanup(unittest.TestCase):
 
         temp_dirs = []
 
-        def failing_prepare(self, key, prior_tokens):
+        def failing_prepare(self, key, prior_tokens, token_limit):
             temp_dirs.append(self.temp)
             raise RuntimeError("synthetic tls failure")
 

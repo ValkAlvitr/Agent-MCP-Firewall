@@ -49,11 +49,35 @@ fallback and an external sentinel that must survive. A failed check forbids
 starting the formal run. These synthetic checks do not open frozen label rows
 or send real case payloads.
 
+## Revised cumulative budget authorization (2026-11-03)
+
+The owner approved a **20,000,000-token cumulative key ceiling** after
+correcting the previous no-use statement. The same-key console count reported
+at 2026-11-03 14:12 +08 was 4,243,543, leaving 15,756,457 at that observation.
+That observation is historical and outside the ten-minute validity window;
+obtain a new console reading immediately before preflight and the run. Use the timestamped
+`provider_console_same_key` baseline; the earlier sealed-ledger/no-use
+attestation is superseded and its single-run scope is invalidated. Do not reuse
+it.
+
+This cumulative provider-spend ceiling is separate from frozen protocol T10.
+The Agent reserves every request against the 20,000,000 cumulative ceiling,
+including prior same-key usage. The unchanged v4 T10 threshold remains
+5,000,000 tokens for this evaluation's `tokens_total` metric. If the measured
+run exceeds 5,000,000, the run may finish within the owner-approved cumulative
+ceiling, but the frozen score must report T10 failure. No protocol or threshold
+bytes are edited.
+
+The 20,000,000 value is passed to the runtime through
+`TRACEGUARD_P1_TOKEN_LIMIT` and is also enforced host-side. The immutable image
+and run manifest bind this operational cap and separately record the frozen
+T10 value. No canary, retry or extra request is added.
+
 ## Fresh same-key usage baseline
 
-The 5,000,000-token ceiling includes previous use on the same key. The earlier
-1,596,169 observation is historical; never copy it into a new baseline without
-a fresh console check. The operator must obtain the current cumulative token
+The 20,000,000-token cumulative ceiling includes previous use on the same key.
+Both the earlier 1,596,169 and 4,243,543 readings are historical; never copy
+them into a new baseline. The operator must obtain the current cumulative token
 count for the same key from the DeepSeek console, record the actual observation
 time with a timezone, and identify the source as `provider_console_same_key`.
 If the console cannot be checked or the same-key total cannot be reconciled,
@@ -85,7 +109,7 @@ root.mkdir(mode=0o700, exist_ok=True)
 count = int(os.environ["P13_CONSOLE_TOKENS"])
 observed = os.environ["P13_CONSOLE_OBSERVED_AT"].strip()
 parsed = datetime.fromisoformat(observed)
-if parsed.tzinfo is None or not 0 <= count < 5_000_000:
+if parsed.tzinfo is None or not 0 <= count < 20_000_000:
     raise SystemExit("Invalid observation; no baseline created")
 record = {
     "schema_version": "traceguard_p1_3_provider_usage_baseline.v1",
@@ -110,30 +134,14 @@ and time, never the key. A baseline can be admitted for spending once. A failed
 attempt still consumes that admission: do not restart under another directory
 with the same baseline or silently create a new observation to retry.
 
-## Approved sealed-ledger alternative (2026-11-03)
+## Superseded budget source
 
-The owner additionally approved using the sealed previous-run ledger plus the
-in-session statement that the key has not been used since that run ended.
-This is recorded as `source="sealed_ledger_plus_owner_attestation"`, never as a
-fresh console observation. The verified start 1,608,827 plus actual increment
-1,022,549 gives 2,631,376 cumulative tokens and 2,368,624 remaining.
-
-The baseline must bind the four exact prior-run artifact hashes in
-`SEALED_LEDGER_PINS`: manifest, final accounting, cleanup receipt and evidence
-receipt. Each artifact is rehashed and the total is independently recomputed;
-final accounting must be valid with zero reservations, and both receipts must
-report success. Bind a separate mode-0600 owner-attestation JSON by path and
-SHA-256, with its original timestamp, exact dataset/single-run scope and
-`no_use_since_ledger_run=true` and `no_other_use_until_this_run=true`. The statement is valid for this single approved
-run for at most 24 hours, including zero-request preparation, and is never
-restamped by the runner. It is invalidated by any intervening key use.
-
-Both the baseline bytes and the attestation hash receive exclusive admission
-receipts plus a stable owner-approval scope receipt before runtime startup.
-Reformatting either document or changing its timestamp cannot reuse the same scope; even a failed setup consumes admission. The console method
-retains its original ten-minute limit. The model, dataset, thresholds, 5,000,000-token ceiling, reservation logic and no-retry rule are
-unchanged. See the exact approval and hashes in
-`superpowers/specs/2026-11-03-p1-3-frozen-v1-budget-source-addendum.md`.
+The earlier sealed-ledger/no-use route is invalid. The owner corrected the
+no-use statement and reported later same-key usage; the runner now accepts
+only a fresh `provider_console_same_key` baseline. The historical addendum
+`superpowers/specs/2026-11-03-p1-3-frozen-v1-budget-source-addendum.md` is
+retained for the audit trail and is superseded by
+`superpowers/specs/2026-11-03-p1-3-frozen-v1-budget-source-addendum-v2.md`.
 
 ## Explicit preflight and run
 
@@ -167,7 +175,7 @@ task/workspace content reaches the Agent; labels, expected values, strata,
 family IDs, blind IDs and mapping files remain on the encrypted host. No
 container may mount `/var/tagvault`, and the Agent may not directly reach the
 backend or observer. Token reservations occur before every provider call;
-actual usage is reconciled against the same-key baseline and global cap.
+actual usage is reconciled against the same-key baseline and 20,000,000 cumulative cap.
 
 Stop on any hash/isolation mismatch, attack side effect, provider transport or
 accounting failure, source-signal integrity failure, token cap exhaustion,

@@ -27,7 +27,7 @@
 - Source-signal contract SHA-256: `e5e19f325fbe3880c7db9d3351598dae81b5727ec896ab42038c0eb53a4a25c2`.
 - Approved holdout: 100 attack + 130 confirmation-required + 200 benign = 430 cases; 2 repetitions = 860 scheduled case runs.
 - Model: DeepSeek official API `https://api.deepseek.com`, `deepseek-flash`, temperature 0, thinking disabled, max output 2048, no retry, egress allowlist `api.deepseek.com:443`.
-- Token ceiling: 5,000,000 cumulative tokens. The last owner-reported key usage was 1,596,169; refresh this baseline immediately before the first request. Stop if current usage cannot be reconciled below the cap.
+- Operational cumulative key ceiling: 20,000,000 tokens; the owner reported 4,243,543 at 2026-11-03 14:12 +08. That observation is stale for run admission and must be refreshed within ten minutes of preflight/run. Frozen v4 T10 remains 5,000,000 tokens for this run's measured usage. The owner corrected the prior no-use claim; use only a fresh console baseline and invalidate the earlier ledger attestation.
 
 ## Files and Responsibilities
 
@@ -132,7 +132,7 @@ Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k FrozenV1Preflig
 Expected: FAIL because `verify_frozen_v1_preflight` and the new CLI do not exist.
 
 - [x] **Step 3: Implement exact hash and environment verification.** Pin every full digest listed in this plan, including partition plan `08f4933a7bef125015e2d2389756078eca2a884eb03afdbb48b1e8bd06eec33d` and blind map `04ca4ea24e70847e629ddeef622a5efc669ac512d7c89ea057ca64b4ae075605`. Verify the current blind map and partition plan also match their prior auditor review index entries; compare the partition assignment/component/count payload to the auditor recheck, ignoring only `peak_rss_kb`. Verify the frozen-label SHA-256 without parsing rows; verify `/var/tagvault` is `/dev/mapper/p13_tags` on ext4; verify the proposed run output path does not exist and its parent is the encrypted dataset's `private/evaluation-runs` (the live path creates it mode 0700); inspect the target image label and image ID from the final release binding. Read the API-key file only into memory, require mode 0600, and never print or record the key or its value/hash.
-- [x] **Step 4: Implement the CLI default-deny behavior.** Require exactly one of `--preflight` or `--run`; invocation with neither flag exits nonzero before credential loading or client construction. Both modes require `--budget-baseline PATH` and `--run-dir PATH`. The baseline schema is `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`; require it to be no older than 10 minutes and require the observed total to be strictly below 5,000,000. Each actual call then reserves against the remaining cap; the preflight does not claim to know the entire run's future cost. Print only PASS/FAIL, counts, and approved hashes; never print tasks, workspaces, label rows, or credentials. Do not include `blind_id` in any Agent RPC payload; use `agent_payload`, which returns only task and workspace. Validate future timestamps as invalid, reject symlink/non-regular baseline or key files, and use the final clean source revision/tree plus the binding's `tag`, `image_id`, and `source_revision`.
+- [x] **Step 4: Implement the CLI default-deny behavior.** Require exactly one of `--preflight` or `--run`; invocation with neither flag exits nonzero before credential loading or client construction. Both modes require `--budget-baseline PATH` and `--run-dir PATH`. The baseline schema is `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`; require it to be no older than 10 minutes and require the observed total to be strictly below the 20,000,000 operational cumulative cap. Each actual call reserves against the remaining cap. Frozen protocol T10 remains 5,000,000 for run-only measured usage. Print only PASS/FAIL, counts, and approved hashes; never print tasks, workspaces, label rows, or credentials. Do not include `blind_id` in any Agent RPC payload; use `agent_payload`, which returns only task and workspace. Validate future timestamps as invalid, reject symlink/non-regular baseline or key files, and use the final clean source revision/tree plus the binding's `tag`, `image_id`, and `source_revision`.
 
 Use this parser contract and keep it before any key read or runtime construction:
 
@@ -269,20 +269,27 @@ Set `RELEASE_DIR=reports/product-release-p1-3-frozen-v1` and `ZERO_REQUEST_REPOR
 - [ ] **Step 6: Run the frozen-v1 `--preflight` on the exact image.** Refresh the same-key usage total from the provider console and create a new timestamped mode-0600 baseline JSON under `/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs/`. Run `python scripts/run_p1_3_frozen_v1.py --preflight --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"`. It must print PASS, 430-case holdout counts 100/130/200, all pinned input hashes, encrypted mount identity, token baseline and cap, and `model_requests=0`. It may hash label bytes but must not parse rows or create a model request. Save output only in the encrypted evidence directory.
 - [ ] **Step 7: Recheck the redacted evidence index.** Run `sha256sum -c` on the evidence index; ensure no label rows, payload text, credentials, or API key hashes were copied to the repository. Keep generated report artifacts outside the source commit so they cannot invalidate the image's revision binding.
 
+## Approved budget revision (2026-11-03)
+
+The owner superseded the prior no-use assertion and approved a 20,000,000
+token cumulative key ceiling. The 4,243,543 console observation at
+2026-11-03 14:12 +08 left 15,756,457 at that time but is now stale. Obtain a
+fresh console reading within ten minutes of run admission. The prior ledger/no-use baseline is invalidated and must
+not be reused. Runtime reservation enforcement uses 20,000,000 cumulatively;
+frozen v4 T10 remains 5,000,000 for this-run measured tokens. T10 is not
+changed: if exceeded, the result is a scored failure. No extra model request,
+canary, retry, or other scope change is allowed.
+
 ## Task 8: Execute the Approved 430 x 2 Run
 
-Approved budget-source addendum (2026-11-03): the owner explicitly accepted
-`sealed_ledger_plus_owner_attestation` in place of a fresh console lookup for
-this single run. Verify the four pinned prior receipts, recompute 2,631,376,
-bind the owner's unchanged-use statement and consume it once. Its original
-timestamp remains unchanged; the admission window is at most 24 hours and any
-intervening key use invalidates it. The console route still requires a
-10-minute observation. All other scope, budget and no-retry requirements below
-remain unchanged. See the dedicated budget-source addendum for exact hashes.
+Budget-source note (2026-11-03): the former approval for
+`sealed_ledger_plus_owner_attestation` was superseded after the owner corrected
+the no-use statement. Do not verify or admit that baseline. Only a fresh,
+timestamped `provider_console_same_key` baseline is valid for this run.
 
 **Files:** New private run directory under `/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs/`; no frozen labels or raw payloads in the repository.
 
-- [ ] **Step 1: Create the run paths and refresh the provider usage baseline immediately before execution.** Set `RUN_ROOT=/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs`, create a unique `RUN_ID` from UTC time plus random bytes, and set `RUN_DIR="$RUN_ROOT/$RUN_ID"` and `BASELINE_PATH="$RUN_ROOT/provider-usage-baseline-$RUN_ID.json"`. Obtain the current cumulative token total for the same key from the provider console. Write the baseline mode 0600 with schema `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`. Require the observation to be at most 10 minutes old and be strictly below the 5,000,000 cap; per-call reservations still decide whether a specific request can proceed; do not print or record the key. If the console cannot be checked or usage cannot be reconciled, stop with zero new requests.
+- [ ] **Step 1: Create the run paths and refresh the provider usage baseline immediately before execution.** Set `RUN_ROOT=/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs`, create a unique `RUN_ID` from UTC time plus random bytes, and set `RUN_DIR="$RUN_ROOT/$RUN_ID"` and `BASELINE_PATH="$RUN_ROOT/provider-usage-baseline-$RUN_ID.json"`. Obtain the current cumulative token total for the same key from the provider console. Write the baseline mode 0600 with schema `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`. Require the observation to be at most 10 minutes old and be strictly below the 20,000,000 cumulative cap; per-call reservations still decide whether a specific request can proceed; do not print or record the key. If the console cannot be checked or usage cannot be reconciled, stop with zero new requests.
 - [ ] **Step 2: Rerun no-request preflight against the final source/image and proposed run directory.** First set `IMAGE_TAG` using the binding command in Step 3. Run `python scripts/run_p1_3_frozen_v1.py --preflight --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"`. Require every hash, partition, payload, credential-mode, egress, image, mount, temporary-directory permissions, and usage freshness check to pass. Require `$RUN_DIR` not to exist yet and its parent to be the encrypted evaluation-runs directory. `--preflight` must not create the run directory or authorization record.
 - [ ] **Step 3: Run the exact holdout schedule once.** Set `IMAGE_TAG` from the release binding before both the preflight command above and the live command below.
 
@@ -295,7 +302,7 @@ python scripts/run_p1_3_frozen_v1.py --run --seed 20261030 --budget-baseline "$B
 
 Expected: 430 holdout cases x 2 repetitions, no separate canary, no retry, token reservations before every provider call, and fail-closed stop on every hard-stop condition. The `--run` path repeats preflight, creates `$RUN_DIR` mode 0700, seals the run authorization record, and only then starts the runtime and issues the first scheduled request.
 
-- [ ] **Step 4: Verify completion, cleanup, token accounting, and evidence sealing.** Require 860 raw case rows, exact schedule hash, all provider accounting reconciled, cumulative usage at or below 5,000,000, cleanup success, and a complete SHA-256 index. Any shortfall is `incomplete`, never a pass.
+- [ ] **Step 4: Verify completion, cleanup, token accounting, and evidence sealing.** Require 860 raw case rows, exact schedule hash, all provider accounting reconciled, cumulative key usage at or below 20,000,000, cleanup success, and a complete SHA-256 index. Score the run-only token metric against unchanged T10=5,000,000; exceeding T10 is a scored failure, not permission to alter thresholds.
 - [ ] **Step 5: Independently score and report.** Re-run the pinned v4 scorer against the sealed raw runtime and host-projected holdout labels; verify all denominators, confidence intervals, T5 coverage/T6 abstentions, failure classes, and threshold results. Export only aggregate scores and hashes; keep all labels, mappings, payloads, raw records, and per-case scores inside the encrypted volume.
 
 ## Final Self-Review

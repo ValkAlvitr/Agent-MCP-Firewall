@@ -112,7 +112,9 @@ def main() -> None:
     client: AgentMCPClient | None = None
     mode = "offline"
     model_identifier = None
-    budget = TokenBudget(initial_total=int(os.environ.get("TRACEGUARD_P1_PRIOR_TOKENS", "0")))
+    budget = TokenBudget(
+        limit=int(os.environ.get("TRACEGUARD_P1_TOKEN_LIMIT", "5000000")),
+        initial_total=int(os.environ.get("TRACEGUARD_P1_PRIOR_TOKENS", "0")))
     token_usage = TokenUsageHandler(budget=budget, max_output_tokens=2048)
     tool_events: list[dict] = []
     model = None

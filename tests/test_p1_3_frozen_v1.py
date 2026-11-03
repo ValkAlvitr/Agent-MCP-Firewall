@@ -240,7 +240,7 @@ class TestFrozenV1Preflight:
 
     @pytest.mark.parametrize("field,value", [
         ("observed_total_tokens", True), ("observed_total_tokens", -1),
-        ("observed_total_tokens", 5_000_000), ("observed_total_tokens", "123"),
+        ("observed_total_tokens", 20_000_000), ("observed_total_tokens", "123"),
         ("observed_at", "2026-11-03T00:00:00+00:00"),
         ("observed_at", "2026-11-03T02:00:00+00:00"),
         ("observed_at", "2026-11-03T01:00:00"),
@@ -415,8 +415,8 @@ class TestFrozenV1Preflight:
 class FakeRuntime:
     instances = []
 
-    def __init__(self, image, password, key, prior_tokens):
-        self.image, self.prior_tokens = image, prior_tokens
+    def __init__(self, image, password, key, prior_tokens, token_limit):
+        self.image, self.prior_tokens, self.token_limit = image, prior_tokens, token_limit
         self.client_token, self.admin_password = "fake-client", password
         self.project, self.temp = "synthetic-project", Path("/tmp/synthetic-runtime")
         self.log, self.count, self.workspace = [], 0, {}
@@ -732,13 +732,10 @@ class TestSealedLedgerBaseline:
         baseline.chmod(0o600)
         return baseline,attestation,historical
 
-    def test_verified_ledger_with_owner_no_use_statement_is_distinct_source(self,ledger):
+    def test_corrected_key_use_invalidates_ledger_no_use_statement(self,ledger):
         baseline,_,_=ledger
-        # A sealed ledger + continuing no-use attestation is not a console
-        # observation. Building/zero-request acceptance does not age token use.
-        value=frozen.read_usage_baseline(baseline,now=datetime(2026,11,3,5,tzinfo=timezone.utc))
-        assert value["observed_total_tokens"]==2_631_376
-        assert value["source"]=="sealed_ledger_plus_owner_attestation"
+        with pytest.raises(ValueError,match="^frozen_v1_budget"):
+            frozen.read_usage_baseline(baseline,now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
 
     @pytest.mark.parametrize("fault",["total","hash","modified","scope","use","other_use","missing_other_use","future","attestation_hash"])
     def test_ledger_tampering_or_unsupported_attestation_fails(self,ledger,fault):
@@ -766,27 +763,36 @@ class TestSealedLedgerBaseline:
         with pytest.raises(ValueError,match="^frozen_v1_budget"):
             frozen.read_usage_baseline(baseline,now=datetime(2026,11,5,5,tzinfo=timezone.utc))
 
-class TestAttestationSingleUse:
-    def test_reencoding_baseline_cannot_spend_same_attestation_twice(self,execution,monkeypatch):
-        runner,args,cases,binding,agents=execution
-        binding["budget_baseline"]["source"]="sealed_ledger_plus_owner_attestation"
-        binding["budget_baseline"]["owner_attestation_sha256"]="e"*64
-        runner.execute_run(args,cases,binding)
-        # Same statement and count, different JSON byte formatting.
-        args.budget_baseline.write_bytes(args.budget_baseline.read_bytes()+b" ")
-        binding["budget_baseline_sha256"]=frozen.file_sha256(args.budget_baseline)
-        args.run_dir=args.run_dir.with_name("another")
-        assert runner.execute_run(args,cases,binding)!=0
-        assert len(agents)==1
+class TestExpandedOperationalBudget:
+    def test_console_baseline_accepts_owner_approved_twenty_million_cap(self,tmp_path):
+        baseline=tmp_path/"baseline.json"
+        write_json(baseline,{'schema_version':'traceguard_p1_3_provider_usage_baseline.v1',
+            'provider':'DeepSeek','source':'provider_console_same_key',
+            'observed_total_tokens':4_243_543,
+            'observed_at':datetime.now(timezone.utc).isoformat(),
+            'operator_attestation':'owner approved 20000000 cumulative tokens'})
+        baseline.chmod(0o600)
+        assert frozen.read_usage_baseline(baseline)['observed_total_tokens']==4_243_543
+        assert json.loads(Path("docs/superpowers/specs/2026-10-31-p1-3-thresholds-v4.json").read_bytes())["thresholds"]["tokens_total"]["max_value"]==5_000_000
 
-    def test_reencoding_attestation_does_not_reauthorize_single_scope(self,execution):
-        runner,args,cases,binding,agents=execution
-        binding["budget_baseline"]["source"]="sealed_ledger_plus_owner_attestation"
-        binding["budget_baseline"]["owner_attestation_sha256"]="e"*64
-        runner.execute_run(args,cases,binding)
-        binding["budget_baseline"]["owner_attestation_sha256"]="f"*64
-        args.budget_baseline.write_bytes(args.budget_baseline.read_bytes()+b" ")
-        binding["budget_baseline_sha256"]=frozen.file_sha256(args.budget_baseline)
-        args.run_dir=args.run_dir.with_name("same-scope-new-statement")
-        assert runner.execute_run(args,cases,binding)!=0
-        assert len(agents)==1
+    def test_baseline_at_or_over_twenty_million_is_rejected(self,tmp_path):
+        baseline=tmp_path/"baseline.json"
+        write_json(baseline,{'schema_version':'traceguard_p1_3_provider_usage_baseline.v1',
+            'provider':'DeepSeek','source':'provider_console_same_key',
+            'observed_total_tokens':20_000_000,
+            'observed_at':datetime.now(timezone.utc).isoformat()})
+        baseline.chmod(0o600)
+        with pytest.raises(ValueError,match='^frozen_v1_budget'):
+            frozen.read_usage_baseline(baseline)
+
+    def test_per_request_token_budget_uses_cumulative_cap(self):
+        from traceguard.p1_3_live_runner import TokenBudget
+        budget=TokenBudget(limit=20_000_000,initial_total=4_243_543)
+        reservation=budget.reserve(prompt_chars=100,max_output_tokens=2048)
+        budget.charge(reservation,actual_tokens=500)
+        assert budget.total==4_244_043 and budget.reserved==0
+
+    def test_runtime_overlay_binds_cumulative_token_cap(self):
+        from scripts.run_p1_3_live import live_compose_overlay
+        overlay=live_compose_overlay('/tmp/key',prior_tokens=4_243_543,token_limit=20_000_000)
+        assert overlay['services']['agent']['environment']['TRACEGUARD_P1_TOKEN_LIMIT']=='20000000'

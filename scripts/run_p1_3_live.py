@@ -160,7 +160,8 @@ def claim_budget_reconciliation(path: Path, run_id: str) -> None:
         "run_id": run_id, "reconciliation_sha256": sha256(path)})
 
 
-def live_compose_overlay(key_file: str, *, prior_tokens: int) -> dict:
+def live_compose_overlay(key_file: str, *, prior_tokens: int,
+                         token_limit: int = TOKEN_LIMIT) -> dict:
     return {
         "services": {
             "agent": {
@@ -168,6 +169,7 @@ def live_compose_overlay(key_file: str, *, prior_tokens: int) -> dict:
                     "TRACEGUARD_LITELLM_BASE_URL": "https://api.deepseek.com",
                     "TRACEGUARD_LITELLM_MODEL": "deepseek-flash",
                     "TRACEGUARD_P1_PRIOR_TOKENS": str(prior_tokens),
+                    "TRACEGUARD_P1_TOKEN_LIMIT": str(token_limit),
                     "LITELLM_API_KEY_FILE": "/run/secrets/deepseek_api_key",
                 },
                 "volumes": [f"{key_file}:/run/secrets/deepseek_api_key:ro"],
@@ -416,7 +418,8 @@ class RuntimeCleanupError(RuntimeError):
 
 class Runtime:
     def __init__(self, image_tag: str, admin_password: str, key: str,
-                 prior_tokens: int = PRIOR_CANARY_TOKENS):
+                 prior_tokens: int = PRIOR_CANARY_TOKENS,
+                 token_limit: int = TOKEN_LIMIT):
         self.project = "traceguard-p13-" + secrets.token_hex(5)
         self.temp = Path(tempfile.mkdtemp(prefix=self.project + "-"))
         self.env = {key: value for key, value in os.environ.items()
@@ -433,7 +436,7 @@ class Runtime:
         # must not leave them on disk, so construction cleans up after itself.
         try:
             self.temp.chmod(0o700)
-            self._prepare_files(key, prior_tokens)
+            self._prepare_files(key, prior_tokens, token_limit)
         except BaseException:
             try:
                 self._remove_temp()
@@ -442,7 +445,7 @@ class Runtime:
                     ["init_" + type(cleanup_exc).__name__]) from cleanup_exc
             raise
 
-    def _prepare_files(self, key: str, prior_tokens: int) -> None:
+    def _prepare_files(self, key: str, prior_tokens: int, token_limit: int) -> None:
         (self.temp / "harness").mkdir()
         (self.temp / "harness").chmod(0o755)
         config = self.temp / "config"
@@ -478,7 +481,8 @@ class Runtime:
         self.key_mount.write_text("DEEPSEEK_API_KEY=" + key, encoding="utf-8")
         self.key_mount.chmod(0o444)
         self._create_tls()
-        overlay = live_compose_overlay(str(self.key_mount), prior_tokens=prior_tokens)
+        overlay = live_compose_overlay(str(self.key_mount), prior_tokens=prior_tokens,
+                                       token_limit=token_limit)
         (self.temp / "compose.live.json").write_text(json.dumps(overlay), encoding="utf-8")
         (self.temp / "compose.live.json").chmod(0o600)
         # The Agent receives the provider key file only; no source or label path is mounted.
