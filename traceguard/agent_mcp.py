@@ -153,7 +153,9 @@ class AgentMCPClient:
                 if is_tool_error:
                     meta = result.get("_meta")
                     traceguard = meta.get("traceguard") if isinstance(meta, dict) else None
-                    if isinstance(traceguard, dict) and set(traceguard) == {"error_kind"}:
+                    if (isinstance(meta, dict) and set(meta) == {"traceguard"}
+                            and isinstance(traceguard, dict)
+                            and set(traceguard) == {"error_kind"}):
                         candidate = traceguard["error_kind"]
                         if (isinstance(candidate, str)
                                 and candidate in {"not_found", "permission_denied",

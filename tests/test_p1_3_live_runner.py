@@ -31,7 +31,8 @@ class TestMCPDiagnosticJournal(unittest.TestCase):
     def diagnostic(self):
         return {"schema_version": "traceguard_mcp_call_error.v1",
                 "category": "mcp_tool_error", "http_status": None,
-                "jsonrpc_code": None, "exception_type": None}
+                "jsonrpc_code": None, "exception_type": None,
+                "error_kind": "unknown"}
 
     def test_unavailable_event_keeps_only_validated_diagnostic_copy(self):
         diagnostic = self.diagnostic()

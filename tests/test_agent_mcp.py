@@ -468,6 +468,7 @@ class TestClientDiagnostics(unittest.TestCase):
             {"traceguard": {"error_kind": 7}},
             {"traceguard": {"error_kind": "secret_kind"}},
             {"traceguard": {"error_kind": "not_found", "reason": "private prose"}},
+            {"traceguard": {"error_kind": "not_found"}, "extra": "private metadata"},
             {"error_kind": "not_found"},
             "private metadata",
         )
