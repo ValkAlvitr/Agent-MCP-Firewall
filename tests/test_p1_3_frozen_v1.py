@@ -349,6 +349,7 @@ class TestFrozenV1Preflight:
                 if "status" in argv:return ""
                 return "c"*40 if "HEAD^{tree}" in argv else "a"*40
             if argv[0]=="findmnt":return "/dev/mapper/p13_tags ext4"
+            if argv[0]=="getfacl":return "user::rwx\ngroup::---\nother::---"
             if argv[:3]==["docker","image","inspect"]:
                 return json.dumps([{"Id":"sha256:"+"b"*64,"Config":{"Labels":{
                     "org.opencontainers.image.revision":"a"*40}}}])
@@ -379,6 +380,34 @@ class TestFrozenV1Preflight:
         if mutation=="partition":(runner.PATHS.private/"partition-plan.json").write_bytes(b"{}")
         with patch.object(runner,"_command",side_effect=changed):
             with pytest.raises((ValueError,RuntimeError),match="^frozen_v1_"):
+                runner.verify_frozen_v1_preflight(baseline,directory,"synthetic-image",
+                    now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
+
+    @pytest.mark.parametrize("variant",["approved","group_read","other_user","write","default","owner","symlink"])
+    def test_private_directory_accepts_only_approved_auditor_acl(self,release,monkeypatch,variant):
+        runner,baseline,directory,command=release
+        private=runner.PATHS.private
+        private.chmod(0o750)
+        import pwd
+        uid=1234
+        monkeypatch.setattr(pwd,"getpwnam",lambda name:SimpleNamespace(pw_uid=uid))
+        acl=f"user::rwx\nuser:{uid}:r-x\ngroup::---\nmask::r-x\nother::---"
+        if variant=="group_read":acl=acl.replace("group::---","group::r-x")
+        if variant=="other_user":acl+="\nuser:99999:r-x"
+        if variant=="write":acl=acl.replace(f"user:{uid}:r-x",f"user:{uid}:rwx")
+        if variant=="default":acl+="\ndefault:user::rwx"
+        if variant=="owner":monkeypatch.setattr(runner.os,"geteuid",lambda:99999)
+        if variant=="symlink":
+            moved=private.with_name("real-private");private.rename(moved);private.symlink_to(moved,target_is_directory=True)
+        def getacl(argv):
+            return acl if argv[0]=="getfacl" else command(argv)
+        monkeypatch.setattr(runner,"_command",getacl)
+        if variant=="approved":
+            _,binding=runner.verify_frozen_v1_preflight(baseline,directory,"synthetic-image",
+                now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
+            assert binding["model_requests"]==0
+        else:
+            with pytest.raises(ValueError,match="^frozen_v1_private_directory"):
                 runner.verify_frozen_v1_preflight(baseline,directory,"synthetic-image",
                     now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
 

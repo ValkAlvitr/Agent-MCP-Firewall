@@ -122,7 +122,7 @@ uv run python scripts/run_p1_3_frozen_v1.py --preflight \
 
 Require PASS before continuing. The preflight verifies all pinned input/spec
 hashes, 430-case holdout membership, payload projections, prior audit bindings,
-private file modes, encrypted `/dev/mapper/p13_tags` ext4 mount, final clean
+private file modes and the exact approved read-only auditor ACL, encrypted `/dev/mapper/p13_tags` ext4 mount, final clean
 source/image identity and fresh cumulative budget. It hashes frozen labels as
 opaque bytes; it does not parse label rows, create the run directory or make
 model requests. Invocation without exactly one of `--preflight` or `--run`
@@ -174,3 +174,9 @@ coverage/abstentions, failure counts and hashes after a disclosure check.
 Repository-side evidence must contain no payloads, label rows, mappings,
 credentials or API-key hashes. Generate the evidence SHA-256 index last and
 verify it with `sha256sum -c`; do not reuse a historical evidence directory.
+
+The dataset private directory accepts owner-only mode 0700, or the existing
+exact ACL granting only the named auditor read/traverse (reported mode 0750).
+The owning group and other users must have no access; extra users/groups,
+default ACLs, auditor write access, symlinks or a different owner are rejected.
+The run directory and all new evidence files retain their stricter private modes.

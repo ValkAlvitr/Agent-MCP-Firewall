@@ -116,6 +116,12 @@ git commit -m "feat: project frozen labels only for holdout scoring"
 
 ## Task 3: Build the Hash-Pinned No-Request Preflight
 
+Implementation note (2026-11-03): the existing private-directory mode 0750
+represents only the approved named auditor read/traverse ACL, with no owning-group
+or other-user access. Preflight validates the exact numeric ACL and owner rather
+than rejecting its mask bits; no vault permission is changed. Additional named
+principals, defaults, writes and symlinks are rejected.
+
 **Files:** Modify `traceguard/p1_3_frozen_v1.py`; create `scripts/run_p1_3_frozen_v1.py`; modify `tests/test_p1_3_frozen_v1.py`.
 
 - [x] **Step 1: Write failing preflight tests.** Assert a valid fixture passes only when protocol, threshold, source contract, freeze manifest, case manifest, partition plan, blind map, all payloads, key mode, image revision, encrypted mount, and a current provider-usage baseline match their pins. Assert an altered hash, missing key, group/world-readable key, wrong image revision, unexpected model endpoint, missing baseline, malformed baseline, or baseline older than 10 minutes returns nonzero before any Agent session or HTTP client is created. Assert CLI invocation without either mode fails before credential access; `--preflight` is the explicit zero-request path. Patch `_read_label_rows` to raise and show that valid preflight still passes by hashing the label bytes only. Freeze time in freshness tests so the 10-minute boundary does not depend on test duration.

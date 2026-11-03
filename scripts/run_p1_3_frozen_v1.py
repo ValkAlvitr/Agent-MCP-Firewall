@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import pwd
 import secrets
 import stat
 import subprocess
@@ -54,10 +55,31 @@ def _command(argv: list[str]) -> str:
     return result.stdout.strip()
 
 
+def verify_private_directory(path: Path) -> None:
+    """Honor the approved auditor ACL without granting group/world access."""
+    if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.geteuid():
+        raise ValueError("frozen_v1_private_directory_owner")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    minimal = {"user::rwx", "group::---", "other::---"}
+    expected = minimal
+    if mode == 0o750:
+        try:
+            auditor = pwd.getpwnam("auditor").pw_uid
+        except KeyError:
+            raise ValueError("frozen_v1_private_directory_auditor") from None
+        expected = minimal | {f"user:{auditor}:r-x", "mask::r-x"}
+    elif mode != 0o700:
+        raise ValueError("frozen_v1_private_directory_mode")
+    entries = _command(["getfacl", "-cpnE", "--", str(path)]).splitlines()
+    if len(entries) != len(expected) or set(entries) != expected:
+        raise ValueError("frozen_v1_private_directory_acl")
+
+
 def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
                               *, now: datetime | None = None) -> tuple[list[dict], dict]:
     """Local commands and hash checks only; never parse labels or call HTTP."""
     usage = read_usage_baseline(baseline, now=now)
+    verify_private_directory(PATHS.private)
     verify_run_path(PATHS, run_dir)
     if not baseline.resolve().is_relative_to(PATHS.private.resolve()):
         # Observations are private evidence and must live on the encrypted mount.
@@ -65,8 +87,6 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
     mount = _command(["findmnt", "-n", "-T", str(PATHS.private), "-o", "SOURCE,FSTYPE"])
     if mount.split() != ["/dev/mapper/p13_tags", "ext4"]:
         raise ValueError("frozen_v1_encrypted_mount")
-    if stat.S_IMODE(PATHS.private.stat().st_mode) & 0o077:
-        raise ValueError("frozen_v1_private_directory")
     hashes = verify_data_pins(PATHS)
     verify_audit_bindings(PATHS)
     protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
