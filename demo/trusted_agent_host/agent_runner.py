@@ -157,6 +157,7 @@ def main() -> None:
                         enforcement_action=result.enforcement_action,
                         request_id=result.request_id,
                         session_id=client.session_id,
+                        tool_error=getattr(result, "error_evidence", None),
                     ))
                     return result
 

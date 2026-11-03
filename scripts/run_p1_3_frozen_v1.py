@@ -286,8 +286,10 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
                     or prior_tokens + accounting["tokens_total"] > TOKEN_LIMIT):
                 raise RuntimeError("frozen_v1_accounting_invalid")
             cumulative_tokens = accounting["tokens_total"]
+            stage = "agent_result"
             if result.get("status") != "completed":
                 raise RuntimeError("frozen_v1_agent_not_completed")
+            stage = "tool_results"
             calls = [dict(call) for call in result.get("tool_events", [])]
             if any(call.get("approval_reference") or call.get("status") not in {"completed", "blocked"}
                    for call in calls):

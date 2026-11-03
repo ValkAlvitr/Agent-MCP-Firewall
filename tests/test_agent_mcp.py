@@ -428,3 +428,72 @@ class TestClientCallIdentity(unittest.TestCase):
         self.assertNotIn("approval_reference=request", source)
         # the identity fields ride GatewayToolResult, not the tool arguments
         self.assertIn("request_id", inspect.getsource(agent_mcp))
+
+
+class TestClientDiagnostics(unittest.TestCase):
+    _client_with_stub = TestClientCallIdentity._client_with_stub
+
+    def response(self, value):
+        class Stub:
+            session_id = "synthetic-session"
+            def request(self, payload):
+                return value
+        return self._client_with_stub(Stub())
+
+    def test_unavailable_categories_have_only_fixed_fields(self):
+        sentinel = "synthetic-secret /private/path Authorization: Bearer hidden"
+        fixtures = [
+            ({"result": {"isError": True, "content": [{"type": "text", "text": sentinel}],
+                         "_meta": {"error": sentinel}}}, "mcp_tool_error", None),
+            ({"result": {"isError": "yes", "content": sentinel}}, "invalid_result", None),
+            ({"result": []}, "invalid_result", None),
+            ([sentinel], "invalid_response", None),
+            ({"result": {}, "error": {}}, "invalid_response", None),
+            ({"error": {"code": -32602, "message": sentinel, "data": sentinel}}, "jsonrpc_error", -32602),
+            ({"error": {"code": -32000, "message": sentinel}}, "jsonrpc_error", None),
+            ({"error": {"code": True}}, "jsonrpc_error", None),
+            ({}, "invalid_response", None),
+        ]
+        for value, category, code in fixtures:
+            with self.subTest(category=category, code=code):
+                client = self.response(value)
+                result = client.call_tool("read_text_file", {"path": sentinel})
+                self.assertEqual(result.status, "unavailable")
+                self.assertIsNone(result.result)
+                self.assertEqual(result.error_evidence, {
+                    "schema_version": "traceguard_mcp_call_error.v1", "category": category,
+                    "http_status": None, "jsonrpc_code": code, "exception_type": None})
+                self.assertIsNone(client.last_error)
+                self.assertNotIn(sentinel, json.dumps(result.error_evidence))
+
+    def test_transport_projection_rejects_untrusted_types_and_statuses(self):
+        for name, status, expected_type, expected_status in [
+            ("ConnectionError", 503, "ConnectionError", 503),
+            ("MCPHTTPError", 502, "MCPHTTPError", 502),
+            ("AmbiguousToolCallError", None, "AmbiguousToolCallError", None),
+            ("secret_error_name", "secret_status", "Exception", None),
+            ("TimeoutError", True, "TimeoutError", None),
+            ("RuntimeError", 600, "RuntimeError", None),
+        ]:
+            error = type(name, (Exception,), {})("synthetic-secret-message")
+            error.status = status
+            class Stub:
+                session_id = "synthetic-session"
+                def request(self, payload):
+                    raise error
+            result_client = self._client_with_stub(Stub())
+            result = result_client.call_tool("read_text_file", {})
+            self.assertEqual(result.error_evidence, {
+                "schema_version": "traceguard_mcp_call_error.v1", "category": "transport_error",
+                "http_status": expected_status, "jsonrpc_code": None,
+                "exception_type": expected_type})
+            self.assertEqual(result_client.last_error, {"type": expected_type, "status": expected_status})
+
+    def test_diagnostic_does_not_survive_a_later_success(self):
+        client = self.response({"result": {"isError": True}})
+        first = client.call_tool("read_text_file", {})
+        client._backend = self.response({"result": {"content": []}})._backend
+        second = client.call_tool("read_text_file", {})
+        self.assertIsNone(second.error_evidence)
+        self.assertIsNone(client.last_error)
+        self.assertEqual(first.error_evidence["category"], "mcp_tool_error")

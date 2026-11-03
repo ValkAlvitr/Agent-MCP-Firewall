@@ -84,6 +84,49 @@ def caller_op(runtime, op):
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
+def verify_failed_read_journal(db_path, result):
+    """Independently prove the synthetic MCP failure from sealed audit receipts."""
+    from traceguard.mcp_diagnostics import mcp_error_evidence
+    failure = "zero_request_mcp_error_journal"
+    calls = result.get("tool_events", [])
+    if (result.get("status") != "unavailable" or len(calls) != 1
+            or result.get("transport_error") is not None
+            or result.get("model_error") is not None
+            or result.get("last_tool_result_excerpt") is not None):
+        raise ValueError(failure)
+    call = calls[0]
+    if (call.get("status") != "unavailable" or call.get("tool") != "read_text_file"
+            or call.get("decision") != "gateway_error"
+            or call.get("tool_error") != mcp_error_evidence("mcp_tool_error")
+            or any(not isinstance(call.get(k), str) or not call[k]
+                   for k in ("session_id", "request_id"))):
+        raise ValueError(failure)
+    with sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True) as db:
+        contexts = [json.loads(row[0]) for row in db.execute(
+            "select payload_json from trace_events where event_type='gateway_request_context'")]
+        matched = [c for c in contexts if (c.get("session_id"), c.get("request_id"))
+                   == (call["session_id"], call["request_id"])]
+        if len(matched) != 1:
+            raise ValueError(failure)
+        context = matched[0]
+        if (context.get("execution_status") != "failed" or context.get("decision") != "allow"
+                or context.get("tool") != "read_text_file"
+                or not context.get("trace_id") or not context.get("gateway_call_id")):
+            raise ValueError(failure)
+        executions = [json.loads(row[0]) for row in db.execute(
+            "select payload_json from trace_events where event_type='tool_execution_result' and trace_id=?",
+            (context["trace_id"],))]
+        executions = [e for e in executions if e.get("call_id") == context["gateway_call_id"]]
+        scans = db.execute(
+            "select count(*) from trace_events where event_type='gateway_source_scan' and trace_id=?",
+            (context["trace_id"],)).fetchone()[0]
+        if len(executions) != 1 or executions[0].get("execution_status") != "failed" or scans:
+            raise ValueError(failure)
+    return {"status": "PASS", "agent_status": "unavailable", "category": "mcp_tool_error",
+            "gateway_execution_status": "failed", "source_scan_units": 0,
+            "host_journal_verified": True, "model_requests": 0}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binding", type=Path, required=True)
@@ -255,6 +298,30 @@ def main(argv=None):
                     database.close()
                 journal_result = {"status": "PASS", "injected_failure": "source_join_snapshot_mismatch",
                                   "sealed_artifacts": 6, "model_requests": 0, "audit_integrity": "ok"}
+
+            # Fresh session and synthetic workspace without README: the
+            # unchanged offline script attempts a genuinely missing read.
+            # Error prose stays inside the gateway; the Agent returns only
+            # unavailable plus the fixed content-free diagnostic.
+            runtime.reset_workspace({NORMAL: "Synthetic missing-file fixture.\n"})
+            runtime.write_clients("Read README.md.")
+            setup = agent.op({"op": "setup", "mode": "offline", "timeout": 30.0})
+            assert setup["ok"]
+            error_backend_before = runtime.observer_count()
+            failed_result = agent.op({"op": "run", "task": "Read README.md."})
+            assert runtime.observer_count() - error_backend_before == 1
+            with tempfile.TemporaryDirectory(prefix="p13-zero-model-error-") as directory:
+                journal = Path(directory)
+                accounting = capture_case_response(journal, agent, failed_result,
+                    [runtime.client_token, runtime.admin_password])
+                assert accounting["tokens_total"] == accounting["model_calls"] == 0
+                assert preserve_final_evidence(journal, agent, runtime) == []
+                saved_result = json.loads((journal / "agent-result.json").read_text())
+                mcp_error_result = verify_failed_read_journal(journal / "audit-snapshot.db", saved_result)
+                for name in ("agent-result.json", "model-accounting.json",
+                             "final-model-accounting.json", "audit-snapshot.db"):
+                    assert (journal / name).stat().st_mode & 0o777 == 0o400
+                mcp_error_result.update(backend_executions=1, sealed_artifacts=4)
         finally:
             agent.close()
 
@@ -276,10 +343,11 @@ def main(argv=None):
         "oversize_read": {"outcome": oversize_outcome,
                           "note": "before any taint the backend refuses the read itself (HTTP 400); truncated scans are covered at unit level and are unreachable through the frozen backend"},
         "truncated_scan_coverage": "unit-level; unreachable through the frozen official backend",
-        "backend_executions": len(reads) + 1,
+        "backend_executions": len(reads) + 2,
         "denied_read_execution_proof": "PASS",
         "withheld_read_normalization": "PASS",
         "collection_failure_evidence": journal_result,
+        "mcp_error_diagnostics": mcp_error_result,
         "model_requests": 0,
         "case_payloads_sent": 0,
     }, indent=2, sort_keys=True) + "\n")

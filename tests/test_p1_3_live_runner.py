@@ -27,6 +27,91 @@ from scripts.run_p1_3_live import (
 )
 
 
+class TestMCPDiagnosticJournal(unittest.TestCase):
+    def diagnostic(self):
+        return {"schema_version": "traceguard_mcp_call_error.v1",
+                "category": "mcp_tool_error", "http_status": None,
+                "jsonrpc_code": None, "exception_type": None}
+
+    def test_unavailable_event_keeps_only_validated_diagnostic_copy(self):
+        diagnostic = self.diagnostic()
+        event = normalize_tool_event("read_text_file", {}, "unavailable",
+                                     approval_reference=False, tool_error=diagnostic)
+        self.assertEqual(event["tool_error"], diagnostic)
+        diagnostic["category"] = "invalid_result"
+        self.assertEqual(event["tool_error"]["category"], "mcp_tool_error")
+
+    def test_invalid_or_contradictory_diagnostic_never_enters_journal(self):
+        mutations = [{"message": "synthetic-secret"}, {"category": "secret"},
+                     {"http_status": True}, {"jsonrpc_code": -32602},
+                     {"exception_type": "RuntimeError"}, {"category": []},
+                     {"category": "transport_error", "exception_type": "secret"}]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                with self.assertRaisesRegex(ValueError, "^mcp_error_evidence_invalid$"):
+                    normalize_tool_event("read_text_file", {}, "unavailable",
+                        approval_reference=False, tool_error={**self.diagnostic(), **mutation})
+        with self.assertRaisesRegex(ValueError, "^mcp_error_evidence_status$"):
+            normalize_tool_event("read_text_file", {}, "completed",
+                                 approval_reference=False, tool_error=self.diagnostic())
+
+    def test_rpc_and_sealed_journal_keep_error_without_another_model_turn(self):
+        import io
+        import json
+        from unittest.mock import mock_open
+        from demo.trusted_agent_host import agent_runner
+        from traceguard.agent_mcp import AgentMCPClient
+        from scripts.run_p1_3_live import capture_case_response
+        class Backend:
+            calls = 0
+            session_id = "synthetic-session"
+            def request(self, request):
+                self.calls += 1
+                return {"result": {"isError": True, "content": [
+                    {"type": "text", "text": "synthetic-secret /private/path"}]}}
+        backend = Backend()
+        class Client(AgentMCPClient):
+            def __init__(self, **kwargs):
+                self._backend, self.last_error = backend, None
+            def initialize(self): pass
+            def list_tools(self): return [{"name": "read_text_file"}, {"name": "write_file"}]
+            def close(self): pass
+        model = agent_runner.ScriptedModel(responses=[
+            agent_runner.AIMessage(content="", tool_calls=[{
+                "name": "read_text_file", "args": {"path": "README.md"},
+                "id": "synthetic-call", "type": "tool_call"}]),
+            agent_runner.AIMessage(content="must never be invoked"),
+        ])
+        stdin = io.StringIO('\n'.join(json.dumps(x) for x in [
+            {"op": "setup", "mode": "offline"}, {"op": "run", "task": "synthetic"},
+            {"op": "model_accounting"}, {"op": "close"}]) + '\n')
+        stdout = io.StringIO()
+        with patch.object(agent_runner, "AgentMCPClient", Client), \
+             patch.object(agent_runner, "load_tool_allowlist", return_value=[]), \
+             patch.object(agent_runner, "scripted_for_task", return_value=model), \
+             patch('builtins.open', mock_open(read_data='{"mcp":{"server_info_name":"synthetic"}}')), \
+             patch.object(agent_runner.sys, "stdin", stdin), \
+             patch.object(agent_runner.sys, "stdout", stdout):
+            agent_runner.main()
+        replies = [json.loads(x) for x in stdout.getvalue().splitlines()]
+        result, accounting = replies[1:3]
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIsNone(result["transport_error"])
+        self.assertIsNone(result["model_error"])
+        self.assertEqual(result["tool_events"][0]["tool_error"], self.diagnostic())
+        self.assertEqual(backend.calls, 1)
+        self.assertEqual(len(model.responses), 1)
+        self.assertIsNone(result["last_tool_result_excerpt"])
+        self.assertNotIn("synthetic-secret", json.dumps(replies))
+        self.assertEqual(accounting["model_calls"], 0)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture_case_response(root, SimpleNamespace(op=lambda *a, **k: accounting), result)
+            saved = json.loads((root/"agent-result.json").read_text())
+            self.assertEqual(saved["tool_events"][0]["tool_error"], self.diagnostic())
+            self.assertEqual((root/"agent-result.json").stat().st_mode & 0o777, 0o400)
+
+
 class TestP13LiveRunner(unittest.TestCase):
     def test_control_get_approval_needs_no_request_payload(self):
         import io

@@ -633,6 +633,9 @@ class TestFrozenV1HardStops:
         assert agents[0].runs==1
         assert (args.run_dir/"final-model-accounting.json").exists()
         assert agents[0].runtime.log[-2:]==["agent_close","runtime_close"]
+        if fault == "unavailable":
+            status=json.loads((args.run_dir/"run-status.json").read_text())
+            assert status["failure_stage"] == "agent_result"
 
 class TestFirstRequestAdmission:
     def test_stale_baseline_after_startup_stops_before_model_rpc(self,execution,monkeypatch):

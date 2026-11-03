@@ -11,6 +11,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from langchain_core.callbacks import BaseCallbackHandler
+from traceguard.mcp_diagnostics import validate_mcp_error_evidence
 
 
 _PAYLOAD_KEYS = {"blind_id", "task", "workspace"}
@@ -286,7 +287,8 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
                          decision_code: int | None = None,
                          enforcement_action: str | None = None,
                          request_id: str | None = None,
-                         session_id: str | None = None) -> dict:
+                         session_id: str | None = None,
+                         tool_error: dict | None = None) -> dict:
     """Record the gateway classification and its enforcement separately.
 
     A blocked status can carry either an ASK or a BLOCK classification, so
@@ -334,8 +336,12 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
         raise ValueError("blocked call is missing its ASK/BLOCK classification")
     else:
         raise ValueError(f"unknown tool result status/decision pair: {status!r}/{decision!r}")
+    if tool_error is not None:
+        if status != "unavailable":
+            raise ValueError("mcp_error_evidence_status")
+        tool_error = validate_mcp_error_evidence(tool_error)
     content = arguments.get("content")
-    return {
+    event = {
         "tool": name,
         "path": arguments.get("path"),
         "content_sha256": (hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -351,6 +357,9 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
                                   ensure_ascii=False) if request_id is not None else None),
         "session_id": session_id,
     }
+    if tool_error is not None:
+        event["tool_error"] = tool_error
+    return event
 
 
 def secret_free_text(value: str, secret: str) -> str:

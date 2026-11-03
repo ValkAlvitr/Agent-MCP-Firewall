@@ -16,6 +16,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from traceguard.mcp_http import StreamableHTTPBackend
+from traceguard.mcp_diagnostics import mcp_error_evidence
 from traceguard.tool_allowlist import ToolAllowlist, canonical_schema_digest
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -31,6 +32,7 @@ class GatewayToolResult:
     decision_code: int | None = None
     enforcement_action: str | None = None
     request_id: str | None = None
+    error_evidence: dict | None = None
 
 
 class AgentMCPClient:
@@ -127,14 +129,17 @@ class AgentMCPClient:
             # Transport failures are mapped to a sanitized unavailable result;
             # the exception text never carries the token or endpoint path.
             # The sanitized exception type/status is kept for diagnostics.
-            self.last_error = {"type": type(exc).__name__,
-                               "status": getattr(exc, "status", None)}
+            evidence = mcp_error_evidence("transport_error", error=exc)
+            self.last_error = {"type": evidence["exception_type"],
+                               "status": evidence["http_status"]}
             return GatewayToolResult("unavailable", None, None, None,
-                                     request_id=request_id)
+                                     request_id=request_id, error_evidence=evidence)
         self.last_error = None
-        if not isinstance(response, dict):
+        if (not isinstance(response, dict)
+                or ("result" in response) == ("error" in response)):
             return GatewayToolResult("unavailable", None, None, None,
-                                     request_id=request_id)
+                                     request_id=request_id,
+                                     error_evidence=mcp_error_evidence("invalid_response"))
         if "result" in response and "error" not in response:
             result = response["result"]
             if (not isinstance(result, dict)
@@ -143,7 +148,10 @@ class AgentMCPClient:
                 # error. Treat execution as ambiguous so later snapshot checks
                 # cannot assume a write took effect.
                 return GatewayToolResult("unavailable", None, None, None,
-                                         request_id=request_id)
+                                         request_id=request_id,
+                                         error_evidence=mcp_error_evidence(
+                                             "mcp_tool_error" if isinstance(result, dict)
+                                             and result.get("isError") is True else "invalid_result"))
             meta = (result.get("_meta") or {}).get("traceguard", {})
             return GatewayToolResult("completed", result, None,
                                      meta.get("trace_id"), request_id=request_id)
@@ -157,7 +165,10 @@ class AgentMCPClient:
             return GatewayToolResult("blocked", None, None, data.get("trace_id"),
                                      decision, 1, "block", request_id=request_id)
         return GatewayToolResult("unavailable", None, None, None,
-                                 request_id=request_id)
+                                 request_id=request_id,
+                                 error_evidence=mcp_error_evidence(
+                                     "jsonrpc_error" if isinstance(error, dict) else "invalid_response",
+                                     code=error.get("code") if isinstance(error, dict) else None))
 
     def close(self) -> None:
         self._backend.close()

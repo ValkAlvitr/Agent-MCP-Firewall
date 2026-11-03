@@ -216,3 +216,28 @@ exact ACL granting only the named auditor read/traverse (reported mode 0750).
 The owning group and other users must have no access; extra users/groups,
 default ACLs, auditor write access, symlinks or a different owner are rejected.
 The run directory and all new evidence files retain their stricter private modes.
+
+## MCP failure diagnostics
+
+On an unavailable tool call, inspect the encrypted case journal's
+`agent-result.json` at `tool_events[].tool_error`. The schema
+`traceguard_mcp_call_error.v1` separates `transport_error`, `mcp_tool_error`,
+`jsonrpc_error`, `invalid_response`, and `invalid_result`. It contains only
+the category, an allowlisted exception type, a bounded HTTP status, and a
+standard JSON-RPC code (unused fields are null). Custom server codes, error
+prose, arguments, paths, metadata, and content hashes are not diagnostics.
+The existing `transport_error` summary remains transport-only; it being null
+does not imply tool success. Request/session IDs in the same event correlate
+the call with the trusted audit snapshot.
+
+`mcp_tool_error` proves `result.isError=true`, not a particular filesystem
+cause. The synthetic missing-file acceptance establishes that the diagnostic
+can survive RPC and journal sealing while the gateway records failed
+execution and no successful-read source unit. It does not establish the cause
+of a historical redacted failure or authorize retrying a failed evaluation.
+
+After valid accounting, a non-completed Agent stops at `agent_result`.
+Invalid tool statuses stop at `tool_results`; accounting errors retain the
+`accounting` stage. Every such stop is nonzero, preserves evidence, and closes
+resources before any possible host scoring. These additions change neither
+the approved evaluation contracts nor the no-retry rule.
