@@ -1155,6 +1155,27 @@ def _read_call(call_id, text, path="README.md"):
 
 
 class TestGatewaySourceScanEvents(unittest.TestCase):
+    def test_mcp_error_result_is_not_recorded_as_completed_file_scan(self):
+        class ErrorBackend(BackendTransport):
+            def request(self, request):
+                return {"jsonrpc": "2.0", "id": request.get("id"),
+                        "result": {"isError": True,
+                                   "content": [{"type": "text", "text": "safe tool error"}]}}
+
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime=runtime),
+                              backend=ErrorBackend(), user_request="Read the file.")
+        proxy.session_id = "session-1"
+        response = proxy.handle_request({
+            "jsonrpc": "2.0", "id": "read-error", "method": "tools/call",
+            "params": {"name": "read_text_file", "arguments": {"path": "README.md"}},
+        })
+        executions = [node["payload"] for node in runtime.recorder.to_dict()["nodes"]
+                      if node["type"] == "tool_execution_result"]
+        self.assertTrue(response["result"]["isError"])
+        self.assertEqual(executions[-1]["execution_status"], "failed")
+        self.assertEqual(_scan_events(runtime), [])
+
     def test_normal_read_records_none_delivered_scan(self):
         import hashlib as h
         proxy, response = _read_call("read-1", "Just a plain readme.\n")

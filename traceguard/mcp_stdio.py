@@ -360,7 +360,8 @@ class MCPStdioProxy:
                 for detection in result_detections
             )
             backend_execution_status = history_entry["execution_status"]
-            if policy_call.tool == "read_text_file" and scan_info is not None:
+            if (policy_call.tool == "read_text_file" and scan_info is not None
+                    and backend_execution_status == "completed"):
                 try:
                     returned_text = extract_returned_file_text(response.get("result"))
                 except ValueError:
