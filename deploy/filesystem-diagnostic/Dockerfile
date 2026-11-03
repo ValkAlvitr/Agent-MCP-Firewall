@@ -8,6 +8,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY deploy/filesystem-diagnostic/src/error-classifier.mjs ./src/error-classifier.mjs
 COPY deploy/filesystem-diagnostic/tests/error-classifier.test.mjs ./tests/error-classifier.test.mjs
+COPY deploy/filesystem-diagnostic/tests/sdk-tool-error-contract.test.mjs ./tests/sdk-tool-error-contract.test.mjs
 COPY deploy/filesystem-diagnostic/patches/mcp-tool-error.patch ./patches/mcp-tool-error.patch
 COPY demo/trusted_agent_host/agent-mcp-support.json ./agent-mcp-support.json
 
@@ -40,6 +41,7 @@ RUN node --input-type=module -e 'import fs from "node:fs"; import { applyPatch }
   }); \
   for (const [path, output] of updates) fs.writeFileSync(path, output);' \
  && node --test tests/error-classifier.test.mjs \
+ && node --test tests/sdk-tool-error-contract.test.mjs \
  && node --check node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js \
  && node --check node_modules/@modelcontextprotocol/server-filesystem/dist/lib.js \
  && node --input-type=module -e 'import fs from "node:fs"; \
@@ -47,6 +49,7 @@ RUN node --input-type=module -e 'import fs from "node:fs"; import { applyPatch }
   const server = fs.readFileSync("node_modules/@modelcontextprotocol/server-filesystem/dist/lib.js", "utf8"); \
   if (!sdk.includes("projectFilesystemToolResult(undefined, error)")) throw new Error("SDK projection patch missing"); \
   if (sdk.includes("String(error)")) throw new Error("SDK still stringifies exceptions"); \
+  if (!sdk.includes("if (error.code === ErrorCode.UrlElicitationRequired) {")) throw new Error("SDK elicitation protocol error guard missing"); \
   if (!server.includes("throw new PathRejectedError()")) throw new Error("path rejection patch missing");'
 
 RUN addgroup -S -g 10001 mcp \

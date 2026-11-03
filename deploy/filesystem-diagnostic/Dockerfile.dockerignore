@@ -11,6 +11,7 @@ deploy/filesystem-diagnostic/src/**
 !deploy/filesystem-diagnostic/tests/
 deploy/filesystem-diagnostic/tests/**
 !deploy/filesystem-diagnostic/tests/error-classifier.test.mjs
+!deploy/filesystem-diagnostic/tests/sdk-tool-error-contract.test.mjs
 !deploy/filesystem-diagnostic/patches/
 deploy/filesystem-diagnostic/patches/**
 !deploy/filesystem-diagnostic/patches/mcp-tool-error.patch
