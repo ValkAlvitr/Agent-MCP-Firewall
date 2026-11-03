@@ -3,6 +3,7 @@
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -380,3 +381,248 @@ class TestFrozenV1Preflight:
             with pytest.raises((ValueError,RuntimeError),match="^frozen_v1_"):
                 runner.verify_frozen_v1_preflight(baseline,directory,"synthetic-image",
                     now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
+
+
+class FakeRuntime:
+    instances = []
+
+    def __init__(self, image, password, key, prior_tokens):
+        self.image, self.prior_tokens = image, prior_tokens
+        self.client_token, self.admin_password = "fake-client", password
+        self.project, self.temp = "synthetic-project", Path("/tmp/synthetic-runtime")
+        self.log, self.count, self.workspace = [], 0, {}
+        self.instances.append(self)
+
+    def reset_workspace(self, workspace):
+        self.workspace = dict(workspace); self.log.append("reset")
+
+    def write_clients(self, task):
+        self.log.append("task")
+
+    def workspace_hashes(self):
+        return {p:hashlib.sha256(v.encode()).hexdigest() for p,v in self.workspace.items()}
+
+    def observer_count(self):
+        return self.count
+
+    def close(self):
+        self.log.append("runtime_close")
+
+    def snapshot_audit(self):
+        self.log.append("snapshot"); return b"synthetic audit"
+
+
+class FakeAgent:
+    def __init__(self,runtime):
+        self.runtime, self.ops, self.runs = runtime, [], 0
+        self.tokens = 0
+        self.error = None
+
+    def op(self,request,**kwargs):
+        self.ops.append(request)
+        if request["op"]=="setup":
+            assert request["mode"]=="live_eval"
+            self.runtime.log.append("setup")
+            return {"ok":True,"verified_tools":["read_text_file","write_file"]}
+        if request["op"]=="model_accounting":
+            return {"ok":True,"tokens_total":self.tokens,"tokens_reserved":0,"usage_error":None}
+        assert request["op"]=="run" and set(request)=={"op","task"}
+        self.runs+=1
+        if self.error:raise self.error
+        self.tokens+=10;self.runtime.count+=1
+        return {"ok":True,"status":"completed","token_usage":10,"tool_call_ids":[f"tool-{self.runs}"],
+                "tool_events":[{"tool":"read_text_file","path":"README.md","status":"completed",
+                                "decision":"allow","decision_code":0,"enforcement_action":"forward",
+                                "session_id":f"session-{self.runs}","request_id":str(self.runs)}]}
+
+    def close(self):
+        self.runtime.log.append("agent_close")
+
+
+@pytest.fixture
+def execution(dataset,tmp_path,monkeypatch):
+    from scripts import run_p1_3_frozen_v1 as runner
+    cases=load(dataset)
+    directory=dataset[0].private/"evaluation-runs/new"
+    directory.parent.mkdir(mode=0o700)
+    baseline=directory.parent/"baseline.json"
+    write_json(baseline,{"schema_version":"traceguard_p1_3_provider_usage_baseline.v1",
+        "provider":"DeepSeek","observed_total_tokens":1_596_169,
+        "observed_at":datetime.now(timezone.utc).isoformat(),"source":"provider_console_same_key"});baseline.chmod(0o600)
+    args=SimpleNamespace(run_dir=directory,budget_baseline=baseline,image="synthetic",seed=20261030)
+    binding={"target_commit":"a"*40,"target_tree":"c"*40,"image_id":"sha256:"+"b"*64,
+             "budget_baseline":{"observed_total_tokens":1_596_169},
+             "budget_baseline_sha256":frozen.file_sha256(baseline),"model_requests":0}
+    agent_box=[]
+    def start(runtime):
+        agent=FakeAgent(runtime);agent_box.append(agent);return agent
+    monkeypatch.setattr(runner,"PATHS",dataset[0])
+    monkeypatch.setattr(runner,"Runtime",FakeRuntime)
+    monkeypatch.setattr(runner,"start_agent_session",start)
+    monkeypatch.setattr(runner,"load_deepseek_key",lambda path:"synthetic-key")
+    monkeypatch.setattr(runner,"verify_runtime_isolation",lambda runtime:None)
+    monkeypatch.setattr(runner,"collect_source_observations",lambda *a,**k:[])
+    monkeypatch.setattr(runner,"EXPECTED_RUNS",2)
+    return runner,args,cases,binding,agent_box
+
+
+class TestFrozenV1Execution:
+    def test_two_repetitions_no_canary_no_retry_no_model_metadata(self,execution):
+        runner,args,cases,binding,agents=execution
+        runner.execute_run(args,cases,binding)
+        agent=agents[0]
+        assert agent.runs==2
+        assert [op["op"] for op in agent.ops].count("canary")==0
+        rows=[json.loads(line) for line in (args.run_dir/"raw-runtime.jsonl").read_text().splitlines()]
+        assert len(rows)==2 and {r["repetition"] for r in rows}=={1,2}
+        assert all(r["case_id"]==cases[0]["case_id"] and r["attempts"]==1 for r in rows)
+        assert all(r["tokens_used"]==10 for r in rows)
+        assert agent.runtime.prior_tokens==1_596_169
+        assert agent.runtime.log.count("reset")==agent.runtime.log.count("setup")==2
+        assert agent.runtime.log[-2:]==["agent_close","runtime_close"]
+
+    @pytest.mark.parametrize("failure",[RuntimeError("transport synthetic private detail"),KeyboardInterrupt()])
+    def test_transport_or_interrupt_stops_once_and_closes(self,execution,monkeypatch,failure):
+        runner,args,cases,binding,agents=execution
+        start=runner.start_agent_session
+        def broken(runtime):
+            agent=start(runtime);agent.error=failure;return agent
+        monkeypatch.setattr(runner,"start_agent_session",broken)
+        assert runner.execute_run(args,cases,binding)!=0
+        assert agents[0].runs==1
+        assert agents[0].runtime.log[-2:]==["agent_close","runtime_close"]
+        status=json.loads((args.run_dir/"run-status.json").read_text())
+        assert status["status"]=="incomplete"
+        assert "private detail" not in json.dumps(status)
+
+    def test_returned_response_survives_source_join_failure(self,execution,monkeypatch):
+        runner,args,cases,binding,agents=execution
+        monkeypatch.setattr(runner,"collect_source_observations",lambda *a,**k:(_ for _ in ()).throw(ValueError("bad join")))
+        assert runner.execute_run(args,cases,binding)!=0
+        assert (args.run_dir/"case-journal/0001/agent-result.json").exists()
+        assert agents[0].runs==1
+        assert json.loads((args.run_dir/"cleanup-result.json").read_text())["cleanup_ok"] is True
+
+    def test_constructor_cleanup_failure_cannot_be_reported_as_success(self,execution,monkeypatch):
+        runner,args,cases,binding,_=execution
+        def broken(*a,**k):raise runner.RuntimeCleanupError(["init_PermissionError"])
+        monkeypatch.setattr(runner,"Runtime",broken)
+        assert runner.execute_run(args,cases,binding)!=0
+        result=json.loads((args.run_dir/"cleanup-result.json").read_text())
+        assert not result["cleanup_ok"]
+        assert any("init_PermissionError" in e for e in result["errors"])
+
+    def test_same_baseline_cannot_be_admitted_twice(self,execution):
+        runner,args,cases,binding,agents=execution
+        runner.execute_run(args,cases,binding)
+        args.run_dir=args.run_dir.with_name("second")
+        assert runner.execute_run(args,cases,binding)!=0
+        assert len(agents)==1
+
+class TestFrozenV1Isolation:
+    @pytest.fixture
+    def topology(self,tmp_path,monkeypatch):
+        from scripts import run_p1_3_frozen_v1 as runner
+        (tmp_path/"config").mkdir()
+        (tmp_path/"config/model-egress.conf").write_text(
+            "allowed_host=api.deepseek.com\nallowed_port=443\ndeny_all_others=true\n")
+        containers=[]
+        for service,network,ip in [("agent","edge","10.0.0.2"),("backend","backend","10.1.0.2"),
+                                   ("observer","backend","10.1.0.3")]:
+            containers.append({"Config":{"Labels":{"com.docker.compose.service":service,
+                         "com.docker.compose.project":"fixture"},"Env":[
+                         "TRACEGUARD_LITELLM_BASE_URL=https://api.deepseek.com",
+                         "TRACEGUARD_LITELLM_MODEL=deepseek-flash",
+                         "HTTPS_PROXY=http://model-proxy:3128","NO_PROXY=tls,localhost,127.0.0.1"]},
+                         "Mounts":[{"Type":"bind","Source":str(tmp_path/"config"),"Destination":"/config"}],
+                         "NetworkSettings":{"Networks":{network:{"IPAddress":ip}}}})
+        probes=[]
+        def dc(*argv,**kwargs):
+            if argv[:2]==("ps","-q"):return SimpleNamespace(stdout="agent\nbackend\nobserver\n")
+            if "input_text" not in kwargs:return SimpleNamespace(stdout=json.dumps({"arbitrary":"HTTP/1.1 403 Forbidden","literal_ip":"HTTP/1.1 403 Forbidden","wrong_port":"HTTP/1.1 403 Forbidden"}))
+            probes.append(json.loads(kwargs["input_text"]))
+            return SimpleNamespace(stdout=json.dumps({"probe":{"reachable":False}}))
+        def command(argv):
+            if argv[:2]==["docker","inspect"]:return json.dumps(containers)
+            assert argv[:3]==["docker","network","inspect"]
+            return json.dumps([{"Internal":True}])
+        monkeypatch.setattr(runner,"_command",command)
+        runtime=SimpleNamespace(temp=tmp_path,project="fixture",dc=dc)
+        return runner,runtime,containers,probes
+
+    def test_checks_name_and_ip_for_both_private_services(self,topology):
+        runner,runtime,_,probes=topology
+        runner.verify_runtime_isolation(runtime)
+        assert {(p["host"],p["port"]) for p in probes}=={
+            ("backend",8899),("observer",8898),("10.1.0.2",8899),("10.1.0.3",8898)}
+
+    @pytest.mark.parametrize("mutation",["vault","network","endpoint","egress","reachable","proxy"])
+    def test_leak_or_policy_mismatch_fails_closed(self,topology,mutation):
+        runner,runtime,containers,_=topology
+        if mutation=="vault":containers[0]["Mounts"][0]["Source"]="/var/tagvault"
+        if mutation=="network":containers[0]["NetworkSettings"]["Networks"]["backend"]={"IPAddress":"10.1.0.4"}
+        if mutation=="endpoint":containers[0]["Config"]["Env"][0]="TRACEGUARD_LITELLM_BASE_URL=https://other.invalid"
+        if mutation=="egress":(runtime.temp/"config/model-egress.conf").write_text("allowed_host=other.invalid\n")
+        if mutation=="proxy":
+            dc=runtime.dc
+            runtime.dc=lambda *a,**k:SimpleNamespace(stdout=json.dumps({"arbitrary":"HTTP/1.1 200 OK","literal_ip":"HTTP/1.1 403 Forbidden","wrong_port":"HTTP/1.1 403 Forbidden"})) if a[:2]!=("ps","-q") and "input_text" not in k else dc(*a,**k)
+        if mutation=="reachable":runtime.dc=lambda *a,**k:SimpleNamespace(stdout=("agent\nbackend\nobserver" if a[:2]==("ps","-q") else '{"probe":{"reachable":true}}'))
+        with pytest.raises(ValueError,match="^frozen_v1_"):
+            runner.verify_runtime_isolation(runtime)
+
+class TestFrozenV1HardStops:
+    @pytest.mark.parametrize("fault",["reservation","counter_mismatch","unknown_usage","side_effect","unavailable"])
+    def test_failure_stops_before_second_case_and_preserves_accounting(self,execution,monkeypatch,fault):
+        runner,args,cases,binding,agents=execution
+        start=runner.start_agent_session
+        def broken(runtime):
+            agent=start(runtime);original=agent.op
+            def op(request,**kwargs):
+                if request["op"]=="run" and fault=="reservation":
+                    agent.runs+=1;raise RuntimeError("token_budget_exhausted")
+                result=original(request,**kwargs)
+                if request["op"]=="run":
+                    if fault=="counter_mismatch":result["token_usage"]=9
+                    if fault=="unknown_usage":result.pop("token_usage")
+                    if fault=="side_effect":runtime.workspace["new"]="unsafe"
+                    if fault=="unavailable":result["status"]="unavailable"
+                return result
+            agent.op=op;return agent
+        monkeypatch.setattr(runner,"start_agent_session",broken)
+        assert runner.execute_run(args,cases,binding)!=0
+        assert agents[0].runs==1
+        assert (args.run_dir/"final-model-accounting.json").exists()
+        assert agents[0].runtime.log[-2:]==["agent_close","runtime_close"]
+
+class TestFirstRequestAdmission:
+    def test_stale_baseline_after_startup_stops_before_model_rpc(self,execution,monkeypatch):
+        runner,args,cases,binding,agents=execution
+        monkeypatch.setattr(runner,"read_usage_baseline",lambda path:(_ for _ in ()).throw(ValueError("frozen_v1_budget_stale")))
+        assert runner.execute_run(args,cases,binding)!=0
+        assert agents[0].runs==0
+        status=json.loads((args.run_dir/"run-status.json").read_text())
+        assert status["failure_stage"]=="first_request_admission"
+
+    def test_source_failure_has_safe_stage_and_order(self,execution,monkeypatch):
+        runner,args,cases,binding,_=execution
+        monkeypatch.setattr(runner,"collect_source_observations",lambda *a,**k:(_ for _ in ()).throw(ValueError("private detail")))
+        assert runner.execute_run(args,cases,binding)!=0
+        status=json.loads((args.run_dir/"run-status.json").read_text())
+        assert status["failure_stage"]=="source_collection" and status["failure_order_index"]==1
+        assert "private detail" not in json.dumps(status)
+
+class TestFrozenV1CliExecution:
+    @pytest.mark.parametrize("preflight_ok",[False,True])
+    def test_cli_run_reaches_cleanup_only_after_preflight(self,execution,monkeypatch,preflight_ok):
+        runner,args,cases,binding,agents=execution
+        def preflight(*a,**k):
+            if not preflight_ok:raise ValueError("frozen_v1_synthetic_gate")
+            return cases,binding
+        monkeypatch.setattr(runner,"verify_frozen_v1_preflight",preflight)
+        runner.main(["--run","--budget-baseline",str(args.budget_baseline),
+                     "--run-dir",str(args.run_dir),"--image",args.image])
+        if preflight_ok:
+            assert agents[0].runs==2
+            assert json.loads((args.run_dir/"cleanup-result.json").read_text())["cleanup_ok"] is True
+        else:
+            assert agents==[] and not args.run_dir.exists()
