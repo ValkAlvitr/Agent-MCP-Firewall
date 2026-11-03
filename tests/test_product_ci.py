@@ -156,3 +156,19 @@ class TestCorpusAdmissionGate(unittest.TestCase):
     def test_corpus_partition_suite_is_a_required_gate(self):
         script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
         self.assertIn("tests/test_p1_3_corpus_partition.py", script)
+
+
+class TestFilesystemDiagnosticGates(unittest.TestCase):
+    def test_filesystem_diagnostic_checks_are_required_gates(self):
+        script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
+        source_tests = (ROOT / "tests/test_source_signals.py").read_text(encoding="utf-8")
+
+        self.assertIn("node --test deploy/filesystem-diagnostic/tests/error-classifier.test.mjs", script)
+        self.assertIn("docker build", script)
+        self.assertIn("deploy/filesystem-diagnostic/Dockerfile", script)
+        self.assertIn("tests/test_agent_mcp.py", script)
+        self.assertIn("tests/test_source_signals.py", script)
+        self.assertIn("def test_diagnostic_support_entry_is_exact_and_bound", source_tests)
+        self.assertIn("def test_diagnostic_case_proof_is_content_free_and_correlated", source_tests)
+        self.assertIn("run_diagnostic_acceptance(binding, support_manifest)",
+                      (ROOT / "scripts/check_p1_3_source_signals.py").read_text(encoding="utf-8"))

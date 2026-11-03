@@ -78,6 +78,7 @@ PY
 
 uv lock --check
 uv sync --frozen --extra dev
+node --test deploy/filesystem-diagnostic/tests/error-classifier.test.mjs
 uv run python -m pytest -q \
   tests/test_call_authorization.py \
   tests/test_task_scope_context.py \
@@ -107,6 +108,9 @@ uv run python scripts/check_runtime_context.py
 uv run python scripts/product_release.py build --tag "$TAG" --output "$OUTPUT"
 docker run --rm "$TAG" --help >/dev/null
 echo "runtime_image_smoke=passed"
+DIAGNOSTIC_TAG="traceguard-filesystem-diagnostic:local-$(git rev-parse --short=12 HEAD)"
+docker build -f deploy/filesystem-diagnostic/Dockerfile -t "$DIAGNOSTIC_TAG" .
+echo "diagnostic_backend_image_build=passed"
 
 if ((WITH_INTEGRATION)); then
   uv run python -m pytest -q \
