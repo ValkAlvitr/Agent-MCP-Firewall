@@ -19,3 +19,4 @@ venv/
 
 # Local, timestamped demo runs. Committed evaluation evidence stays visible.
 /reports/manual-demo/
+deploy/filesystem-diagnostic/node_modules/
