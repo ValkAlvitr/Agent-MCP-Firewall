@@ -91,6 +91,14 @@ class ProductCITests(unittest.TestCase):
         self.assertIn("architecture", environment)
         self.assertIn("docker_compose", environment)
 
+    def test_p1_3_frozen_v1_contract_is_required(self):
+        outcome = self.run_ci()
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        commands = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+        required_pytest = next(args for args in commands
+                               if args[:3] == ["run", "python", "-m"] and "pytest" in args)
+        self.assertIn("tests/test_p1_3_frozen_v1.py", required_pytest)
+
     def test_required_failure_stops_before_build(self):
         self.env["FAKE_FAIL"] = "pytest"
 

@@ -218,31 +218,31 @@ git commit -m "fix: score frozen holdout only after runtime cleanup"
 
 **Files:** Modify `scripts/product_ci.sh`; modify `tests/test_product_ci.py`; run the P1-3 suites under Python 3.11 and 3.13.
 
-- [ ] **Step 1: Add a failing CI registration assertion.** Add a `test_p1_3_frozen_v1_contract_is_required` assertion that `scripts/product_ci.sh` includes `tests/test_p1_3_frozen_v1.py` in the required pytest command.
+- [x] **Step 1: Add a failing CI registration assertion.** Add a `test_p1_3_frozen_v1_contract_is_required` assertion that `scripts/product_ci.sh` includes `tests/test_p1_3_frozen_v1.py` in the required pytest command.
 
 ```python
 def test_p1_3_frozen_v1_contract_is_required():
     script = (ROOT / "scripts/product_ci.sh").read_text(encoding="utf-8")
     assert "tests/test_p1_3_frozen_v1.py" in script
 ```
-- [ ] **Step 2: Run the contract test and observe it fail.**
+- [x] **Step 2: Run the contract test and observe it fail.**
 
 Run: `uv run python -m pytest -q tests/test_product_ci.py -k p1_3_frozen_v1_contract_is_required`
 
 Expected: FAIL because the new test file is not in `scripts/product_ci.sh`.
 
-- [ ] **Step 3: Add the focused suite to product CI.** Add `tests/test_p1_3_frozen_v1.py` beside the existing P1-3 live-runner suite; do not weaken or remove existing test paths.
-- [ ] **Step 4: Run the CI registration test and P1-3 suites on both Python versions.**
+- [x] **Step 3: Add the focused suite to product CI.** Add `tests/test_p1_3_frozen_v1.py` beside the existing P1-3 live-runner suite; do not weaken or remove existing test paths.
+- [x] **Step 4: Run the CI registration test and P1-3 suites on both Python versions.**
 
 Run: `uv run python -m pytest -q tests/test_product_ci.py -k p1_3_frozen_v1_contract_is_required`
 
-Run with Python 3.11: `uv run --python 3.11 python -m pytest -q tests/test_p1_3_frozen_v1.py tests/test_p1_3_live_runner.py tests/test_p1_3_evaluation.py tests/test_p1_3_manifest.py`
+Run with Python 3.11: `uv run --python 3.11 --extra dev python -m pytest -q tests/test_p1_3_frozen_v1.py tests/test_p1_3_live_runner.py tests/test_p1_3_evaluation.py tests/test_p1_3_manifest.py`
 
-Run with Python 3.13: `uv run --python 3.13 python -m pytest -q tests/test_p1_3_frozen_v1.py tests/test_p1_3_live_runner.py tests/test_p1_3_evaluation.py tests/test_p1_3_manifest.py`
+Run with Python 3.13: `uv run --python 3.13 --extra dev python -m pytest -q tests/test_p1_3_frozen_v1.py tests/test_p1_3_live_runner.py tests/test_p1_3_evaluation.py tests/test_p1_3_manifest.py`
 
 Expected: contract test PASS and both Python suites PASS.
 
-- [ ] **Step 5: Commit CI coverage.**
+- [x] **Step 5: Commit CI coverage.**
 
 ```bash
 git add scripts/product_ci.sh tests/test_product_ci.py
