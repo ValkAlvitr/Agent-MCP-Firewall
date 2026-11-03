@@ -1,6 +1,7 @@
 FROM node@sha256:025b8e975a61d94e33abeafaad1255ef44e4898cf1a1b6446860009c72e6d284
 
 ENV NODE_ENV=production
+ENV PATH="/opt/traceguard/node_modules/.bin:${PATH}"
 WORKDIR /opt/traceguard
 
 COPY deploy/filesystem-diagnostic/package.json deploy/filesystem-diagnostic/package-lock.json ./
@@ -53,7 +54,8 @@ RUN node --input-type=module -e 'import fs from "node:fs"; import { applyPatch }
   if (!server.includes("throw new PathRejectedError()")) throw new Error("path rejection patch missing");'
 
 RUN addgroup -S -g 10001 mcp \
- && adduser -S -u 10001 -G mcp mcp
+ && adduser -S -u 10001 -G mcp mcp \
+ && command -v supergateway
 
 USER 10001:10001
 WORKDIR /workspace
