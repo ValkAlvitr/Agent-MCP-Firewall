@@ -147,14 +147,33 @@ class AgentMCPClient:
                 # A JSON-RPC success envelope can still carry an MCP tool
                 # error. Treat execution as ambiguous so later snapshot checks
                 # cannot assume a write took effect.
+                is_tool_error = (isinstance(result, dict)
+                                 and result.get("isError") is True)
+                error_kind = "unknown"
+                if is_tool_error:
+                    meta = result.get("_meta")
+                    traceguard = meta.get("traceguard") if isinstance(meta, dict) else None
+                    if isinstance(traceguard, dict) and set(traceguard) == {"error_kind"}:
+                        candidate = traceguard["error_kind"]
+                        if (isinstance(candidate, str)
+                                and candidate in {"not_found", "permission_denied",
+                                                  "path_rejected", "unknown"}):
+                            error_kind = candidate
                 return GatewayToolResult("unavailable", None, None, None,
                                          request_id=request_id,
                                          error_evidence=mcp_error_evidence(
-                                             "mcp_tool_error" if isinstance(result, dict)
-                                             and result.get("isError") is True else "invalid_result"))
-            meta = (result.get("_meta") or {}).get("traceguard", {})
+                                             "mcp_tool_error" if is_tool_error
+                                             else "invalid_result",
+                                             error_kind=error_kind))
+            meta = result.get("_meta")
+            traceguard = meta.get("traceguard") if isinstance(meta, dict) else None
+            if isinstance(traceguard, dict) and "error_kind" in traceguard:
+                return GatewayToolResult("unavailable", None, None, None,
+                                         request_id=request_id,
+                                         error_evidence=mcp_error_evidence("invalid_result"))
             return GatewayToolResult("completed", result, None,
-                                     meta.get("trace_id"), request_id=request_id)
+                                     traceguard.get("trace_id") if isinstance(traceguard, dict)
+                                     else None, request_id=request_id)
         error = response.get("error")
         data = error.get("data") if isinstance(error, dict) else None
         decision = data.get("decision") if isinstance(data, dict) else None

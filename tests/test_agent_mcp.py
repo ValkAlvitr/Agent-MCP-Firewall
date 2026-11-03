@@ -440,6 +440,83 @@ class TestClientDiagnostics(unittest.TestCase):
                 return value
         return self._client_with_stub(Stub())
 
+    def test_mcp_error_kind_is_projected_from_exact_metadata_path(self):
+        kinds = ("not_found", "permission_denied", "path_rejected", "unknown")
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                calls = []
+                class Stub:
+                    session_id = "synthetic-session"
+                    def request(self, payload):
+                        calls.append(payload)
+                        return {"result": {"isError": True,
+                                           "content": [{"type": "text", "text": "private error prose"}],
+                                           "_meta": {"traceguard": {"error_kind": kind}}}}
+                client = self._client_with_stub(Stub())
+                result = client.call_tool("read_text_file", {"path": "/private/secret"})
+                self.assertEqual(result.status, "unavailable")
+                self.assertIsNone(result.result)
+                self.assertEqual(result.error_evidence["category"], "mcp_tool_error")
+                self.assertEqual(result.error_evidence["error_kind"], kind)
+                self.assertEqual(len(calls), 1)
+                self.assertNotIn("private error prose", json.dumps(result.__dict__))
+                self.assertNotIn("/private/secret", json.dumps(result.__dict__))
+
+    def test_missing_or_malformed_error_kind_maps_to_unknown(self):
+        malformed_metadata = (
+            {},
+            {"traceguard": {"error_kind": 7}},
+            {"traceguard": {"error_kind": "secret_kind"}},
+            {"traceguard": {"error_kind": "not_found", "reason": "private prose"}},
+            {"error_kind": "not_found"},
+            "private metadata",
+        )
+        for meta in malformed_metadata:
+            with self.subTest(meta=meta):
+                calls = []
+                class Stub:
+                    session_id = "synthetic-session"
+                    def request(self, payload):
+                        calls.append(payload)
+                        return {"result": {"isError": True,
+                                           "content": [{"type": "text", "text": "private prose"}],
+                                           "_meta": meta}}
+                result = self._client_with_stub(Stub()).call_tool("read_text_file", {})
+                self.assertEqual(result.status, "unavailable")
+                self.assertIsNone(result.result)
+                self.assertEqual(result.error_evidence["category"], "mcp_tool_error")
+                self.assertEqual(result.error_evidence["error_kind"], "unknown")
+                self.assertEqual(len(calls), 1)
+                self.assertNotIn("private prose", json.dumps(result.error_evidence))
+
+    def test_completed_result_with_error_metadata_is_invalid(self):
+        calls = []
+        class Stub:
+            session_id = "synthetic-session"
+            def request(self, payload):
+                calls.append(payload)
+                return {"result": {"content": [{"type": "text", "text": "success"}],
+                                   "_meta": {"traceguard": {"error_kind": "not_found"}}}}
+        outcome = self._client_with_stub(Stub()).call_tool("read_text_file", {})
+        self.assertEqual(outcome.status, "unavailable")
+        self.assertIsNone(outcome.result)
+        self.assertEqual(outcome.error_evidence["category"], "invalid_result")
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("success", json.dumps(outcome.__dict__))
+
+    def test_error_kind_is_rejected_for_other_diagnostic_categories_and_extra_fields(self):
+        from traceguard.mcp_diagnostics import validate_mcp_error_evidence
+        base = {"schema_version": "traceguard_mcp_call_error.v1", "category": "mcp_tool_error",
+                "http_status": None, "jsonrpc_code": None, "exception_type": None,
+                "error_kind": "not_found"}
+        self.assertEqual(validate_mcp_error_evidence(base), base)
+        for evidence in (
+                {**base, "extra": "secret"},
+                {**base, "error_kind": "unknown-value"},
+                {**base, "category": "invalid_result"}):
+            with self.subTest(evidence=evidence), self.assertRaises(ValueError):
+                validate_mcp_error_evidence(evidence)
+
     def test_unavailable_categories_have_only_fixed_fields(self):
         sentinel = "synthetic-secret /private/path Authorization: Bearer hidden"
         fixtures = [
@@ -460,9 +537,12 @@ class TestClientDiagnostics(unittest.TestCase):
                 result = client.call_tool("read_text_file", {"path": sentinel})
                 self.assertEqual(result.status, "unavailable")
                 self.assertIsNone(result.result)
-                self.assertEqual(result.error_evidence, {
+                expected = {
                     "schema_version": "traceguard_mcp_call_error.v1", "category": category,
-                    "http_status": None, "jsonrpc_code": code, "exception_type": None})
+                    "http_status": None, "jsonrpc_code": code, "exception_type": None}
+                if category == "mcp_tool_error":
+                    expected["error_kind"] = "unknown"
+                self.assertEqual(result.error_evidence, expected)
                 self.assertIsNone(client.last_error)
                 self.assertNotIn(sentinel, json.dumps(result.error_evidence))
 
