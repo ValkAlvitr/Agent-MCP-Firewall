@@ -321,6 +321,7 @@ class MCPStdioProxy:
                 )
             except Exception:
                 if (policy_call.tool == "read_text_file"
+                        and history_entry["execution_status"] == "completed"
                         and isinstance(response, dict)
                         and isinstance(response.get("result"), dict)
                         and "error" not in response):

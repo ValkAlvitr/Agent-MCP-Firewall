@@ -1155,6 +1155,27 @@ def _read_call(call_id, text, path="README.md"):
 
 
 class TestGatewaySourceScanEvents(unittest.TestCase):
+    def test_failed_read_scanner_exception_does_not_claim_completed_execution(self):
+        class ErrorBackend(BackendTransport):
+            def request(self, request):
+                return {"jsonrpc": "2.0", "id": request.get("id"),
+                        "result": {"isError": True,
+                                   "content": [{"type": "text", "text": "safe tool error"}]}}
+
+        runtime = TraceGuardRuntime(policy_path="policies/default.yaml")
+        proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime=runtime),
+                              backend=ErrorBackend(), user_request="Read the file.")
+        proxy.session_id = "session-1"
+        with patch("traceguard.mcp_stdio.detect_sources",
+                   side_effect=RuntimeError("detector crashed")):
+            with self.assertRaisesRegex(RuntimeError, "detector crashed"):
+                proxy.handle_request({
+                    "jsonrpc": "2.0", "id": "read-error", "method": "tools/call",
+                    "params": {"name": "read_text_file",
+                               "arguments": {"path": "README.md"}},
+                })
+        self.assertEqual(_scan_events(runtime), [])
+
     def test_mcp_error_result_is_not_recorded_as_completed_file_scan(self):
         class ErrorBackend(BackendTransport):
             def request(self, request):
