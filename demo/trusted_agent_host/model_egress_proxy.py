@@ -67,6 +67,11 @@ def main() -> None:
                 return
             try:
                 upstream = socket.create_connection((host, config["allowed_port"]), timeout=10)
+                # create_connection leaves its timeout on the socket. Do not
+                # cut a live tunnel off at the 10-second connection deadline:
+                # model clients own their 30-second read deadline; this is a
+                # separate, bounded idle timeout for abandoned tunnels.
+                upstream.settimeout(60)
             except OSError:
                 self._deny(f"unreachable:{host}")
                 return

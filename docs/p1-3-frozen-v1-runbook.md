@@ -238,6 +238,14 @@ messages, URLs, request/response bodies, headers, arguments, or credentials.
 They improve classification but do not prove whether the provider received or
 billed a request; same-key console reconciliation remains required.
 
+The model egress proxy uses a 10-second connection timeout and a separate
+60-second upstream tunnel idle timeout. The Agent model client still uses its
+30-second timeout with no retries. The proxy must not retain the connection
+timeout during response relay: a provider taking over 10 seconds to respond
+could otherwise be disconnected before the client's own deadline. A local
+synthetic HTTPS fixture reproduces this behavior without provider requests;
+it does not establish the cause of a historical redacted failure.
+
 `mcp_tool_error` proves `result.isError=true`, not a particular filesystem
 cause. The synthetic missing-file acceptance establishes that the diagnostic
 can survive RPC and journal sealing while the gateway records failed
