@@ -686,9 +686,18 @@ class MCPStdioProxy:
         if not isinstance(response, dict) or "result" not in response or not isinstance(response["result"], dict):
             return response
         result = dict(response["result"])
-        result["_meta"] = {
-            **dict(result.get("_meta", {})),
-            "traceguard": {
+        backend_meta = result.get("_meta")
+        backend_traceguard = backend_meta.get("traceguard") if isinstance(backend_meta, dict) else None
+        if result.get("isError") is True:
+            error_kind = (backend_traceguard.get("error_kind")
+                          if isinstance(backend_traceguard, dict) else None)
+            traceguard_meta = ({"error_kind": error_kind}
+                               if isinstance(error_kind, str) and error_kind in {
+                                   "not_found", "permission_denied", "path_rejected", "unknown"}
+                               else {})
+            result = {"isError": True, "content": []}
+        else:
+            traceguard_meta = {
                 "decision": guard_response["decision"],
                 "risk": guard_response["risk"],
                 "trace_id": guard_response["trace_id"],
@@ -717,7 +726,10 @@ class MCPStdioProxy:
                     }
                     for detection in detections
                 ],
-            },
+            }
+        result["_meta"] = {
+            **dict(result.get("_meta", {})),
+            "traceguard": traceguard_meta,
         }
         annotated = dict(response)
         annotated["result"] = result

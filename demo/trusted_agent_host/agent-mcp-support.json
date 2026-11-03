@@ -59,5 +59,22 @@
     "model_env": "TRACEGUARD_LITELLM_MODEL",
     "api_key_env": "LITELLM_API_KEY",
     "resolved_identifier": null
+  },
+  "diagnostic_backend": {
+    "image": "traceguard-filesystem-diagnostic@sha256:d2d0da0ecf81de84e709ac9f6e77afd7603470ed8517347e776176a5a3eadfe7",
+    "image_id": "sha256:d2d0da0ecf81de84e709ac9f6e77afd7603470ed8517347e776176a5a3eadfe7",
+    "package": "@modelcontextprotocol/server-filesystem",
+    "package_version": "2026.7.10",
+    "package_integrity": "sha512-Mmjg4anFBD5OzbPnGJOA0jPPN8645ERhQk38HQLpSenx1ox9bfdPkmAzUnNjeQtqQGFLtKe13J20RtLBmUKMZA==",
+    "sdk_version": "1.32.2",
+    "sdk_integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+    "supergateway_version": "3.4.3",
+    "supergateway_integrity": "sha512-lidAbuX84K8gRp+TU+KLGqEu5ne8Ihef53y7+h5L0cFkL8yY1MDPbIGHw1gkPQuaTlsqsikLimt1cc2lt7yVuQ==",
+    "node_base_image": "node@sha256:025b8e975a61d94e33abeafaad1255ef44e4898cf1a1b6446860009c72e6d284",
+    "patch_sha256": "e8e0f662d34d6d663a0fba5ee9dbbb9e1e8cc2af243e8587dba702884c00c2bb",
+    "tool_schema_hashes": {
+      "read_text_file": "d035cd0c9ce05f046ecb5eefa5c6c6c355c96b198cd00824c3a9e0dd91aa89b8",
+      "write_file": "ce17c85e8a5883552a11555f9b893de497fadab965a5c7935c0cb8f3c55b91d6"
+    }
   }
 }

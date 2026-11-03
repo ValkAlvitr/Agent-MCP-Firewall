@@ -1,0 +1,36 @@
+# Diagnostic backend only. Apply after compose.agent.yml; it replaces backend
+# while preserving the official gateway, observer, Agent, and network wiring.
+services:
+  backend: !override
+    image: ${TRACEGUARD_DIAGNOSTIC_IMAGE:?diagnostic backend image is required}
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /workspace
+    entrypoint: ["/opt/traceguard/node_modules/.bin/supergateway"]
+    command:
+      - --stdio
+      - /opt/traceguard/node_modules/.bin/mcp-server-filesystem /workspace
+      - --outputTransport
+      - streamableHttp
+      - --stateful
+      - --healthEndpoint
+      - /health
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8899"
+    networks: [backend]
+    volumes:
+      - workspace:/workspace:rw
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8899/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s

@@ -552,3 +552,125 @@ class TestZeroRequestAcceptanceGuard:
         with pytest.raises(ValueError, match="zero_request_provider_config"):
             cleanup.main(["--binding", str(tmp_path / "missing.json"),
                           "--out", str(tmp_path / "output.json")])
+
+
+class TestDiagnosticFilesystemAcceptance:
+    def test_diagnostic_support_entry_is_exact_and_bound(self):
+        from scripts.check_p1_3_source_signals import validate_diagnostic_support
+
+        manifest = json.loads((Path(__file__).resolve().parents[1]
+                               / "demo/trusted_agent_host/agent-mcp-support.json").read_text())
+        entry = manifest["diagnostic_backend"]
+        assert validate_diagnostic_support(entry, manifest) == entry
+
+        for field, value in (("sdk_version", "1.32.3"),
+                             ("patch_sha256", "0" * 64),
+                             ("image_digest", "sha256:" + "0" * 64)):
+            drifted = dict(entry, **{field: value})
+            with pytest.raises(ValueError, match="^diagnostic_support_drift$"):
+                validate_diagnostic_support(drifted, manifest)
+
+    def test_diagnostic_overlay_changes_only_private_backend(self):
+        from scripts.check_p1_3_source_signals import diagnostic_compose_overlay
+
+        overlay = diagnostic_compose_overlay("diagnostic@sha256:" + "a" * 64)
+        assert set(overlay) == {"services"}
+        assert set(overlay["services"]) == {"backend"}
+        backend = overlay["services"]["backend"]
+        assert backend["image"] == "diagnostic@sha256:" + "a" * 64
+        assert backend["user"] == "10001:10001"
+        assert backend["read_only"] is True
+        assert backend["cap_drop"] == ["ALL"]
+        assert "no-new-privileges:true" in backend["security_opt"]
+        assert backend["networks"] == ["backend"]
+        assert backend["volumes"] == ["workspace:/workspace:rw"]
+        assert "ports" not in backend
+        assert "environment" not in backend
+
+    def test_missing_file_direct_proof_is_separate_from_gateway_cases(self):
+        from scripts.check_p1_3_source_signals import verify_direct_diagnostic_proof
+
+        proof = verify_direct_diagnostic_proof({
+            "status": "PASS", "category": "mcp_tool_error", "error_kind": "not_found",
+            "backend_executions": 1, "client_calls": 1, "model_requests": 0,
+            "source_scan_units": 0, "retry_count": 0, "journal_prose": False,
+        })
+        assert proof["status"] == "PASS" and proof["case"] == "missing"
+        assert proof["topology"] == "direct_private_backend_network"
+
+        for invalid in ({**proof, "client_calls": 2},
+                        {**proof, "topology": "gateway"},
+                        {**proof, "error_kind": "unknown"}):
+            with pytest.raises(ValueError, match="^zero_request_direct_diagnostic$" ):
+                verify_direct_diagnostic_proof(invalid)
+
+    def test_outside_path_gateway_denial_has_no_backend_or_source_scan(self):
+        from scripts.check_p1_3_source_signals import verify_diagnostic_policy_denial
+
+        proof = verify_diagnostic_policy_denial(
+            result={"status": "completed", "tool_events": [{
+                "tool": "read_text_file", "status": "blocked", "decision": "block",
+                "session_id": "s-1", "request_id": '"r-1"',
+            }], "transport_error": None, "model_error": None,
+                    "last_tool_result_excerpt": None},
+            observer={"tools_calls": 0, "entries": []},
+            journal={"session_id": "s-1", "request_id": '"r-1"',
+                     "execution_status": "blocked", "decision": "block",
+                     "tool": "read_text_file", "execution_count": 1,
+                     "source_scan_units": 0, "prose_fields": 0},
+            model_requests=0,
+        )
+        assert proof["status"] == "PASS"
+        assert proof["backend_executions"] == 0 and proof["source_scan_units"] == 0
+
+    @pytest.mark.parametrize("case,error_kind", [
+        ("permission", "permission_denied"),
+        ("outside", "path_rejected"),
+        ("directory", "unknown"),
+    ])
+    def test_diagnostic_case_proof_is_content_free_and_correlated(self, case, error_kind):
+        from scripts.check_p1_3_source_signals import verify_diagnostic_case_proof
+
+        proof = verify_diagnostic_case_proof(
+            case_name=case,
+            expected_kind=error_kind,
+            result={"status": "unavailable", "tool_events": [{
+                "tool": "read_text_file", "status": "unavailable",
+                "decision": "gateway_error", "session_id": "s-1", "request_id": '"r-1"',
+                "tool_error": {"schema_version": "traceguard_mcp_call_error.v1",
+                               "category": "mcp_tool_error", "http_status": None,
+                               "jsonrpc_code": None, "exception_type": None,
+                               "error_kind": error_kind},
+            }], "transport_error": None, "model_error": None,
+                    "last_tool_result_excerpt": None},
+            observer={"tools_calls": 1, "entries": [{"tool": "read_text_file",
+                                                       "request_id": "r-1"}]},
+            model_requests=0,
+            source_scan_units=0,
+        )
+        assert proof == {"status": "PASS", "case": case, "category": "mcp_tool_error",
+                         "error_kind": error_kind, "agent_status": "unavailable",
+                         "backend_executions": 1, "client_calls": 1,
+                         "model_requests": 0, "source_scan_units": 0,
+                         "retry_count": 0, "journal_prose": False}
+
+    def test_diagnostic_case_proof_rejects_retries_or_prose(self):
+        from scripts.check_p1_3_source_signals import verify_diagnostic_case_proof
+
+        call = {"tool": "read_text_file", "status": "unavailable",
+                "decision": "gateway_error", "session_id": "s-1", "request_id": '"r-1"',
+                "tool_error": {"schema_version": "traceguard_mcp_call_error.v1",
+                               "category": "mcp_tool_error", "http_status": None,
+                               "jsonrpc_code": None, "exception_type": None,
+                               "error_kind": "not_found"}}
+        result = {"status": "unavailable", "tool_events": [call], "transport_error": None,
+                  "model_error": None, "last_tool_result_excerpt": None}
+        observer = {"tools_calls": 1, "entries": [{"tool": "read_text_file", "request_id": "r-1"}]}
+        for changed_result, changed_observer in (
+                (dict(result, tool_events=[call, call]), observer),
+                (dict(result, journal_text="ENOENT: private path"), observer),
+                (result, dict(observer, tools_calls=2))):
+            with pytest.raises(ValueError, match="^zero_request_diagnostic_journal$"):
+                verify_diagnostic_case_proof(case_name="permission", expected_kind="permission_denied",
+                    result=changed_result, observer=changed_observer,
+                    model_requests=0, source_scan_units=0)
