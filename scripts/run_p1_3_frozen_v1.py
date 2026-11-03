@@ -76,7 +76,8 @@ def verify_private_directory(path: Path) -> None:
 
 
 def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
-                              *, now: datetime | None = None) -> tuple[list[dict], dict]:
+                              *, image_binding: Path | None = None,
+                              now: datetime | None = None) -> tuple[list[dict], dict]:
     """Local commands and hash checks only; never parse labels or call HTTP."""
     usage = read_usage_baseline(baseline, now=now)
     verify_private_directory(PATHS.private)
@@ -112,7 +113,7 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
         raise ValueError("frozen_v1_source_dirty")
     revision = _command(["git", "rev-parse", "HEAD"])
     tree = _command(["git", "rev-parse", "HEAD^{tree}"])
-    binding = json.loads(IMAGE_BINDING.read_bytes())
+    binding = json.loads((image_binding or IMAGE_BINDING).read_bytes())
     inspected = json.loads(_command(["docker", "image", "inspect", image]))[0]
     if (binding.get("tag") != image or binding.get("source_revision") != revision
             or binding.get("source_tree") != tree or binding.get("image_id") != inspected["Id"]
@@ -369,9 +370,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--seed", type=int, choices=[20261030], default=20261030)
     parser.add_argument("--image", required=True)
+    parser.add_argument("--image-binding", type=Path, default=IMAGE_BINDING)
     args = parser.parse_args(argv)
     try:
-        cases, binding = verify_frozen_v1_preflight(args.budget_baseline, args.run_dir, args.image)
+        cases, binding = verify_frozen_v1_preflight(
+            args.budget_baseline, args.run_dir, args.image, image_binding=args.image_binding)
         print(json.dumps(binding, sort_keys=True), flush=True)
         return 0 if args.preflight else execute_run(args, cases, binding)
     except Exception as exc:

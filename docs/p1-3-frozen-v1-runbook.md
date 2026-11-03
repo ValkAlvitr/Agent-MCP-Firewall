@@ -148,9 +148,11 @@ retained for the audit trail and is superseded by
 Read the image tag from the final binding and run explicit no-request preflight:
 
 ```bash
-IMAGE_TAG=$(python3 -c 'import json; print(json.load(open("reports/product-release-p1-3-frozen-v1/image-binding.json"))["tag"])')
+RELEASE_DIR=reports/product-release-p1-3-budget-cap-20261103-1430
+IMAGE_TAG=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$RELEASE_DIR/image-binding.json")
 uv run python scripts/run_p1_3_frozen_v1.py --preflight \
-  --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"
+  --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" \
+  --image-binding "$RELEASE_DIR/image-binding.json" --run-dir "$RUN_DIR"
 ```
 
 Require PASS before continuing. The preflight verifies all pinned input/spec
@@ -165,7 +167,8 @@ Use the same paths immediately for the already approved formal run:
 
 ```bash
 uv run python scripts/run_p1_3_frozen_v1.py --run --seed 20261030 \
-  --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"
+  --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" \
+  --image-binding "$RELEASE_DIR/image-binding.json" --run-dir "$RUN_DIR"
 ```
 
 `--run` repeats preflight, creates the run directory mode 0700 and exclusively

@@ -365,6 +365,17 @@ class TestFrozenV1Preflight:
         assert len(cases)==1 and binding["model_requests"]==0
         assert not directory.exists()
 
+    def test_preflight_uses_explicit_release_binding_path(self, release, tmp_path):
+        runner, baseline, directory, _ = release
+        custom = tmp_path / "round-binding.json"
+        write_json(custom, {"tag":"synthetic-image", "image_id":"sha256:"+"b"*64,
+                            "source_revision":"a"*40, "source_tree":"c"*40})
+        runner.IMAGE_BINDING.write_text("not the current release binding")
+        cases, binding = runner.verify_frozen_v1_preflight(
+            baseline, directory, "synthetic-image",
+            now=datetime(2026,11,3,1,5,tzinfo=timezone.utc), image_binding=custom)
+        assert len(cases) == 1 and binding["image_id"] == "sha256:"+"b"*64
+
     @pytest.mark.parametrize("mutation", ["image","mount","revision","key","protocol","partition","dirty"])
     def test_environment_failures_prevent_preflight_success(self, release, mutation):
         runner, baseline, directory, command = release

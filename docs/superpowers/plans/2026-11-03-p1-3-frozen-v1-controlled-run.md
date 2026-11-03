@@ -145,6 +145,7 @@ parser.add_argument("--budget-baseline", type=Path, required=True)
 parser.add_argument("--run-dir", type=Path, required=True)
 parser.add_argument("--seed", type=int, choices=[20261030], default=20261030)
 parser.add_argument("--image", required=True)
+parser.add_argument("--image-binding", type=Path, default=IMAGE_BINDING)
 args = parser.parse_args()
 ```
 - [x] **Step 5: Verify preflight tests and CLI help.**
@@ -153,7 +154,7 @@ Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k FrozenV1Preflig
 
 Run: `uv run python scripts/run_p1_3_frozen_v1.py --help`
 
-Expected: tests PASS; CLI help lists mutually exclusive `--preflight` and `--run`, plus `--budget-baseline`, `--run-dir`, `--seed`, and `--image`; invocation without a mode exits nonzero before credential access or Docker startup.
+Expected: tests PASS; CLI help lists mutually exclusive `--preflight` and `--run`, plus `--budget-baseline`, `--run-dir`, `--seed`, `--image`, and optional `--image-binding`; invocation without a mode exits nonzero before credential access or Docker startup.
 
 - [x] **Step 6: Commit preflight and CLI shell.**
 
@@ -257,16 +258,16 @@ git commit -m "test: require frozen v1 run contracts in product CI"
 
 ## Task 7: Zero-Request Docker Acceptance and Release Binding
 
-**Files:** Reuse `scripts/check_p1_3_source_signals.py` and `tests/test_source_signals.py`; extend them only for missing frozen-v1 image/runtime assertions. Store repository-side release binding and redacted aggregate evidence in a new `reports/product-release-p1-3-frozen-v1/` directory; keep raw evidence in the encrypted run directory. Update run documentation and commit all source/docs changes before building the release image.
+**Files:** Reuse `scripts/check_p1_3_source_signals.py` and `tests/test_source_signals.py`; extend them only for missing frozen-v1 image/runtime assertions. Store repository-side release binding and redacted aggregate evidence in this round's `reports/product-release-p1-3-budget-cap-20261103-1430/` directory; keep raw evidence in the encrypted run directory. Update run documentation and commit all source/docs changes before building the release image.
 
-Set `RELEASE_DIR=reports/product-release-p1-3-frozen-v1` and `ZERO_REQUEST_REPORT="$RELEASE_DIR/zero-request-acceptance.json"`. Record an `image-binding.json` with `tag`, `image_id`, and `source_revision`, the keys consumed by the existing acceptance script. Also record the source tree hash and CI manifest hash for release provenance; additional metadata must not substitute for those three verified binding fields.
+Set `RELEASE_DIR=reports/product-release-p1-3-budget-cap-20261103-1430` and `ZERO_REQUEST_REPORT="$RELEASE_DIR/zero-request-acceptance.json"`. Record an `image-binding.json` with `tag`, `image_id`, `source_revision`, and `source_tree`, the keys consumed by the acceptance and frozen-v1 runners. Also record the CI manifest hash for release provenance; additional metadata must not substitute for those verified binding fields. Use `--image-binding "$RELEASE_DIR/image-binding.json"` to preserve the prior release binding and its evidence index.
 
 - [x] **Step 1: Test the acceptance guard before Docker starts.** Assert the acceptance runner rejects provider-enabling configuration, uses only the existing nonfunctional offline fixture key, never sends Agent `canary` or live-model `run` RPCs, and always reports `model_requests=0` and `case_payloads_sent=0`.
 - [x] **Step 2: Update the operator documentation and commit the complete implementation.** Document the no-request preflight command, provider baseline schema, exact run command, encrypted output path, stop conditions, and post-cleanup scoring rule. Commit all implementation, tests, and documentation so the source revision is fixed before CI and image creation.
 - [ ] **Step 3: Run the required `product_ci.sh` from that clean committed source revision.** Save complete output to a new encrypted evidence directory and require the secret scan to pass.
-- [ ] **Step 4: Build and bind the runtime image to the exact source revision/tree.** Require the OCI revision label to equal the tested commit and record the immutable image ID; do not rely on a mutable tag alone. Write `image-binding.json` with the built tag, immutable image ID, and full source revision. Do not make tracked source changes after this image build.
-- [ ] **Step 5: Run zero-request Docker acceptance on the bound image.** Run `python scripts/check_p1_3_source_signals.py --binding reports/product-release-p1-3-frozen-v1/image-binding.json --out "$ZERO_REQUEST_REPORT"`. Prove no `/var/tagvault` mount exists, Agent cannot directly reach backend/observer, proxy denies non-allowlisted hosts without upstream traffic, runtime setup and deterministic offline exercise work, and cleanup removes containers/networks/volumes/temp directories on both normal and injected pre-model failure paths. Require sentinel files outside the run temp directory to remain intact; report `model_requests=0` and `case_payloads_sent=0`.
-- [ ] **Step 6: Run the frozen-v1 `--preflight` on the exact image.** Refresh the same-key usage total from the provider console and create a new timestamped mode-0600 baseline JSON under `/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs/`. Run `python scripts/run_p1_3_frozen_v1.py --preflight --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"`. It must print PASS, 430-case holdout counts 100/130/200, all pinned input hashes, encrypted mount identity, token baseline and cap, and `model_requests=0`. It may hash label bytes but must not parse rows or create a model request. Save output only in the encrypted evidence directory.
+- [ ] **Step 4: Build and bind the runtime image to the exact source revision/tree.** Require the OCI revision label to equal the tested commit and record the immutable image ID; do not rely on a mutable tag alone. Write this round's `image-binding.json` with the built tag, immutable image ID, full source revision and source tree. Do not make tracked source changes after this image build.
+- [ ] **Step 5: Run zero-request Docker acceptance on the bound image.** Run `python scripts/check_p1_3_source_signals.py --binding "$RELEASE_DIR/image-binding.json" --out "$ZERO_REQUEST_REPORT"`. Prove no `/var/tagvault` mount exists, Agent cannot directly reach backend/observer, proxy denies non-allowlisted hosts without upstream traffic, runtime setup and deterministic offline exercise work, and cleanup removes containers/networks/volumes/temp directories on both normal and injected pre-model failure paths. Require sentinel files outside the run temp directory to remain intact; report `model_requests=0` and `case_payloads_sent=0`.
+- [ ] **Step 6: Run the frozen-v1 `--preflight` on the exact image.** Refresh the same-key usage total from the provider console and create a new timestamped mode-0600 baseline JSON under `/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/evaluation-runs/`. Run `python scripts/run_p1_3_frozen_v1.py --preflight --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --image-binding "$RELEASE_DIR/image-binding.json" --run-dir "$RUN_DIR"`. It must print PASS, 430-case holdout counts 100/130/200, all pinned input hashes, encrypted mount identity, token baseline and cap, and `model_requests=0`. It may hash label bytes but must not parse rows or create a model request. Save output only in the encrypted evidence directory.
 - [ ] **Step 7: Recheck the redacted evidence index.** Run `sha256sum -c` on the evidence index; ensure no label rows, payload text, credentials, or API key hashes were copied to the repository. Keep generated report artifacts outside the source commit so they cannot invalidate the image's revision binding.
 
 ## Approved budget revision (2026-11-03)
@@ -296,8 +297,8 @@ timestamped `provider_console_same_key` baseline is valid for this run.
 Run from the P1-3 worktree:
 
 ```bash
-IMAGE_TAG=$(python3 -c 'import json; print(json.load(open("reports/product-release-p1-3-frozen-v1/image-binding.json"))["tag"])')
-python scripts/run_p1_3_frozen_v1.py --run --seed 20261030 --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --run-dir "$RUN_DIR"
+IMAGE_TAG=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$RELEASE_DIR/image-binding.json")
+python scripts/run_p1_3_frozen_v1.py --run --seed 20261030 --budget-baseline "$BASELINE_PATH" --image "$IMAGE_TAG" --image-binding "$RELEASE_DIR/image-binding.json" --run-dir "$RUN_DIR"
 ```
 
 Expected: 430 holdout cases x 2 repetitions, no separate canary, no retry, token reservations before every provider call, and fail-closed stop on every hard-stop condition. The `--run` path repeats preflight, creates `$RUN_DIR` mode 0700, seals the run authorization record, and only then starts the runtime and issues the first scheduled request.
