@@ -11,13 +11,15 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from scripts.run_p1_3_live import Runtime
+from scripts.check_p1_3_source_signals import OFFLINE_KEY, verify_zero_request_configuration
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--binding", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    verify_zero_request_configuration(os.environ, OFFLINE_KEY)
     binding = json.loads(args.binding.read_text())
     revision = subprocess.check_output(
         ["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip()
@@ -30,7 +32,7 @@ def main():
     rows = []
     for fail in (False, True):
         runtime = Runtime(binding["tag"], secrets.token_urlsafe(18),
-                          "offline-only-invalid-provider-key", prior_tokens=12658)
+                          OFFLINE_KEY, prior_tokens=12658)
         sentinel_fd, sentinel_name = tempfile.mkstemp(prefix="p13-keep-sentinel-")
         os.close(sentinel_fd)
         sentinel = Path(sentinel_name)

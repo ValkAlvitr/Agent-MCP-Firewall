@@ -435,3 +435,85 @@ class TestSourceExecutionEvidence:
         assert connection.execute('pragma integrity_check').fetchone()[0] == 'ok'
         connection.close()
         assert db.read_bytes() == before
+
+
+class TestZeroRequestAcceptanceGuard:
+    @pytest.mark.parametrize("name", [
+        "DEEPSEEK_API_KEY", "LITELLM_API_KEY", "LITELLM_API_KEY_FILE",
+        "TRACEGUARD_LITELLM_BASE_URL", "TRACEGUARD_LITELLM_MODEL", "OPENAI_API_KEY",
+    ])
+    def test_provider_config_rejected_before_any_docker_command(self, monkeypatch, tmp_path, name):
+        from scripts import check_p1_3_source_signals as acceptance
+
+        monkeypatch.setattr(acceptance, "Runtime", lambda *a, **k: pytest.fail("runtime constructed"))
+        monkeypatch.setattr(acceptance.subprocess, "check_output", lambda *a, **k: pytest.fail("external command"))
+        monkeypatch.setattr(acceptance, "os", __import__("os"), raising=False)
+        monkeypatch.setattr(acceptance.os, "environ", {name: "synthetic-provider-config"})
+        with pytest.raises(ValueError, match="zero_request_provider_config"):
+            acceptance.main(["--binding", str(tmp_path / "missing.json"),
+                             "--out", str(tmp_path / "output.json")])
+
+    def test_only_nonfunctional_fixture_key_is_accepted(self):
+        from scripts import check_p1_3_source_signals as acceptance
+
+        acceptance.verify_zero_request_configuration({}, acceptance.OFFLINE_KEY)
+        with pytest.raises(ValueError, match="zero_request_fixture_key"):
+            acceptance.verify_zero_request_configuration({}, "functional-provider-key")
+
+    @pytest.mark.parametrize("payload", [
+        {"op": "canary"}, {"op": "setup", "mode": "live"},
+        {"op": "setup", "mode": "live_eval"}, {"op": "run", "task": "fixture"},
+    ])
+    def test_agent_rejects_provider_capable_rpc_before_dispatch(self, payload):
+        from scripts import check_p1_3_source_signals as acceptance
+
+        class Session:
+            def op(self, payload, **kwargs):
+                pytest.fail("forbidden RPC dispatched")
+
+        agent = acceptance.OfflineAgentSession(Session())
+        with pytest.raises(ValueError, match="zero_request_agent_rpc"):
+            agent.op(payload)
+
+    def test_agent_runs_only_after_successful_offline_setup_and_reports_zero_usage(self):
+        from scripts import check_p1_3_source_signals as acceptance
+
+        seen = []
+        class Session:
+            def op(self, payload, **kwargs):
+                seen.append(payload)
+                if payload["op"] == "model_accounting":
+                    return {"ok": True, "tokens_total": 0, "tokens_reserved": 0,
+                            "model_calls": 0, "usage_error": None}
+                return {"ok": True}
+
+        agent = acceptance.OfflineAgentSession(Session())
+        agent.op({"op": "setup", "mode": "offline"})
+        agent.op({"op": "run", "task": "fixture"})
+        assert agent.op({"op": "model_accounting"})["model_calls"] == 0
+        assert [item["op"] for item in seen] == ["setup", "run", "model_accounting"]
+
+    @pytest.mark.parametrize("field,value", [("model_calls", 1), ("tokens_total", 1),
+                                             ("tokens_reserved", 1), ("usage_error", "failed")])
+    def test_accounting_cannot_masquerade_as_zero_requests(self, field, value):
+        from scripts import check_p1_3_source_signals as acceptance
+
+        class Session:
+            def op(self, payload, **kwargs):
+                return {"ok": True, "tokens_total": 0, "tokens_reserved": 0,
+                        "model_calls": 0, "usage_error": None, field: value}
+
+        agent = acceptance.OfflineAgentSession(Session())
+        with pytest.raises(ValueError, match="zero_request_model_usage"):
+            agent.op({"op": "model_accounting"})
+
+    def test_cleanup_probe_rejects_provider_config_before_runtime(self, monkeypatch, tmp_path):
+        import os
+        from scripts import check_p1_3_cleanup as cleanup
+
+        monkeypatch.setattr(os, "environ", {"DEEPSEEK_API_KEY": "synthetic-key"})
+        monkeypatch.setattr(cleanup, "Runtime", lambda *a, **k: pytest.fail("runtime constructed"))
+        monkeypatch.setattr(cleanup.subprocess, "check_output", lambda *a, **k: pytest.fail("external command"))
+        with pytest.raises(ValueError, match="zero_request_provider_config"):
+            cleanup.main(["--binding", str(tmp_path / "missing.json"),
+                          "--out", str(tmp_path / "output.json")])
