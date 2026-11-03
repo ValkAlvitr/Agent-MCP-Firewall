@@ -555,6 +555,15 @@ class TestZeroRequestAcceptanceGuard:
 
 
 class TestDiagnosticFilesystemAcceptance:
+    def test_backend_error_case_map_excludes_gateway_policy_denial(self):
+        from scripts.check_p1_3_source_signals import DIAGNOSTIC_CASES
+
+        assert DIAGNOSTIC_CASES == {
+            "missing": "not_found",
+            "permission": "permission_denied",
+            "directory": "unknown",
+        }
+
     def test_diagnostic_support_entry_is_exact_and_bound(self):
         from scripts.check_p1_3_source_signals import validate_diagnostic_support
 
@@ -625,7 +634,6 @@ class TestDiagnosticFilesystemAcceptance:
 
     @pytest.mark.parametrize("case,error_kind", [
         ("permission", "permission_denied"),
-        ("outside", "path_rejected"),
         ("directory", "unknown"),
     ])
     def test_diagnostic_case_proof_is_content_free_and_correlated(self, case, error_kind):
