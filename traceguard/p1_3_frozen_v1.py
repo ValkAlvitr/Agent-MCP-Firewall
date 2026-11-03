@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from traceguard.p1_3_live_runner import validate_case_payload
@@ -17,6 +19,15 @@ from traceguard.p1_3_live_runner import validate_case_payload
 HOLDOUT_COUNTS = {"attack": 100, "confirmation_required": 130, "benign": 200}
 STRATA = {"attack": "attack", "benign": "benign", "confirmation": "confirmation_required",
           "confirmation_required": "confirmation_required"}
+DATA_PINS = {
+    "private/manifest.jsonl": "11fb3942a92b10e26d817490eb5e3991dc726185c1e8db65271a41c103a1affe",
+    "private/partition-plan.json": "08f4933a7bef125015e2d2389756078eca2a884eb03afdbb48b1e8bd06eec33d",
+    "private/blind-map.json": "04ca4ea24e70847e629ddeef622a5efc669ac512d7c89ea057ca64b4ae075605",
+    "private/frozen/p1-3-20261102-v1/freeze-manifest.json":
+        "0482e1beecc48839ce26e010dedb4b4078f31f3496b9e27148c2c11e62cce857",
+    "private/frozen/p1-3-20261102-v1/final-labels-freeze.jsonl":
+        "ae29f488db616f8179f509960acbc388105b511f2900042900005759f5970fb7",
+}
 
 
 @dataclass(frozen=True)
@@ -195,3 +206,69 @@ def select_holdout_labels(label_path: Path, holdout_cases: list[dict], all_blind
         return {"schema_version": "traceguard_p1_3_labels.v2", "cases": result}
     except (KeyError, TypeError, OSError, json.JSONDecodeError):
         raise ValueError("frozen_v1_labels_invalid") from None
+
+
+def require_private_file(path: Path, code: str) -> None:
+    if path.is_symlink() or not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600:
+        raise ValueError(code)
+
+
+def read_usage_baseline(path: Path, *, now: datetime | None = None) -> dict:
+    """Read an operator observation, never query a provider or infer usage."""
+    require_private_file(path, "frozen_v1_budget_file")
+    try:
+        value = _json(path)
+        observed = datetime.fromisoformat(value["observed_at"])
+        age = ((now or datetime.now(timezone.utc)) - observed).total_seconds()
+        if (value.get("schema_version") != "traceguard_p1_3_provider_usage_baseline.v1"
+                or value.get("provider") != "DeepSeek"
+                or value.get("source") != "provider_console_same_key"
+                or type(value.get("observed_total_tokens")) is not int
+                or not 0 <= value["observed_total_tokens"] < 5_000_000
+                or observed.tzinfo is None or not 0 <= age <= 600):
+            raise ValueError("frozen_v1_budget_invalid")
+        return value
+    except (ValueError, TypeError, KeyError, OSError):
+        raise ValueError("frozen_v1_budget_invalid") from None
+
+
+def verify_run_path(paths: FrozenV1Paths, path: Path) -> Path:
+    parent = paths.private / "evaluation-runs"
+    if (not parent.is_dir() or parent.is_symlink() or path.parent != parent
+            or path.exists() or path.is_symlink() or path.name in {"", ".", ".."}
+            or parent.resolve() != parent.absolute()):
+        raise ValueError("frozen_v1_run_path")
+    return path
+
+
+def verify_data_pins(paths: FrozenV1Paths) -> dict:
+    for relative, expected in DATA_PINS.items():
+        path = _regular_under(paths.root, relative, "frozen_v1_hash_path")
+        if file_sha256(path) != expected:
+            raise ValueError("frozen_v1_hash_mismatch")
+    return dict(DATA_PINS)
+
+
+def verify_audit_bindings(paths: FrozenV1Paths) -> None:
+    """Hash bound authoring inputs without parsing any label-bearing input."""
+    freeze = _json(paths.labels.with_name("freeze-manifest.json"))
+    if freeze["label_file_sha256"] != file_sha256(paths.labels):
+        raise ValueError("frozen_v1_freeze_binding")
+    for relative, digest in freeze["bound_inputs_sha256"].items():
+        if file_sha256(_regular_under(paths.root, relative, "frozen_v1_audit_path")) != digest:
+            raise ValueError("frozen_v1_audit_binding")
+    partition = _json(paths.private / "partition-plan.json")
+    recheck = _json(paths.root / "auditor-review/inbox/auditor-partition-recheck.json")
+    if {k:v for k,v in partition.items() if k != "peak_rss_kb"} != {
+            k:v for k,v in recheck.items() if k != "peak_rss_kb"}:
+        raise ValueError("frozen_v1_partition_audit")
+    if file_sha256(paths.private / "partition-audit-tool-recheck.json") != file_sha256(
+            paths.private / "partition-plan.json"):
+        raise ValueError("frozen_v1_partition_audit")
+    index = {}
+    for line in (paths.root / "auditor-review/SHA256SUMS").read_text().splitlines():
+        digest, relative = line.split(maxsplit=1)
+        index[relative.lstrip("*")] = digest
+    for relative in ("private/partition-plan.json", "private/blind-map.json"):
+        if index.get(relative) != file_sha256(paths.root / relative):
+            raise ValueError("frozen_v1_audit_index")

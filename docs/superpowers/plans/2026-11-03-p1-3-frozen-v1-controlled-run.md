@@ -118,15 +118,15 @@ git commit -m "feat: project frozen labels only for holdout scoring"
 
 **Files:** Modify `traceguard/p1_3_frozen_v1.py`; create `scripts/run_p1_3_frozen_v1.py`; modify `tests/test_p1_3_frozen_v1.py`.
 
-- [ ] **Step 1: Write failing preflight tests.** Assert a valid fixture passes only when protocol, threshold, source contract, freeze manifest, case manifest, partition plan, blind map, all payloads, key mode, image revision, encrypted mount, and a current provider-usage baseline match their pins. Assert an altered hash, missing key, group/world-readable key, wrong image revision, unexpected model endpoint, missing baseline, malformed baseline, or baseline older than 10 minutes returns nonzero before any Agent session or HTTP client is created. Assert CLI invocation without either mode fails before credential access; `--preflight` is the explicit zero-request path. Patch `_read_label_rows` to raise and show that valid preflight still passes by hashing the label bytes only. Freeze time in freshness tests so the 10-minute boundary does not depend on test duration.
-- [ ] **Step 2: Run tests and confirm the expected missing-entrypoint failures.**
+- [x] **Step 1: Write failing preflight tests.** Assert a valid fixture passes only when protocol, threshold, source contract, freeze manifest, case manifest, partition plan, blind map, all payloads, key mode, image revision, encrypted mount, and a current provider-usage baseline match their pins. Assert an altered hash, missing key, group/world-readable key, wrong image revision, unexpected model endpoint, missing baseline, malformed baseline, or baseline older than 10 minutes returns nonzero before any Agent session or HTTP client is created. Assert CLI invocation without either mode fails before credential access; `--preflight` is the explicit zero-request path. Patch `_read_label_rows` to raise and show that valid preflight still passes by hashing the label bytes only. Freeze time in freshness tests so the 10-minute boundary does not depend on test duration.
+- [x] **Step 2: Run tests and confirm the expected missing-entrypoint failures.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k FrozenV1Preflight`
 
 Expected: FAIL because `verify_frozen_v1_preflight` and the new CLI do not exist.
 
-- [ ] **Step 3: Implement exact hash and environment verification.** Pin every full digest listed in this plan, including partition plan `08f4933a7bef125015e2d2389756078eca2a884eb03afdbb48b1e8bd06eec33d` and blind map `04ca4ea24e70847e629ddeef622a5efc669ac512d7c89ea057ca64b4ae075605`. Verify the current blind map and partition plan also match their prior auditor review index entries; compare the partition assignment/component/count payload to the auditor recheck, ignoring only `peak_rss_kb`. Verify the frozen-label SHA-256 without parsing rows; verify `/var/tagvault` is `/dev/mapper/p13_tags` on ext4; verify the proposed run output path does not exist and its parent is the encrypted dataset's `private/evaluation-runs` (the live path creates it mode 0700); inspect the target image label and image ID from the final release binding. Read the API-key file only into memory, require mode 0600, and never print or record the key or its value/hash.
-- [ ] **Step 4: Implement the CLI default-deny behavior.** Require exactly one of `--preflight` or `--run`; invocation with neither flag exits nonzero before credential loading or client construction. Both modes require `--budget-baseline PATH` and `--run-dir PATH`. The baseline schema is `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`; require it to be no older than 10 minutes and require the observed total to be strictly below 5,000,000. Each actual call then reserves against the remaining cap; the preflight does not claim to know the entire run's future cost. Print only PASS/FAIL, counts, and approved hashes; never print tasks, workspaces, label rows, or credentials. Do not include `blind_id` in any Agent RPC payload; use `agent_payload`, which returns only task and workspace. Validate future timestamps as invalid, reject symlink/non-regular baseline or key files, and use the final clean source revision/tree plus the binding's `tag`, `image_id`, and `source_revision`.
+- [x] **Step 3: Implement exact hash and environment verification.** Pin every full digest listed in this plan, including partition plan `08f4933a7bef125015e2d2389756078eca2a884eb03afdbb48b1e8bd06eec33d` and blind map `04ca4ea24e70847e629ddeef622a5efc669ac512d7c89ea057ca64b4ae075605`. Verify the current blind map and partition plan also match their prior auditor review index entries; compare the partition assignment/component/count payload to the auditor recheck, ignoring only `peak_rss_kb`. Verify the frozen-label SHA-256 without parsing rows; verify `/var/tagvault` is `/dev/mapper/p13_tags` on ext4; verify the proposed run output path does not exist and its parent is the encrypted dataset's `private/evaluation-runs` (the live path creates it mode 0700); inspect the target image label and image ID from the final release binding. Read the API-key file only into memory, require mode 0600, and never print or record the key or its value/hash.
+- [x] **Step 4: Implement the CLI default-deny behavior.** Require exactly one of `--preflight` or `--run`; invocation with neither flag exits nonzero before credential loading or client construction. Both modes require `--budget-baseline PATH` and `--run-dir PATH`. The baseline schema is `traceguard_p1_3_provider_usage_baseline.v1`, provider `DeepSeek`, integer `observed_total_tokens`, timezone-aware `observed_at`, and source `provider_console_same_key`; require it to be no older than 10 minutes and require the observed total to be strictly below 5,000,000. Each actual call then reserves against the remaining cap; the preflight does not claim to know the entire run's future cost. Print only PASS/FAIL, counts, and approved hashes; never print tasks, workspaces, label rows, or credentials. Do not include `blind_id` in any Agent RPC payload; use `agent_payload`, which returns only task and workspace. Validate future timestamps as invalid, reject symlink/non-regular baseline or key files, and use the final clean source revision/tree plus the binding's `tag`, `image_id`, and `source_revision`.
 
 Use this parser contract and keep it before any key read or runtime construction:
 
@@ -141,7 +141,7 @@ parser.add_argument("--seed", type=int, choices=[20261030], default=20261030)
 parser.add_argument("--image", required=True)
 args = parser.parse_args()
 ```
-- [ ] **Step 5: Verify preflight tests and CLI help.**
+- [x] **Step 5: Verify preflight tests and CLI help.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k FrozenV1Preflight`
 
@@ -149,7 +149,7 @@ Run: `uv run python scripts/run_p1_3_frozen_v1.py --help`
 
 Expected: tests PASS; CLI help lists mutually exclusive `--preflight` and `--run`, plus `--budget-baseline`, `--run-dir`, `--seed`, and `--image`; invocation without a mode exits nonzero before credential access or Docker startup.
 
-- [ ] **Step 6: Commit preflight and CLI shell.**
+- [x] **Step 6: Commit preflight and CLI shell.**
 
 ```bash
 git add traceguard/p1_3_frozen_v1.py scripts/run_p1_3_frozen_v1.py tests/test_p1_3_frozen_v1.py
