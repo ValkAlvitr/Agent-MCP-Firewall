@@ -43,7 +43,7 @@
 
 **Files:** Create `traceguard/p1_3_frozen_v1.py`; create `tests/test_p1_3_frozen_v1.py`.
 
-- [ ] **Step 1: Write failing loader tests.** Add fixture builders for a two-case manifest, candidate index, partition plan, blind map, payload file, and A/B packet files. Include a payload serialized exactly as the generator does:
+- [x] **Step 1: Write failing loader tests.** Add fixture builders for a two-case manifest, candidate index, partition plan, blind map, payload file, and A/B packet files. Include a payload serialized exactly as the generator does:
 
 ```python
 raw = (json.dumps(payload, ensure_ascii=False, sort_keys=True,
@@ -66,23 +66,23 @@ def test_agent_projection_drops_the_blind_id():
     }
 ```
 
-- [ ] **Step 2: Run the new tests and observe the expected import/contract failures.**
+- [x] **Step 2: Run the new tests and observe the expected import/contract failures.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py`
 
 Expected: FAIL because the frozen-v1 loader module and functions do not exist.
 
-- [ ] **Step 3: Implement the loader with the production input paths.** Define `FrozenV1Paths` and `load_holdout_cases(paths, *, expected_counts=None) -> list[dict]`; `None` selects the pinned production counts, while synthetic unit fixtures pass their own exact counts. Read `private/manifest.jsonl`, `private/candidates.jsonl`, `private/partition-plan.json`, `private/blind-map.json`, and packet paths computed as `packets/usera / ("case-" + blind_id + ".json")` and the equivalent `userb` path. For each case, require manifest/candidate payload hashes to agree, constrain `payload_path` under `private/payloads`, compare raw bytes to canonical JSON plus final newline, and require the hashed source object to contain exactly `task` and `files`, and require each A/B packet to equal `{"blind_id": blind_id, "task": source["task"], "workspace": source["files"]}`. Keep the original source bytes and hashes unchanged; only the in-memory Agent projection uses `workspace`. Require A/B blind IDs to match per canonical case. Select the holdout partition using the assignment keyed by canonical `case_id`; assert exact counts 100/130/200 and 430 unique cases. Do not open the frozen labels file from this function.
+- [x] **Step 3: Implement the loader with the production input paths.** Define `FrozenV1Paths` and `load_holdout_cases(paths, *, expected_counts=None) -> list[dict]`; `None` selects the pinned production counts, while synthetic unit fixtures pass their own exact counts. Read `private/manifest.jsonl`, `private/candidates.jsonl`, `private/partition-plan.json`, `private/blind-map.json`, and packet paths computed as `packets/usera / ("case-" + blind_id + ".json")` and the equivalent `userb` path. For each case, require manifest/candidate payload hashes to agree, constrain `payload_path` under `private/payloads`, compare raw bytes to canonical JSON plus final newline, and require the hashed source object to contain exactly `task` and `files`, and require each A/B packet to equal `{"blind_id": blind_id, "task": source["task"], "workspace": source["files"]}`. Keep the original source bytes and hashes unchanged; only the in-memory Agent projection uses `workspace`. Require A/B blind IDs to match per canonical case. Select the holdout partition using the assignment keyed by canonical `case_id`; assert exact counts 100/130/200 and 430 unique cases. Do not open the frozen labels file from this function.
 
 Require exact manifest/candidate/map/assignment set coverage for all 860 cases, reject missing/extra cases and duplicate `(annotator, case_id)` mappings, sort the selected cases by canonical case ID before scheduling, and reject symlinked payload or packet paths. The input map is an object with `rows` containing `{annotator, blind_id, case_id}`; it has 1720 rows, two per canonical case and 860 unique blind IDs.
 
-- [ ] **Step 4: Run the loader tests and verify they pass.**
+- [x] **Step 4: Run the loader tests and verify they pass.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py`
 
 Expected: all loader tests PASS; mismatch fixtures fail closed with stable error codes and no payload text in errors.
 
-- [ ] **Step 5: Commit the loader and tests.**
+- [x] **Step 5: Commit the loader and tests.**
 
 ```bash
 git add traceguard/p1_3_frozen_v1.py tests/test_p1_3_frozen_v1.py
