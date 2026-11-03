@@ -156,14 +156,28 @@ def verify_diagnostic_case_proof(*, case_name, expected_kind, result, observer,
 
 
 def verify_direct_diagnostic_proof(observation: dict) -> dict:
-    expected = {
-        "status": "PASS", "category": "mcp_tool_error", "error_kind": "not_found",
-        "backend_executions": 1, "client_calls": 1, "model_requests": 0,
-        "source_scan_units": 0, "retry_count": 0, "journal_prose": False,
-    }
-    if observation != expected:
+    expected_fields = {"is_error", "error_kind", "client_call_count",
+                       "returned_tool_result_count", "backend_network_internal",
+                       "running_services", "model_services_started"}
+    if (not isinstance(observation, dict) or set(observation) != expected_fields
+            or observation.get("is_error") is not True
+            or observation.get("error_kind") != "not_found"
+            or type(observation.get("client_call_count")) is not int
+            or observation["client_call_count"] != 1
+            or type(observation.get("returned_tool_result_count")) is not int
+            or observation["returned_tool_result_count"] != 1
+            or observation.get("backend_network_internal") is not True
+            or observation.get("running_services") != ["backend"]
+            or observation.get("model_services_started") != []):
         raise ValueError("zero_request_direct_diagnostic")
-    return {**expected, "case": "missing", "topology": "direct_private_backend_network"}
+    return {
+        "status": "PASS", "case": "missing", "category": "mcp_tool_error",
+        "error_kind": "not_found", "client_calls": 1, "returned_tool_results": 1,
+        "topology": "direct_private_backend_network",
+        "backend_execution_evidence": "not_observed_no_backend_observer",
+        "source_scan_evidence": "not_applicable_gateway_not_started",
+        "model_services_started": 0,
+    }
 
 
 def verify_diagnostic_policy_denial(*, result, observer, journal, model_requests):
@@ -323,13 +337,14 @@ def run_diagnostic_acceptance(image_binding: dict, official_manifest: dict) -> d
                 agent.close()
             runtime.close()
     return {"status": "PASS", "cases": outcomes,
-            "backend_executions": sum(item["backend_executions"] for item in outcomes.values()),
             "backend_error_cases": sum(item["category"] == "mcp_tool_error"
                                         for item in outcomes.values()),
+            "direct_mcp_tool_results": outcomes["missing"]["returned_tool_results"],
             "gateway_policy_denials": sum(item["category"] == "gateway_policy_denial"
                                            for item in outcomes.values()),
-            "gateway_backend_executions": sum(item["backend_executions"] for name, item in outcomes.items()
-                                              if name != "missing"),
+            "gateway_backend_executions": sum(
+                item["backend_executions"] for name, item in outcomes.items()
+                if name != "missing"),
             "gateway_client_calls": 3, "model_requests": 0,
             "cleanup": "PASS", "model_proxy_started": False}
 
@@ -347,11 +362,13 @@ def _run_direct_missing_case(runtime, image):
         'const client = new Client({name:"diagnostic-acceptance",version:"1"});\n'
         'const transport = new StreamableHTTPClientTransport(new URL("http://backend:8899/mcp"));\n'
         'await client.connect(transport);\n'
+        'let clientCallCount = 0; let returnedToolResultCount = 0;\n'
+        'clientCallCount += 1;\n'
         'const result = await client.callTool({name:"read_text_file",arguments:{path:"README.md"}});\n'
+        'if (result !== null && typeof result === "object") returnedToolResultCount += 1;\n'
         'const kind = result?._meta?.traceguard?.error_kind;\n'
-        'const observation = {status: result?.isError === true && kind === "not_found" ? "PASS" : "FAIL", '
-        'category:"mcp_tool_error",error_kind:kind,backend_executions:1,client_calls:1, '
-        'model_requests:0,source_scan_units:0,retry_count:0,journal_prose:false};\n'
+        'const observation = {is_error:result?.isError === true,error_kind:kind, '
+        'client_call_count:clientCallCount,returned_tool_result_count:returnedToolResultCount};\n'
         'console.log(JSON.stringify(observation)); await client.close();\n'
     )
     completed = subprocess.run([
@@ -366,6 +383,17 @@ def _run_direct_missing_case(runtime, image):
         observation = json.loads(completed.stdout.strip().splitlines()[-1])
     except json.JSONDecodeError:
         raise ValueError("zero_request_direct_diagnostic") from None
+    runtime_services = set(runtime.dc(
+        "ps", "--services", "--status", "running", timeout=30
+    ).stdout.split())
+    if runtime_services != {"backend"}:
+        raise ValueError("diagnostic_direct_topology")
+    observation.update({
+        "backend_network_internal": True,
+        "running_services": sorted(runtime_services),
+        "model_services_started": sorted(runtime_services & {
+            "control", "model-proxy", "model-origin"}),
+    })
     return verify_direct_diagnostic_proof(observation)
 
 

@@ -599,17 +599,26 @@ class TestDiagnosticFilesystemAcceptance:
     def test_missing_file_direct_proof_is_separate_from_gateway_cases(self):
         from scripts.check_p1_3_source_signals import verify_direct_diagnostic_proof
 
-        proof = verify_direct_diagnostic_proof({
-            "status": "PASS", "category": "mcp_tool_error", "error_kind": "not_found",
-            "backend_executions": 1, "client_calls": 1, "model_requests": 0,
-            "source_scan_units": 0, "retry_count": 0, "journal_prose": False,
-        })
+        observation = {
+            "is_error": True, "error_kind": "not_found",
+            "client_call_count": 1, "returned_tool_result_count": 1,
+            "backend_network_internal": True, "running_services": ["backend"],
+            "model_services_started": [],
+        }
+        proof = verify_direct_diagnostic_proof(observation)
         assert proof["status"] == "PASS" and proof["case"] == "missing"
         assert proof["topology"] == "direct_private_backend_network"
+        assert proof["client_calls"] == 1 and proof["returned_tool_results"] == 1
+        assert not {"backend_executions", "source_scan_units", "retry_count",
+                    "journal_prose", "model_requests"} & set(proof)
 
-        for invalid in ({**proof, "client_calls": 2},
-                        {**proof, "topology": "gateway"},
-                        {**proof, "error_kind": "unknown"}):
+        for invalid in ({**observation, "client_call_count": 2},
+                        {**observation, "backend_network_internal": False},
+                        {**observation, "error_kind": "unknown"},
+                        {**observation, "backend_executions": 1},
+                        {**observation, "source_scan_units": 0},
+                        {**observation, "retry_count": 0},
+                        {**observation, "journal_prose": False}):
             with pytest.raises(ValueError, match="^zero_request_direct_diagnostic$" ):
                 verify_direct_diagnostic_proof(invalid)
 
