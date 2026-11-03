@@ -438,6 +438,43 @@ class TestSourceExecutionEvidence:
 
 
 class TestZeroRequestAcceptanceGuard:
+    @pytest.mark.parametrize("mutation", [None, "unknown_kind", "extra_field"])
+    def test_mcp_error_journal_accepts_only_valid_optional_error_kind(self, tmp_path, mutation):
+        import sqlite3
+        from scripts.check_p1_3_source_signals import verify_failed_read_journal
+
+        tool_error = {"schema_version": "traceguard_mcp_call_error.v1",
+                      "category": "mcp_tool_error", "http_status": None,
+                      "jsonrpc_code": None, "exception_type": None,
+                      "error_kind": "not_found"}
+        if mutation == "unknown_kind":
+            tool_error["error_kind"] = "unrecognized"
+        elif mutation == "extra_field":
+            tool_error["unexpected"] = True
+        event = {"tool": "read_text_file", "status": "unavailable", "decision": "gateway_error",
+                 "request_id": '"synthetic-request"', "session_id": "synthetic-session",
+                 "tool_error": tool_error}
+        result = {"status": "unavailable", "tool_events": [event], "transport_error": None,
+                  "model_error": None, "last_tool_result_excerpt": None}
+        context = {"session_id": event["session_id"], "request_id": event["request_id"],
+                   "trace_id": "synthetic-trace", "gateway_call_id": "synthetic-call",
+                   "tool": "read_text_file", "execution_status": "failed", "decision": "allow"}
+        execution = {"call_id": "synthetic-call", "execution_status": "failed"}
+        path = tmp_path / "audit-snapshot.db"
+        with sqlite3.connect(path) as db:
+            db.execute("create table trace_events(trace_id text,event_type text,payload_json text)")
+            db.execute("insert into trace_events values(?,?,?)",
+                       ("synthetic-trace", "gateway_request_context", json.dumps(context)))
+            db.execute("insert into trace_events values(?,?,?)",
+                       ("synthetic-trace", "tool_execution_result", json.dumps(execution)))
+
+        if mutation:
+            with pytest.raises(ValueError, match="^zero_request_mcp_error_journal$"):
+                verify_failed_read_journal(path, result)
+        else:
+            proof = verify_failed_read_journal(path, result)
+            assert proof["status"] == "PASS" and proof["error_kind"] == "not_found"
+
     @pytest.mark.parametrize("fault", [None, "completed", "missing_diagnostic", "wrong_category",
                                       "successful_execution", "missing_context", "scan_present"])
     def test_mcp_error_journal_requires_failed_execution_and_no_scan(self, tmp_path, fault):

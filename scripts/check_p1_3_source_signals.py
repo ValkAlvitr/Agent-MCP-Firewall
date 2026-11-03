@@ -556,7 +556,7 @@ def caller_op(runtime, op):
 
 def verify_failed_read_journal(db_path, result):
     """Independently prove the synthetic MCP failure from sealed audit receipts."""
-    from traceguard.mcp_diagnostics import mcp_error_evidence
+    from traceguard.mcp_diagnostics import validate_mcp_error_evidence
     failure = "zero_request_mcp_error_journal"
     calls = result.get("tool_events", [])
     if (result.get("status") != "unavailable" or len(calls) != 1
@@ -565,9 +565,13 @@ def verify_failed_read_journal(db_path, result):
             or result.get("last_tool_result_excerpt") is not None):
         raise ValueError(failure)
     call = calls[0]
+    try:
+        tool_error = validate_mcp_error_evidence(call.get("tool_error"))
+    except ValueError:
+        raise ValueError(failure) from None
     if (call.get("status") != "unavailable" or call.get("tool") != "read_text_file"
             or call.get("decision") != "gateway_error"
-            or call.get("tool_error") != mcp_error_evidence("mcp_tool_error")
+            or tool_error["category"] != "mcp_tool_error"
             or any(not isinstance(call.get(k), str) or not call[k]
                    for k in ("session_id", "request_id"))):
         raise ValueError(failure)
@@ -594,7 +598,8 @@ def verify_failed_read_journal(db_path, result):
             raise ValueError(failure)
     return {"status": "PASS", "agent_status": "unavailable", "category": "mcp_tool_error",
             "gateway_execution_status": "failed", "source_scan_units": 0,
-            "host_journal_verified": True, "model_requests": 0}
+            "host_journal_verified": True, "model_requests": 0,
+            "error_kind": tool_error.get("error_kind")}
 
 
 def main(argv=None):
