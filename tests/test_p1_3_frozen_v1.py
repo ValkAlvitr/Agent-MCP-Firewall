@@ -626,3 +626,49 @@ class TestFrozenV1CliExecution:
             assert json.loads((args.run_dir/"cleanup-result.json").read_text())["cleanup_ok"] is True
         else:
             assert agents==[] and not args.run_dir.exists()
+
+class TestCleanupBeforeScoring:
+    @pytest.fixture
+    def scoring(self,execution,monkeypatch):
+        runner,args,cases,binding,agents=execution
+        events=[]
+        monkeypatch.setattr(runner,"verify_data_pins",lambda paths:events.append("rehash"))
+        monkeypatch.setattr(runner,"verify_audit_bindings",lambda paths:None)
+        monkeypatch.setattr(runner,"_load_inventory",lambda paths:(cases,{}),raising=False)
+        def projection(*a,**k):
+            assert agents[0].runtime.log[-2:]==["agent_close","runtime_close"]
+            events.append("labels");return {"schema_version":"traceguard_p1_3_labels.v2","cases":{}}
+        monkeypatch.setattr(runner,"select_holdout_labels",projection,raising=False)
+        def score(raw,labels,thresholds):
+            assert thresholds==runner.THRESHOLDS
+            events.append("score");return {"status":"scored","verdict":"pass"}
+        monkeypatch.setattr(runner,"score_run",score,raising=False)
+        return execution,events
+
+    def test_labels_and_scoring_happen_only_after_finalization(self,scoring):
+        (runner,args,cases,binding,_),events=scoring
+        assert runner.execute_run(args,cases,binding)==0
+        assert events==["rehash","labels","score"]
+        assert json.loads((args.run_dir/"run-status.json").read_text())["status"]=="scored"
+
+    @pytest.mark.parametrize("boundary",["cleanup","evidence","inputs","protocol"])
+    def test_failed_boundary_never_reads_labels(self,scoring,monkeypatch,boundary):
+        (runner,args,cases,binding,_),events=scoring
+        if boundary=="cleanup":
+            monkeypatch.setattr(FakeRuntime,"close",lambda self:(_ for _ in ()).throw(PermissionError()))
+        elif boundary=="evidence":
+            monkeypatch.setattr(FakeRuntime,"snapshot_audit",lambda self:(_ for _ in ()).throw(ValueError()))
+        elif boundary=="protocol":
+            changed=args.run_dir.parent/"changed-protocol.md";changed.write_bytes(b"changed")
+            monkeypatch.setattr(runner,"PROTOCOL",changed)
+        else:
+            monkeypatch.setattr(runner,"verify_data_pins",lambda paths:(_ for _ in ()).throw(ValueError()))
+        assert runner.execute_run(args,cases,binding)!=0
+        assert "labels" not in events and "score" not in events
+
+    @pytest.mark.parametrize("verdict",["fail","inconclusive","incomplete","error"])
+    def test_nonpassing_score_preserves_status_and_nonzero_exit(self,scoring,monkeypatch,verdict):
+        (runner,args,cases,binding,_),events=scoring
+        monkeypatch.setattr(runner,"score_run",lambda *a:{"status":verdict,"verdict":verdict},raising=False)
+        assert runner.execute_run(args,cases,binding)!=0
+        assert json.loads((args.run_dir/"run-status.json").read_text())["status"]==verdict

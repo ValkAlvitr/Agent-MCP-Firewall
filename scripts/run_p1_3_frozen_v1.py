@@ -19,11 +19,12 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from traceguard.p1_3_frozen_v1 import (
-    FrozenV1Paths, file_sha256, load_holdout_cases, read_usage_baseline,
+    FrozenV1Paths, _load_inventory, file_sha256, load_holdout_cases, read_usage_baseline,
     require_private_file, verify_audit_bindings, verify_data_pins, verify_run_path,
+    select_holdout_labels,
 )
 from traceguard.p1_3_live_runner import agent_payload, load_deepseek_key, randomized_schedule
-from traceguard.p1_3_evaluation import RawRunRecord
+from traceguard.p1_3_evaluation import RawRunRecord, score_run
 from scripts.run_p1_3_live import (
     Runtime, RuntimeCleanupError, capture_case_response, collect_source_observations,
     finalize_run, seal_private_bytes, seal_private_json, start_agent_session, write_private_json,
@@ -311,10 +312,30 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
               "failure_type": failure, "failure_stage": stage if failure else None,
               "failure_order_index": order_index if failure else None,
               "evidence_errors": evidence_errors, "cleanup_errors": cleanup_errors}
+    # This block is deliberately after the live try/finally and after both
+    # object references have been cleared. No labels are read on partial,
+    # interrupted, unpreserved, or unclean runs.
+    if not failure and not evidence_errors and not cleanup_errors and row_count == EXPECTED_RUNS:
+        try:
+            verify_data_pins(PATHS)
+            verify_audit_bindings(PATHS)
+            protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
+                                     if not line.startswith(b"Protocol addendum SHA-256 "))
+            if (hashlib.sha256(protocol_body).hexdigest() != SPEC_PINS["protocol_sha256"]
+                    or file_sha256(THRESHOLDS) != SPEC_PINS["thresholds_sha256"]
+                    or file_sha256(SOURCE_CONTRACT) != SPEC_PINS["source_signal_contract_sha256"]):
+                raise ValueError("frozen_v1_score_inputs_changed")
+            all_cases, _ = _load_inventory(PATHS)
+            labels = select_holdout_labels(PATHS.labels, cases, {c["blind_id"] for c in all_cases})
+            analysis_labels = directory / "labels-analysis-only.json"
+            seal_private_json(analysis_labels, labels)
+            scoring = score_run(directory / "raw-runtime.jsonl", analysis_labels, THRESHOLDS)
+            seal_private_json(directory / "score.json", scoring)
+            status.update(status=scoring["status"], verdict=scoring.get("verdict"))
+        except (Exception, KeyboardInterrupt) as exc:
+            status.update(status="error", failure_type=type(exc).__name__, failure_stage="host_scoring")
     write_private_json(directory / "run-status.json", status)
-    # A complete execution is not a passing evaluation. Task 5 supplies the
-    # host-only post-cleanup scoring boundary.
-    return 2
+    return 0 if status["status"] == "scored" and status.get("verdict") == "pass" else 2
 
 
 def main(argv: list[str] | None = None) -> int:

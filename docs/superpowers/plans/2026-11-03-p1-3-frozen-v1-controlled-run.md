@@ -189,17 +189,17 @@ git commit -m "feat: run the frozen P1-3 holdout through the isolated Agent"
 
 **Files:** Modify `scripts/run_p1_3_frozen_v1.py`; modify `tests/test_p1_3_frozen_v1.py`.
 
-- [ ] **Step 1: Write a failing cleanup-before-label test.** Use a fake runtime that records `close`, an `agent` fake that records `close`, and a label projection spy. Assert the sequence is final evidence snapshot, Agent close, runtime Compose down/resource verification, then label projection, then scoring. On any cleanup error, assert label projection and scoring are never called.
-- [ ] **Step 2: Run the test and confirm the ordering failure.**
+- [x] **Step 1: Write a failing cleanup-before-label test.** Use a fake runtime that records `close`, an `agent` fake that records `close`, and a label projection spy. Assert the sequence is final evidence snapshot, Agent close, runtime Compose down/resource verification, then label projection, then scoring. On any cleanup error, assert label projection and scoring are never called.
+- [x] **Step 2: Run the test and confirm the ordering failure.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k CleanupBeforeScoring`
 
 Expected: FAIL because the new live loop has not yet added the post-runtime scoring boundary.
 
-- [ ] **Step 3: Implement the cleanup/scoring boundary.** Seal the raw runtime file and audit snapshot, call the shared finalizer, require both evidence and cleanup receipts to report success, then set live runtime references to `None`. Only after this point call `select_holdout_labels` and `score_run` with the exact v4 thresholds. If cleanup failed, preserve the incomplete report, return nonzero, and never parse label rows. If fewer than 860 rows exist, emit `incomplete` and retain partial evidence; never emit a PASS verdict.
+- [x] **Step 3: Implement the cleanup/scoring boundary.** Seal the raw runtime file and audit snapshot, call the shared finalizer, require both evidence and cleanup receipts to report success, then set live runtime references to `None`. Only after this point call `select_holdout_labels` and `score_run` with the exact v4 thresholds. If cleanup failed, preserve the incomplete report, return nonzero, and never parse label rows. If fewer than 860 rows exist, emit `incomplete` and retain partial evidence; never emit a PASS verdict.
 
 Do not place scoring inside the live `try` block before its `finally`. The shared finalizer returns `(evidence_errors, cleanup_errors)`; both must be empty before label projection. Write the projected labels wrapper mode 0600 under the private run directory and call `score_run(raw_path, analysis_labels_path, thresholds_path)`; its third argument is the threshold JSON path, not the protocol Markdown path. Distinguish completed execution from a passing result: return success only for `status == "scored"` with `verdict == "pass"`; `fail`, `inconclusive`, `incomplete`, and `error` return nonzero with their real status intact.
-- [ ] **Step 4: Verify boundary tests and scorer contract.**
+- [x] **Step 4: Verify boundary tests and scorer contract.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k CleanupBeforeScoring`
 
@@ -207,7 +207,7 @@ Run: `uv run python -m pytest -q tests/test_p1_3_evaluation.py tests/test_p1_3_m
 
 Expected: all tests PASS; existing v1/v2/v3/v4 scorer semantics remain unchanged.
 
-- [ ] **Step 5: Commit the scoring boundary.**
+- [x] **Step 5: Commit the scoring boundary.**
 
 ```bash
 git add scripts/run_p1_3_frozen_v1.py tests/test_p1_3_frozen_v1.py
