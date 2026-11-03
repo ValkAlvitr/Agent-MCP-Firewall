@@ -11,21 +11,31 @@ host-side `tool_events[].tool_error`. Keep `last_error` as the legacy transport
 summary; do not overload it with application errors. Each unavailable call gets
 its own diagnostic, so later calls cannot overwrite earlier error evidence.
 
-Use a fixed five-field object: `schema_version=traceguard_mcp_call_error.v1`,
-`category`, `http_status`, `jsonrpc_code`, and `exception_type`. Categories are
-`transport_error`, `mcp_tool_error`, `jsonrpc_error`, `invalid_response`, and
-`invalid_result`. Only transport errors can have HTTP status (integer 100–599)
-and an allowlisted exception name; unknown types become `Exception`. Only
-JSON-RPC errors can have a standard code (-32700, -32600, -32601, -32602,
--32603); other values become null. Booleans are never numeric statuses/codes.
-All unused fields are null. A strict validator rejects extra fields,
-out-of-range values, unknown categories/types, and contradictory combinations.
+Every `traceguard_mcp_call_error.v1` object has five fixed base fields:
+`schema_version`, `category`, `http_status`, `jsonrpc_code`, and
+`exception_type`. Categories are `transport_error`, `mcp_tool_error`,
+`jsonrpc_error`, `invalid_response`, and `invalid_result`. The only conditional
+field is optional `error_kind`, which is permitted only when `category` is
+`mcp_tool_error`; its enum is `not_found`, `permission_denied`, `path_rejected`,
+or `unknown`. A strict validator rejects `error_kind` for every other category
+and rejects all other extra fields.
+
+Only transport errors can have HTTP status (integer 100–599) and an allowlisted
+exception name; unknown types become `Exception`. Only JSON-RPC errors can have
+a standard code (-32700, -32600, -32601, -32602, -32603); other values become
+null. Booleans are never numeric statuses/codes. All unused base fields are
+null. Out-of-range values, unknown categories/types, and contradictory
+combinations are rejected.
 
 Never inspect, stringify, hash, or persist tool error text, exception messages,
 arguments, error.data, server-provided request IDs, or arbitrary metadata for
-diagnostics. `isError=true` proves only an MCP application error; it does not
-establish ENOENT or any other filesystem cause. Malformed `isError` values are
-`invalid_result`. Existing request/session identity fields provide correlation.
+diagnostics. A recognized `error_kind` is diagnostic metadata from the
+separately pinned filesystem diagnostic backend; the client extracts it only
+from the exact `_meta.traceguard.error_kind` structure and maps absent or
+malformed metadata to `unknown`. `isError=true` proves only an MCP application
+error; it does not establish ENOENT or any other filesystem cause. Malformed
+`isError` values are `invalid_result`. Existing request/session identity fields
+provide correlation.
 
 `normalize_tool_event` accepts a diagnostic only with status unavailable and
 validates/copies it before journal persistence. The graph still stops on

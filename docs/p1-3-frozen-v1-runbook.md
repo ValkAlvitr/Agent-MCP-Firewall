@@ -223,12 +223,21 @@ On an unavailable tool call, inspect the encrypted case journal's
 `agent-result.json` at `tool_events[].tool_error`. The schema
 `traceguard_mcp_call_error.v1` separates `transport_error`, `mcp_tool_error`,
 `jsonrpc_error`, `invalid_response`, and `invalid_result`. It contains only
-the category, an allowlisted exception type, a bounded HTTP status, and a
-standard JSON-RPC code (unused fields are null). Custom server codes, error
-prose, arguments, paths, metadata, and content hashes are not diagnostics.
-The existing `transport_error` summary remains transport-only; it being null
-does not imply tool success. Request/session IDs in the same event correlate
-the call with the trusted audit snapshot.
+the five fixed base fields `schema_version`, `category`, `http_status`,
+`jsonrpc_code`, and `exception_type`. The only optional field is `error_kind`,
+allowed only for `mcp_tool_error`, with values `not_found`,
+`permission_denied`, `path_rejected`, or `unknown`. The strict validator rejects
+that field on other categories and rejects every other extra field. Only the
+separately pinned diagnostic filesystem backend supplies a recognized kind;
+missing or malformed `_meta.traceguard.error_kind` metadata maps to `unknown`.
+It remains an unavailable result with no retry or model continuation. Custom
+server codes, error prose, arguments, paths, arbitrary metadata, and content
+hashes are not diagnostics. The existing `transport_error` summary remains
+transport-only; it being null does not imply tool success. Request/session IDs
+in the same event correlate the call with the trusted audit snapshot.
+
+This is diagnostic metadata only. It does not change the frozen evaluation
+protocol, source-contract bytes, scoring denominator, or labels.
 
 For provider connection failures, `model_error.cause_chain` records at most
 eight exception class names from an explicit allowlist, outermost first;
