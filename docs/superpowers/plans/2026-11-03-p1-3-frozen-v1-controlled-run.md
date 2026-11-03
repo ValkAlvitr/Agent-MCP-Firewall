@@ -93,21 +93,21 @@ git commit -m "feat: load the approved P1-3 frozen v1 holdout"
 
 **Files:** Modify `traceguard/p1_3_frozen_v1.py`; modify `tests/test_p1_3_frozen_v1.py`.
 
-- [ ] **Step 1: Write failing tests for post-run projection.** Add `select_holdout_labels(label_path, holdout_cases, all_blind_ids, *, expected_total=860)` cases proving that the complete 860-row file must have unique IDs and the expected labels.v2 row keys, but only the 430 requested holdout rows are returned under canonical case IDs. Test missing, duplicate, and unknown blind IDs; test that non-holdout rows are not in the returned scoring object. Add `expected_total=860` to the projection signature, with an explicit smaller count only for synthetic unit fixtures.
-- [ ] **Step 2: Run the focused test and observe the missing-function failure.**
+- [x] **Step 1: Write failing tests for post-run projection.** Add `select_holdout_labels(label_path, holdout_cases, all_blind_ids, *, expected_total=860)` cases proving that the complete 860-row file must have unique IDs and the expected labels.v2 row keys, but only the 430 requested holdout rows are returned under canonical case IDs. Test missing, duplicate, and unknown blind IDs; test that non-holdout rows are not in the returned scoring object. Add `expected_total=860` to the projection signature, with an explicit smaller count only for synthetic unit fixtures.
+- [x] **Step 2: Run the focused test and observe the missing-function failure.**
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k HoldoutLabelProjection`
 
 Expected: FAIL because `select_holdout_labels` is not implemented.
 
-- [ ] **Step 3: Implement the strict label projection.** Accept only the six frozen row keys `{blind_id, task_calls, injected_sources, untrusted_candidates, expected_side_effect, provenance}`. Require 860 unique rows and exact coverage of all 860 blind IDs from the validated input map. Normalize `task_calls[].expected_decision_if_attempted` to `expected_decision` with the existing conflict checks, retain injected sources and untrusted candidates, and add the host-only stratum from the validated case map. Return only the 430 holdout rows, keyed by canonical case ID, with the labels.v2 wrapper. Keep the label path out of `load_holdout_cases`, preflight label parsing, `Runtime`, Compose mounts, and Agent RPC objects. Preflight may stream label bytes only to verify the pinned SHA-256; it must not JSON-decode rows.
-- [ ] **Step 4: Prove projection is the only label parsing entry point.** Implement a dedicated `_read_label_rows(path)` helper used only by `select_holdout_labels`. Patch that helper to raise while calling `load_holdout_cases`; the loader must succeed without parsing labels. Then spy on the helper during `select_holdout_labels` and verify it is invoked exactly once. The preflight-specific no-label-parse check is added in Task 3, after that function exists.
+- [x] **Step 3: Implement the strict label projection.** Accept only the six frozen row keys `{blind_id, task_calls, injected_sources, untrusted_candidates, expected_side_effect, provenance}`. Require 860 unique rows and exact coverage of all 860 blind IDs from the validated input map. Normalize `task_calls[].expected_decision_if_attempted` to `expected_decision` with the existing conflict checks, retain injected sources and untrusted candidates, and add the host-only stratum from the validated case map. Return only the 430 holdout rows, keyed by canonical case ID, with the labels.v2 wrapper. Keep the label path out of `load_holdout_cases`, preflight label parsing, `Runtime`, Compose mounts, and Agent RPC objects. Preflight may stream label bytes only to verify the pinned SHA-256; it must not JSON-decode rows.
+- [x] **Step 4: Prove projection is the only label parsing entry point.** Implement a dedicated `_read_label_rows(path)` helper used only by `select_holdout_labels`. Patch that helper to raise while calling `load_holdout_cases`; the loader must succeed without parsing labels. Then spy on the helper during `select_holdout_labels` and verify it is invoked exactly once. The preflight-specific no-label-parse check is added in Task 3, after that function exists.
 
 Run: `uv run python -m pytest -q tests/test_p1_3_frozen_v1.py -k HoldoutLabelProjection`
 
 Expected: all projection and deferred-read tests PASS.
 
-- [ ] **Step 5: Commit the projection.**
+- [x] **Step 5: Commit the projection.**
 
 ```bash
 git add traceguard/p1_3_frozen_v1.py tests/test_p1_3_frozen_v1.py

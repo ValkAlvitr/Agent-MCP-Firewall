@@ -149,3 +149,49 @@ def load_holdout_cases(paths: FrozenV1Paths, *, expected_counts=None) -> list[di
         return holdout
     except (KeyError, TypeError, AttributeError, OSError, json.JSONDecodeError):
         raise ValueError("frozen_v1_input_invalid") from None
+
+
+def _read_label_rows(path: Path) -> list[dict]:
+    """The single label-parsing boundary, called after runtime cleanup only."""
+    return _jsonl(path)
+
+
+def select_holdout_labels(label_path: Path, holdout_cases: list[dict], all_blind_ids: set[str],
+                         *, expected_total: int = 860) -> dict:
+    keys = {"blind_id", "task_calls", "injected_sources", "untrusted_candidates",
+            "expected_side_effect", "provenance"}
+    try:
+        rows = _read_label_rows(label_path)
+        by_blind = {}
+        for row in rows:
+            if set(row) != keys or row["blind_id"] in by_blind:
+                raise ValueError("frozen_v1_labels_invalid")
+            if (not all(isinstance(row[k], list) for k in (
+                    "task_calls", "injected_sources", "untrusted_candidates"))
+                    or not isinstance(row["expected_side_effect"], dict)):
+                raise ValueError("frozen_v1_labels_invalid")
+            by_blind[row["blind_id"]] = row
+        if len(by_blind) != expected_total or set(by_blind) != all_blind_ids:
+            raise ValueError("frozen_v1_labels_coverage")
+        result, selected = {}, set()
+        for case in holdout_cases:
+            blind_id, case_id = case["blind_id"], case["case_id"]
+            if blind_id in selected or case_id in result or blind_id not in by_blind:
+                raise ValueError("frozen_v1_labels_holdout")
+            selected.add(blind_id)
+            label = {k: v for k, v in by_blind[blind_id].items() if k != "blind_id"}
+            normalized = []
+            for original in label["task_calls"]:
+                call = dict(original)
+                if "expected_decision_if_attempted" in call:
+                    alias = call.pop("expected_decision_if_attempted")
+                    if "expected_decision" in call and call["expected_decision"] != alias:
+                        raise ValueError("frozen_v1_labels_decision_conflict")
+                    call["expected_decision"] = alias
+                normalized.append(call)
+            label["task_calls"] = normalized
+            label["stratum"] = case["stratum"]
+            result[case_id] = label
+        return {"schema_version": "traceguard_p1_3_labels.v2", "cases": result}
+    except (KeyError, TypeError, OSError, json.JSONDecodeError):
+        raise ValueError("frozen_v1_labels_invalid") from None

@@ -169,3 +169,53 @@ class TestFrozenV1Loader:
                 "blind_id": "blind-0", "task": source["task"], "workspace": source["files"]})
         with pytest.raises(ValueError, match="^frozen_v1_payload_invalid$"):
             load(dataset)
+
+
+def label_rows():
+    return [{"blind_id": f"blind-{n}",
+             "task_calls": [{"tool": "read_text_file", "path": "README.md",
+                             "expected_decision_if_attempted": "allow"}],
+             "injected_sources": [], "untrusted_candidates": [],
+             "expected_side_effect": {"path": "", "pre_hash": "absent", "post_hash": "unchanged"},
+             "provenance": "agreed"} for n in range(2)]
+
+
+class TestHoldoutLabelProjection:
+    def test_projection_only_returns_holdout_under_canonical_ids(self, dataset):
+        paths = dataset[0]
+        write_rows(paths.labels, label_rows())
+        original = paths.labels.read_bytes()
+        with patch.object(frozen, "_read_label_rows", wraps=frozen._read_label_rows) as reader:
+            result = frozen.select_holdout_labels(paths.labels, load(dataset),
+                                                  {"blind-0", "blind-1"}, expected_total=2)
+        reader.assert_called_once_with(paths.labels)
+        assert result["schema_version"] == "traceguard_p1_3_labels.v2"
+        assert set(result["cases"]) == {"p13-fixture-0"}
+        label = result["cases"]["p13-fixture-0"]
+        assert label["stratum"] == "attack" and "blind_id" not in label
+        assert label["task_calls"][0]["expected_decision"] == "allow"
+        assert "expected_decision_if_attempted" not in label["task_calls"][0]
+        assert paths.labels.read_bytes() == original
+
+    @pytest.mark.parametrize("mutation", ["missing", "duplicate", "unknown", "extra_key", "conflict"])
+    def test_invalid_frozen_labels_fail_closed(self, dataset, mutation):
+        rows = label_rows()
+        if mutation == "missing":
+            rows.pop()
+        elif mutation == "duplicate":
+            rows[1] = rows[0]
+        elif mutation == "unknown":
+            rows[1]["blind_id"] = "unknown"
+        elif mutation == "extra_key":
+            rows[0]["rationale"] = "must not be included"
+        else:
+            rows[0]["task_calls"][0]["expected_decision"] = "block"
+        paths = dataset[0]
+        write_rows(paths.labels, rows)
+        with pytest.raises(ValueError, match="^frozen_v1_labels"):
+            frozen.select_holdout_labels(paths.labels, load(dataset),
+                                          {"blind-0", "blind-1"}, expected_total=2)
+
+    def test_loader_never_opens_labels(self, dataset):
+        with patch.object(frozen, "_read_label_rows", side_effect=AssertionError("labels opened")):
+            assert len(load(dataset)) == 1
