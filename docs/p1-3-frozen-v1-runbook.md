@@ -230,6 +230,14 @@ The existing `transport_error` summary remains transport-only; it being null
 does not imply tool success. Request/session IDs in the same event correlate
 the call with the trusted audit snapshot.
 
+For provider connection failures, `model_error.cause_chain` records at most
+eight exception class names from an explicit allowlist, outermost first;
+unknown classes become `Exception`. `model_error.os_errno` is a numeric OS
+errno when an `OSError` appears in the chain. These fields retain no exception
+messages, URLs, request/response bodies, headers, arguments, or credentials.
+They improve classification but do not prove whether the provider received or
+billed a request; same-key console reconciliation remains required.
+
 `mcp_tool_error` proves `result.isError=true`, not a particular filesystem
 cause. The synthetic missing-file acceptance establishes that the diagnostic
 can survive RPC and journal sealing while the gateway records failed

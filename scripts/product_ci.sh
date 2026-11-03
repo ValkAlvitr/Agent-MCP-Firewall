@@ -97,6 +97,7 @@ uv run python -m pytest -q \
   tests/test_p1_3_evaluation.py \
   tests/test_p1_3_manifest.py \
   tests/test_p1_3_live_runner.py \
+  tests/test_model_diagnostics.py \
   tests/test_p1_3_frozen_v1.py \
   tests/test_source_signals.py \
   tests/test_p1_3_corpus_admission.py \

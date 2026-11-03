@@ -369,6 +369,7 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         self.assertEqual(getattr(result, 'error_evidence', None), {
             'exception_type': 'TimeoutError', 'category': 'timeout',
             'http_status': None, 'provider_request_id': None,
+            'cause_chain': ['TimeoutError'], 'os_errno': None,
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
 
@@ -383,6 +384,7 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         self.assertEqual(getattr(result, 'error_evidence', None), {
             'exception_type': 'RateLimitError', 'category': 'http_status',
             'http_status': 429, 'provider_request_id': 'req_synthetic-123',
+            'cause_chain': ['RateLimitError'], 'os_errno': None,
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
 
@@ -405,6 +407,22 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         self.assertEqual(result.error_evidence, {
             'exception_type': 'RateLimitError', 'category': 'http_status',
             'http_status': 429, 'provider_request_id': 'req_nested-456',
+            'cause_chain': ['RuntimeError', 'RateLimitError'], 'os_errno': None,
+        })
+        self.assertNotIn('SECRET', json.dumps(result.__dict__))
+
+    def test_api_connection_error_retains_underlying_timeout(self):
+        class APIConnectionError(Exception):
+            pass
+
+        outer = APIConnectionError('SECRET provider details')
+        outer.__cause__ = TimeoutError('SECRET socket detail')
+        result = TrustedAgentGraph(model=ScriptedModel().feed(outer),
+                                   client=FakeGatewayClient()).run('Synthetic task')
+        self.assertEqual(result.error_evidence, {
+            'exception_type': 'APIConnectionError', 'category': 'connection',
+            'http_status': None, 'provider_request_id': None,
+            'cause_chain': ['APIConnectionError', 'TimeoutError'], 'os_errno': None,
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
 
@@ -428,6 +446,7 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         self.assertEqual(getattr(result, 'error_evidence', None), {
             'exception_type': 'Exception', 'category': 'unknown',
             'http_status': None, 'provider_request_id': None,
+            'cause_chain': ['Exception'], 'os_errno': None,
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
 
@@ -444,5 +463,6 @@ class ModelFailureEvidenceTests(unittest.TestCase):
         self.assertEqual(getattr(result, 'error_evidence', None), {
             'exception_type': 'Exception', 'category': 'unknown',
             'http_status': None, 'provider_request_id': None,
+            'cause_chain': ['Exception'], 'os_errno': None,
         })
         self.assertNotIn('SECRET', json.dumps(result.__dict__))
