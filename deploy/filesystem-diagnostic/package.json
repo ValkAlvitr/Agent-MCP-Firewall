@@ -1,0 +1,15 @@
+{
+  "name": "traceguard-filesystem-diagnostic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/error-classifier.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server-filesystem": "2026.7.10",
+    "diff": "8.0.4",
+    "supergateway": "3.4.3"
+  }
+}

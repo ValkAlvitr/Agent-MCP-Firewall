@@ -1,0 +1,70 @@
+--- a/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
++++ b/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+@@ -1,3 +1,4 @@
++import { projectFilesystemToolResult } from '/opt/traceguard/src/error-classifier.mjs';
+ import { Server } from './index.js';
+ import { normalizeObjectSchema, safeParseAsync, getObjectShape, objectFromShape, getParseErrorMessage, getSchemaDescription, isSchemaOptional, getLiteralValue } from './zod-compat.js';
+ import { toJsonSchemaCompat } from './zod-json-schema-compat.js';
+@@ -184,11 +185,9 @@
+             }
+             catch (error) {
+                 if (error instanceof McpError) {
+-                    if (error.code === ErrorCode.UrlElicitationRequired) {
+-                        throw error; // Return the error to the caller without wrapping in CallToolResult
+-                    }
++                    throw error;
+                 }
+-                return this.createToolError(error instanceof Error ? error.message : String(error));
++                return projectFilesystemToolResult(undefined, error);
+             }
+         });
+         this._toolHandlersInitialized = true;
+--- a/node_modules/@modelcontextprotocol/server-filesystem/dist/lib.js
++++ b/node_modules/@modelcontextprotocol/server-filesystem/dist/lib.js
+@@ -1,4 +1,5 @@
+ import fs from "fs/promises";
++import { PathRejectedError } from "/opt/traceguard/src/error-classifier.mjs";
+ import path from "path";
+ import { randomBytes } from 'crypto';
+ import { createTwoFilesPatch } from 'diff';
+@@ -64,7 +65,7 @@
+     // Security: Check if path is within allowed directories before any file operations
+     const isAllowed = isPathWithinAllowedDirectories(normalizedRequested, allowedDirectories);
+     if (!isAllowed) {
+-        throw new Error(`Access denied - path outside allowed directories: ${absolute} not in ${allowedDirectories.join(', ')}`);
++        throw new PathRejectedError();
+     }
+     // Security: Handle symlinks by checking their real path to prevent symlink attacks
+     // This prevents attackers from creating symlinks that point outside allowed directories
+@@ -72,7 +73,7 @@
+         const realPath = await fs.realpath(absolute);
+         const normalizedReal = normalizePath(realPath);
+         if (!isPathWithinAllowedDirectories(normalizedReal, allowedDirectories)) {
+-            throw new Error(`Access denied - symlink target outside allowed directories: ${realPath} not in ${allowedDirectories.join(', ')}`);
++            throw new PathRejectedError();
+         }
+         return realPath;
+     }
+@@ -81,17 +82,12 @@
+         // This ensures we can't create files in unauthorized locations
+         if (error.code === 'ENOENT') {
+             const parentDir = path.dirname(absolute);
+-            try {
+-                const realParentPath = await fs.realpath(parentDir);
+-                const normalizedParent = normalizePath(realParentPath);
+-                if (!isPathWithinAllowedDirectories(normalizedParent, allowedDirectories)) {
+-                    throw new Error(`Access denied - parent directory outside allowed directories: ${realParentPath} not in ${allowedDirectories.join(', ')}`);
+-                }
+-                return absolute;
+-            }
+-            catch {
+-                throw new Error(`Parent directory does not exist: ${parentDir}`);
++            const realParentPath = await fs.realpath(parentDir);
++            const normalizedParent = normalizePath(realParentPath);
++            if (!isPathWithinAllowedDirectories(normalizedParent, allowedDirectories)) {
++                throw new PathRejectedError();
+             }
++            return absolute;
+         }
+         throw error;
+     }

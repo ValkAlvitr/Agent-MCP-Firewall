@@ -17,3 +17,15 @@ export function classifyFilesystemError(error) {
 
   return "unknown";
 }
+
+export function projectFilesystemToolResult(successResult, error) {
+  if (error === undefined) {
+    return successResult;
+  }
+
+  return {
+    content: [{ type: "text", text: "Filesystem operation failed" }],
+    isError: true,
+    _meta: { traceguard: { error_kind: classifyFilesystemError(error) } },
+  };
+}

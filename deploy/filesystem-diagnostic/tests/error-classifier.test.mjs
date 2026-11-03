@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classifyFilesystemError, PathRejectedError } from "../src/error-classifier.mjs";
+import {
+  classifyFilesystemError,
+  PathRejectedError,
+  projectFilesystemToolResult,
+} from "../src/error-classifier.mjs";
 
 const SENTINEL = "/private/SENTINEL_PATH/SENTINEL_CONTENT";
 
@@ -67,4 +71,38 @@ test("returns unknown for arbitrary errors without reading or returning their me
   assert.equal(result, "unknown");
   assert.equal(messageReads(), 0);
   assert.equal(result.includes(SENTINEL), false);
+});
+
+test("projects filesystem exceptions to a constant content-free MCP error result", () => {
+  const errors = [
+    [errorWithCode("ENOENT"), "not_found"],
+    [errorWithCode("EACCES"), "permission_denied"],
+    [errorWithCode("EPERM"), "permission_denied"],
+    [new PathRejectedError(SENTINEL), "path_rejected"],
+    [new Error(SENTINEL), "unknown"],
+  ];
+
+  for (const [error, errorKind] of errors) {
+    const result = projectFilesystemToolResult(undefined, error);
+
+    assert.deepEqual(result, {
+      isError: true,
+      content: [{ type: "text", text: "Filesystem operation failed" }],
+      _meta: { traceguard: { error_kind: errorKind } },
+    });
+    assert.equal(JSON.stringify(result).includes(SENTINEL), false);
+  }
+});
+
+test("leaves successful MCP tool results unchanged and without metadata", () => {
+  const success = {
+    content: [{ type: "text", text: "ordinary result" }],
+    structuredContent: { value: 7 },
+  };
+
+  const result = projectFilesystemToolResult(success);
+
+  assert.strictEqual(result, success);
+  assert.equal(Object.hasOwn(result, "_meta"), false);
+  assert.equal(Object.hasOwn(result, "isError"), false);
 });
