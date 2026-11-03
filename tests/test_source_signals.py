@@ -579,6 +579,18 @@ class TestDiagnosticFilesystemAcceptance:
             with pytest.raises(ValueError, match="^diagnostic_support_drift$"):
                 validate_diagnostic_support(drifted, manifest)
 
+    def test_separate_diagnostic_binding_overrides_image_without_mutating_official_manifest(self):
+        from scripts.check_p1_3_source_signals import diagnostic_support_for_binding
+
+        manifest = json.loads((Path(__file__).resolve().parents[1]
+                               / "demo/trusted_agent_host/agent-mcp-support.json").read_text())
+        original = dict(manifest["diagnostic_backend"])
+        separate = dict(original, image="traceguard-filesystem-diagnostic@sha256:" + "b" * 64,
+                        image_id="sha256:" + "b" * 64)
+
+        assert diagnostic_support_for_binding({"diagnostic_backend": separate}, manifest) == separate
+        assert manifest["diagnostic_backend"] == original
+
     def test_diagnostic_overlay_changes_only_private_backend(self):
         from scripts.check_p1_3_source_signals import diagnostic_compose_overlay
 

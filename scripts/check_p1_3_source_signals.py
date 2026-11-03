@@ -103,6 +103,12 @@ def validate_diagnostic_support(entry: dict, official_manifest: dict) -> dict:
         raise ValueError(failure) from None
 
 
+def diagnostic_support_for_binding(image_binding: dict, official_manifest: dict) -> dict:
+    """Validate a separately recorded diagnostic image against official inputs."""
+    entry = image_binding.get("diagnostic_backend", official_manifest.get("diagnostic_backend"))
+    return validate_diagnostic_support(entry, official_manifest)
+
+
 def verify_diagnostic_case_proof(*, case_name, expected_kind, result, observer,
                                  model_requests, source_scan_units, journal=None):
     """Validate a single correlated, content-free Agent/backend failure."""
@@ -607,8 +613,7 @@ def main(argv=None):
     assert resolved == binding["image_id"] + " " + revision
     assert binding["source_revision"] == revision
     support_manifest = json.loads((REPO / "demo/trusted_agent_host/agent-mcp-support.json").read_text())
-    diagnostic_support = validate_diagnostic_support(
-        support_manifest.get("diagnostic_backend"), support_manifest)
+    diagnostic_support = diagnostic_support_for_binding(binding, support_manifest)
     diagnostic_image_id = subprocess.check_output(
         ["docker", "image", "inspect", diagnostic_support["image"], "--format", "{{.Id}}"],
         text=True).strip()
@@ -800,7 +805,8 @@ def main(argv=None):
     finally:
         runtime.close()
 
-    diagnostic_acceptance = run_diagnostic_acceptance(binding, support_manifest)
+    diagnostic_manifest = dict(support_manifest, diagnostic_backend=diagnostic_support)
+    diagnostic_acceptance = run_diagnostic_acceptance(binding, diagnostic_manifest)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps({
