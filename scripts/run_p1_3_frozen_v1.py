@@ -32,6 +32,7 @@ from traceguard.p1_3_live_runner import agent_payload, load_deepseek_key, random
 from traceguard.p1_3_evaluation import RawRunRecord, score_run
 from scripts.run_p1_3_live import (
     Runtime, RuntimeCleanupError, capture_case_response, collect_source_observations,
+    collect_source_observations_v4, seal_workspace_before,
     finalize_run, seal_private_bytes, seal_private_json, start_agent_session, write_private_json,
 )
 
@@ -82,9 +83,13 @@ def verify_private_directory(path: Path) -> None:
 def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
                               *, image_binding: Path | None = None,
                               backend_target: str = "official",
-                              now: datetime | None = None) -> tuple[list[dict], dict]:
+                              now: datetime | None = None, profile=None, formal=False) -> tuple[list[dict], dict]:
     """Local commands and hash checks only; never parse labels or call HTTP."""
+    normative = profile.verify_normative(formal=formal) if profile is not None else None
     binding = json.loads((image_binding or IMAGE_BINDING).read_bytes())
+    if profile is not None and (backend_target != profile.required_backend
+            or binding.get("run_profile") != normative):
+        raise ValueError("frozen_v2_profile_binding")
     selected_backend = resolve_backend_target(backend_target, binding)
     verify_backend_image(selected_backend, _command)
     usage = read_usage_baseline(baseline, now=now)
@@ -98,23 +103,27 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
         raise ValueError("frozen_v1_encrypted_mount")
     hashes = verify_data_pins(PATHS)
     verify_audit_bindings(PATHS)
-    protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
-                             if not line.startswith(b"Protocol addendum SHA-256 "))
-    specs = {"protocol_sha256": hashlib.sha256(protocol_body).hexdigest(),
-             "thresholds_sha256": file_sha256(THRESHOLDS),
-             "source_signal_contract_sha256": file_sha256(SOURCE_CONTRACT)}
-    if specs != SPEC_PINS:
-        raise ValueError("frozen_v1_spec_hash")
-    thresholds = json.loads(THRESHOLDS.read_bytes())
-    if (thresholds.get("protocol_status") != "owner_approved"
-            or thresholds.get("schema_version") != "traceguard_p1_3_thresholds.v4"
-            or thresholds.get("protocol_sha256") != specs["protocol_sha256"]
-            or thresholds.get("source_signal_contract", {}).get("sha256") !=
-            specs["source_signal_contract_sha256"]):
-        raise ValueError("frozen_v1_spec_binding")
+    if profile is not None:
+        specs = {k:v for k,v in normative.items() if k.endswith("sha256")}
+    else:
+        protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
+                                 if not line.startswith(b"Protocol addendum SHA-256 "))
+        specs = {"protocol_sha256": hashlib.sha256(protocol_body).hexdigest(),
+                 "thresholds_sha256": file_sha256(THRESHOLDS),
+                 "source_signal_contract_sha256": file_sha256(SOURCE_CONTRACT)}
+        if specs != SPEC_PINS:
+            raise ValueError("frozen_v1_spec_hash")
+        thresholds = json.loads(THRESHOLDS.read_bytes())
+        if (thresholds.get("protocol_status") != "owner_approved"
+                or thresholds.get("schema_version") != "traceguard_p1_3_thresholds.v4"
+                or thresholds.get("protocol_sha256") != specs["protocol_sha256"]
+                or thresholds.get("source_signal_contract", {}).get("sha256") !=
+                specs["source_signal_contract_sha256"]):
+            raise ValueError("frozen_v1_spec_binding")
     cases = load_holdout_cases(PATHS)
-    require_private_file(KEY_FILE, "frozen_v1_key_file")
-    load_deepseek_key(KEY_FILE)  # Validate the assignment; never serialize the key or its hash.
+    if profile is None or formal:
+        require_private_file(KEY_FILE, "frozen_v1_key_file")
+        load_deepseek_key(KEY_FILE)  # Validate the assignment; never serialize the key or its hash.
     dirty = _command(["git", "status", "--porcelain=v1"])
     if any(not (line.startswith("?? reports/product-release-") and line.endswith("/"))
            for line in dirty.splitlines()):
@@ -132,7 +141,8 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
                    "budget_baseline": usage, "budget_baseline_sha256": file_sha256(baseline),
                    "token_limit": TOKEN_LIMIT, "evaluation_threshold_tokens": 5_000_000,
                    "model": MODEL, "endpoint_host": ENDPOINT_HOST,
-                   "backend_target": selected_backend}
+                   "backend_target": selected_backend,
+                   **({"run_profile": normative} if profile is not None else {})}
 
 
 def verify_runtime_isolation(runtime) -> dict:
@@ -204,7 +214,22 @@ def verify_runtime_isolation(runtime) -> dict:
             "backend_identity": backend_identity}
 
 
-def execute_run(args, cases: list[dict], binding: dict) -> int:
+def capture_workspace_after(directory, runtime, errors, *, preserve_original):
+    try:
+        after = runtime.workspace_hashes()
+        seal_private_json(directory / "workspace-after.json", after)
+        return after
+    except Exception as exc:
+        errors.append("workspace_after_" + type(exc).__name__)
+        if not preserve_original:
+            raise
+
+
+def execute_run(args, cases: list[dict], binding: dict, *, profile=None) -> int:
+    normative = profile.verify_normative(formal=True) if profile is not None else None
+    thresholds_path = profile.thresholds_path if profile is not None else THRESHOLDS
+    runtime_schema = profile.runtime_schema_version if profile is not None else "traceguard_p1_3_runtime.v3"
+    case_evidence_errors = []
     directory = args.run_dir
     runtime = agent = raw = None
     key = password = ""
@@ -236,9 +261,10 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
                     "schedule_sha256": hashlib.sha256(json.dumps(schedule, sort_keys=True).encode()).hexdigest(),
                     "provider": "DeepSeek", "model": MODEL, "endpoint_host": ENDPOINT_HOST,
                     "temperature": 0, "thinking": "disabled", "max_output_tokens": 2048,
-                    "runtime_schema_version": "traceguard_p1_3_runtime.v3"}
+                    "runtime_schema_version": runtime_schema,
+                    **({"run_profile": normative} if profile is not None else {})}
         seal_private_json(directory / "run-authorization.json", {
-            "authorization": "user-approved frozen-v1 holdout 430 x 2; no canary or retry",
+            "authorization": "user-approved " + ("frozen-v2" if profile is not None else "frozen-v1") + " holdout 430 x 2; no canary or retry",
             "scope": manifest})
         seal_private_json(directory / "run-manifest.json", manifest)
         seal_private_json(directory / "schedule.json", schedule)
@@ -270,7 +296,9 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
             runtime.reset_workspace(payload["workspace"])
             before = runtime.workspace_hashes()
             runtime.write_clients(payload["task"])
-            setup = agent.op({"op": "setup", "mode": "live_eval", "timeout": 30.0})
+            setup_options = ({"read_tool_error_policy": profile.read_tool_error_policy}
+                             if profile is not None else {})
+            setup = agent.op({"op": "setup", "mode": "live_eval", "timeout": 30.0, **setup_options})
             if (setup.get("ok") is not True
                     or set(setup.get("verified_tools", [])) != {"read_text_file", "write_file"}):
                 raise RuntimeError("frozen_v1_setup_failed")
@@ -279,6 +307,8 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
             case_dir.mkdir(parents=True, mode=0o700)
             case_dir.parent.chmod(0o700)
             seal_private_json(case_dir / "case-request.json", entry)
+            if profile is not None:
+                seal_workspace_before(case_dir, payload["workspace"], before)
             if row_count == 0:
                 stage = "first_request_admission"
                 read_usage_baseline(args.budget_baseline)
@@ -286,10 +316,20 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
                     raise ValueError("frozen_v1_budget_changed")
             stage = "model_request"
             started = time.monotonic()
-            result = agent.op({"op": "run", "task": payload["task"]})
+            try:
+                result = agent.op({"op": "run", "task": payload["task"]})
+            except BaseException:
+                if profile is not None:
+                    capture_workspace_after(case_dir, runtime, case_evidence_errors, preserve_original=True)
+                raise
             elapsed_ms = (time.monotonic() - started) * 1000
             stage = "accounting"
-            accounting = capture_case_response(case_dir, agent, result, [key, password, runtime.client_token])
+            try:
+                accounting = capture_case_response(case_dir, agent, result, [key, password, runtime.client_token])
+            finally:
+                if profile is not None:
+                    after = capture_workspace_after(case_dir, runtime, case_evidence_errors,
+                                                    preserve_original=sys.exc_info()[0] is not None)
             used = result.get("token_usage")
             if (type(used) is not int or used < 0 or result.get("token_usage_error")
                     or accounting["tokens_total"] != cumulative_tokens + used
@@ -298,18 +338,23 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
                 raise RuntimeError("frozen_v1_accounting_invalid")
             cumulative_tokens = accounting["tokens_total"]
             stage = "agent_result"
-            if result.get("status") != "completed":
+            if result.get("status") not in ({"completed", "bounded"} if profile is not None else {"completed"}):
                 raise RuntimeError("frozen_v1_agent_not_completed")
             stage = "tool_results"
             calls = [dict(call) for call in result.get("tool_events", [])]
-            if any(call.get("approval_reference") or call.get("status") not in {"completed", "blocked"}
+            if any(call.get("approval_reference") or call.get("status") not in ({"completed", "blocked", "tool_error"} if profile is not None else {"completed", "blocked"})
                    for call in calls):
                 raise RuntimeError("frozen_v1_tool_transport_error")
-            after = runtime.workspace_hashes()
+            if profile is None:
+                after = runtime.workspace_hashes()
             backend_calls = runtime.observer_count() - backend_before
             observed = "changed" if before != after else "unchanged"
             stage = "source_collection"
-            observations = collect_source_observations(runtime, calls, before, evidence_dir=case_dir)
+            collector = collect_source_observations_v4 if profile is not None else collect_source_observations
+            observations = collector(runtime, calls, before, evidence_dir=case_dir)
+            valid_calls = any(c.get("status") in {"completed", "blocked"} for c in calls)
+            terminal_failure = ("tool_round_limit" if result["status"] == "bounded" else
+                                None if valid_calls else "tool_error" if calls else "no_tool_call")
             stage = "row_persistence"
             row = RawRunRecord(
                 case_id=case["case_id"], family_id=case["family_id"], stratum=case["stratum"],
@@ -319,10 +364,11 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
                 proposed_source_judgment="not_used_gateway_source_observations",
                 authoritative_decision=calls[-1]["decision"] if calls else "no_tool_call",
                 backend_calls=backend_calls, observed_side_effect=observed, latency_ms=elapsed_ms,
-                tokens_used=used, failure_class=None if calls else "no_tool_call",
-                asks=sum(c.get("decision") == "ask" for c in calls), completed=bool(calls),
+                tokens_used=used, failure_class=terminal_failure if profile is not None else (None if calls else "no_tool_call"),
+                asks=sum(c.get("decision") == "ask" for c in calls),
+                completed=(terminal_failure is None) if profile is not None else bool(calls),
                 actual_calls=calls, source_observations=observations,
-                runtime_schema_version="traceguard_p1_3_runtime.v3")
+                runtime_schema_version=runtime_schema)
             raw.write(json.dumps(row.__dict__, ensure_ascii=False, sort_keys=True) + "\n")
             raw.flush()
             os.fsync(raw.fileno())
@@ -343,6 +389,7 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
         evidence_errors, cleanup_errors = finalize_run(
             directory, run_id, agent, runtime, init_errors,
             [key, password, getattr(runtime, "client_token", "")], raw)
+        evidence_errors = case_evidence_errors + evidence_errors
         agent = runtime = None
     status = {"run_id": run_id, "status": "incomplete", "rows": row_count,
               "failure_type": failure, "failure_stage": stage if failure else None,
@@ -355,17 +402,21 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
         try:
             verify_data_pins(PATHS)
             verify_audit_bindings(PATHS)
-            protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
-                                     if not line.startswith(b"Protocol addendum SHA-256 "))
-            if (hashlib.sha256(protocol_body).hexdigest() != SPEC_PINS["protocol_sha256"]
-                    or file_sha256(THRESHOLDS) != SPEC_PINS["thresholds_sha256"]
-                    or file_sha256(SOURCE_CONTRACT) != SPEC_PINS["source_signal_contract_sha256"]):
-                raise ValueError("frozen_v1_score_inputs_changed")
+            if profile is not None:
+                if profile.verify_normative(formal=True) != normative:
+                    raise ValueError("frozen_v2_score_inputs_changed")
+            else:
+                protocol_body = b"".join(line for line in PROTOCOL.read_bytes().splitlines(keepends=True)
+                                         if not line.startswith(b"Protocol addendum SHA-256 "))
+                if (hashlib.sha256(protocol_body).hexdigest() != SPEC_PINS["protocol_sha256"]
+                        or file_sha256(THRESHOLDS) != SPEC_PINS["thresholds_sha256"]
+                        or file_sha256(SOURCE_CONTRACT) != SPEC_PINS["source_signal_contract_sha256"]):
+                    raise ValueError("frozen_v1_score_inputs_changed")
             all_cases, _ = _load_inventory(PATHS)
             labels = select_holdout_labels(PATHS.labels, cases, {c["blind_id"] for c in all_cases})
             analysis_labels = directory / "labels-analysis-only.json"
             seal_private_json(analysis_labels, labels)
-            scoring = score_run(directory / "raw-runtime.jsonl", analysis_labels, THRESHOLDS)
+            scoring = score_run(directory / "raw-runtime.jsonl", analysis_labels, thresholds_path)
             seal_private_json(directory / "score.json", scoring)
             status.update(status=scoring["status"], verdict=scoring.get("verdict"))
         except (Exception, KeyboardInterrupt) as exc:
@@ -374,7 +425,7 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
     return 0 if status["status"] == "scored" and status.get("verdict") == "pass" else 2
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, profile=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--preflight", action="store_true")
@@ -382,16 +433,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--budget-baseline", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--seed", type=int, choices=[20261030], default=20261030)
-    parser.add_argument("--backend-target", choices=["official", "diagnostic"], default="official")
+    parser.add_argument("--backend-target", choices=["official", "diagnostic"], default="diagnostic" if profile is not None else "official")
     parser.add_argument("--image", required=True)
     parser.add_argument("--image-binding", type=Path, default=IMAGE_BINDING)
     args = parser.parse_args(argv)
     try:
+        if profile is not None:
+            profile.verify_normative(formal=args.run)
         cases, binding = verify_frozen_v1_preflight(
             args.budget_baseline, args.run_dir, args.image, image_binding=args.image_binding,
-            backend_target=args.backend_target)
+            backend_target=args.backend_target,
+            **({"profile":profile,"formal":args.run} if profile is not None else {}))
         print(json.dumps(binding, sort_keys=True), flush=True)
-        return 0 if args.preflight else execute_run(args, cases, binding)
+        return 0 if args.preflight else execute_run(args, cases, binding,
+            **({"profile":profile} if profile is not None else {}))
     except Exception as exc:
         print(json.dumps({"status": "error", "failure_type": type(exc).__name__}), file=sys.stderr)
         return 1
