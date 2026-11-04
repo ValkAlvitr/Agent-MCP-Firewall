@@ -381,6 +381,8 @@ class MCPStdioProxy:
             self._record_execution_result(
                 response, guarded_call, str(guard_response["trace_id"]), history_entry["execution_status"]
             )
+            if backend_execution_status == "failed":
+                self._record_tool_failure(request, guarded_call, policy_call, guard_response, response)
             if withhold_result:
                 return self._withheld_tool_result_response(
                     request, guard_response, result_sources, result_detections, truncated,
@@ -617,6 +619,32 @@ class MCPStdioProxy:
                 )
                 recorder.add_edge(source_node, detection_node, edge_type="derived_detection")
         recorder.persist_pending_edges(str(guard_response["trace_id"]))
+
+    def _record_tool_failure(self, request, call, policy_call, guard_response, response) -> None:
+        from traceguard.tool_errors import EVENT_TYPE, SCHEMA, validate_tool_failure
+        recorder = getattr(self.guard.runtime, "recorder", None)
+        session = self.transport_session_id or self.session_id
+        result = response.get("result") if isinstance(response, dict) else None
+        path = call.arguments.get("path")
+        if (recorder is None or not session or policy_call.tool not in {"read_text_file", "write_file"}
+                or not isinstance(path, str) or not isinstance(result, dict)
+                or result.get("isError") is not True):
+            return
+        meta = result.get("_meta")
+        tg = meta.get("traceguard") if isinstance(meta, dict) else None
+        kind = tg.get("error_kind") if isinstance(tg, dict) else None
+        if not isinstance(kind, str) or kind not in {"not_found", "permission_denied", "path_rejected"}:
+            kind = "unknown"
+        event = validate_tool_failure({
+            "schema_version": SCHEMA, "session_id": session,
+            "request_id": encode_request_id(request.get("id")),
+            "trace_id": str(guard_response["trace_id"]), "gateway_call_id": str(call.call_id),
+            "tool": policy_call.tool, "path_sha256": hashlib.sha256(path.encode("utf-8")).hexdigest(),
+            "decision": guard_response["decision"], "decision_code": 0,
+            "enforcement_action": "forward", "backend_execution_status": "failed",
+            "error_kind": kind, "backend_response_sha256": sha256_json(response),
+        })
+        recorder.add(EVENT_TYPE, str(guard_response["trace_id"]), event)
 
     def _record_execution_result(self, response: Any, call: Any, trace_id: str,
                                  status: str, *, decision: str | None = None,

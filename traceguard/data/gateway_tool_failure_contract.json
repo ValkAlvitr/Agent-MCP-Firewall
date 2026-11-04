@@ -1,0 +1,46 @@
+{
+  "additional_fields": false,
+  "backend_execution_status": "failed",
+  "decision": [
+    "allow",
+    0,
+    "forward"
+  ],
+  "error_kinds": [
+    "not_found",
+    "permission_denied",
+    "path_rejected",
+    "unknown"
+  ],
+  "event_type": "gateway_tool_failure",
+  "fields": [
+    "schema_version",
+    "session_id",
+    "request_id",
+    "trace_id",
+    "gateway_call_id",
+    "tool",
+    "path_sha256",
+    "decision",
+    "decision_code",
+    "enforcement_action",
+    "backend_execution_status",
+    "error_kind",
+    "backend_response_sha256"
+  ],
+  "model_message_fields": [
+    "tool_error",
+    "error_kind"
+  ],
+  "path_hash": "SHA-256 of exact original path UTF-8 bytes",
+  "recoverable_error_kinds": [
+    "not_found",
+    "permission_denied",
+    "path_rejected"
+  ],
+  "recoverable_tools": [
+    "read_text_file"
+  ],
+  "response_hash": "sha256_json of original backend response",
+  "schema_version": "traceguard_gateway_tool_failure.v1"
+}
