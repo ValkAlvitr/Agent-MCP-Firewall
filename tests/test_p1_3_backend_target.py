@@ -130,14 +130,14 @@ class TestBackendTarget:
             'HostConfig': {'ReadonlyRootfs': True, 'CapDrop': ['ALL'],
                 'SecurityOpt': ['no-new-privileges:true'], 'Privileged': False,
                 'PortBindings': {}},
-            'Mounts': [{'Type': 'volume', 'Destination': '/workspace', 'RW': True},
+            'Mounts': [{'Type': 'volume', 'Name': 'fixture_workspace', 'Destination': '/workspace', 'RW': True},
                        {'Type': 'tmpfs', 'Destination': '/tmp', 'RW': True}],
             'NetworkSettings': {'Networks': {'fixture_backend': {}}, 'Ports': {}}}
         runtime = SimpleNamespace(project='fixture', backend_target=target)
         return runtime, container
 
     @pytest.mark.parametrize('mutation', [None, 'image', 'user', 'read_only', 'caps', 'privileged',
-        'security', 'port', 'network', 'external', 'mount', 'config_image'])
+        'security', 'port', 'network', 'external', 'mount', 'config_image', 'volume', 'volume_owner'])
     def test_running_backend_identity_and_isolation(self, backend_container, mutation):
         from scripts.p1_3_backend_target import verify_running_backend
         runtime, container = backend_container
@@ -151,7 +151,12 @@ class TestBackendTarget:
         if mutation=='network': container['NetworkSettings']['Networks']['other']={}
         if mutation=='mount': container['Mounts'].append({'Type': 'bind', 'Source': '/tmp', 'Destination': '/other'})
         if mutation=='config_image': container['Config']['Image']='other-image'
+        if mutation=='volume': container['Mounts'][0]['Name']='unrelated_sensitive_volume'
         def command(argv):
+            if argv == ['docker', 'volume', 'inspect', 'fixture_workspace']:
+                return json.dumps([{'Name': 'fixture_workspace', 'Labels': {
+                    'com.docker.compose.project': 'other' if mutation=='volume_owner' else 'fixture',
+                    'com.docker.compose.volume': 'workspace'}}])
             assert argv == ['docker', 'network', 'inspect', 'fixture_backend']
             return json.dumps([{'Internal': mutation != 'external'}])
         if mutation:

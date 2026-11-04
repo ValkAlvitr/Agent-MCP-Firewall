@@ -127,11 +127,17 @@ def verify_running_backend(runtime, container: dict, command) -> dict:
                 or set(container["NetworkSettings"]["Networks"]) != {network}
                 or len(workspaces) != 1
                 or workspaces[0]["Type"] != "volume" or workspaces[0].get("RW") is not True
+                or workspaces[0].get("Name") != runtime.project + "_workspace"
                 or any(m["Destination"] != "/workspace" and
                        (m["Type"], m["Destination"]) != ("tmpfs", "/tmp") for m in mounts)):
             raise ValueError
         inspected = json.loads(command(["docker", "network", "inspect", network]))
         if len(inspected) != 1 or inspected[0].get("Internal") is not True:
+            raise ValueError
+        volumes = json.loads(command(["docker", "volume", "inspect", runtime.project + "_workspace"]))
+        if (len(volumes) != 1 or volumes[0].get("Name") != runtime.project + "_workspace"
+                or volumes[0].get("Labels", {}).get("com.docker.compose.project") != runtime.project
+                or volumes[0].get("Labels", {}).get("com.docker.compose.volume") != "workspace"):
             raise ValueError
     except (ValueError, TypeError, KeyError, IndexError, RuntimeError):
         raise ValueError("diagnostic_runtime_mismatch") from None
