@@ -20,6 +20,9 @@ from traceguard.mcp_http_types import AdapterRequestError, DeliveryState
 
 
 _CHUNK_BYTES = 65_536
+# Established SSE streams outlive the bounded request/header exchange.
+# The supported SDK emits keep-alive comments every 15 seconds.
+_SSE_READ_IDLE_SECONDS = 60.0
 _SAFE_RESPONSE_HEADERS = frozenset(
     {"content-type", "mcp-session-id", "retry-after", "server"}
 )
@@ -559,7 +562,10 @@ class _ControlExchange:
                 if self._closed:
                     return
             try:
-                chunk = self._response.read(_CHUNK_BYTES)
+                reader = (self._response.read1 if self._method == 'GET'
+                          and self.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+                              == 'text/event-stream' else self._response.read)
+                chunk = reader(_CHUNK_BYTES)
             except Exception as exc:
                 with self._lock:
                     if self._closed:
@@ -826,6 +832,14 @@ def _open_control_exchange(
         _cancel_connection(connection)
         _raise_unknown(method, endpoint, TimeoutError)
     try:
+        if (method == 'GET' and 200 <= response.status < 300
+                and response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+                    == 'text/event-stream'):
+            # Header/connect deadlines have completed. Heartbeats must reset an
+            # idle read budget rather than inherit the short tool-call timeout.
+            stream_socket = connection.sock or _urllib_response_socket(response)
+            if stream_socket is not None:
+                stream_socket.settimeout(max(timeout, _SSE_READ_IDLE_SECONDS))
         return _ControlExchange(response, connection, method, endpoint, on_close)
     except Exception as exc:
         try:

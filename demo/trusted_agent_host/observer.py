@@ -66,7 +66,8 @@ def main() -> None:
                     self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     while True:
-                        chunk = response.read(65536)
+                        # read() waits to fill the buffer and hides small SSE heartbeats.
+                        chunk = response.read1(65536)
                         if not chunk:
                             break
                         self.wfile.write(chunk)

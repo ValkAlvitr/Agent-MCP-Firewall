@@ -89,6 +89,7 @@ uv run python -m pytest -q \
   tests/test_mcp_proxy.py \
   tests/test_gateway_http.py \
   tests/test_gateway_diagnostics.py \
+  tests/test_mcp_sse_idle.py \
   tests/test_gateway_auth.py \
   tests/test_gateway_tool_allowlist.py \
   tests/test_trusted_agent_host_http.py \
