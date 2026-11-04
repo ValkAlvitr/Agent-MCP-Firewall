@@ -100,6 +100,10 @@ uv run python -m pytest -q \
   tests/test_p1_3_live_runner.py \
   tests/test_model_diagnostics.py \
   tests/test_model_egress_proxy.py \
+  tests/test_tool_errors.py \
+  tests/test_read_error_evidence.py \
+  tests/test_p1_3_frozen_v2.py \
+  tests/test_p1_3_read_error_acceptance.py \
   tests/test_p1_3_frozen_v1.py \
   tests/test_p1_3_backend_target.py \
   tests/test_source_signals.py \

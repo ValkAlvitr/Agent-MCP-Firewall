@@ -173,3 +173,11 @@ class TestFilesystemDiagnosticGates(unittest.TestCase):
         self.assertIn("def test_diagnostic_case_proof_is_content_free_and_correlated", source_tests)
         self.assertIn("run_diagnostic_acceptance(binding, diagnostic_manifest)",
                       (ROOT / "scripts/check_p1_3_source_signals.py").read_text(encoding="utf-8"))
+
+
+def test_read_error_contracts_are_required_gates():
+    script=(ROOT/'scripts/product_ci.sh').read_text()
+    required=script.split('uv run python -m pytest -q',1)[1].split('uv run python scripts/check_runtime_context.py',1)[0]
+    for name in ('test_tool_errors.py','test_read_error_evidence.py','test_p1_3_frozen_v2.py',
+                 'test_p1_3_read_error_acceptance.py'):
+        assert 'tests/'+name in required

@@ -625,6 +625,35 @@ class GatewayHTTPTests(unittest.TestCase):
         self.assertIs(pool.borrow(), value)
 
 
+    def test_failed_read_is_not_returned_when_audit_batch_cannot_commit(self):
+        self.rows[0]['user_request']='Read README.md.'
+        self.write_credentials()
+        sid=self.initialize()
+        backend=FakeBackend.created[0]
+        original=backend.request
+        def failed(request):
+            if request.get('method')=='tools/call':
+                backend.calls.append(request)
+                return {'jsonrpc':'2.0','id':request['id'],'result':{
+                    'isError':True,'content':[{'type':'text','text':'PROSE_SENTINEL'}],
+                    '_meta':{'traceguard':{'error_kind':'not_found'}}}}
+            return original(request)
+        backend.request=failed
+        batches=[]
+        def fail_commit(store,session,events):
+            batches.append([event.event_type for event in events])
+            raise RuntimeError('storage unavailable')
+        with patch.object(AuditStore,'add_events',fail_commit,create=True):
+            status,_,body=self.request('tools/call',sid=sid,
+                params={'name':'read_text_file','arguments':{'path':'README.md'}})
+        self.assertEqual(status,502)
+        self.assertTrue(any('gateway_tool_failure' in batch for batch in batches))
+        self.assertNotIn('PROSE_SENTINEL',json.dumps(body))
+        self.assertNotIn('result',body)
+        self.assertTrue(backend.closed)
+        self.assertEqual(self.request(sid=sid)[0],404)
+
+
 class AskDenialHttpTests(unittest.TestCase):
     """Task 4: HTTP gateway inherits ASK denial from the shared stdio response."""
 
