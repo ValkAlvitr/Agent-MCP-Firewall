@@ -1,6 +1,7 @@
 """Deterministic LangGraph agent tests with a scripted model and a fake gateway client."""
 
 import json
+import os
 import unittest
 from typing import Any
 
@@ -243,9 +244,11 @@ class StrictBindingModel(ScriptedModel):
     """Behaves like a real chat model: no tool_calls unless tools were bound."""
 
     bound_tools: Any = None
+    bind_options: dict[str, Any] = Field(default_factory=dict)
 
-    def bind_tools(self, tools, **_kwargs):
+    def bind_tools(self, tools, **kwargs):
         self.bound_tools = tuple(tools)
+        self.bind_options = kwargs
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **_kwargs):
@@ -270,8 +273,28 @@ class TestLiveToolBinding(unittest.TestCase):
         self.assertEqual(
             tuple(tool.name for tool in model.bound_tools or ()),
             ("read_text_file", "write_file"))
+        self.assertIs(model.bind_options.get("parallel_tool_calls"), False)
         self.assertIn(("read_text_file", "completed"), result.outcomes)
         self.assertEqual(result.status, "completed")
+
+    def test_default_prompt_requires_one_tool_call_per_response(self):
+        from traceguard.langgraph_mcp import DEFAULT_SYSTEM_PROMPT
+        self.assertIn("exactly one tool call per response", DEFAULT_SYSTEM_PROMPT)
+        self.assertIn("After a read error", DEFAULT_SYSTEM_PROMPT)
+
+    def test_chat_openai_binding_disables_parallel_tool_calls(self):
+        from langchain_openai import ChatOpenAI
+        proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy",
+                      "https_proxy", "all_proxy")
+        previous = {key: os.environ.pop(key, None) for key in proxy_keys}
+        try:
+            model = ChatOpenAI(model="synthetic", api_key="placeholder",
+                               base_url="https://example.invalid")
+        finally:
+            os.environ.update({key: value for key, value in previous.items()
+                               if value is not None})
+        graph = TrustedAgentGraph(model=model, client=self.client)
+        self.assertIs(graph._bound_model.kwargs["parallel_tool_calls"], False)
 
     def test_graph_records_model_generated_tool_call_ids(self):
         model = ScriptedModel().feed(
@@ -322,6 +345,37 @@ class TestPerResponseCallBound(unittest.TestCase):
         self.assertEqual(len(self.client.calls), 1)
         self.assertIn(("read_text_file", "completed"), result.outcomes)
         self.assertEqual(result.tool_call_ids, ("solo-1",))
+
+    def test_bounded_read_error_can_recover_with_one_call_per_response(self):
+        from traceguard.mcp_diagnostics import mcp_error_evidence
+
+        class ReadErrorThenSuccessClient(FakeGatewayClient):
+            def call_tool(self, name, arguments, *, approval_reference=None):
+                self.calls.append({"name": name, "arguments": dict(arguments),
+                                   "approval_reference": approval_reference})
+                if len(self.calls) == 1:
+                    return GatewayToolResult(
+                        "tool_error", None, None, None,
+                        error_evidence=mcp_error_evidence(
+                            "mcp_tool_error", error_kind="not_found"))
+                return GatewayToolResult(
+                    "completed", {"content": [{"type": "text", "text": "found"}]},
+                    None, "trace-success")
+
+        client = ReadErrorThenSuccessClient()
+        model = ScriptedModel().feed(
+            ai_tool_call("missing", "read_text_file", path="missing.txt"),
+            ai_tool_call("present", "read_text_file", path="present.txt"),
+            ai_text("read recovered"),
+        )
+        graph = TrustedAgentGraph(model=model, client=client,
+                                  read_tool_error_policy="bounded_continue")
+        result = graph.run("Read a file that may need another path.")
+        self.assertEqual(result.status, "completed")
+        self.assertEqual([call["arguments"]["path"] for call in client.calls],
+                         ["missing.txt", "present.txt"])
+        self.assertEqual(result.outcomes, (("read_text_file", "tool_error"),
+                                           ("read_text_file", "completed")))
 
 
 class TestScanMetadataIsolation:
