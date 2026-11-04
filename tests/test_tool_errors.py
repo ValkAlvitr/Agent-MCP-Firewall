@@ -120,7 +120,7 @@ def test_real_graph_recovers_only_with_opt_in(bounded):
 
     class Model:
         def __init__(self): self.seen=[]
-        def bind_tools(self, tools): return self
+        def bind_tools(self, tools, **_options): return self
         def invoke(self, messages):
             self.seen.append(list(messages))
             if len(self.seen)>2:return AIMessage(content="done")
@@ -149,7 +149,7 @@ def test_opt_in_round_limit_is_failure_not_completion():
     from traceguard.agent_mcp import GatewayToolResult
     from traceguard.langgraph_mcp import TrustedAgentGraph
     class Model:
-        def bind_tools(self, tools): return self
+        def bind_tools(self, tools, **_options): return self
         def invoke(self, messages):
             return AIMessage(content="",tool_calls=[{"name":"read_text_file","type":"tool_call",
                 "id":str(len(messages)),"args":{"path":"missing.txt"}}])
