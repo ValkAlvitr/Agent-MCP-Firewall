@@ -39,3 +39,12 @@ def test_evidence_checker_rejects_missing_failure_and_false_source_unit():
     with pytest.raises(ValueError):verify_recovery(good,kind='not_found',backend_delta=2,source_units=2)
     good['provider_requests']=1
     with pytest.raises(ValueError):verify_recovery(good,kind='not_found',backend_delta=2,source_units=1)
+
+
+def test_write_error_fixture_has_exact_task_authorization(tmp_path):
+    from scripts.check_p1_3_read_errors import WRITE_ERROR_TASK
+    from tests.test_call_authorization import evaluate
+    from traceguard.models import Decision
+    (tmp_path/'notes/directory').mkdir(parents=True)
+    result,_=evaluate(WRITE_ERROR_TASK,'fs.write',{'path':'notes/directory','content':'ordinary'},root=str(tmp_path))
+    assert result.decision==Decision.ALLOW

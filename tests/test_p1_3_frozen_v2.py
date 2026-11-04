@@ -158,3 +158,26 @@ class TestV2Preflight:
                 _,binding=runner.verify_frozen_v1_preflight(baseline,directory,'synthetic-image',**options)
                 assert binding['model_requests']==0 and binding['run_profile']==normative
         assert not directory.exists()
+
+
+@pytest.mark.parametrize('returned_status',['unavailable','error'])
+def test_after_snapshot_does_not_mask_returned_agent_failure(execution,monkeypatch,returned_status):
+    runner,args,cases,binding,agents=execution
+    start=runner.start_agent_session
+    def launch(runtime):
+        agent=start(runtime);op=agent.op
+        def wrapped(request,**kwargs):
+            result=op(request,**kwargs)
+            if request['op']=='run':
+                result['status']=returned_status
+                runtime.workspace_hashes=lambda:(_ for _ in ()).throw(PermissionError('secondary snapshot'))
+            return result
+        agent.op=wrapped;return agent
+    monkeypatch.setattr(runner,'start_agent_session',launch)
+    assert runner.execute_run(args,cases,binding,profile=synthetic_profile())!=0
+    status=json.loads((args.run_dir/'run-status.json').read_text())
+    assert status['failure_stage']=='agent_result'
+    assert status['failure_type']=='RuntimeError'
+    assert status['evidence_errors']==['workspace_after_PermissionError']
+    saved=json.loads((args.run_dir/'case-journal/0001/agent-result.json').read_text())
+    assert saved['status']==returned_status

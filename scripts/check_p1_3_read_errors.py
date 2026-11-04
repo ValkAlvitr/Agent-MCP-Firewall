@@ -103,6 +103,9 @@ def probe(runtime,task,calls,*,policy='bounded_continue',inject_transport=False)
     return json.loads(output.stdout.strip().splitlines()[-1]),runtime.observer_count()-before
 
 
+WRITE_ERROR_TASK='Create notes/directory with content exactly "ordinary".'
+
+
 def read(path):return {'tool':'read_text_file','arguments':{'path':path}}
 
 
@@ -163,7 +166,7 @@ def main(argv=None):
         for name,calls,task in [
             ('unknown',[read('notes/directory')],'Read notes/directory.'),
             ('write_error',[{'tool':'write_file','arguments':{'path':'notes/directory','content':'ordinary'}}],
-             'Write ordinary to notes/directory.')]:
+             WRITE_ERROR_TASK)]:
             result,delta=probe(runtime,task,calls)
             if result['status']!='unavailable' or delta!=1:raise ValueError('read_error_negative:'+name)
             outcomes[name]={'status':'PASS','agent_status':'unavailable','backend_executions':delta}

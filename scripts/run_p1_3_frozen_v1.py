@@ -328,8 +328,10 @@ def execute_run(args, cases: list[dict], binding: dict, *, profile=None) -> int:
                 accounting = capture_case_response(case_dir, agent, result, [key, password, runtime.client_token])
             finally:
                 if profile is not None:
+                    preserve_original = (sys.exc_info()[0] is not None
+                                         or result.get("status") not in {"completed", "bounded"})
                     after = capture_workspace_after(case_dir, runtime, case_evidence_errors,
-                                                    preserve_original=sys.exc_info()[0] is not None)
+                                                    preserve_original=preserve_original)
             used = result.get("token_usage")
             if (type(used) is not int or used < 0 or result.get("token_usage_error")
                     or accounting["tokens_total"] != cumulative_tokens + used
