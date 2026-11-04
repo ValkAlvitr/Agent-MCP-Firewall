@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import io
 import hashlib
 import ipaddress
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from traceguard.gateway_auth import GatewayCredentials, GatewayPrincipal
+from traceguard.gateway_diagnostics import gateway_failure_evidence
 from traceguard.mcp_http import StreamableHTTPBackend
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import MCPStdioProxy
@@ -478,6 +480,7 @@ def build_gateway_handler(
             store = None
             close_store = False
             release_store = None
+            failure_stage = 'session_setup'
             try:
                 if method == "initialize":
                     if self.headers.get_all("Mcp-Session-Id"):
@@ -530,6 +533,7 @@ def build_gateway_handler(
                         self._send_json({"error": "session_not_initialized"}, status=409)
                         return
                 if audit_session:
+                    failure_stage = 'audit_open'
                     audit = audit_session()
                     store, _unused_id, close_store, _deferred_audit, release_store = (*audit, None, None, None)[:5]
                     if session.audit_id is None and store is not None:
@@ -542,6 +546,7 @@ def build_gateway_handler(
                                 "backend_sha256": hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
                             },
                         )
+                failure_stage = 'guard_setup'
                 recorder = TraceRecorder(session_id=session.audit_id)
                 proxy = session.proxy
                 proxy.guard = MCPGuardProxy(TraceGuardRuntime(
@@ -570,12 +575,14 @@ def build_gateway_handler(
                     self._send_json({"error": "unknown_session"}, status=404)
                     return
                 try:
+                    failure_stage = 'dispatch'
                     response = proxy.handle_request(payload)
                     if method == "initialize":
                         if not isinstance(response, dict) or "result" not in response or "error" in response:
                             raise ValueError("backend initialization failed")
                         session.initialized = True
                 finally:
+                    failure_stage = 'audit_persist'
                     # Correlate every executed tool of this request with the
                     # server-known identity, task, and approval before the single
                     # batch persist, so backend timeouts (execution_unknown)
@@ -619,8 +626,19 @@ def build_gateway_handler(
                         else:
                             for event in recorder.events:
                                 store.add_event(session.audit_id, event)
+                    # If dispatch raised, its finally has now persisted successfully.
+                    failure_stage = 'dispatch'
                 session.last_seen = time.monotonic()
             except Exception as exc:
+                try:
+                    logging.getLogger('traceguard.gateway.failure').error(json.dumps(
+                        gateway_failure_evidence(exc, stage=failure_stage, method=method,
+                                                 request_id=payload.get('id'), session_id=sid),
+                        sort_keys=True))
+                except Exception:
+                    # Optional logging must not bypass mandatory retirement or
+                    # change the content-free error returned to the client.
+                    pass
                 # An ambiguous failure must never leave a usable session with incomplete taint.
                 if isinstance(exc, TimeoutError):
                     inc_metric("gateway_principal_upstream_timeouts", principal)

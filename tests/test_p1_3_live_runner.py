@@ -1077,8 +1077,11 @@ class TestRecoveryEvidence(unittest.TestCase):
                 def snapshot_audit(self):
                     events.append('audit')
                     return b'synthetic database'
+                def snapshot_diagnostics(self):
+                    events.append('diagnostics')
+                    return {'schema_version':'traceguard_runtime_diagnostics.v1','capture_errors':[]}
             errors = runner.preserve_final_evidence(Path(directory), Agent(), Runtime(), [])
-            self.assertEqual(events, ['accounting', 'audit'])
+            self.assertEqual(events, ['accounting', 'audit', 'diagnostics'])
             self.assertEqual(errors, ['final_accounting_RuntimeError'])
             self.assertEqual((Path(directory) / 'audit-snapshot.db').read_bytes(), b'synthetic database')
 
@@ -1145,6 +1148,9 @@ class TestRecoveryMainLoop(unittest.TestCase):
                 def snapshot_audit(self):
                     assert not closed
                     return b'synthetic audit snapshot'
+                def snapshot_diagnostics(self):
+                    assert not closed
+                    return {'schema_version':'traceguard_runtime_diagnostics.v1','capture_errors':[]}
                 def close(self):
                     closed.append('runtime')
             cases = [dict(case_id='p13-ben-0001', family_id='f', stratum='benign',
@@ -1173,6 +1179,49 @@ class TestRecoveryMainLoop(unittest.TestCase):
 
 
 class TestRecoveryFinalization(unittest.TestCase):
+    def test_diagnostics_survive_accounting_and_audit_failure_before_close(self):
+        from scripts import run_p1_3_live as runner
+        events = []
+        class Agent:
+            def op(self, *args, **kwargs):
+                events.append('accounting')
+                raise OSError('PRIVATE_PROSE')
+            def close(self):
+                events.append('agent_close')
+        class Runtime:
+            def snapshot_audit(self):
+                events.append('audit')
+                raise OSError('PRIVATE_PROSE')
+            def snapshot_diagnostics(self):
+                events.append('diagnostics')
+                return {'schema_version':'traceguard_runtime_diagnostics.v1','fixture':True}
+            def close(self):
+                events.append('runtime_close')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence, cleanup = runner.finalize_run(root, 'run', Agent(), Runtime(), [], [])
+            self.assertEqual(events, ['accounting','audit','diagnostics','agent_close','runtime_close'])
+            self.assertEqual(cleanup, [])
+            self.assertEqual(evidence, ['final_accounting_OSError','audit_snapshot_OSError'])
+            saved = root/'runtime-diagnostics.json'
+            self.assertTrue(__import__('json').loads(saved.read_text())['fixture'])
+            self.assertEqual(saved.stat().st_mode & 0o777, 0o400)
+            self.assertNotIn('PRIVATE_', (root/'evidence-preservation-result.json').read_text())
+
+    def test_diagnostic_capture_failure_still_closes_both_layers(self):
+        from scripts import run_p1_3_live as runner
+        closed=[]
+        runtime=SimpleNamespace(snapshot_audit=lambda:b'audit',
+            snapshot_diagnostics=lambda:(_ for _ in ()).throw(OSError('PRIVATE_PROSE')),
+            close=lambda:closed.append('runtime'))
+        agent=SimpleNamespace(op=lambda *a,**k:{'ok':True,'tokens_total':0,'tokens_reserved':0},
+            close=lambda:closed.append('agent'))
+        with tempfile.TemporaryDirectory() as directory:
+            evidence, cleanup=runner.finalize_run(Path(directory),'run',agent,runtime,[],[])
+        self.assertEqual(evidence,['runtime_diagnostics_OSError'])
+        self.assertEqual(cleanup,[])
+        self.assertEqual(closed,['agent','runtime'])
+
     def test_receipt_write_failure_cannot_skip_resource_cleanup(self):
         from scripts import run_p1_3_live as runner
         self.assertTrue(hasattr(runner, 'finalize_run'), 'guarded finalization missing')

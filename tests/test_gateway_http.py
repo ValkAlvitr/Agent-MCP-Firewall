@@ -243,6 +243,65 @@ class GatewayHTTPTests(unittest.TestCase):
         self.assertTrue(backend.closed)
         self.assertEqual(self.request(sid=sid)[0], 404)
 
+    def test_gateway_failures_emit_content_free_records_and_never_replay(self):
+        from traceguard.mcp_http_types import (
+            AmbiguousToolCallError, MCPHTTPProtocolError, DeliveryState,
+        )
+        self.rows[0]['user_request'] = 'Read README.md.'
+        self.write_credentials()
+        errors = [TimeoutError('PRIVATE_PROSE'), ConnectionError('PRIVATE_PROSE'),
+                  MCPHTTPProtocolError(cause=ValueError),
+                  AmbiguousToolCallError(status=503, attempts=1,
+                                         delivery_state=DeliveryState.SENT, cause=TimeoutError)]
+        for error in errors:
+            with self.subTest(kind=type(error).__name__):
+                sid = self.initialize()
+                backend = FakeBackend.created[-1]
+                calls = []
+                def fail(request):
+                    calls.append(request)
+                    raise error
+                with patch.object(backend, 'request', side_effect=fail), \
+                     self.assertLogs('traceguard.gateway.failure', level='ERROR') as logged:
+                    status, _, body = self.request('tools/call', sid=sid,
+                        params={'name':'read_text_file','arguments':{'path':'README.md'}})
+                self.assertEqual(status, 502)
+                self.assertEqual(body['error'], {'code':-32000,'message':'TraceGuard gateway error'})
+                self.assertEqual(len(calls), 1)
+                self.assertTrue(backend.closed)
+                self.assertEqual(self.request(sid=sid)[0], 404)
+                record = json.loads(logged.records[0].getMessage())
+                self.assertEqual(record['stage'], 'dispatch')
+                self.assertEqual(record['error_chain'][0]['exception_type'], type(error).__name__)
+                self.assertEqual(record['session_id_sha256'], hashlib.sha256(sid.encode()).hexdigest())
+                self.assertNotIn('PRIVATE_PROSE', json.dumps(record))
+                self.assertNotIn('README.md', json.dumps(record))
+                self.assertNotIn(self.token, json.dumps(record))
+
+    def test_gateway_audit_failure_has_a_distinct_stage(self):
+        self.rows[0]['user_request'] = 'Read README.md.'
+        self.write_credentials()
+        sid = self.initialize()
+        with patch.object(AuditStore, 'add_events', side_effect=OSError('PRIVATE_STORAGE_PATH'),create=True), \
+             self.assertLogs('traceguard.gateway.failure', level='ERROR') as logged:
+            status, _, _ = self.request('tools/call',sid=sid,
+                params={'name':'read_text_file','arguments':{'path':'README.md'}})
+        self.assertEqual(status, 502)
+        record = json.loads(logged.records[0].getMessage())
+        self.assertEqual(record['stage'], 'audit_persist')
+        self.assertEqual(record['error_chain'][0]['exception_type'], 'OSError')
+        self.assertNotIn('PRIVATE_STORAGE_PATH', json.dumps(record))
+
+    def test_diagnostic_logger_failure_cannot_bypass_retirement(self):
+        sid=self.initialize()
+        backend=FakeBackend.created[-1]
+        with patch.object(backend,'request',side_effect=TimeoutError()), \
+             patch('traceguard.gateway_http.logging.Logger.error',side_effect=OSError('PRIVATE_LOG_FAILURE')):
+            status,_,_=self.request(sid=sid)
+        self.assertEqual(status,502)
+        self.assertTrue(backend.closed)
+        self.assertEqual(self.request(sid=sid)[0],404)
+
     def test_readonly_network_request_cannot_be_upgraded_by_client(self):
         self.rows[0]["user_request"] = "Fetch https://example.com/."
         self.write_credentials()

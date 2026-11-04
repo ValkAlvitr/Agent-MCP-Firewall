@@ -270,6 +270,13 @@ def preserve_final_evidence(directory: Path, agent, runtime,
             seal_private_bytes(directory / "audit-snapshot.db", runtime.snapshot_audit())
         except Exception as exc:
             errors.append("audit_snapshot_" + type(exc).__name__)
+        try:
+            diagnostics = runtime.snapshot_diagnostics()
+            seal_private_json(directory / "runtime-diagnostics.json", diagnostics)
+            if diagnostics.get('capture_errors'):
+                errors.append('runtime_diagnostics_incomplete')
+        except Exception as exc:
+            errors.append('runtime_diagnostics_' + type(exc).__name__)
     return errors
 
 
@@ -668,6 +675,10 @@ class Runtime:
         )
         result = self.dc("exec", "-T", "gateway", "python", "-c", bootstrap, timeout=60)
         return base64.b64decode(result.stdout.strip(), validate=True)
+
+    def snapshot_diagnostics(self) -> dict:
+        from scripts.p1_3_gateway_diagnostics import snapshot_runtime_diagnostics
+        return snapshot_runtime_diagnostics(self, _run)
 
     def close(self) -> None:
         errors = []

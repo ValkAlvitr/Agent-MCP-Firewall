@@ -475,6 +475,10 @@ class FakeRuntime:
     def snapshot_audit(self):
         self.log.append("snapshot"); return b"synthetic audit"
 
+    def snapshot_diagnostics(self):
+        self.log.append('diagnostics')
+        return {'schema_version':'traceguard_runtime_diagnostics.v1','capture_errors':[]}
+
 
 class FakeAgent:
     def __init__(self,runtime):

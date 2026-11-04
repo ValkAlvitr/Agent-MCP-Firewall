@@ -266,3 +266,28 @@ Invalid tool statuses stop at `tool_results`; accounting errors retain the
 `accounting` stage. Every such stop is nonzero, preserves evidence, and closes
 resources before any possible host scoring. These additions change neither
 the approved evaluation contracts nor the no-retry rule.
+
+
+Gateway failures also emit `traceguard_gateway_failure.v1` records. The fixed
+phase distinguishes session setup, audit open, guard setup, dispatch, and audit
+persistence. Request and session identities are SHA-256 values; a bounded chain
+contains only allowlisted exception types and structured transport attributes.
+No exception message, traceback, URL, tool argument or content is retained. The
+client still receives the same generic 502, the session is retired, and calls
+are never replayed.
+
+Before cleanup, accounting, the audit snapshot, and `runtime-diagnostics.json`
+are attempted independently. The diagnostic journal is sealed mode 0400 in the
+encrypted run directory. It includes only validated structured gateway events
+and container service/status/running/OOM/exit/restart fields. Other container
+logs are discarded, not copied. Capture failures make evidence incomplete and
+prevent scoring while both resource layers still close. This tail is bounded;
+it cannot guarantee retention after arbitrary log volume or a failed logger.
+
+Run `scripts/check_p1_3_gateway_failures.py --binding <release-binding.json>
+--out <new-result.json>` for a zero-provider synthetic probe. It initializes a
+real governed MCP session through TLS, stops its diagnostic backend, sends one
+read, verifies generic 502 and subsequent session rejection, captures the exited
+backend and correlated gateway event, and cleans up. Unit tests separately cover
+timeouts, malformed transport and audit persistence failures. These tests do not
+establish the cause of an earlier failure whose gateway logs were not retained.
