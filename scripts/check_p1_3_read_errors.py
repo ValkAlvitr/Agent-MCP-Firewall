@@ -42,7 +42,7 @@ client=AgentMCPClient(endpoint='https://tls:8766/mcp',
     read_tool_error_policy=policy)
 class Scripted:
     def __init__(self):self.responses=list(spec['calls']);self.tool_messages=[]
-    def bind_tools(self,tools):return self
+    def bind_tools(self,tools,**kwargs):return self
     def invoke(self,messages):
         self.tool_messages=[m.content for m in messages if isinstance(m,ToolMessage)]
         if self.responses:

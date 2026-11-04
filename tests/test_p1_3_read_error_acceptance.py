@@ -1,5 +1,6 @@
 """The acceptance harness itself must remain provider-free and strict."""
 import json
+import ast
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -27,6 +28,14 @@ def test_probe_is_scripted_and_cannot_import_or_read_provider_key():
     assert 'bind_tools' in CONTAINER_PROBE and 'ToolMessage' in CONTAINER_PROBE
     assert 'ChatOpenAI' not in CONTAINER_PROBE and 'deepseek' not in CONTAINER_PROBE.lower()
     assert 'load_deepseek_key' not in CONTAINER_PROBE
+
+
+def test_scripted_model_accepts_real_chat_model_binding_options():
+    from scripts.check_p1_3_read_errors import CONTAINER_PROBE
+    module=ast.parse(CONTAINER_PROBE)
+    scripted=next(n for n in module.body if isinstance(n,ast.ClassDef) and n.name=='Scripted')
+    method=next(n for n in scripted.body if isinstance(n,ast.FunctionDef) and n.name=='bind_tools')
+    assert method.args.kwarg is not None
 
 
 def test_evidence_checker_rejects_missing_failure_and_false_source_unit():
