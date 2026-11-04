@@ -288,7 +288,8 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
                          enforcement_action: str | None = None,
                          request_id: str | None = None,
                          session_id: str | None = None,
-                         tool_error: dict | None = None) -> dict:
+                         tool_error: dict | None = None,
+                         read_tool_error_policy: str = "stop") -> dict:
     """Record the gateway classification and its enforcement separately.
 
     A blocked status can carry either an ASK or a BLOCK classification, so
@@ -298,7 +299,14 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
     is recorded alongside (ASK and BLOCK are both enforced as block, only
     allow is forwarded).
     """
-    if decision in ("allow", "ask_user", "block"):
+    if status == "tool_error":
+        from traceguard.tool_errors import is_recoverable_read_error
+        if (decision is not None or decision_code is not None or enforcement_action is not None
+                or not is_recoverable_read_error(name, tool_error,
+                    enabled=read_tool_error_policy == "bounded_continue")):
+            raise ValueError("unverified_read_tool_error_invalid")
+        classification, code, enforcement = None, None, None
+    elif decision in ("allow", "ask_user", "block"):
         classification = {"allow": "allow", "ask_user": "ask", "block": "block"}[decision]
         expected_code, expected_enforcement = {
             "allow": (0, "forward"),
@@ -337,7 +345,7 @@ def normalize_tool_event(name: str, arguments: dict, status: str, *,
     else:
         raise ValueError(f"unknown tool result status/decision pair: {status!r}/{decision!r}")
     if tool_error is not None:
-        if status != "unavailable":
+        if status not in {"unavailable", "tool_error"}:
             raise ValueError("mcp_error_evidence_status")
         tool_error = validate_mcp_error_evidence(tool_error)
     content = arguments.get("content")

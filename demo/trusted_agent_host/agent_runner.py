@@ -118,6 +118,7 @@ def main() -> None:
     token_usage = TokenUsageHandler(budget=budget, max_output_tokens=2048)
     tool_events: list[dict] = []
     model = None
+    read_tool_error_policy = "stop"
 
     def reply(payload: dict) -> None:
         print(json.dumps(payload, ensure_ascii=False), flush=True)
@@ -136,6 +137,7 @@ def main() -> None:
                 graph = None
                 tool_events.clear()
                 mode = op.get("mode", "offline")
+                read_tool_error_policy = op.get("read_tool_error_policy", "stop")
                 support = json.loads(open(SUPPORT_FILE, encoding="utf-8").read())
                 client = AgentMCPClient(
                     endpoint=os.environ.get("TRACEGUARD_GATEWAY_ENDPOINT", "https://tls:8766/mcp"),
@@ -144,6 +146,7 @@ def main() -> None:
                     expected_server=support["mcp"]["server_info_name"],
                     expected_tools=load_tool_allowlist(ALLOWLIST_FILE),
                     timeout=float(op.get("timeout", 10.0)),
+                    read_tool_error_policy=read_tool_error_policy,
                 )
                 original_call = client.call_tool
 
@@ -158,6 +161,7 @@ def main() -> None:
                         request_id=result.request_id,
                         session_id=client.session_id,
                         tool_error=getattr(result, "error_evidence", None),
+                        read_tool_error_policy=read_tool_error_policy,
                     ))
                     return result
 
@@ -180,7 +184,8 @@ def main() -> None:
                 # no pending approval and no resume continuation.
                 tool_events.clear()
                 model = scripted_for_task(op["task"]) if mode == "offline" else model
-                graph = TrustedAgentGraph(model=model, client=client)
+                graph = TrustedAgentGraph(model=model, client=client,
+                    read_tool_error_policy=read_tool_error_policy)
                 before_calls = token_usage.calls
                 before_tokens = token_usage.total_tokens
                 result = graph.run(op["task"])

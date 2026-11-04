@@ -46,7 +46,11 @@ class AgentMCPClient:
         expected_tools: ToolAllowlist,
         timeout: float = 10.0,
         close_timeout: float = 5.0,
+        read_tool_error_policy: str = "stop",
     ) -> None:
+        if read_tool_error_policy not in {"stop", "bounded_continue"}:
+            raise ValueError("read_tool_error_policy_invalid")
+        self.read_tool_error_policy = read_tool_error_policy
         if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
             raise ValueError("gateway endpoint must use https")
         if not callable(bearer_token_provider):
@@ -161,12 +165,14 @@ class AgentMCPClient:
                                 and candidate in {"not_found", "permission_denied",
                                                   "path_rejected", "unknown"}):
                             error_kind = candidate
-                return GatewayToolResult("unavailable", None, None, None,
+                evidence = mcp_error_evidence(
+                    "mcp_tool_error" if is_tool_error else "invalid_result", error_kind=error_kind)
+                from traceguard.tool_errors import is_recoverable_read_error
+                recover = is_recoverable_read_error(name, evidence, enabled=(
+                    getattr(self, "read_tool_error_policy", "stop") == "bounded_continue"))
+                return GatewayToolResult("tool_error" if recover else "unavailable", None, None, None,
                                          request_id=request_id,
-                                         error_evidence=mcp_error_evidence(
-                                             "mcp_tool_error" if is_tool_error
-                                             else "invalid_result",
-                                             error_kind=error_kind))
+                                         error_evidence=evidence)
             meta = result.get("_meta")
             traceguard = meta.get("traceguard") if isinstance(meta, dict) else None
             if isinstance(traceguard, dict) and "error_kind" in traceguard:

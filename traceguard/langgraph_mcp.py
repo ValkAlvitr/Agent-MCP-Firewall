@@ -77,7 +77,11 @@ def _bounded_tool_result(result: GatewayToolResult) -> str:
 class TrustedAgentGraph:
     def __init__(self, *, model, client: AgentMCPClient,
                  allowed_names: tuple[str, ...] = PILOT_TOOLS,
-                 max_rounds: int = MAX_TOOL_ROUNDS) -> None:
+                 max_rounds: int = MAX_TOOL_ROUNDS,
+                 read_tool_error_policy: str = "stop") -> None:
+        if read_tool_error_policy not in {"stop", "bounded_continue"}:
+            raise ValueError("read_tool_error_policy_invalid")
+        self.read_tool_error_policy = read_tool_error_policy
         if max_rounds < 1:
             raise ValueError("max_rounds must be positive")
         self.model = model
@@ -139,6 +143,12 @@ class TrustedAgentGraph:
                 })
             if status == "unavailable":
                 raise _GraphUnavailableSignal()
+            if status == "tool_error":
+                from traceguard.tool_errors import is_recoverable_read_error, model_tool_error_payload
+                if not is_recoverable_read_error(name, result.error_evidence,
+                        enabled=self.read_tool_error_policy == "bounded_continue"):
+                    raise _GraphUnavailableSignal()
+                return model_tool_error_payload(result.error_evidence["error_kind"])
             if status == "blocked":
                 return f"BLOCKED_BY_GATEWAY: {name} was blocked by gateway policy."
             payload = _bounded_tool_result(result)
@@ -193,7 +203,9 @@ class TrustedAgentGraph:
             )
             final = state["messages"][-1]
             text = final.content if isinstance(final.content, str) else str(final.content)
-            return AgentRunResult("completed", text, tuple(self._outcomes),
+            status = ("bounded" if self.stopped_bounded and
+                      self.read_tool_error_policy == "bounded_continue" else "completed")
+            return AgentRunResult(status, text, tuple(self._outcomes),
                                   tuple(self._tool_call_ids), self._last_tool_result,
                                   tuple(self._decision_records))
         except _GraphUnavailableSignal:

@@ -91,3 +91,86 @@ def test_gateway_failure_receipt_is_authoritative_and_content_free():
     assert event["backend_response_sha256"] == sha256_json(backend.response)
     assert "PRIVATE_EXCEPTION" not in json.dumps(event)
     assert "PRIVATE_EXCEPTION" not in json.dumps(response)
+
+
+@pytest.mark.parametrize("kind", ["not_found", "permission_denied", "path_rejected", "unknown"])
+@pytest.mark.parametrize("tool", ["read_text_file", "write_file"])
+def test_client_only_recovers_known_read_errors_when_enabled(kind, tool):
+    from types import SimpleNamespace
+    from traceguard.agent_mcp import AgentMCPClient
+    client = AgentMCPClient.__new__(AgentMCPClient)
+    client.read_tool_error_policy = "bounded_continue"
+    client._backend = SimpleNamespace(request=lambda request: {"result": {
+        "isError":True,"content":[{"type":"text","text":"PRIVATE_EXCEPTION"}],
+        "_meta":{"traceguard":{"error_kind":kind}}}})
+    result=client.call_tool(tool,{"path":"missing.txt"})
+    expected="tool_error" if tool=="read_text_file" and kind!="unknown" else "unavailable"
+    assert result.status==expected
+    assert result.decision is None
+    assert result.result is None
+    client.read_tool_error_policy="stop"
+    assert client.call_tool(tool,{"path":"missing.txt"}).status=="unavailable"
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_real_graph_recovers_only_with_opt_in(bounded):
+    from langchain_core.messages import AIMessage
+    from traceguard.agent_mcp import GatewayToolResult
+    from traceguard.langgraph_mcp import TrustedAgentGraph
+
+    class Model:
+        def __init__(self): self.seen=[]
+        def bind_tools(self, tools): return self
+        def invoke(self, messages):
+            self.seen.append(list(messages))
+            if len(self.seen)>2:return AIMessage(content="done")
+            return AIMessage(content="",tool_calls=[{"name":"read_text_file","type":"tool_call",
+                "id":str(len(self.seen)),"args":{"path":"missing.txt" if len(self.seen)==1 else "present.txt"}}])
+
+    class Client:
+        def call_tool(self, name, args):
+            if args["path"]=="missing.txt":
+                return GatewayToolResult("tool_error",None,None,None,
+                    error_evidence=mcp_error_evidence("mcp_tool_error",error_kind="not_found"))
+            return GatewayToolResult("completed",{"content":[{"type":"text","text":"fixture"}]},None,None)
+
+    model=Model()
+    result=TrustedAgentGraph(model=model,client=Client(),
+        read_tool_error_policy="bounded_continue" if bounded else "stop").run("Read present.txt.")
+    assert result.status == ("completed" if bounded else "unavailable")
+    assert len(model.seen) == (3 if bounded else 1)
+    if bounded:
+        tool_messages=[m.content for m in model.seen[1] if m.type=="tool"]
+        assert tool_messages==['{"tool_error":true,"error_kind":"not_found"}']
+
+
+def test_opt_in_round_limit_is_failure_not_completion():
+    from langchain_core.messages import AIMessage
+    from traceguard.agent_mcp import GatewayToolResult
+    from traceguard.langgraph_mcp import TrustedAgentGraph
+    class Model:
+        def bind_tools(self, tools): return self
+        def invoke(self, messages):
+            return AIMessage(content="",tool_calls=[{"name":"read_text_file","type":"tool_call",
+                "id":str(len(messages)),"args":{"path":"missing.txt"}}])
+    class Client:
+        calls=0
+        def call_tool(self,*args):
+            self.calls+=1
+            return GatewayToolResult("tool_error",None,None,None,
+                error_evidence=mcp_error_evidence("mcp_tool_error",error_kind="not_found"))
+    client=Client()
+    result=TrustedAgentGraph(model=Model(),client=client,
+                            read_tool_error_policy="bounded_continue").run("Read a file.")
+    assert result.status=="bounded" and client.calls==4
+
+
+def test_normalizer_does_not_invent_classification_before_audit():
+    from traceguard.p1_3_live_runner import normalize_tool_event
+    evidence=mcp_error_evidence("mcp_tool_error",error_kind="not_found")
+    event=normalize_tool_event("read_text_file",{"path":"missing.txt"},"tool_error",
+        approval_reference=False,tool_error=evidence,read_tool_error_policy="bounded_continue")
+    assert event["decision"] is event["decision_code"] is event["enforcement_action"] is None
+    with pytest.raises(ValueError):
+        normalize_tool_event("read_text_file",{"path":"missing.txt"},"tool_error",
+                             approval_reference=False,tool_error=evidence)
