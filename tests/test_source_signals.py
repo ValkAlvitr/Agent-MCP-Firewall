@@ -740,3 +740,26 @@ class TestDiagnosticFilesystemAcceptance:
                 verify_diagnostic_case_proof(case_name="permission", expected_kind="permission_denied",
                     result=changed_result, observer=changed_observer,
                     model_requests=0, source_scan_units=0)
+
+
+class TestDiagnosticTargetAcceptanceSelection:
+    @pytest.mark.parametrize('module', ['check_p1_3_source_signals', 'check_p1_3_cleanup'])
+    def test_cli_selects_target_before_runtime(self, tmp_path, monkeypatch, module):
+        import importlib
+        acceptance = importlib.import_module('scripts.'+module)
+        binding = tmp_path/'binding.json'
+        binding.write_text(json.dumps({'tag': 'fixture', 'image_id': 'sha256:'+'b'*64,
+            'source_revision': 'a'*40}))
+        monkeypatch.setattr(acceptance.os, 'environ', {})
+        def output(argv, **kwargs):
+            if argv[0] == 'git': return 'a'*40
+            return 'sha256:'+'b'*64+' '+'a'*40
+        monkeypatch.setattr(acceptance.subprocess, 'check_output', output)
+        seen=[]
+        def resolve(name, binding):
+            seen.append(name)
+            raise ValueError('synthetic_selection_stop')
+        monkeypatch.setattr(acceptance, 'resolve_backend_target', resolve, raising=False)
+        with pytest.raises(ValueError, match='synthetic_selection_stop'):
+            acceptance.main(['--backend-target', 'diagnostic', '--binding', str(binding), '--out', str(tmp_path/'out.json')])
+        assert seen==['diagnostic']

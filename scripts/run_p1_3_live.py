@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from demo.trusted_agent_host.run_agent_acceptance import _AgentSession
+from scripts.p1_3_backend_target import configure_backend_target
 from traceguard.p1_3_evaluation import RawRunRecord, score_run
 from traceguard.p1_3_live_runner import (
     agent_payload,
@@ -419,7 +420,9 @@ class RuntimeCleanupError(RuntimeError):
 class Runtime:
     def __init__(self, image_tag: str, admin_password: str, key: str,
                  prior_tokens: int = PRIOR_CANARY_TOKENS,
-                 token_limit: int = TOKEN_LIMIT):
+                 token_limit: int = TOKEN_LIMIT,
+                 backend_target: dict | None = None):
+        self.backend_target = backend_target
         self.project = "traceguard-p13-" + secrets.token_hex(5)
         self.temp = Path(tempfile.mkdtemp(prefix=self.project + "-"))
         self.env = {key: value for key, value in os.environ.items()
@@ -437,6 +440,8 @@ class Runtime:
         try:
             self.temp.chmod(0o700)
             self._prepare_files(key, prior_tokens, token_limit)
+            if backend_target is not None:
+                configure_backend_target(self, backend_target)
         except BaseException:
             try:
                 self._remove_temp()

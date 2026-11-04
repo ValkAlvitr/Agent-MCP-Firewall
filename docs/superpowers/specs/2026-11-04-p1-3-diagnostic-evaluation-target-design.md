@@ -1,0 +1,11 @@
+# P1-3 diagnostic evaluation target
+
+The owner instructed execution of the next-step proposal: integrate the diagnostic backend as an explicit evaluation target and complete zero-request acceptance. This work does not authorize a provider request or a new formal evaluation.
+
+The frozen-v1 CLI accepts `--backend-target official|diagnostic`, defaulting to official. Diagnostic selection requires an explicit release binding with diagnostic image, upstream integrity, SDK, patch, package-lock and overlay hashes. Preflight validates those against repository bytes and the locally installed image. No fallback from an incomplete diagnostic binding to the support matrix is allowed. The selected target is retained in the run manifest and authorization scope.
+
+A shared backend-target module owns validation and runtime overlay configuration. Runtime construction applies the separately pinned overlay within its existing cleanup guard. The official Compose bytes remain unchanged. Before model setup, running-container verification checks the selected image ID, private backend network, non-root user, read-only filesystem, dropped capabilities, no new privileges, workspace-only mount and absence of published ports. Existing Agent isolation checks still apply. All formal calls continue through the gateway; only the synthetic missing-file contract uses a direct private-network MCP client.
+
+Synthetic acceptance selects the same diagnostic target through the shared Runtime path, checks actual container identity, then exercises normal/empty/injected reads and existing error contracts. Existing offline Agent guards prevent live setup and reject provider configuration; no vault or real key is read. Cleanup acceptance uses the same selected target and records project resource absence and sentinel integrity. Historical evidence remains unchanged. Error results remain unavailable, content-free, and unretried.
+
+The release requires red/green contract tests, Python 3.11/3.13 focused suites, product CI, bound-image synthetic acceptance, cleanup acceptance, and a fresh evidence directory with checksums. Formal-data preflight is deferred until a current provider baseline and authorization for this distinct target are supplied. Policies, protocol, thresholds, labels and scoring stay fixed.

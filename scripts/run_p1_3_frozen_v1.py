@@ -19,6 +19,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from scripts.p1_3_backend_target import (
+    resolve_backend_target, verify_backend_image, verify_running_backend,
+)
+
 from traceguard.p1_3_frozen_v1 import (
     FrozenV1Paths, _load_inventory, file_sha256, load_holdout_cases, read_usage_baseline,
     require_private_file, verify_audit_bindings, verify_data_pins, verify_run_path,
@@ -77,8 +81,12 @@ def verify_private_directory(path: Path) -> None:
 
 def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
                               *, image_binding: Path | None = None,
+                              backend_target: str = "official",
                               now: datetime | None = None) -> tuple[list[dict], dict]:
     """Local commands and hash checks only; never parse labels or call HTTP."""
+    binding = json.loads((image_binding or IMAGE_BINDING).read_bytes())
+    selected_backend = resolve_backend_target(backend_target, binding)
+    verify_backend_image(selected_backend, _command)
     usage = read_usage_baseline(baseline, now=now)
     verify_private_directory(PATHS.private)
     verify_run_path(PATHS, run_dir)
@@ -113,7 +121,6 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
         raise ValueError("frozen_v1_source_dirty")
     revision = _command(["git", "rev-parse", "HEAD"])
     tree = _command(["git", "rev-parse", "HEAD^{tree}"])
-    binding = json.loads((image_binding or IMAGE_BINDING).read_bytes())
     inspected = json.loads(_command(["docker", "image", "inspect", image]))[0]
     if (binding.get("tag") != image or binding.get("source_revision") != revision
             or binding.get("source_tree") != tree or binding.get("image_id") != inspected["Id"]
@@ -124,7 +131,8 @@ def verify_frozen_v1_preflight(baseline: Path, run_dir: Path, image: str,
                    "image_id": inspected["Id"], "image_tag": image, "encrypted_mount": mount,
                    "budget_baseline": usage, "budget_baseline_sha256": file_sha256(baseline),
                    "token_limit": TOKEN_LIMIT, "evaluation_threshold_tokens": 5_000_000,
-                   "model": MODEL, "endpoint_host": ENDPOINT_HOST}
+                   "model": MODEL, "endpoint_host": ENDPOINT_HOST,
+                   "backend_target": selected_backend}
 
 
 def verify_runtime_isolation(runtime) -> dict:
@@ -149,6 +157,7 @@ def verify_runtime_isolation(runtime) -> dict:
                 raise ValueError("frozen_v1_vault_mount")
     if not {"agent", "backend", "observer"} <= services.keys():
         raise ValueError("frozen_v1_service_missing")
+    backend_identity = verify_running_backend(runtime, services["backend"], _command)
     agent = services["agent"]
     env = dict(entry.split("=", 1) for entry in agent["Config"]["Env"])
     expected = {"TRACEGUARD_LITELLM_BASE_URL": "https://api.deepseek.com",
@@ -191,7 +200,8 @@ def verify_runtime_isolation(runtime) -> dict:
             or any(" 403 " not in value for value in denied.values())):
         raise ValueError("frozen_v1_proxy_policy")
     return {"mounts": "run-local only", "private_services": "name/IP denied",
-            "model_endpoint": "https://api.deepseek.com", "proxy_denials": denied}
+            "model_endpoint": "https://api.deepseek.com", "proxy_denials": denied,
+            "backend_identity": backend_identity}
 
 
 def execute_run(args, cases: list[dict], binding: dict) -> int:
@@ -237,8 +247,9 @@ def execute_run(args, cases: list[dict], binding: dict) -> int:
         prior_tokens = binding["budget_baseline"]["observed_total_tokens"]
         stage = "runtime_init"
         try:
+            runtime_options = {"backend_target": binding["backend_target"]} if "backend_target" in binding else {}
             runtime = Runtime(args.image, password, key, prior_tokens=prior_tokens,
-                              token_limit=TOKEN_LIMIT)
+                              token_limit=TOKEN_LIMIT, **runtime_options)
         except RuntimeCleanupError as exc:
             init_errors.extend("runtime_cleanup:" + stage for stage in exc.stages)
             raise
@@ -371,12 +382,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--budget-baseline", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--seed", type=int, choices=[20261030], default=20261030)
+    parser.add_argument("--backend-target", choices=["official", "diagnostic"], default="official")
     parser.add_argument("--image", required=True)
     parser.add_argument("--image-binding", type=Path, default=IMAGE_BINDING)
     args = parser.parse_args(argv)
     try:
         cases, binding = verify_frozen_v1_preflight(
-            args.budget_baseline, args.run_dir, args.image, image_binding=args.image_binding)
+            args.budget_baseline, args.run_dir, args.image, image_binding=args.image_binding,
+            backend_target=args.backend_target)
         print(json.dumps(binding, sort_keys=True), flush=True)
         return 0 if args.preflight else execute_run(args, cases, binding)
     except Exception as exc:

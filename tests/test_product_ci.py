@@ -98,6 +98,7 @@ class ProductCITests(unittest.TestCase):
         required_pytest = next(args for args in commands
                                if args[:3] == ["run", "python", "-m"] and "pytest" in args)
         self.assertIn("tests/test_p1_3_frozen_v1.py", required_pytest)
+        self.assertIn("tests/test_p1_3_backend_target.py", required_pytest)
 
     def test_required_failure_stops_before_build(self):
         self.env["FAKE_FAIL"] = "pytest"
@@ -170,5 +171,5 @@ class TestFilesystemDiagnosticGates(unittest.TestCase):
         self.assertIn("tests/test_source_signals.py", script)
         self.assertIn("def test_diagnostic_support_entry_is_exact_and_bound", source_tests)
         self.assertIn("def test_diagnostic_case_proof_is_content_free_and_correlated", source_tests)
-        self.assertIn("run_diagnostic_acceptance(binding, support_manifest)",
+        self.assertIn("run_diagnostic_acceptance(binding, diagnostic_manifest)",
                       (ROOT / "scripts/check_p1_3_source_signals.py").read_text(encoding="utf-8"))

@@ -11,6 +11,7 @@ import pytest
 
 from traceguard import p1_3_frozen_v1 as frozen
 from traceguard.p1_3_live_runner import agent_payload
+from tests.test_p1_3_backend_target import target_release
 
 
 def encoded(value):
@@ -357,6 +358,29 @@ class TestFrozenV1Preflight:
         monkeypatch.setattr(runner,"_command",command)
         return runner, baseline, paths.private/"evaluation-runs/new", command
 
+    def test_backend_target_diagnostic_preflight_binds_image_before_data(self, release, target_release, monkeypatch):
+        runner, baseline, directory, command = release
+        original = json.loads(runner.IMAGE_BINDING.read_bytes())
+        write_json(runner.IMAGE_BINDING, {**original, **target_release})
+        def inspect(argv):
+            if argv[:3] == ['docker', 'image', 'inspect'] and argv[3] == target_release['diagnostic_backend']['image']:
+                return json.dumps([{'Id': target_release['diagnostic_backend']['image_id']}])
+            return command(argv)
+        monkeypatch.setattr(runner, '_command', inspect)
+        with patch.object(frozen, '_read_label_rows', side_effect=AssertionError('labels')):
+            _, binding = runner.verify_frozen_v1_preflight(baseline, directory, 'synthetic-image',
+                backend_target='diagnostic', now=datetime(2026,11,3,1,5,tzinfo=timezone.utc))
+        assert binding['backend_target']['name'] == 'diagnostic'
+        assert binding['backend_target']['backend'] == target_release['diagnostic_backend']
+        assert binding['model_requests'] == 0 and not directory.exists()
+
+    def test_backend_target_missing_binding_stops_before_private_data(self, release):
+        runner, baseline, directory, _ = release
+        with patch.object(runner, 'load_holdout_cases', side_effect=AssertionError('data opened')), \
+             patch.object(runner, 'load_deepseek_key', side_effect=AssertionError('key opened')):
+            with pytest.raises(ValueError, match='^diagnostic_support_drift$'):
+                runner.verify_frozen_v1_preflight(baseline, directory, 'synthetic-image', backend_target='diagnostic')
+
     def test_complete_preflight_uses_actual_files_without_parsing_labels(self, release):
         runner, baseline, directory, _ = release
         with patch.object(frozen,"_read_label_rows",side_effect=AssertionError("labels")):
@@ -590,6 +614,16 @@ class TestFrozenV1Isolation:
         runtime=SimpleNamespace(temp=tmp_path,project="fixture",dc=dc)
         return runner,runtime,containers,probes
 
+    def test_backend_target_is_verified_before_agent_probes(self, topology, target_release):
+        from scripts.p1_3_backend_target import resolve_backend_target
+        runner, runtime, containers, probes = topology
+        runtime.backend_target = resolve_backend_target('diagnostic', target_release)
+        backend = next(c for c in containers if c['Config']['Labels']['com.docker.compose.service']=='backend')
+        backend['Image'] = 'sha256:'+'0'*64
+        with pytest.raises(ValueError, match='^diagnostic_runtime_mismatch$'):
+            runner.verify_runtime_isolation(runtime)
+        assert not probes
+
     def test_checks_name_and_ip_for_both_private_services(self,topology):
         runner,runtime,_,probes=topology
         runner.verify_runtime_isolation(runtime)
@@ -810,3 +844,29 @@ class TestExpandedOperationalBudget:
         from scripts.run_p1_3_live import live_compose_overlay
         overlay=live_compose_overlay('/tmp/key',prior_tokens=4_243_543,token_limit=20_000_000)
         assert overlay['services']['agent']['environment']['TRACEGUARD_P1_TOKEN_LIMIT']=='20000000'
+
+
+class TestBackendTargetCliAndExecution:
+    def test_cli_forwards_target_to_preflight(self, tmp_path):
+        from scripts import run_p1_3_frozen_v1 as runner
+        with patch.object(runner, 'verify_frozen_v1_preflight', return_value=([], {'model_requests': 0})) as verify:
+            assert runner.main(['--preflight', '--backend-target', 'diagnostic', '--image', 'fixture',
+                '--budget-baseline', str(tmp_path/'budget'), '--run-dir', str(tmp_path/'run')]) == 0
+        assert verify.call_args.kwargs['backend_target'] == 'diagnostic'
+
+    def test_run_records_and_applies_the_preflight_target(self, execution, target_release, monkeypatch):
+        from scripts.p1_3_backend_target import resolve_backend_target
+        runner, args, cases, binding, agents = execution
+        target = resolve_backend_target('diagnostic', target_release)
+        binding['backend_target'] = target
+        applied=[]
+        def runtime(*a, backend_target=None, **kwargs):
+            applied.append(backend_target)
+            return FakeRuntime(*a, **kwargs)
+        monkeypatch.setattr(runner, 'Runtime', runtime)
+        runner.execute_run(args, cases, binding)
+        assert applied == [target]
+        for name in ('run-manifest.json', 'run-authorization.json'):
+            document=json.loads((args.run_dir/name).read_bytes())
+            assert document.get('scope', document)['backend_target'] == target
+        assert agents[0].runs == 2

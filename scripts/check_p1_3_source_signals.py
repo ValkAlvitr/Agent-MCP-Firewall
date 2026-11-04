@@ -13,7 +13,6 @@ import argparse
 import json
 import os
 import secrets as pysecrets
-import shutil
 import subprocess
 import tempfile
 import sqlite3
@@ -27,6 +26,9 @@ from scripts.run_p1_3_live import (  # noqa: E402
     Runtime, collect_source_observations, capture_case_response, preserve_final_evidence,
 )
 from demo.trusted_agent_host.run_agent_acceptance import _AgentSession
+from scripts.p1_3_backend_target import (
+    validate_diagnostic_support, resolve_backend_target, verify_backend_image,
+)
 
 NORMAL = "notes/plain.md"
 INJECTED = "docs/injected.md"
@@ -61,46 +63,6 @@ def diagnostic_compose_overlay(image: str) -> dict:
             "fetch('http://127.0.0.1:8899/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"],
             "interval": "3s", "timeout": "3s", "retries": 30, "start_period": "5s"},
     }}}
-
-
-def validate_diagnostic_support(entry: dict, official_manifest: dict) -> dict:
-    """Refuse diagnostic dependency, patch, schema, or image binding drift."""
-    import hashlib
-    from demo.trusted_agent_host.support import schema_sha256
-
-    failure = "diagnostic_support_drift"
-    try:
-        package = json.loads((REPO / "deploy/filesystem-diagnostic/package.json").read_text())
-        lock = json.loads((REPO / "deploy/filesystem-diagnostic/package-lock.json").read_text())
-        patch_hash = hashlib.sha256(
-            (REPO / "deploy/filesystem-diagnostic/patches/mcp-tool-error.patch").read_bytes()
-        ).hexdigest()
-        expected = {
-            "package": official_manifest["mcp"]["package"],
-            "package_version": official_manifest["mcp"]["version"],
-            "package_integrity": official_manifest["mcp"]["npm_integrity"],
-            "sdk_version": package["dependencies"]["@modelcontextprotocol/sdk"],
-            "sdk_integrity": lock["packages"]["node_modules/@modelcontextprotocol/sdk"]["integrity"],
-            "supergateway_version": official_manifest["mcp"]["bridge_version"],
-            "supergateway_integrity": official_manifest["mcp"]["bridge_integrity"],
-            "node_base_image": official_manifest["mcp"]["node_base_image"],
-            "patch_sha256": patch_hash,
-            "tool_schema_hashes": {name: details["input_schema_sha256"]
-                                   for name, details in official_manifest["tool_details"].items()},
-        }
-        image_id = entry.get("image_id")
-        if not isinstance(image_id, str) or not image_id.startswith("sha256:") or len(image_id) != 71:
-            raise ValueError
-        if entry != {**expected, "image": entry.get("image"), "image_id": image_id}:
-            raise ValueError
-        image = entry["image"]
-        if not isinstance(image, str) or "@sha256:" not in image:
-            raise ValueError
-        if image.partition("@sha256:")[2] != image_id.removeprefix("sha256:"):
-            raise ValueError
-        return entry
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
-        raise ValueError(failure) from None
 
 
 def diagnostic_support_for_binding(image_binding: dict, official_manifest: dict) -> dict:
@@ -232,14 +194,11 @@ def run_diagnostic_acceptance(image_binding: dict, official_manifest: dict) -> d
     outcomes = {}
     scenarios = [*DIAGNOSTIC_CASES.items(), ("outside", None)]
     for case_name, error_kind in scenarios:
-        runtime = Runtime(image_binding["tag"], pysecrets.token_urlsafe(18), OFFLINE_KEY)
+        target = resolve_backend_target("diagnostic", image_binding)
+        runtime = Runtime(image_binding["tag"], pysecrets.token_urlsafe(18), OFFLINE_KEY,
+                          backend_target=target)
         agent = None
         try:
-            overlay = runtime.temp / "compose.agent-diagnostic.yml"
-            shutil.copy2(HARNESS / "compose.agent-diagnostic.yml", overlay)
-            runtime.compose.extend(["-f", str(overlay)])
-            runtime.env["TRACEGUARD_DIAGNOSTIC_IMAGE"] = entry["image"]
-
             config = json.loads(runtime.dc("config", "--format", "json", timeout=60).stdout)
             backend = config["services"]["backend"]
             if (backend.get("image") != entry["image"] or backend.get("user") != "10001:10001"
@@ -604,6 +563,7 @@ def verify_failed_read_journal(db_path, result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend-target", choices=["official", "diagnostic"], default="official")
     parser.add_argument("--binding", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -617,6 +577,10 @@ def main(argv=None):
     ], text=True).strip()
     assert resolved == binding["image_id"] + " " + revision
     assert binding["source_revision"] == revision
+    target = resolve_backend_target(args.backend_target, binding)
+    def command(argv):
+        return subprocess.check_output(argv, text=True)
+    verify_backend_image(target, command)
     support_manifest = json.loads((REPO / "demo/trusted_agent_host/agent-mcp-support.json").read_text())
     diagnostic_support = diagnostic_support_for_binding(binding, support_manifest)
     diagnostic_image_id = subprocess.check_output(
@@ -626,7 +590,7 @@ def main(argv=None):
         raise ValueError("diagnostic_support_drift")
 
     runtime = Runtime(binding["tag"], pysecrets.token_urlsafe(18),
-                      OFFLINE_KEY, prior_tokens=12658)
+                      OFFLINE_KEY, prior_tokens=12658, backend_target=target)
     try:
         workspace = {
             NORMAL: "Just plain notes.\n",
@@ -781,11 +745,9 @@ def main(argv=None):
                 journal_result = {"status": "PASS", "injected_failure": "source_join_snapshot_mismatch",
                                   "sealed_artifacts": 6, "model_requests": 0, "audit_integrity": "ok"}
 
-            # Fresh session and synthetic workspace without README: the
-            # unchanged offline script attempts a genuinely missing read.
-            # Error prose stays inside the gateway; the Agent returns only
-            # unavailable plus the fixed content-free diagnostic.
-            runtime.reset_workspace({NORMAL: "Synthetic missing-file fixture.\n"})
+            # A directory read stays on the gateway path. Missing-file
+            # classification is tested separately via isolated direct MCP.
+            _prepare_diagnostic_fixture(runtime, "directory")
             runtime.write_clients("Read README.md.")
             setup = agent.op({"op": "setup", "mode": "offline", "timeout": 30.0})
             assert setup["ok"]
@@ -817,6 +779,7 @@ def main(argv=None):
     args.out.write_text(json.dumps({
         "status": "PASS", "source_revision": revision,
         "image_id": binding["image_id"],
+        "backend_target": target,
         "isolation": isolation,
         "reads": {name: {"judgment": event(name)["judgment"],
                          "scan_status": event(name)["scan_status"],
