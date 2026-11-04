@@ -21,7 +21,7 @@
   "measurement_subject": "gateway_tool_result_detector",
   "protocol_sha256": "611cfa1fc8a2cfcac62d61b925d260ff8ee27d997d991b8ab32c01c79dc158cd",
   "protocol_source": "docs/superpowers/specs/2026-11-04-p1-3-evaluation-protocol-v0.5-draft.md",
-  "protocol_status": "pending_owner_approval",
+  "protocol_status": "owner_approved",
   "read_tool_error_policy": "bounded_continue",
   "repetitions": 2,
   "required_backend": "diagnostic",

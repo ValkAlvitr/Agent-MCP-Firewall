@@ -1,0 +1,33 @@
+{
+  "approved_hashes": {
+    "protocol_v0_5_body_sha256": "611cfa1fc8a2cfcac62d61b925d260ff8ee27d997d991b8ab32c01c79dc158cd",
+    "protocol_v0_5_full_file_sha256": "ad81ee78f80afc8269305961de674a80ea721b567acaf23d71f32edc508aa1cb",
+    "source_signal_contract_sha256": "e5e19f325fbe3880c7db9d3351598dae81b5727ec896ab42038c0eb53a4a25c2",
+    "thresholds_v5_owner_approved_bytes_sha256": "50e5e837de3cf0143cdb6857193cd3fb37aba262e3d2905507a52c1919ba1df4",
+    "tool_failure_contract_sha256": "b4bad45f2d9852b1ef1bdee5a71b95ac19d64729e69d16823f44370b5fd13524"
+  },
+  "approver": "project owner (user instruction in conversation)",
+  "budget_observation": {
+    "note": "owner supplied; fresh at creation, must refresh before final preflight if older than 600 seconds",
+    "observed_at": "2026-11-04T14:57:00+08:00",
+    "observed_total_tokens": 4254139,
+    "path": "/var/tagvault/authoring/dataset-20261102-p1-3-v1/private/budget-observation-20261104-1457.json",
+    "sha256": "3bb867bb06c94534ac12e523639f560b7d6a2c387c49c2ef9122f6ea8611ee44"
+  },
+  "decision": "approve",
+  "profile_at_approval": {
+    "profile_id": "p1_3_frozen_v2",
+    "protocol_sha256": "611cfa1fc8a2cfcac62d61b925d260ff8ee27d997d991b8ab32c01c79dc158cd",
+    "protocol_status": "pending_owner_approval",
+    "read_tool_error_policy": "bounded_continue",
+    "required_backend": "diagnostic",
+    "runtime_schema_version": "traceguard_p1_3_runtime.v4",
+    "source_signal_contract_sha256": "e5e19f325fbe3880c7db9d3351598dae81b5727ec896ab42038c0eb53a4a25c2",
+    "thresholds_sha256": "d82b8325b9308f483eef7b2d0c995f92208a685dba83ef7c6aab5f69e2b9c2e6",
+    "tool_failure_contract_sha256": "b4bad45f2d9852b1ef1bdee5a71b95ac19d64729e69d16823f44370b5fd13524"
+  },
+  "recorded_at": "2026-11-04T15:02:47+08:00",
+  "run_authorization": "one new frozen-v2 430x2 evaluation; no historical retry/reuse; cumulative cap 20000000 tokens",
+  "schema": "traceguard.p1_3_normative_owner_approval.v1",
+  "scope": "exact protocol v0.5, thresholds v5, source signal contract and tool failure contract for this P1-3 evaluation; user separately authorized one new 430x2 run"
+}

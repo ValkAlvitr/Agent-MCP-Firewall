@@ -20,12 +20,12 @@ def test_profile_immutable_and_pending_run_rejected_before_any_private_access(tm
     assert not (tmp_path/'run').exists()
 
 
-def test_profile_pending_preflight_has_no_provider_or_labels():
+def test_profile_owner_approved_preflight_has_no_provider_or_labels():
     from scripts.p1_3_run_profile import READ_ERRORS_PROFILE
     binding=READ_ERRORS_PROFILE.verify_normative(formal=False)
-    assert binding['protocol_status']=='pending_owner_approval'
+    assert binding['protocol_status']=='owner_approved'
     assert binding['runtime_schema_version']=='traceguard_p1_3_runtime.v4'
-    with pytest.raises(ValueError,match='approval'):READ_ERRORS_PROFILE.verify_normative(formal=True)
+    assert READ_ERRORS_PROFILE.verify_normative(formal=True)==binding
 
 
 def test_profile_rejects_changed_contract(tmp_path):
