@@ -2,9 +2,28 @@
 from __future__ import annotations
 
 import json
+import hashlib
 
 from traceguard.source_signals import _EXECUTION_FIELDS, open_read_only, validate_source_evidence
 from traceguard.tool_errors import EVENT_TYPE, RECOVERABLE, validate_tool_failure
+from traceguard.mcp_diagnostics import validate_mcp_error_evidence
+
+
+def validate_verified_failed_call(call) -> None:
+    failure = validate_tool_failure(call.get("tool_failure_receipt"))
+    evidence = validate_mcp_error_evidence(call.get("tool_error"))
+    path = call.get("path")
+    if (call.get("status") != "tool_error" or call.get("backend_execution_status") != "failed"
+            or not isinstance(path, str) or call.get("tool") != "read_text_file"
+            or type(call.get("decision_code")) is not int
+            or (call.get("decision"), call.get("decision_code"), call.get("enforcement_action"))
+                != ("allow", 0, "forward")
+            or evidence.get("category") != "mcp_tool_error"
+            or evidence.get("error_kind") not in RECOVERABLE
+            or evidence["error_kind"] != failure["error_kind"]
+            or failure["path_sha256"] != hashlib.sha256(path.encode("utf-8")).hexdigest()
+            or any(call.get(k) != failure[k] for k in ("session_id", "request_id", "tool"))):
+        raise ValueError("read_error_client_contradiction")
 
 
 def _wanted(keys):

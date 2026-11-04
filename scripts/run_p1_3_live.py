@@ -647,6 +647,19 @@ class Runtime:
             raise RuntimeError(code if code in allowed else "source_evidence_contract_invalid")
         return response["bundle"]
 
+    def export_read_error_evidence(self, request_keys: list[dict]) -> dict:
+        bootstrap = (
+            "import json,sys\n"
+            "from traceguard.read_error_evidence import export_read_error_evidence\n"
+            "print(json.dumps(export_read_error_evidence('/audit/audit.db',json.load(sys.stdin))))\n"
+        )
+        try:
+            result = self.dc("exec", "-T", "gateway", "python", "-c", bootstrap,
+                             input_text=json.dumps(request_keys), timeout=60)
+            return json.loads(result.stdout)
+        except Exception as exc:
+            raise RuntimeError("read_error_evidence_export_failed:" + type(exc).__name__) from None
+
     def snapshot_audit(self) -> bytes:
         bootstrap = (
             "import base64\n"
@@ -796,6 +809,57 @@ def collect_source_observations(runtime, calls: list[dict],
                        "backend_execution_status": obs["backend_execution_status"],
                        "result_delivery": obs["result_delivery"]}))
     return observations
+
+
+def seal_workspace_before(directory: Path, workspace: dict, hashes: dict) -> None:
+    expected = {path: hashlib.sha256(text.encode("utf-8")).hexdigest()
+                for path, text in workspace.items()}
+    if expected != hashes:
+        raise ValueError("workspace_materialization_mismatch")
+    seal_private_json(directory / "workspace-before.json", hashes)
+
+
+def collect_source_observations_v4(runtime, calls: list[dict], before_hashes: dict,
+                                    *, evidence_dir: Path | None = None) -> list[dict]:
+    from traceguard.read_error_evidence import (
+        validate_read_error_evidence, validate_verified_failed_call,
+    )
+    keys = [{"session_id":c.get("session_id"), "request_id":c.get("request_id")}
+            for c in calls if c.get("tool") == "read_text_file"]
+    if not keys:
+        return []
+    bundle = runtime.export_read_error_evidence(keys)
+    validate_read_error_evidence(keys, bundle)
+    if evidence_dir is not None:
+        seal_private_json(evidence_dir / "read-error-evidence.json", bundle)
+    failures = {(f["session_id"], f["request_id"]): f for f in bundle["failures"]}
+    failed_keys = set()
+    for call in calls:
+        key = (call.get("session_id"), call.get("request_id"))
+        failure = failures.get(key)
+        if failure is None:
+            if call.get("status") == "tool_error":
+                raise ValueError("read_error_failure_missing")
+            continue
+        if any(call.get(k) is not None for k in ("decision", "decision_code", "enforcement_action")):
+            raise ValueError("read_error_premature_classification")
+        verified = {**call, "decision":"allow", "decision_code":0,
+                    "enforcement_action":"forward", "backend_execution_status":"failed",
+                    "tool_failure_receipt":failure}
+        validate_verified_failed_call(verified)
+        call.update(verified)
+        failed_keys.add(key)
+    if failed_keys != set(failures):
+        raise ValueError("read_error_failure_coverage")
+    remaining = [c for c in calls if (c.get("session_id"),c.get("request_id")) not in failed_keys]
+    # Reuse legacy call-order snapshot and withholding logic without a second
+    # SQLite query. All events below came from the same validated snapshot.
+    class SnapshotRuntime:
+        def export_source_evidence(self, request_keys):
+            return {"scans":bundle["scans"], "executions":[e for e in bundle["executions"]
+                if (e["session_id"], e["request_id"]) not in failed_keys]}
+    return collect_source_observations(SnapshotRuntime(), remaining, before_hashes,
+                                        evidence_dir=evidence_dir)
 
 
 def main() -> int:
