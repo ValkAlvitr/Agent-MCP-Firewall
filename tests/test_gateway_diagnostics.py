@@ -134,7 +134,7 @@ def test_backend_exit_probe_requires_all_transport_and_capture_evidence():
     event=api().gateway_failure_evidence(ConnectionError(),stage='dispatch',
         method='tools/call',request_id='fault-read',session_id='session')
     import hashlib
-    result={'http_status':502,'generic_error':True,'retired_status':404,
+    result={'http_status':502,'generic_error':True,'retired_status':404,'client_tool_requests':1,
             'request_id_sha256':event['request_id_sha256'],
             'session_id_sha256':hashlib.sha256(b'session').hexdigest()}
     diagnostics={'capture_errors':[],'gateway_logs':{'events':[event]},
@@ -163,3 +163,68 @@ def test_gateway_failure_projects_transport_fields_without_error_prose():
     assert evidence['error_chain']==[{'exception_type':'AmbiguousToolCallError','http_status':502,
         'attempts':1,'delivery_state':'sent','cause_type':'ConnectionError'}]
     assert 'PRIVATE_' not in json.dumps(evidence)
+
+
+@pytest.mark.parametrize('diagnostic_error,cleanup_error',[(False,False),(True,False),(False,True)])
+def test_fault_probe_seals_failed_observation_and_always_cleans_up(
+        tmp_path,monkeypatch,diagnostic_error,cleanup_error):
+    from types import SimpleNamespace
+    module=importlib.import_module('scripts.check_p1_3_gateway_failures')
+    binding={'run_profile':{},'source_revision':'rev','source_tree':'tree','tag':'tag','image_id':'image'}
+    path=tmp_path/'binding.json';path.write_text(json.dumps(binding))
+    output=tmp_path/'failed.json'
+    events=[]
+    diagnostics={'capture_errors':[],'gateway_logs':{'events':[]},'containers':[]}
+    class Runtime:
+        temp=tmp_path/'already-removed'
+        def __init__(self,*a,**k):self.count=0
+        def start(self):pass
+        def reset_workspace(self,*a):pass
+        def write_clients(self,*a):pass
+        def observer_count(self):self.count+=1;return self.count-1
+        def dc(self,*a,**k):return SimpleNamespace(stdout='{"allowed":0}')
+        def snapshot_diagnostics(self):
+            events.append('diagnostics')
+            if diagnostic_error:raise OSError('PRIVATE_PROSE')
+            return diagnostics
+        def close(self):
+            events.append('close')
+            if cleanup_error:raise OSError('PRIVATE_PROSE')
+    def command(args):
+        if args[0]=='git':return 'tree' if args[-1]=='HEAD^{tree}' else 'rev'
+        return json.dumps([{'Id':'image','Config':{'Labels':{'org.opencontainers.image.revision':'rev'}}}])
+    monkeypatch.setattr(module,'Runtime',Runtime)
+    monkeypatch.setattr(module,'command',command)
+    monkeypatch.setattr(module,'READ_ERRORS_PROFILE',SimpleNamespace(verify_normative=lambda **k:{}))
+    monkeypatch.setattr(module,'resolve_backend_target',lambda *a:{})
+    monkeypatch.setattr(module,'verify_backend_image',lambda *a:None)
+    monkeypatch.setattr(module,'verify_runtime_isolation',lambda *a:{'verified':True})
+    monkeypatch.setattr(module,'probe',lambda *a:{'session_id':'s','http_status':200})
+    assert module.main(['--binding',str(path),'--out',str(output)])==2
+    record=json.loads(output.read_text())
+    assert record['status']=='FAIL'
+    expected={'capture_errors':['runtime_diagnostics_OSError']} if diagnostic_error else diagnostics
+    assert record['runtime_diagnostics']==expected
+    assert record['cleanup_ok'] is (not cleanup_error)
+    assert record['cleanup_errors']==(['runtime_OSError'] if cleanup_error else [])
+    assert 'PRIVATE_' not in output.read_text()
+    assert record['failure_codes']==['fault_proof_ValueError']
+    assert events==['diagnostics','close']
+
+
+def test_backend_exit_before_tool_dispatch_keeps_exact_counts():
+    from traceguard.mcp_http_types import RetryBudgetExceeded
+    module=importlib.import_module('scripts.check_p1_3_gateway_failures')
+    event=api().gateway_failure_evidence(RetryBudgetExceeded(status=502,attempts=2),
+        stage='dispatch',method='tools/call',request_id='fault-read',session_id='session')
+    result={'http_status':502,'generic_error':True,'retired_status':404,'client_tool_requests':1,
+            'request_id_sha256':event['request_id_sha256'],'session_id_sha256':event['session_id_sha256']}
+    diagnostics={'capture_errors':[],'gateway_logs':{'events':[event]},
+                 'containers':[{'service':'backend','status':'exited','running':False}]}
+    proof=module.verify_backend_exit_proof(result,diagnostics,backend_delta=0,proxy_tunnels=0)
+    assert proof['observer_tool_dispatches']==0 and proof['client_tool_requests']==1
+    assert proof['tool_retry_count']==0 and proof['transport_attempts_reported']==2
+    for value in (0,2,True):
+        with pytest.raises(ValueError,match='gateway_fault_proof'):
+            module.verify_backend_exit_proof({**result,'client_tool_requests':value},diagnostics,
+                                            backend_delta=0,proxy_tunnels=0)

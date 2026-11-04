@@ -291,3 +291,11 @@ read, verifies generic 502 and subsequent session rejection, captures the exited
 backend and correlated gateway event, and cleans up. Unit tests separately cover
 timeouts, malformed transport and audit persistence failures. These tests do not
 establish the cause of an earlier failure whose gateway logs were not retained.
+
+
+The backend-exit probe reports client tool requests separately from observer tool
+dispatches. A terminal transport error may preempt dispatch, so the count may be
+zero; it must never exceed one. A transport exception's `attempts` field can
+include background/control traffic and does not by itself prove tool replay.
+Failed probe assertions also produce a FAIL receipt with the captured observation
+and diagnostics, then return nonzero after cleanup.

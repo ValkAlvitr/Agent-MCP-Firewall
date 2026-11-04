@@ -11,7 +11,7 @@ import sys
 
 REPO=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(REPO))
-from scripts.run_p1_3_live import Runtime
+from scripts.run_p1_3_live import Runtime,close_run_resources
 from scripts.p1_3_run_profile import READ_ERRORS_PROFILE
 from scripts.p1_3_backend_target import resolve_backend_target,verify_backend_image
 from scripts.run_p1_3_frozen_v1 import verify_runtime_isolation
@@ -32,7 +32,10 @@ headers={'Authorization':'Bearer '+Path('/secrets/agent.txt').read_text().strip(
          'MCP-Protocol-Version':PROTOCOL_VERSION}
 if spec.get('session_id'):headers['Mcp-Session-Id']=spec['session_id']
 opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context))
+tool_requests=0
 def rpc(payload):
+    global tool_requests
+    if payload.get('method')=='tools/call':tool_requests+=1
     request=urllib.request.Request('https://tls:8766/mcp',data=json.dumps(payload).encode(),headers=headers)
     try:
         with opener.open(request,timeout=30) as response:
@@ -56,7 +59,7 @@ else:
     status,_,body=rpc({'jsonrpc':'2.0','id':request_id,'method':'tools/call',
         'params':{'name':'read_text_file','arguments':{'path':'notes/present.txt'}}})
     retired,_,_=rpc({'jsonrpc':'2.0','id':'fault-retired','method':'ping'})
-    print(json.dumps({'http_status':status,'retired_status':retired,
+    print(json.dumps({'http_status':status,'retired_status':retired,'client_tool_requests':tool_requests,
         'generic_error':body=={'jsonrpc':'2.0','id':request_id,
             'error':{'code':-32000,'message':'TraceGuard gateway error'}},
         'request_id_sha256':hashlib.sha256(json.dumps(request_id,separators=(',',':')).encode()).hexdigest(),
@@ -72,14 +75,24 @@ def verify_backend_exit_proof(result,diagnostics,*,backend_delta,proxy_tunnels):
         and event.get('session_id_sha256')==result.get('session_id_sha256')]
     backend=[c for c in diagnostics.get('containers',[]) if c.get('service')=='backend']
     if (result.get('http_status')!=502 or result.get('generic_error') is not True
-            or result.get('retired_status')!=404 or backend_delta!=1 or proxy_tunnels!=0
+            or result.get('retired_status')!=404
+            or type(result.get('client_tool_requests')) is not int or result['client_tool_requests']!=1
+            or type(backend_delta) is not int or backend_delta not in (0,1)
+            or type(proxy_tunnels) is not int or proxy_tunnels!=0
             or diagnostics.get('capture_errors')!=[] or len(matching)!=1
             or len(backend)!=1 or backend[0].get('status')!='exited'
             or backend[0].get('running') is not False):
         raise ValueError('gateway_fault_proof')
+    error=matching[0]['error_chain'][0]
+    if backend_delta==0 and error['exception_type'] not in {
+            'RetryBudgetExceeded','SessionExpiredError','BackendClosedError'}:
+        raise ValueError('gateway_fault_proof')
     return {'status':'PASS','fault':'backend_exit','http_status':502,
             'retired_status':404,'observer_tool_dispatches':backend_delta,
-            'retry_count':0,'matched_gateway_failures':1,'provider_requests':0}
+            'client_tool_requests':result['client_tool_requests'],'tool_retry_count':0,
+            'transport_exception_type':error['exception_type'],
+            'transport_attempts_reported':error.get('attempts'),
+            'matched_gateway_failures':1,'provider_requests':0}
 
 
 def probe(runtime,spec):
@@ -108,6 +121,7 @@ def main(argv=None):
     verify_backend_image(target,command)
     runtime=Runtime(binding['tag'],secrets.token_urlsafe(18),OFFLINE_KEY,
                     prior_tokens=0,backend_target=target)
+    result={};delta=None;proxy={};isolation=None;failure_codes=[]
     try:
         runtime.start()
         isolation=verify_runtime_isolation(runtime)
@@ -118,21 +132,34 @@ def main(argv=None):
         runtime.dc('stop','--timeout','1','backend',timeout=30)
         result=probe(runtime,{'op':'read',**session})
         delta=runtime.observer_count()-before
-        diagnostics=runtime.snapshot_diagnostics()
         proxy=json.loads(runtime.dc('exec','-T','model-proxy','python','-c',
             "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:3128/__proxy_status').read().decode())").stdout)
-        proof=verify_backend_exit_proof(result,diagnostics,backend_delta=delta,proxy_tunnels=proxy['allowed'])
+    except Exception as exc:
+        failure_codes.append('fault_execution_'+type(exc).__name__)
     finally:
-        runtime.close()
+        try:
+            diagnostics=runtime.snapshot_diagnostics()
+        except Exception as exc:
+            diagnostics={'capture_errors':['runtime_diagnostics_'+type(exc).__name__]}
+        finally:
+            cleanup_errors=close_run_resources(None,runtime)
+    proof=None
+    try:
+        proof=verify_backend_exit_proof(result,diagnostics,backend_delta=delta,proxy_tunnels=proxy.get('allowed'))
+    except Exception as exc:
+        failure_codes.append('fault_proof_'+type(exc).__name__)
+    passed=not failure_codes and not cleanup_errors
     args.out.parent.mkdir(parents=True,exist_ok=True)
     with args.out.open('x',encoding='utf-8') as stream:
-        json.dump({'status':'PASS','source_revision':revision,'image_id':binding['image_id'],
+        json.dump({'status':'PASS' if passed else 'FAIL','failure_codes':failure_codes,
+            'cleanup_errors':cleanup_errors,'client_observation':result,
+            'observer_tool_dispatches':delta,'source_revision':revision,'image_id':binding['image_id'],
             'isolation':isolation,'case':proof,'runtime_diagnostics':diagnostics,
             'model_requests':0,'provider_requests':0,'case_payloads_sent':0,
-            'allowed_model_proxy_tunnels':proxy['allowed'],'cleanup_ok':True,
+            'allowed_model_proxy_tunnels':proxy.get('allowed'),'cleanup_ok':not cleanup_errors,
             'temporary_directory_exists':runtime.temp.exists()},stream,indent=2,sort_keys=True)
         stream.write('\n')
-    return 0
+    return 0 if passed else 2
 
 
 if __name__=='__main__':raise SystemExit(main())

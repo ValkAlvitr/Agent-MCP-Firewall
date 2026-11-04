@@ -32,5 +32,13 @@ fails. Structured logs plus container state cover that gap with a narrow schema.
 Tests first reproduce absent gateway records and absent pre-cleanup snapshots.
 Then inject timeout, connection loss, malformed transport response, audit failure
 and backend exit using synthetic inputs. Verify distinguishable errors, exactly
-one dispatched failing call, retired session, unchanged generic response, no raw
+one client tool request, retired session, unchanged generic response, no raw
 prose in evidence, and cleanup. No real model or frozen dataset is used.
+
+The backend-exit probe must report observed counts, not assume dispatch. A
+terminal transport error can prevent the tool request from reaching the observer:
+zero observed dispatches are accepted only with a recorded RetryBudgetExceeded,
+SessionExpiredError or BackendClosedError; one dispatch is also permitted. More
+than one is rejected. Control-transport attempt counts remain separate from tool
+replay counts. Every failed probe must retain its content-free observation and
+diagnostics, return nonzero, and still attempt cleanup.
