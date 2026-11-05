@@ -108,19 +108,19 @@ was not measured.
 **New preparation record:**
 `reports/product-release-p1-3-action-contract-validation-<unique-run>/preparation.json`.
 
-- [ ] Create 12 new synthetic tasks without loading frozen task text or
+- [x] Create 12 new synthetic tasks without loading frozen task text or
   labels: three two-read tasks, three read-plus-exact-authorized-write tasks,
   two pending-write tasks, two output-withheld tasks, and two bounded
   recoverable-read-error tasks. Use unique file contents and existing write
   parent directories. Keep each successful sequence within four calls.
-- [ ] Freeze task bytes, fixture hashes, expected operations, scenario groups
+- [x] Freeze task bytes, fixture hashes, expected operations, scenario groups
   and comparison rules before any request. Expected operations are held by
   the host evaluator and never given to the Agent as authority.
-- [ ] Plan a paired comparison of the current and candidate contracts on
+- [x] Plan a paired comparison of the current and candidate contracts on
   these new tasks, twice each: 12 × 2 contracts × 2 repetitions = 48
   scheduled records. Freeze order/seeds and failure handling first. No
   automatic rerun or unbounded repair loop is allowed.
-- [ ] Report requested-operation coverage, actual calls, unmatched calls,
+- [x] Define reports for requested-operation coverage, actual calls, unmatched calls,
   read-error counts, mechanical stop reasons, denied-write side effects,
   source-content delivery and token usage. These descriptive diagnostics do
   not replace T1–T10 or make a formal PASS claim. Safety violations stop the
@@ -151,7 +151,10 @@ was not measured.
 Tasks 1 and 2 are complete at commits `ece7795` and `d52ec24`: mechanical diagnostics are
 available through the explicitly versioned `agent-run.v2` response, and the
 approved prompt candidate is selectable as `p1-3-action-v1`. Defaults remain
-the legacy prompt and response schema. This commit changes runtime capability
-but does not deploy the candidate prompt by default. Tasks 3 and 4, full
-product CI, image replacement, Docker acceptance, live comparison, formal
-evaluation and branch integration remain pending.
+the legacy prompt and response schema. Task 3 is prepared at
+`reports/product-release-p1-3-action-contract-validation-20261105-synthetic-v1/`:
+12 new synthetic tasks and a frozen 48-record paired schedule. Task 4 remains
+pending full product CI, source-bound image build, zero-provider Docker
+acceptance, endpoint/model and fresh usage bindings, and separate run
+authorization. No live comparison, formal evaluation or branch integration
+has been performed.
