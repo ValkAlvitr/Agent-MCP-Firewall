@@ -168,11 +168,13 @@ class TestP13LiveRunner(unittest.TestCase):
             def call_tool(self, *args, **kwargs): raise AssertionError("no tool expected")
             def close(self): pass
 
-        model = agent_runner.ScriptedModel(responses=[agent_runner.AIMessage(content="done")])
+        model = agent_runner.ScriptedModel(responses=[
+            agent_runner.AIMessage(content="done"), agent_runner.AIMessage(content="still works")])
         operations = [
             {"op": "setup", "mode": "offline"},
             {"op": "run", "task": "synthetic task"},
             {"op": "setup", "mode": "offline", "prompt_version": "invalid"},
+            {"op": "run", "task": "synthetic task after rejected setup"},
             {"op": "close"},
         ]
         stdout = io.StringIO()
@@ -183,10 +185,14 @@ class TestP13LiveRunner(unittest.TestCase):
              patch.object(agent_runner.sys, "stdin", io.StringIO("\n".join(map(json.dumps, operations)) + "\n")), \
              patch.object(agent_runner.sys, "stdout", stdout):
             agent_runner.main()
-        setup, result, invalid, _ = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        setup, result, invalid, after_invalid, _ = [
+            json.loads(line) for line in stdout.getvalue().splitlines()]
         self.assertNotIn("response_schema", setup)
         self.assertNotIn("agent_diagnostics", result)
         self.assertEqual(invalid["error"], "ValueError")
+        self.assertTrue(after_invalid["ok"])
+        self.assertEqual(after_invalid["status"], "completed")
+        self.assertNotIn("agent_diagnostics", after_invalid)
 
     def test_control_get_approval_needs_no_request_payload(self):
         import io

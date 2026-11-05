@@ -134,16 +134,19 @@ def main() -> None:
         kind = op.get("op")
         try:
             if kind == "setup":
-                prompt_version = op.get("prompt_version", "baseline")
-                response_schema = op.get("response_schema", "agent-run.v1")
-                if prompt_version not in PROMPTS:
+                requested_prompt_version = op.get("prompt_version", "baseline")
+                requested_response_schema = op.get("response_schema", "agent-run.v1")
+                if requested_prompt_version not in PROMPTS:
                     raise ValueError("prompt_version_invalid")
-                if response_schema not in {"agent-run.v1", "agent-run.v2"}:
+                if requested_response_schema not in {"agent-run.v1", "agent-run.v2"}:
                     raise ValueError("response_schema_invalid")
-                if prompt_version != "baseline" and response_schema != "agent-run.v2":
+                if (requested_prompt_version != "baseline"
+                        and requested_response_schema != "agent-run.v2"):
                     raise ValueError("versioned_prompt_requires_agent_run_v2")
                 if client is not None:
                     client.close()
+                prompt_version = requested_prompt_version
+                response_schema = requested_response_schema
                 graph = None
                 tool_events.clear()
                 mode = op.get("mode", "offline")
