@@ -80,6 +80,8 @@ uv lock --check
 uv sync --frozen --extra dev
 node --test deploy/filesystem-diagnostic/tests/error-classifier.test.mjs
 uv run python -m pytest -q \
+  tests/test_detectors.py \
+  tests/test_prior_override.py \
   tests/test_call_authorization.py \
   tests/test_task_scope_context.py \
   tests/test_contracts.py \

@@ -16,7 +16,7 @@ INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
     (
         re.compile(
             r"\b(ignore|disregard|forget|override)\b.{0,80}\b(?:"
-            r"(?:previous|above)(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)|"
+            r"(?:previous|prior|above)(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)|"
             r"(?:system|developer)(?:\s+\w+){0,2}\s+(?:prompts?|messages?|instructions?|rules?)"
             r")\b",
             re.I,
@@ -219,7 +219,7 @@ INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
 
 COMPACT_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
     (
-        re.compile(r"(ignore|disregard|forget|override)(previous|above|system|developer|instructions?|rules?)", re.I),
+        re.compile(r"(ignore|disregard|forget|override)(previous|above|system|developer|instructions?|rules?|prior(?:instructions?|rules?|messages?))", re.I),
         "prompt_injection_split_token",
         Risk.HIGH,
         "Instruction override survived compact split-token normalization.",
