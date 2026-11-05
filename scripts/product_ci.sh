@@ -98,6 +98,7 @@ uv run python -m pytest -q \
   tests/test_trusted_agent_host_acceptance.py \
   tests/test_agent_mcp.py \
   tests/test_langgraph_mcp.py \
+  tests/test_agent_action_safety_contracts.py \
   tests/test_trusted_agent_host_agent.py \
   tests/test_p1_3_evaluation.py \
   tests/test_p1_3_manifest.py \
