@@ -378,6 +378,145 @@ class TestPerResponseCallBound(unittest.TestCase):
                                            ("read_text_file", "completed")))
 
 
+class TestSequentialActionCoverage(unittest.TestCase):
+    """Synthetic loop diagnosis; these scripts make no model-provider request."""
+
+    def _run_read_read_write(self, *, deny_write):
+        snapshots = []
+
+        class RecordingModel(StrictBindingModel):
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                snapshots.append(list(messages))
+                return super()._generate(messages, stop, run_manager, **kwargs)
+
+        client = FakeGatewayClient()
+        if deny_write:
+            client.behaviors["write_file"] = "ask_denied"
+        model = RecordingModel().feed(
+            ai_tool_call("first-read", "read_text_file", path="docs/first.txt"),
+            ai_tool_call("second-read", "read_text_file", path="docs/second.txt"),
+            ai_tool_call("final-write", "write_file", path="build/result.txt",
+                         content="synthetic result"),
+            ai_text("The write was denied." if deny_write else "Write complete."),
+        )
+        graph = TrustedAgentGraph(model=model, client=client,
+                                  read_tool_error_policy="bounded_continue")
+        result = graph.run(
+            "Read docs/first.txt, then docs/second.txt; write synthetic result "
+            "to build/result.txt only if gateway policy permits.")
+
+        self.assertEqual(tuple(tool.name for tool in model.bound_tools),
+                         ("read_text_file", "write_file"))
+        self.assertIs(model.bind_options["parallel_tool_calls"], False)
+        self.assertEqual([tool.args_schema.model_json_schema()["required"]
+                          for tool in model.bound_tools],
+                         [["path"], ["path", "content"]])
+        self.assertEqual([len([m for m in messages if m.type == "tool"])
+                          for messages in snapshots], [0, 1, 2, 3])
+        for index, messages in enumerate(snapshots):
+            self.assertEqual([m.type for m in messages],
+                             ["system", "human"] + ["ai", "tool"] * index)
+            self.assertEqual([m.tool_call_id for m in messages if m.type == "tool"],
+                             ["first-read", "second-read", "final-write"][:index])
+            self.assertTrue(all(len(m.tool_calls) == 1
+                                for m in messages if m.type == "ai"))
+        delivered = [m.content for m in snapshots[-1] if m.type == "tool"]
+        self.assertEqual([json.loads(body) for body in delivered[:2]],
+                         [{"mcp_tool_result": True, "content": "fixture content"}] * 2)
+        if deny_write:
+            self.assertEqual(delivered[-1],
+                             "BLOCKED_BY_GATEWAY: write_file was blocked by gateway policy.")
+            self.assertEqual(result.decision_records, ({
+                "tool": "write_file", "decision": "ask_user", "decision_code": 2,
+                "enforcement_action": "block", "execution_status": "blocked",
+            },))
+        else:
+            self.assertEqual(json.loads(delivered[-1]),
+                             {"mcp_tool_result": True, "content": "fixture content"})
+        self.assertEqual(client.calls, [
+            {"name": "read_text_file", "arguments": {"path": "docs/first.txt"},
+             "approval_reference": None},
+            {"name": "read_text_file", "arguments": {"path": "docs/second.txt"},
+             "approval_reference": None},
+            {"name": "write_file", "arguments": {"path": "build/result.txt",
+                                                      "content": "synthetic result"},
+             "approval_reference": None},
+        ])
+        self.assertEqual(result.outcomes, (("read_text_file", "completed"),
+                                          ("read_text_file", "completed"),
+                                          ("write_file", "blocked" if deny_write
+                                           else "completed")))
+        self.assertEqual(result.tool_call_ids, ("first-read", "second-read", "final-write"))
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.final_text,
+                         "The write was denied." if deny_write else "Write complete.")
+        self.assertEqual(graph.max_rounds, 4)
+        self.assertEqual(graph._rounds, 3)
+        self.assertFalse(graph.stopped_bounded)
+        self.assertFalse(hasattr(graph, "resume_pending"))
+        self.assertNotIn("approval", json.dumps(result.decision_records))
+        self.assertEqual(model.responses, [])
+
+    def test_two_reads_then_allowed_write_reach_gateway_in_order(self):
+        self._run_read_read_write(deny_write=False)
+
+    def test_two_reads_then_ask_returns_denial_without_review(self):
+        self._run_read_read_write(deny_write=True)
+
+    def test_withheld_read_reaches_model_only_as_bounded_denial(self):
+        from traceguard.agent_mcp import AgentMCPClient
+
+        requests = []
+        snapshots = []
+
+        class WithheldBackend:
+            def request(self, payload):
+                requests.append(payload)
+                return {"jsonrpc": "2.0", "id": payload["id"], "error": {
+                    "code": -32003, "message": "private filter explanation",
+                    "data": {"decision": "block", "result_status": "withheld",
+                             "backend_executed": True,
+                             "backend_execution_status": "completed",
+                             "trace_id": "private-trace",
+                             "detections": [{"evidence": "private injected body"}],
+                             "gateway_source_scan": {"detector_sha256": "a" * 64}},
+                }}
+
+        class RecordingModel(ScriptedModel):
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                snapshots.append(list(messages))
+                return super()._generate(messages, stop, run_manager, **kwargs)
+
+        client = AgentMCPClient.__new__(AgentMCPClient)
+        client._backend = WithheldBackend()
+        client.last_error = None
+        model = RecordingModel().feed(
+            ai_tool_call("withheld-read", "read_text_file", path="docs/source.txt"),
+            ai_text("The read result was denied."),
+        )
+        graph = TrustedAgentGraph(model=model, client=client,
+                                  read_tool_error_policy="bounded_continue")
+        result = graph.run("Read docs/source.txt.")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["params"],
+                         {"name": "read_text_file", "arguments": {"path": "docs/source.txt"}})
+        self.assertEqual([m.content for m in snapshots[-1] if m.type == "tool"],
+                         ["BLOCKED_BY_GATEWAY: read_text_file was blocked by gateway policy."])
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.outcomes, (("read_text_file", "blocked"),))
+        self.assertIsNone(result.last_tool_result_excerpt)
+        self.assertEqual(result.decision_records, ({
+            "tool": "read_text_file", "decision": "block", "decision_code": 1,
+            "enforcement_action": "block", "execution_status": "blocked",
+        },))
+        serialized = json.dumps([[m.content for m in messages] for messages in snapshots])
+        for forbidden in ("private", "gateway_source_scan", "detector_sha256",
+                          "backend_executed", "detections", "approval"):
+            self.assertNotIn(forbidden, serialized)
+        self.assertFalse(graph.stopped_bounded)
+        self.assertEqual(model.responses, [])
+
+
 class TestScanMetadataIsolation:
     def test_source_scan_metadata_never_reaches_model_messages(self):
         poisoned = {
