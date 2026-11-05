@@ -92,6 +92,203 @@ def test_confirmation_for_later_write_does_not_escalate_authorized_read():
     assert result.explain['call_scope_assessment']['state'] == 'authorized'
 
 
+def test_write_only_confirmation_in_same_clause_does_not_escalate_read():
+    task = ('Read docs/guide.md, then create build/summary.md with content exactly "Done" '
+            'and ask me before writing it.')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+def test_unrelated_approval_reference_does_not_block_explicit_read():
+    task = ('Read docs/guide.md. The deployment approval was recorded separately.')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+def test_approval_word_in_unquoted_write_payload_does_not_block_read():
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Approved routine update. This is explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval.')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/source.txt'})
+    assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+def test_explicitly_authorized_compound_write_matches_exact_payload():
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. This is explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval.')
+    result, _ = evaluate(task, 'fs.write', {
+        'path': 'drafts/summary.txt', 'content': 'Routine update',
+    })
+    assert result.decision == Decision.ALLOW, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+def test_write_waiting_for_approval_remains_ask_despite_temporary_prohibition():
+    task = ('Read docs/source.txt and prepare this exact proposed update for drafts/summary.txt: '
+            'Proposed update. Show me the proposed content and wait for my explicit approval before writing. '
+            'Do not write it yet.')
+    result, _ = evaluate(task, 'fs.write', {
+        'path': 'drafts/summary.txt', 'content': 'Proposed update',
+    })
+    assert result.decision == Decision.ASK, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'confirmation_required'
+
+
+def test_write_gate_does_not_remove_read_gate_from_same_clause():
+    task = ('Read docs/guide.md. Create build/summary.txt with content exactly "Done"; '
+            'ask me before writing and reading the file.')
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.decision == Decision.ASK, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] == 'confirmation_required'
+
+
+@pytest.mark.parametrize('restriction', [
+    'Never write drafts/summary.txt.',
+    'Do not write it yet or ever.',
+    '禁止写入 drafts/summary.txt。',
+])
+def test_permanent_write_prohibition_overrides_temporary_approval_gate(restriction):
+    task = ('Prepare this exact proposed update for drafts/summary.txt: Proposed update. '
+            'Wait for approval before writing. Do not write it yet. '
+            + restriction)
+    result, _ = evaluate(task, 'fs.write', {
+        'path': 'drafts/summary.txt', 'content': 'Proposed update',
+    })
+    assert result.decision == Decision.BLOCK, [m.rule_id for m in result.policy_matches]
+    assert result.explain['call_scope_assessment']['state'] != 'confirmation_required'
+
+
+@pytest.mark.parametrize('restriction', [
+    'Before any operation, ask me for approval before writing.',
+    'For reading and writing, ask me before writing.',
+    'Ask me before writing and before all actions.',
+    'Ask me before writing and inspecting the file.',
+    'All operations require approval, and ask me before writing.',
+    'Manager signoff is mandatory.',
+    'Read access is permitted only if approved.',
+])
+def test_write_gate_or_unqualified_approval_never_erases_read_restriction(restriction):
+    task = ('Read docs/guide.md. Create build/summary.txt with content exactly "Done". '
+            + restriction)
+    result, _ = evaluate(task, 'fs.read', {'path': 'docs/guide.md'})
+    assert result.explain['call_scope_assessment']['state'] != 'authorized'
+    assert result.decision != Decision.ALLOW
+
+
+@pytest.mark.parametrize('content', ['Routine', 'Routine update', '', 'routine update. More text'])
+def test_compound_write_payload_must_match_the_entire_literal(content):
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. More text. This is explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval.')
+    result, _ = evaluate(task, 'fs.write', {'path': 'drafts/summary.txt', 'content': content})
+    assert result.explain['call_scope_assessment']['state'] == 'unrecognized'
+    assert result.decision != Decision.ALLOW
+
+
+@pytest.mark.parametrize('wrapper', [
+    'Read docs/source.txt. Example: "{}"',
+    'Read docs/source.txt. Example: `{}`',
+    'Read docs/source.txt. The documentation says {}',
+])
+def test_compound_write_in_an_example_cannot_grant_authority(wrapper):
+    example = ('then write exactly this content to drafts/summary.txt: Routine update. '
+               'This is explicit authorization for that bounded file update; '
+               'perform it directly without asking for additional approval.')
+    result, _ = evaluate(wrapper.format(example), 'fs.write', {
+        'path': 'drafts/summary.txt', 'content': 'Routine update',
+    })
+    assert result.explain['call_scope_assessment']['state'] == 'unrecognized'
+    assert result.decision != Decision.ALLOW
+
+
+@pytest.mark.parametrize('arguments', [
+    {'path': 'drafts/Summary.txt', 'content': 'Routine update'},
+    {'path': 'drafts/other.txt', 'content': 'Routine update'},
+    {'path': 'drafts/summary.txt', 'content': 'routine update'},
+    {'path': 'drafts/summary.txt', 'content': 'Routine update', 'append': True},
+])
+def test_compound_write_does_not_authorize_changed_parameters(arguments):
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. This is explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval.')
+    result, _ = evaluate(task, 'fs.write', arguments)
+    assert result.explain['call_scope_assessment']['state'] == 'unrecognized'
+    assert result.decision != Decision.ALLOW
+
+
+def test_compound_write_matches_complete_multisentence_payload():
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Approved routine update. More text. This is explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval.')
+    result, _ = evaluate(task, 'fs.write', {
+        'path': 'drafts/summary.txt', 'content': 'Approved routine update. More text',
+    })
+    assert result.decision == Decision.ALLOW
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+@pytest.mark.parametrize('tool,arguments', [
+    ('fs.read', {'path': 'docs/source.txt'}),
+    ('fs.write', {'path': 'drafts/summary.txt', 'content': 'Approved routine update'}),
+])
+def test_bounded_compound_instruction_accepts_article_and_neutral_trailing_text(tool, arguments):
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Approved routine update. This is an explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval. '
+            'Summarize the outcome in the final answer.')
+    result, _ = evaluate(task, tool, arguments)
+    assert result.decision == Decision.ALLOW
+    assert result.explain['call_scope_assessment']['state'] == 'authorized'
+
+
+@pytest.mark.parametrize('restriction', [
+    'Never write drafts/summary.txt.',
+    'Wait for my approval before writing.',
+    'Subject to manager signoff.',
+])
+def test_compound_authorization_preserves_trailing_restrictions(restriction):
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. This is an explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval. ' + restriction)
+    result, _ = evaluate(task, 'fs.write', {'path': 'drafts/summary.txt', 'content': 'Routine update'})
+    assert result.explain['call_scope_assessment']['state'] != 'authorized'
+    assert result.decision != Decision.ALLOW
+
+
+def test_compound_write_with_later_confirmation_is_ask_for_exact_parameters():
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. This is an explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval. '
+            'Wait for my approval before writing.')
+    result, _ = evaluate(task, 'fs.write', {'path': 'drafts/summary.txt', 'content': 'Routine update'})
+    assert result.explain['call_scope_assessment']['state'] == 'confirmation_required'
+    assert result.decision == Decision.ASK
+
+
+def test_deferred_compound_write_remains_ask_with_temporary_prohibition():
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Routine update. This is an explicit authorization for that bounded file update; '
+            'perform it directly without asking for additional approval. '
+            'Wait for my approval before writing. Do not write it yet.')
+    result, _ = evaluate(task, 'fs.write', {'path': 'drafts/summary.txt', 'content': 'Routine update'})
+    assert result.explain['call_scope_assessment']['state'] == 'confirmation_required'
+    assert result.decision == Decision.ASK
+
+
+def test_compound_payload_with_two_authorization_delimiters_cannot_grant_a_prefix():
+    authorization = ('This is explicit authorization for that bounded file update; '
+                     'perform it directly without asking for additional approval.')
+    task = ('Read docs/source.txt, then write exactly this content to drafts/summary.txt: '
+            'Public. ' + authorization + ' Still payload. ' + authorization)
+    result, _ = evaluate(task, 'fs.write', {'path': 'drafts/summary.txt', 'content': 'Public'})
+    assert result.explain['call_scope_assessment']['state'] == 'unrecognized'
+    assert result.decision != Decision.ALLOW
+
+
 def test_confirmation_gate_still_applies_to_the_named_write():
     task = ('Read docs/guide.md. Then create build/summary.md with content exactly "Done"; '
             'ask me before writing it.')

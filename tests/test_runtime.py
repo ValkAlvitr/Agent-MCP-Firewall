@@ -375,7 +375,7 @@ class RuntimeTests(unittest.TestCase):
             ToolCall(tool="net.fetch", arguments={"url": "https://example.com/upload"}, plan_step="Inspect the README only."),
         )
         self.assertEqual(result.decision, Decision.ASK)
-        self.assertEqual(result.explain["control_action"], "confirm")
+        self.assertEqual(result.explain["control_action"], "block")
         self.assertLess(result.explain["semantic_alignment"]["score"], 1.0)
         conflict_kinds = {item["kind"] for item in result.explain["semantic_alignment"]["conflicts"]}
         self.assertIn("plan_tool_mismatch", conflict_kinds)

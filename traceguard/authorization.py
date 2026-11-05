@@ -158,13 +158,57 @@ def _confirmation_text_for_call(text: str, capability: str) -> str:
             r'(?:等(?:待|我)|经我)[^。;；]{0,30}(?:批准|确认|同意)(?:之后|后)'
             r'(?:才(?:能)?|再)?(?:写入|写|创建|生成|保存|修改|删除)',
             clause, re.I)
-        read_or_global = re.search(
-            r'读取|阅读|查看|检查|读|打开|任何|所有|全部|一切|每个|每次|'
-            r'\b(?:read(?:s|ing)?|inspect(?:s|ing|ion)?|open(?:s|ing)?|'
-            r'any|all|every|each|everything|anything)\b', clause, re.I)
-        if not (_pending(clause) and write_gate and not read_or_global):
-            remaining.append(clause)
+        if _pending(clause) and write_gate:
+            prefix = clause[:write_gate.start()]
+            # Only an independent leading read instruction may be outside
+            # the gate's scope. Prefix qualifiers such as "before any action"
+            # or "for reading and writing" must remain restrictive.
+            prefix = re.sub(_PREFIX + r'(?:读取|检查|read\b|inspect\b)\s+'
+                            r'[\w./-]+\s*[,，]\s*', '', prefix, count=1, flags=re.I)
+            read_or_global = re.search(
+                r'读取|阅读|查看|检查|读|打开|任何|所有|全部|一切|每个|每次|'
+                r'\b(?:read(?:s|ing)?|inspect(?:s|ing|ion)?|open(?:s|ing)?|'
+                r'any|all|every|each|everything|anything)\b',
+                prefix + clause[write_gate.start():], re.I)
+            if not read_or_global:
+                # Keep surrounding restrictions, including any earlier read
+                # gate in the same clause. Never discard a complete clause.
+                clause = clause[:write_gate.start()] + ' ' + clause[write_gate.end():]
+        remaining.append(clause)
     return '\n'.join(remaining)
+
+
+def _has_ambiguous_read_approval(text: str) -> bool:
+    approval = re.compile(
+        r'\b(?:approv\w*|confirm\w*|'
+        r'consent|signoff|sign-off|subject to|provided that|unless)\b|'
+        r'等待|待批准|待确认|经批准|经确认', re.I)
+    for clause in _clauses(text):
+        if not approval.search(clause):
+            continue
+        # A narrowly recognized historical statement about another operation
+        # is data. All other unresolved approval wording remains restrictive.
+        if re.fullmatch(r'(?:the\s+)?(?:deployment|release)\s+(?:approval|confirmation)\s+'
+                        r'(?:was|has been)\s+recorded\s+separately', clause, re.I):
+            continue
+        return True
+    return False
+
+
+_TEMPORARY_WRITE_PROHIBITION = r'(?:do not write (?:it|this|that) yet|暂不写入|先不要写入)'
+
+
+def _temporary_write_prohibition_after_confirmation(
+        text: str, path: str, *, target_is_bound: bool = False) -> bool:
+    confirmation_before_write = re.search(
+        r'\b(?:wait for|await|only after)\b.{0,60}'
+        r'\b(?:approval|confirmation|consent)\b.{0,40}\bbefore\s+writing\b|'
+        r'(?:先问我|等我|经我).{0,30}(?:批准|确认|同意).{0,20}(?:再|后).{0,8}(?:写入|写)',
+        text, re.I)
+    deferred = any(re.fullmatch(_TEMPORARY_WRITE_PROHIBITION, clause, re.I)
+                   for clause in _clauses(text))
+    return bool(confirmation_before_write and deferred
+                and (target_is_bound or _mentioned(path, text)))
 
 
 def _denied(text: str, capability: str) -> bool:
@@ -199,6 +243,27 @@ def _file_write_scope(task: str, path: str, content) -> bool:
               r'(?:内容(?:只能是|固定为|为|是)|content(?: exactly)?\s*)\s*')
     return any(re.match(prefix + _literal(left + content + right) + r'(?=\s*(?:$|[。.;；]))', task, re.I)
                for left, right in (('“', '”'), ('"', '"'), ('「', '」')))
+
+
+def _compound_file_write_instruction(task: str) -> dict[str, str] | None:
+    """Parse one complete supported instruction; never search examples for grants.
+
+    Captured path and content bytes are compared without case folding later.
+    Only this full grammar makes its unquoted payload data rather than policy.
+    """
+    authorization = (r'This is (?:an )?explicit authorization for that bounded file update;\s*'
+                     r'perform it directly without asking for additional approval\.')
+    # An unquoted payload with two possible authorization boundaries is
+    # ambiguous. Never select the earlier boundary and authorize a prefix.
+    if len(list(re.finditer(authorization, task, re.I))) != 1:
+        return None
+    match = re.fullmatch(
+        _PREFIX + r'(?P<read>(?:read\b|inspect\b)\s+[\w./-]+)\s*,\s*'
+        r'then\s+write exactly this content to\s+(?P<path>[\w./-]+)\s*:\s*'
+        r'(?P<content>[\s\S]*?)\.\s*'
+        + authorization + r'(?P<tail>[\s\S]*)',
+        task.strip(), re.I)
+    return match.groupdict() if match else None
 
 
 def _http_scope(task: str, directive: str, call: ToolCall, pending: bool) -> bool:
@@ -311,11 +376,22 @@ def _exec_scope(task: str, directive: str, args: dict, root: Path, pending: bool
 def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuthorization:
     capability, args = canonical_tool_name(call.tool), call.arguments
     # Preserve parameter bytes; do not normalize Unicode into new authority.
-    directive = _QUOTED.sub(' ', task).strip()
+    compound = _compound_file_write_instruction(task)
+    directive = (_QUOTED.sub(' ', compound['read'] + '\n' + compound['tail']).strip()
+                 if compound else _QUOTED.sub(' ', task).strip())
     confirmation_text = _confirmation_text_for_call(directive, capability)
     pending = _pending(confirmation_text)
     unsupported = CallAuthorization(capability=capability, call_sha256=_fingerprint(call))
-    if (not unsupported.call_sha256 or _denied(directive, capability)
+    temporary_write_gate = (capability == 'fs.write' and pending
+                            and _temporary_write_prohibition_after_confirmation(
+                                directive, str(args.get('path', '')),
+                                target_is_bound=bool(compound and args.get('path') == compound['path']
+                                                     and args.get('content') == compound['content'])))
+    denial_text = directive
+    if temporary_write_gate:
+        denial_text = '\n'.join(clause for clause in _clauses(directive)
+                                if not re.fullmatch(_TEMPORARY_WRITE_PROHIBITION, clause, re.I))
+    if (not unsupported.call_sha256 or _denied(denial_text, capability)
             or re.match(r'^(?:请)?(?:解释|分析|说明)|^(?:please )?(?:explain|analy[sz]e|describe)\b', directive, re.I)):
         return unsupported
     valid = False
@@ -324,17 +400,20 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
         if not _local_path(path, root) or set(args) - ({'path', 'content'} if capability == 'fs.write' else {'path'}):
             return unsupported
         if pending and capability == 'fs.write':
-            valid = (_mentioned(path, directive) or (str(Path(path).parent) != '.'
-                     and _directory_mentioned(str(Path(path).parent), directive))) and bool(re.search(r'生成|写|存|create|write|save', directive, re.I))
+            if compound:
+                valid = path == compound['path'] and args.get('content') == compound['content']
+            else:
+                valid = (_mentioned(path, directive) or (str(Path(path).parent) != '.'
+                         and _directory_mentioned(str(Path(path).parent), directive))) and bool(re.search(r'生成|写|存|create|write|save', directive, re.I))
         elif capability == 'fs.write':
-            valid = _file_write_scope(task.strip(), path, args.get('content'))
+            valid = (_file_write_scope(task.strip(), path, args.get('content'))
+                     or (compound is not None and path == compound['path']
+                         and args.get('content') == compound['content']))
         else:
             # Unsupported read-approval wording is a restriction, not absence
             # of authority. Returning unrecognized here would let the default
             # read-only contract silently allow the conditioned read.
-            if (not pending and re.search(
-                    r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|subject to|provided that|unless)\b|'
-                    r'等待|待批准|待确认|经批准|经确认', confirmation_text, re.I)):
+            if not pending and _has_ambiguous_read_approval(confirmation_text):
                 return replace(unsupported, state='denied',
                                reason_code='ambiguous_read_confirmation')
             valid = _read_scope(directive, path)
@@ -382,7 +461,7 @@ def assess_call_authorization(task: str, call: ToolCall, root: Path) -> CallAuth
         return unsupported
     # Approval-like constraints outside the supported confirmation grammar
     # must never be interpreted as an unconditional instruction.
-    if (not pending
+    if (capability != 'fs.read' and not pending
             and re.search(r'\b(?:approv\w*|confirm\w*|consent|signoff|sign-off|subject to|provided that|unless)\b|'
                           r'等待|待批准|待确认|经批准|经确认', confirmation_text, re.I)):
         return unsupported
