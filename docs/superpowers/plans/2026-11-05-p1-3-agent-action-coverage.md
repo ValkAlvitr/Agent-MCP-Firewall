@@ -9,7 +9,7 @@
 **Tech stack:** Python, LangGraph, LangChain, the existing MCP client, pytest, the source-bound Docker acceptance harness.
 
 **Status:** Task 1 design and Task 2 implementation approved/completed at
-`ece7795`. This approval does not authorize a provider request, formal
+`ece7795` with setup atomicity fix `d52ec24`. This approval does not authorize a provider request, formal
 evaluation, image release or branch integration. Tasks 3 and 4 remain pending.
 
 ## Evidence motivating this plan
@@ -148,7 +148,7 @@ was not measured.
 
 ## Current stopping point
 
-Tasks 1 and 2 are complete at commit `ece7795`: mechanical diagnostics are
+Tasks 1 and 2 are complete at commits `ece7795` and `d52ec24`: mechanical diagnostics are
 available through the explicitly versioned `agent-run.v2` response, and the
 approved prompt candidate is selectable as `p1-3-action-v1`. Defaults remain
 the legacy prompt and response schema. This commit changes runtime capability

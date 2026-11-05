@@ -1,6 +1,6 @@
 # P1-3 Agent Action Contract Implementation
 
-Final source: `ece7795`
+Implementation source: `ece7795`, with setup atomicity fix `d52ec24`.
 
 The approved contract now has an opt-in runtime implementation. The default
 prompt and `agent-run.v1` RPC output remain unchanged. Requesting
@@ -34,6 +34,12 @@ gate: **324 passed, 0 failed, 0 errors, 0 skipped**. The gate removed provider
 environment variables and blocked external connections; each run observed
 zero external connection attempts and zero provider requests. The final
 source hashes were stable throughout both runs.
+
+An additional red-first check found that an invalid setup mutated selected
+version state before validation. The runner now validates requested versions
+into local variables before committing them; after rejecting an invalid setup,
+the previous session remains usable. Both Python gates were rerun after this
+correction in the separate `...action-contract-final2...` evidence directory.
 
 The red-first checks initially failed because graph results had no diagnostic
 record and the graph/runner did not expose explicit prompt/schema selection.
