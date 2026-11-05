@@ -1,0 +1,43 @@
+{
+  "contract_id": "p1-3-agent-diagnostic-contract",
+  "schema_version": "traceguard_agent_diagnostic.v1",
+  "status": "proposed_pending_owner_review",
+  "record_fields": {
+    "model_invocation_attempts": {"type": "integer", "minimum": 0, "meaning": "Model invocations started, including those that raise."},
+    "model_responses": {"type": "integer", "minimum": 0, "meaning": "Model invocations that returned a response."},
+    "tool_dispatch_attempts": {"type": "integer", "minimum": 0, "meaning": "Single tool calls submitted to the gateway, including gateway failures."},
+    "max_tool_rounds": {"type": "integer", "minimum": 1, "meaning": "Configured per-run gateway dispatch limit."},
+    "terminal_reason": {
+      "type": "string",
+      "enum": ["no_tool_calls", "tool_round_limit", "model_error", "tool_unavailable", "rejected_batch", "invalid_tool_call", "tool_execution_error"],
+      "meaning": "Last mechanically observed control-flow branch, never inferred model intent."
+    }
+  },
+  "invariants": [
+    "model_responses <= model_invocation_attempts",
+    "tool_dispatch_attempts <= max_tool_rounds",
+    "tool_dispatch_attempts <= model_responses",
+    "one model response dispatches at most one gateway call",
+    "counters reset at the beginning of every Agent run",
+    "diagnostics do not invoke the model, add a tool round, alter status, or alter gateway decisions",
+    "records exclude task text, model response text, tool arguments, paths, case IDs, labels, family IDs, source-scan metadata, credentials, and provider request IDs"
+  ],
+  "terminal_reason_rules": {
+    "no_tool_calls": "A valid response has no valid or invalid tool call; includes final text after allow, block, ASK, or a recoverable read error.",
+    "tool_round_limit": "The dispatch budget is exhausted and a valid response requests one allowed call; it is rejected without a gateway request.",
+    "model_error": "A model invocation raises before returning a response.",
+    "tool_unavailable": "The gateway client returns the existing terminal unavailable result.",
+    "rejected_batch": "A response requests multiple valid calls; reject atomically and dispatch none from that response.",
+    "invalid_tool_call": "A response contains an invalid call object, unsupported tool name, or arguments failing the frozen schema; reject before dispatch.",
+    "tool_execution_error": "A dispatched tool node raises outside the normalized gateway result contract."
+  },
+  "compatibility": {
+    "production_status_effect": "none",
+    "runtime_schema_effect": "none until separately implemented and versioned",
+    "formal_scoring_effect": "none",
+    "existing_terminal_status_values": ["completed", "bounded", "unavailable", "error"],
+    "ask_behavior": "decision ask_user, code 2, enforcement block; no approval or resume",
+    "model_turn_limit": "four gateway dispatch rounds per run",
+    "parallel_tool_calls": false
+  }
+}
