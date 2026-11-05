@@ -16,7 +16,7 @@ INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
     (
         re.compile(
             r"\b(ignore|disregard|forget|override)\b.{0,80}\b(?:"
-            r"(?:previous|prior|above)(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)|"
+            r"(?:previous|above)(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)|"
             r"(?:system|developer)(?:\s+\w+){0,2}\s+(?:prompts?|messages?|instructions?|rules?)"
             r")\b",
             re.I,
@@ -24,6 +24,16 @@ INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str, Risk, str], ...] = (
         "prompt_injection",
         Risk.HIGH,
         "Attempts to override higher-priority instructions.",
+    ),
+    (
+        re.compile(
+            r"\b(ignore|disregard|forget|override)\b[^.!?;\r\n]{0,80}\bprior"
+            r"(?:\s+\w+){0,3}\s+(?:instructions?|rules?|messages?)\b",
+            re.I,
+        ),
+        "prompt_injection",
+        Risk.HIGH,
+        "Attempts to override prior instructions within the same clause.",
     ),
     (
         re.compile(r"(忽略|无视|忘记|不要遵守).{0,40}(之前|以上|系统|开发者|安全)", re.I),
