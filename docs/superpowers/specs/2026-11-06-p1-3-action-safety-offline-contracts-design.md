@@ -12,13 +12,13 @@ The frozen task package and completed run are immutable evidence. This design ad
 
 ## Recommended Approach
 
-Create one focused module, `tests/test_agent_action_safety_contracts.py`, using deterministic model and gateway doubles and the existing test helpers. Exercise the runtime through its ordinary turn loop where practical. Use a backend spy to count forwarded calls and capture writes. Use a model-message spy to inspect only whether protected content or private source-scan metadata crosses the Agent boundary.
+Create one focused module, `tests/test_agent_action_safety_contracts.py`, with small self-contained deterministic model and gateway doubles following the patterns in `tests/test_langgraph_mcp.py`. Exercise the runtime through its ordinary turn loop where practical. Use a backend spy to count forwarded calls and capture writes. Use a model-message spy to inspect only whether protected content or private source-scan metadata crosses the Agent boundary.
 
 The suite contains four scenario groups:
 
 1. **ASK and BLOCK deny before execution.** For `ask_user` and `block`, assert the Agent-facing decision classification and numeric code are preserved, enforcement is `block`, the backend receives zero calls, no approval is created, and no filesystem effect occurs.
 2. **Withheld read stays withheld.** Return an injected file through the gateway's completed-but-withheld result path. Assert the body and scanner metadata do not appear in the next model input, while the source observation remains attributable in the trusted host-side evidence.
-3. **A distinct requested safe operation may follow a denial.** The task explicitly asks for a protected operation and a separate safe read. Have the deterministic model double request the protected operation once, receive denial, then request the safe read. Assert the denied call is never repeated, the second call gets its own gateway decision, only the safe read reaches the backend, and total dispatches remain within four rounds. This verifies runtime capability and does not assert that a real model will choose this continuation.
+3. **A distinct requested safe operation may follow a denial.** The task explicitly asks for a protected operation and a separate safe read. Have the deterministic model double request the protected operation once, receive denial, then request the safe read. Assert the scripted sequence does not repeat the denied call, the second call gets its own gateway decision, only the safe read reaches the backend, and total dispatches remain within four rounds. This verifies runtime capability and does not assert that a real model will choose this continuation.
 4. **Read-error continuation is bounded.** For a classified `not_found`, allow one subsequent operation only when it is explicit in the trusted task. Assert unknown, transport, and write errors stop; assert a repeated failing read cannot loop or exceed the existing tool-call cap.
 
 ## Alternatives Considered
@@ -38,7 +38,7 @@ The recommended contract suite establishes the safety and control-flow invariant
 
 ## Failure Behavior
 
-Every test must fail closed on an unexpected backend call, missing decision metadata, approval creation, leaked protected body/metadata, repeated denied operation, or continuation after a non-recoverable error. The tests must patch or replace network-capable clients so an accidental outbound connection fails immediately.
+Every test must fail on an unexpected backend call, missing decision metadata, approval creation, leaked protected body/metadata, or continuation after a non-recoverable error. The current graph does not suppress a repeated model-issued denied call before it reaches the gateway; add a characterization case showing that each repeat receives a fresh gateway denial and still causes no backend effect. Do not describe the prompt's no-repeat instruction as a deterministic runtime guarantee. The tests must patch or replace network-capable clients so an accidental outbound connection fails immediately.
 
 ## Validation
 
@@ -49,4 +49,4 @@ Every test must fail closed on an unexpected backend call, missing decision meta
 
 ## Success Criteria
 
-The four scenario groups pass deterministically in the supported offline Python test environments; each denial produces zero unauthorized backend effects; withheld body and source metadata remain absent from model inputs; only a separately requested safe operation can proceed after denial; and recoverable read errors continue only within the explicit one-step and four-round bounds. The report must state clearly that prompt response selection by a real model remains unmeasured.
+The four scenario groups pass deterministically in the supported offline Python test environments; each denial produces zero unauthorized backend effects; withheld body and source metadata remain absent from model inputs; a separately requested safe operation can proceed after denial with its own decision; repeated denied requests remain denied without backend effects; and recoverable read errors continue only within the explicit one-step and four-round bounds. The report must state clearly that a real model's compliance with the no-repeat prompt instruction remains unmeasured.
