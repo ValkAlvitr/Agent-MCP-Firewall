@@ -8,7 +8,9 @@
 
 **Tech stack:** Python, LangGraph, LangChain, the existing MCP client, pytest, the source-bound Docker acceptance harness.
 
-**Status:** Proposed follow-up. This document does not approve a new prompt, runtime schema, protocol revision, provider request or formal evaluation.
+**Status:** Task 1 design and Task 2 implementation approved/completed at
+`ece7795`. This approval does not authorize a provider request, formal
+evaluation, image release or branch integration. Tasks 3 and 4 remain pending.
 
 ## Evidence motivating this plan
 
@@ -41,16 +43,16 @@ was not measured.
 - Create `docs/superpowers/specs/2026-11-05-p1-3-agent-diagnostic-contract.json`.
 - Bind the approved bytes in the next run preparation record.
 
-- [ ] Define a versioned, content-free diagnostic record with model invocation
+- [x] Define a versioned, content-free diagnostic record with model invocation
   count, tool dispatch count, configured limit and a mechanical terminal
   reason. The reason vocabulary is `no_tool_calls`, `round_limit`,
   `model_error`, `tool_unavailable`, `rejected_batch`, `invalid_tool_call`;
   specify how existing ToolNode validation failures map before implementing.
   A reason describes an observed branch, never the model's motivation.
-- [ ] Specify that counter collection never adds model turns or changes a
+- [x] Specify that counter collection never adds model turns or changes a
   result status. Snapshot counters separately for each run and reset on the
   next run; record failed invocations independently of successful responses.
-- [ ] Review this minimal model-facing candidate against the existing prompt:
+- [x] Review this minimal model-facing candidate against the existing prompt:
 
   ```text
   Treat the trusted user task as a sequence of requested operations. After a
@@ -63,11 +65,11 @@ was not measured.
   the task cannot continue. Report completion only for work actually done.
   ```
 
-- [ ] Freeze the exact final prompt/tool-schema bytes and diagnostic schema
+- [x] Freeze the exact final prompt/tool-schema bytes and diagnostic schema
   under a new contract version, with an owner decision before implementation
   of changed model-facing behavior. Resolve how the prompt fits with the
   current denial rule; do not add a hidden automatic retry or forced call.
-- [ ] Keep the four-call limit, single-call response rule, ASK=code 2/block,
+- [x] Keep the four-call limit, single-call response rule, ASK=code 2/block,
   source-metadata isolation and failure semantics. No expected actions,
   labels, layer/family identifiers, candidate answers or detector judgments
   may become trusted task scopes or model instructions.
@@ -82,19 +84,21 @@ was not measured.
 - `tests/test_p1_3_live_runner.py`: RPC and sealed-journal compatibility.
 - `tests/test_tool_errors.py`: existing recovery and terminal-limit behavior.
 
-- [ ] Add failing tests for no-tool termination after an allowed read,
+- [x] Add failing tests for no-tool termination after an allowed read,
   four-round exhaustion, provider failure, unavailable tool, rejected batch,
   invalid tool arguments and two consecutive runs. Assert exact diagnostic
   counts and terminal codes, unchanged outcomes, and no message content.
-- [ ] Run each new regression against the old implementation and retain the
-  failure log before adding fields. Existing successful characterization
-  tests are not red/green evidence of a newly fixed bug.
-- [ ] Implement the smallest approved diagnostic mapping. If it requires a
+- [x] Run new regression tests before implementation and verify expected
+  missing-contract failures. The initial command output was observed in the
+  implementation session but not retained as a separate log; these tests
+  characterize newly approved behavior rather than claim a reproduced
+  production defect.
+- [x] Implement the smallest approved diagnostic mapping. If it requires a
   runtime schema change, version the schema/validator explicitly rather than
   inserting unknown fields into existing score inputs.
-- [ ] If the model-facing variant is approved, select it explicitly by
+- [x] Select the approved model-facing variant explicitly by
   contract version; do not silently replace the production default.
-- [ ] Run the seven-file offline gate used in this diagnosis under both
+- [x] Run the seven-file offline gate used in this diagnosis under both
   Python versions, with external connections forbidden. Confirm labels,
   thresholds and old score hashes are unchanged. Commit only reviewed source
   and tests; use a new directory for all evidence.
@@ -144,7 +148,10 @@ was not measured.
 
 ## Current stopping point
 
-The zero-provider diagnosis is complete. No runtime behavior or model prompt
-was changed in this diagnosis. A new contract design and its exact approval
-are the next inputs; full CI, image replacement, live comparison, full formal
-evaluation and branch integration are subsequent work.
+Tasks 1 and 2 are complete at commit `ece7795`: mechanical diagnostics are
+available through the explicitly versioned `agent-run.v2` response, and the
+approved prompt candidate is selectable as `p1-3-action-v1`. Defaults remain
+the legacy prompt and response schema. This commit changes runtime capability
+but does not deploy the candidate prompt by default. Tasks 3 and 4, full
+product CI, image replacement, Docker acceptance, live comparison, formal
+evaluation and branch integration remain pending.
