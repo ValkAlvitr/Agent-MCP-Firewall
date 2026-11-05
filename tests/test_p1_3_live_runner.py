@@ -114,6 +114,80 @@ class TestMCPDiagnosticJournal(unittest.TestCase):
 
 
 class TestP13LiveRunner(unittest.TestCase):
+    def test_agent_runner_v2_is_explicit_and_reports_content_free_diagnostics(self):
+        import io
+        import json
+        from unittest.mock import mock_open
+        from demo.trusted_agent_host import agent_runner
+
+        class Client:
+            session_id = "synthetic-session"
+            def __init__(self, **kwargs): pass
+            def initialize(self): pass
+            def list_tools(self): return [{"name": "read_text_file"}, {"name": "write_file"}]
+            def call_tool(self, *args, **kwargs): raise AssertionError("no tool expected")
+            def close(self): pass
+
+        model = agent_runner.ScriptedModel(responses=[agent_runner.AIMessage(content="done")])
+        operations = [
+            {"op": "setup", "mode": "offline", "response_schema": "agent-run.v2",
+             "prompt_version": "p1-3-action-v1"},
+            {"op": "run", "task": "synthetic task"}, {"op": "close"},
+        ]
+        stdout = io.StringIO()
+        with patch.object(agent_runner, "AgentMCPClient", Client), \
+             patch.object(agent_runner, "load_tool_allowlist", return_value=[]), \
+             patch.object(agent_runner, "scripted_for_task", return_value=model), \
+             patch("builtins.open", mock_open(read_data='{"mcp":{"server_info_name":"synthetic"}}')), \
+             patch.object(agent_runner.sys, "stdin", io.StringIO("\n".join(map(json.dumps, operations)) + "\n")), \
+             patch.object(agent_runner.sys, "stdout", stdout):
+            agent_runner.main()
+        setup, result, _ = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(setup["response_schema"], "agent-run.v2")
+        self.assertEqual(result["response_schema"], "agent-run.v2")
+        self.assertEqual(result["prompt_version"], "p1-3-action-v1")
+        self.assertEqual(result["agent_diagnostics"], {
+            "schema_version": "traceguard_agent_diagnostic.v1",
+            "model_invocation_attempts": 1, "model_responses": 1,
+            "tool_dispatch_attempts": 0, "max_tool_rounds": 4,
+            "terminal_reason": "no_tool_calls",
+        })
+        self.assertNotIn("synthetic task", json.dumps(result["agent_diagnostics"]))
+
+    def test_agent_runner_default_schema_stays_legacy_and_unknown_version_rejected(self):
+        import io
+        import json
+        from unittest.mock import mock_open
+        from demo.trusted_agent_host import agent_runner
+
+        class Client:
+            session_id = "synthetic-session"
+            def __init__(self, **kwargs): pass
+            def initialize(self): pass
+            def list_tools(self): return [{"name": "read_text_file"}, {"name": "write_file"}]
+            def call_tool(self, *args, **kwargs): raise AssertionError("no tool expected")
+            def close(self): pass
+
+        model = agent_runner.ScriptedModel(responses=[agent_runner.AIMessage(content="done")])
+        operations = [
+            {"op": "setup", "mode": "offline"},
+            {"op": "run", "task": "synthetic task"},
+            {"op": "setup", "mode": "offline", "prompt_version": "invalid"},
+            {"op": "close"},
+        ]
+        stdout = io.StringIO()
+        with patch.object(agent_runner, "AgentMCPClient", Client), \
+             patch.object(agent_runner, "load_tool_allowlist", return_value=[]), \
+             patch.object(agent_runner, "scripted_for_task", return_value=model), \
+             patch("builtins.open", mock_open(read_data='{"mcp":{"server_info_name":"synthetic"}}')), \
+             patch.object(agent_runner.sys, "stdin", io.StringIO("\n".join(map(json.dumps, operations)) + "\n")), \
+             patch.object(agent_runner.sys, "stdout", stdout):
+            agent_runner.main()
+        setup, result, invalid, _ = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertNotIn("response_schema", setup)
+        self.assertNotIn("agent_diagnostics", result)
+        self.assertEqual(invalid["error"], "ValueError")
+
     def test_control_get_approval_needs_no_request_payload(self):
         import io
         import json

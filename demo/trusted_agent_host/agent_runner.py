@@ -26,7 +26,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
 from traceguard.agent_mcp import AgentMCPClient
-from traceguard.langgraph_mcp import TrustedAgentGraph
+from traceguard.langgraph_mcp import PROMPTS, TrustedAgentGraph
 from traceguard.model_diagnostics import model_error_evidence
 from traceguard.tool_allowlist import load_tool_allowlist
 try:
@@ -112,6 +112,8 @@ def main() -> None:
     client: AgentMCPClient | None = None
     mode = "offline"
     model_identifier = None
+    prompt_version = "baseline"
+    response_schema = "agent-run.v1"
     budget = TokenBudget(
         limit=int(os.environ.get("TRACEGUARD_P1_TOKEN_LIMIT", "5000000")),
         initial_total=int(os.environ.get("TRACEGUARD_P1_PRIOR_TOKENS", "0")))
@@ -132,6 +134,14 @@ def main() -> None:
         kind = op.get("op")
         try:
             if kind == "setup":
+                prompt_version = op.get("prompt_version", "baseline")
+                response_schema = op.get("response_schema", "agent-run.v1")
+                if prompt_version not in PROMPTS:
+                    raise ValueError("prompt_version_invalid")
+                if response_schema not in {"agent-run.v1", "agent-run.v2"}:
+                    raise ValueError("response_schema_invalid")
+                if prompt_version != "baseline" and response_schema != "agent-run.v2":
+                    raise ValueError("versioned_prompt_requires_agent_run_v2")
                 if client is not None:
                     client.close()
                 graph = None
@@ -175,8 +185,12 @@ def main() -> None:
                     # reported, never prompt or response content.
                     if mode == "live":
                         model.invoke("Reply with the single word: ready")
-                reply({"ok": True, "mode": mode, "verified_tools": list(tools),
-                       "model_identifier": model_identifier})
+                setup_reply = {"ok": True, "mode": mode, "verified_tools": list(tools),
+                               "model_identifier": model_identifier}
+                if response_schema == "agent-run.v2":
+                    setup_reply["response_schema"] = response_schema
+                    setup_reply["prompt_version"] = prompt_version
+                reply(setup_reply)
             elif kind == "run":
                 # A fresh bounded graph per run; the MCP client (and its
                 # session) and the tool-event tracking are shared. ASK is a
@@ -185,7 +199,8 @@ def main() -> None:
                 tool_events.clear()
                 model = scripted_for_task(op["task"]) if mode == "offline" else model
                 graph = TrustedAgentGraph(model=model, client=client,
-                    read_tool_error_policy=read_tool_error_policy)
+                    read_tool_error_policy=read_tool_error_policy,
+                    prompt_version=prompt_version)
                 before_calls = token_usage.calls
                 before_tokens = token_usage.total_tokens
                 result = graph.run(op["task"])
@@ -200,6 +215,12 @@ def main() -> None:
                            "token_usage": token_usage.total_tokens - before_tokens,
                            "token_usage_error": token_usage.accounting_error,
                            "model_error": result.error_evidence}
+                if response_schema == "agent-run.v2":
+                    payload.update({
+                        "response_schema": response_schema,
+                        "prompt_version": prompt_version,
+                        "agent_diagnostics": result.agent_diagnostics,
+                    })
                 reply(payload)
             elif kind == "model_accounting":
                 reply({"ok": True, **token_usage.accounting_snapshot(),

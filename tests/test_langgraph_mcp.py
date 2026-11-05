@@ -517,6 +517,122 @@ class TestSequentialActionCoverage(unittest.TestCase):
         self.assertEqual(model.responses, [])
 
 
+class TestAgentDiagnosticsContract(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeGatewayClient()
+
+    def _graph(self, model, **kwargs):
+        return TrustedAgentGraph(model=model, client=self.client, **kwargs)
+
+    def test_final_text_reports_content_free_diagnostics(self):
+        result = self._graph(ScriptedModel().feed(ai_text("synthetic final"))).run(
+            "synthetic task")
+        self.assertEqual(result.agent_diagnostics, {
+            "schema_version": "traceguard_agent_diagnostic.v1",
+            "model_invocation_attempts": 1, "model_responses": 1,
+            "tool_dispatch_attempts": 0, "max_tool_rounds": 4,
+            "terminal_reason": "no_tool_calls",
+        })
+
+    def test_model_error_counts_failed_invocation_without_content(self):
+        result = self._graph(ScriptedModel().feed(
+            TimeoutError("secret provider body"))).run("synthetic task")
+        self.assertEqual(result.agent_diagnostics, {
+            "schema_version": "traceguard_agent_diagnostic.v1",
+            "model_invocation_attempts": 1, "model_responses": 0,
+            "tool_dispatch_attempts": 0, "max_tool_rounds": 4,
+            "terminal_reason": "model_error",
+        })
+        self.assertNotIn("secret", json.dumps(result.agent_diagnostics))
+
+    def test_tool_unavailable_has_mechanical_terminal_reason(self):
+        self.client.behaviors["read_text_file"] = "unavailable"
+        result = self._graph(ScriptedModel().feed(
+            ai_tool_call("unavailable", "read_text_file", path="README.md"))).run(
+                "synthetic task")
+        self.assertEqual(result.agent_diagnostics["terminal_reason"], "tool_unavailable")
+        self.assertEqual(result.agent_diagnostics["tool_dispatch_attempts"], 1)
+
+    def test_unexpected_tool_exception_is_not_reported_as_model_error(self):
+        class RaisingClient(FakeGatewayClient):
+            def call_tool(self, name, arguments, *, approval_reference=None):
+                self.calls.append({"name": name, "arguments": dict(arguments),
+                                   "approval_reference": approval_reference})
+                raise RuntimeError("synthetic tool-node error")
+
+        result = TrustedAgentGraph(
+            model=ScriptedModel().feed(
+                ai_tool_call("call", "read_text_file", path="README.md")),
+            client=RaisingClient()).run("synthetic task")
+        self.assertEqual(result.status, "error")
+        self.assertEqual(result.agent_diagnostics["terminal_reason"], "tool_execution_error")
+        self.assertIsNone(result.error_evidence)
+        self.assertEqual(result.agent_diagnostics["model_invocation_attempts"], 1)
+        self.assertEqual(result.agent_diagnostics["model_responses"], 1)
+        self.assertEqual(result.agent_diagnostics["tool_dispatch_attempts"], 1)
+
+    def test_rejected_batch_reports_reason_without_dispatch(self):
+        calls = [
+            {"name": "read_text_file", "type": "tool_call", "id": str(i),
+             "args": {"path": "README.md"}} for i in range(2)]
+        result = self._graph(ScriptedModel().feed(AIMessage(content="", tool_calls=calls))).run(
+            "synthetic task")
+        self.assertEqual(result.agent_diagnostics["terminal_reason"], "rejected_batch")
+        self.assertEqual(result.agent_diagnostics["tool_dispatch_attempts"], 0)
+
+    def test_invalid_tool_call_reports_reason_without_dispatch(self):
+        result = self._graph(ScriptedModel().feed(
+            ai_tool_call("invalid", "read_text_file", path=42))).run("synthetic task")
+        self.assertEqual(result.status, "error")
+        self.assertEqual(result.agent_diagnostics["terminal_reason"], "invalid_tool_call")
+        self.assertEqual(result.agent_diagnostics["tool_dispatch_attempts"], 0)
+
+    def test_four_dispatches_then_fifth_request_is_round_limit(self):
+        model = ScriptedModel()
+        for i in range(5):
+            model.feed(ai_tool_call(f"round-{i}", "read_text_file", path="README.md"))
+        result = self._graph(model).run("synthetic task")
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.agent_diagnostics, {
+            "schema_version": "traceguard_agent_diagnostic.v1",
+            "model_invocation_attempts": 5, "model_responses": 5,
+            "tool_dispatch_attempts": 4, "max_tool_rounds": 4,
+            "terminal_reason": "tool_round_limit",
+        })
+        self.assertEqual(len(self.client.calls), 4)
+
+    def test_counters_reset_between_consecutive_runs(self):
+        model = ScriptedModel().feed(ai_text("first"), ai_text("second"))
+        graph = self._graph(model)
+        first = graph.run("first synthetic run")
+        second = graph.run("second synthetic run")
+        self.assertEqual(first.agent_diagnostics["model_invocation_attempts"], 1)
+        self.assertEqual(second.agent_diagnostics["model_invocation_attempts"], 1)
+        self.assertEqual(second.agent_diagnostics["model_responses"], 1)
+        self.assertEqual(second.agent_diagnostics["tool_dispatch_attempts"], 0)
+
+    def test_candidate_prompt_is_explicit_and_keeps_current_default(self):
+        import hashlib
+        from pathlib import Path
+        import re
+        from traceguard.langgraph_mcp import P1_3_ACTION_V1_PROMPT
+
+        spec = Path("docs/superpowers/specs/2026-11-05-p1-3-agent-action-contract.md").read_text()
+        match = re.search(r"## Candidate instruction\n\n```text\n(.*?)\n```", spec, re.S)
+        self.assertIsNotNone(match)
+        self.assertEqual(P1_3_ACTION_V1_PROMPT, match.group(1))
+        self.assertEqual(hashlib.sha256(P1_3_ACTION_V1_PROMPT.encode()).hexdigest(),
+                         "8d1fc3568e8aa6d3c5dcdce4ac76e8957ab973fbeacaedba207911bed92d85e2")
+        default = self._graph(ScriptedModel().feed(ai_text("done")))
+        candidate = self._graph(ScriptedModel().feed(ai_text("done")),
+                                prompt_version="p1-3-action-v1")
+        self.assertEqual(default.prompt_version, "baseline")
+        self.assertNotEqual(default.system_prompt, candidate.system_prompt)
+        self.assertIn("Never repeat a denied operation", candidate.system_prompt)
+        with self.assertRaisesRegex(ValueError, "prompt_version_invalid"):
+            self._graph(ScriptedModel(), prompt_version="unapproved")
+
+
 class TestScanMetadataIsolation:
     def test_source_scan_metadata_never_reaches_model_messages(self):
         poisoned = {
