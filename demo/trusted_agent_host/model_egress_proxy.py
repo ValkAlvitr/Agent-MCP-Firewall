@@ -41,8 +41,20 @@ def main() -> None:
     parser.add_argument("--listen-port", type=int, default=3128)
     args = parser.parse_args()
     config = load_config(args.config)
-    state = {"allowed": 0, "denied": 0, "denied_targets": []}
+    state = {"allowed": 0, "denied": 0, "denied_targets": [], "connect_failures": []}
     lock = threading.Lock()
+
+    def record_connect_failure(error: OSError) -> None:
+        safe_types = {"ConnectionRefusedError", "ConnectionResetError", "TimeoutError", "gaierror"}
+        error_type = type(error).__name__
+        record = {
+            "stage": "upstream_connect",
+            "exception_type": error_type if error_type in safe_types else "OSError",
+            "os_errno": error.errno if type(getattr(error, "errno", None)) is int else None,
+        }
+        with lock:
+            state["connect_failures"].append(record)
+            del state["connect_failures"][:-50]
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -72,7 +84,8 @@ def main() -> None:
                 # model clients own their 30-second read deadline; this is a
                 # separate, bounded idle timeout for abandoned tunnels.
                 upstream.settimeout(60)
-            except OSError:
+            except OSError as exc:
+                record_connect_failure(exc)
                 self._deny(f"unreachable:{host}")
                 return
             self.send_response(200)

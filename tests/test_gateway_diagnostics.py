@@ -59,7 +59,9 @@ def test_runtime_snapshot_projects_only_states_and_validated_logs():
         calls.append(args)
         if args[0]=='logs':
             return SimpleNamespace(stdout='PRIVATE_RAW\n'+json.dumps(value)+'\n',stderr='')
-        return SimpleNamespace(stdout='container-id\n')
+        if args[0]=='ps':return SimpleNamespace(stdout='\n'.join('id-'+name for name in args[3:])+'\n')
+        if args[0]=='exec':return SimpleNamespace(stdout=json.dumps({'allowed':0,'denied':0,'denied_targets':[],'connect_failures':[]}))
+        raise AssertionError(args)
     def command(args,**kwargs):
         assert args[:3]==['docker','inspect','--format']
         # Container environment, error prose, paths and names must never be archived.
@@ -68,7 +70,8 @@ def test_runtime_snapshot_projects_only_states_and_validated_logs():
                      'state':{'Status':'exited' if service=='backend' else 'running',
                               'Running':service!='backend','OOMKilled':service=='backend',
                               'ExitCode':137 if service=='backend' else 0,'Error':'PRIVATE_PATH'},
-                     'restart_count':2,'env':['PRIVATE_KEY']} for service in module.SERVICES]
+                     'restart_count':2,'env':['PRIVATE_KEY']}
+                    for service in (identity.removeprefix('id-') for identity in args[4:])]
         return SimpleNamespace(stdout='\n'.join(json.dumps(c) for c in containers))
     runtime=SimpleNamespace(dc=dc,project='fixture',env={})
     result=module.snapshot_runtime_diagnostics(runtime,command)
@@ -78,6 +81,8 @@ def test_runtime_snapshot_projects_only_states_and_validated_logs():
     backend=next(c for c in result['containers'] if c['service']=='backend')
     assert backend=={'service':'backend','status':'exited','running':False,'oom_killed':True,
                      'exit_code':137,'restart_count':2}
+    assert {c['service'] for c in result['agent_services']}=={'agent','model-proxy'}
+    assert result['model_proxy_status']=={'allowed':0,'denied':0,'connect_failures':[]}
     assert 'PRIVATE_' not in json.dumps(result)
     assert calls[0]==('logs','--no-color','--no-log-prefix','--tail','200','gateway')
 
@@ -90,9 +95,76 @@ def test_snapshot_attempts_state_after_log_capture_failure():
         calls.append(args[0])
         raise OSError('PRIVATE_LOG')
     result=module.snapshot_runtime_diagnostics(SimpleNamespace(dc=dc,project='p',env={}),None)
-    assert calls==['logs','ps']
-    assert result['capture_errors']==['gateway_logs_OSError','container_state_OSError']
+    assert calls==['logs','ps','ps','exec']
+    assert result['capture_errors']==['gateway_logs_OSError','container_state_OSError',
+                                      'agent_container_state_OSError','model_proxy_status_OSError']
     assert 'PRIVATE_' not in json.dumps(result)
+
+
+def test_runtime_snapshot_includes_agent_and_proxy_state_without_raw_proxy_data():
+    from types import SimpleNamespace
+    module=importlib.import_module('scripts.p1_3_gateway_diagnostics')
+    calls=[]
+    def dc(*args,**kwargs):
+        calls.append(args)
+        if args[0]=='logs':return SimpleNamespace(stdout='',stderr='')
+        if args[0]=='ps':
+            service_names=args[3:]
+            return SimpleNamespace(stdout='\n'.join('id-'+name for name in service_names)+'\n')
+        if args[0]=='exec':
+            return SimpleNamespace(stdout=json.dumps({'allowed':2,'denied':1,
+                'denied_targets':['PRIVATE_TARGET'],
+                'connect_failures':[{'stage':'upstream_connect','exception_type':'ConnectionRefusedError','os_errno':111}]}))
+        raise AssertionError(args)
+    def command(args,**kwargs):
+        ids=args[4:]
+        names=[identity.removeprefix('id-') for identity in ids]
+        return SimpleNamespace(stdout='\n'.join(json.dumps({
+            'labels':{'com.docker.compose.project':'p','com.docker.compose.service':name},
+            'state':{'Status':'running','Running':True,'OOMKilled':False,'ExitCode':0},
+            'restart_count':0}) for name in names))
+    result=module.snapshot_runtime_diagnostics(SimpleNamespace(dc=dc,project='p',env={}),command)
+    assert result['capture_errors']==[]
+    assert {c['service'] for c in result['agent_services']}=={'agent','model-proxy'}
+    assert result['model_proxy_status']=={'allowed':2,'denied':1,
+        'connect_failures':[{'stage':'upstream_connect','exception_type':'ConnectionRefusedError','os_errno':111}]}
+    assert 'PRIVATE_' not in json.dumps(result)
+    assert ('ps','--all','--quiet','agent','model-proxy') in calls
+
+
+def test_proxy_status_capture_failure_is_explicit_and_other_state_survives():
+    from types import SimpleNamespace
+    module=importlib.import_module('scripts.p1_3_gateway_diagnostics')
+    def dc(*args,**kwargs):
+        if args[0]=='logs':return SimpleNamespace(stdout='',stderr='')
+        if args[0]=='ps':return SimpleNamespace(stdout='\n'.join('id-'+name for name in args[3:]))
+        if args[0]=='exec':raise TimeoutError('PRIVATE_PROXY_BODY')
+        raise AssertionError(args)
+    def command(args,**kwargs):
+        services=[identity.removeprefix('id-') for identity in args[4:]]
+        return SimpleNamespace(stdout='\n'.join(json.dumps({
+            'labels':{'com.docker.compose.project':'p','com.docker.compose.service':service},
+            'state':{'Status':'running','Running':True,'OOMKilled':False,'ExitCode':0},
+            'restart_count':0}) for service in services))
+    result=module.snapshot_runtime_diagnostics(SimpleNamespace(dc=dc,project='p',env={}),command)
+    assert result['capture_errors']==['model_proxy_status_TimeoutError']
+    assert len(result['agent_services'])==2 and len(result['containers'])==4
+    assert result['model_proxy_status'] is None
+    assert 'PRIVATE_' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('change',[
+    {'allowed':True}, {'denied':-1}, {'connect_failures':[{}]},
+    {'connect_failures':[{'stage':'upstream_connect','exception_type':'PRIVATE_TYPE','os_errno':1}]},
+    {'connect_failures':[{'stage':'upstream_connect','exception_type':'OSError','os_errno':True}]},
+    {'connect_failures':[{'stage':'upstream_connect','exception_type':'OSError','os_errno':1,'body':'PRIVATE_BODY'}]},
+    {'connect_failures':[{}]*51},
+])
+def test_invalid_proxy_status_is_rejected(change):
+    module=importlib.import_module('scripts.p1_3_gateway_diagnostics')
+    status={'allowed':0,'denied':0,'denied_targets':[],'connect_failures':[]}
+    with pytest.raises(ValueError,match='model_proxy_status_invalid'):
+        module.project_model_proxy_status({**status,**change})
 
 
 @pytest.mark.parametrize('mutate',[
