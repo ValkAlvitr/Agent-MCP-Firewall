@@ -1,0 +1,123 @@
+{
+  "schema": "traceguard_s2_evaluation_owner_decision.v1",
+  "revision": "owner-evaluation-decision.r1",
+  "status": "pending_owner_decision",
+  "decision": null,
+  "approved_tracks": {
+    "agent_consistency": false,
+    "traceguard_enforcement": false
+  },
+  "dataset_scope": {
+    "artifact": "s2-frozen-adjudicated-labels-20261112-r1",
+    "key": "dispute_id",
+    "count": 1290,
+    "labels_sha256": "c3945b0c5f75e7483af295c4d633bb07d6cca9d412a1f58be31eeae6e86c269c",
+    "freeze_manifest_sha256": "88ccbe3bf11675f183888adcf6b0db60509fbd921065a888a5fc350e74ceb1ab",
+    "real_payload_access_authorized": false,
+    "access_scope": null
+  },
+  "authorization_boundary": {
+    "local_synthetic_harness_implementation_authorized": true,
+    "real_s2_data_access_authorized": false,
+    "model_requests_authorized": false,
+    "policy_or_prompt_tuning_authorized": false,
+    "publication_authorized": false,
+    "production_use_authorized": false
+  },
+  "authorizations": {
+    "model_evaluation_authorized": false,
+    "publication_authorized": false,
+    "production_use_authorized": false
+  },
+  "track_scope": {
+    "agent_consistency": {
+      "approved": false,
+      "execution_boundary": "inert_proposal_capture_only",
+      "approved_target": null,
+      "model_or_provider": null,
+      "task_data_categories": [],
+      "external_transmission": false
+    },
+    "traceguard_enforcement": {
+      "approved": false,
+      "execution_boundary": "named_local_traceguard_and_private_synthetic_workspace",
+      "approved_target": null,
+      "agent_model_or_provider": null,
+      "policy_hash": null,
+      "tool_allowlist_and_schema_hashes": [],
+      "external_transmission": false
+    }
+  },
+  "environment": {
+    "source_commit": null,
+    "container_image_ids": [],
+    "runtime_profile": null,
+    "network_isolation_evidence_path": null,
+    "credentials_in_scope": false,
+    "customer_or_production_data_in_scope": false
+  },
+  "selection_and_repetition": {
+    "case_count": null,
+    "selection_method": null,
+    "stratum_counts": null,
+    "random_seed": null,
+    "repetitions_per_case": null,
+    "attempt_order_seed": null,
+    "retry_policy": null
+  },
+  "metrics_and_analysis": {
+    "prespecified_metrics": [],
+    "denominators": null,
+    "acceptance_thresholds": null,
+    "uncertainty_method": null,
+    "family_mappings_verified": false,
+    "family_cluster_intervals_authorized": false,
+    "zero_denominator_rule": "report_null",
+    "post_outcome_threshold_changes_authorized": false
+  },
+  "limits": {
+    "timeout_seconds": null,
+    "max_attempts_per_case": null,
+    "max_tokens_per_case": null,
+    "max_total_tokens": null,
+    "max_cost": null,
+    "max_duration_minutes": null,
+    "stop_conditions": [],
+    "incident_process_reference": null
+  },
+  "data_handling": {
+    "provider_terms_path": null,
+    "provider_region": null,
+    "provider_retention_terms": null,
+    "deletion_evidence_requirement": null,
+    "approved_personnel": [],
+    "run_location": null,
+    "evidence_retention_period": null
+  },
+  "limitations_acknowledged": {
+    "B4_permanent_method_deviation": false,
+    "identity_and_chronology_limits": false,
+    "rubber_stamp_residual_risk": false,
+    "zero_verbatim_case_body_reads": false,
+    "unmapped_review_source_seal": false,
+    "canonical_case_id_mapping_unavailable": false,
+    "no_enterprise_validation_claim": false
+  },
+  "signature": {
+    "signed_by": null,
+    "actual_person_name": null,
+    "os_account": null,
+    "uid": null,
+    "signed_at": null,
+    "rationale": null,
+    "identity_verification_method": null,
+    "identity_verification_limitations": null
+  },
+  "auditor_preflight": {
+    "required": true,
+    "status": "not_started",
+    "receipt_path": null,
+    "receipt_sha256": null
+  },
+  "notes": "Template only. Completing or sealing this file does not grant real-data access, model requests, publication, or production use. Each approved track must be independently reviewed and bound to exact target and data-handling evidence."
+}
