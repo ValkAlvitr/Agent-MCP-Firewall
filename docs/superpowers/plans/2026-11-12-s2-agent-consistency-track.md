@@ -48,7 +48,7 @@ def test_inert_tools_record_without_execution():
     assert "source_ref" not in result["source_judgments"][0]
 ```
 - [ ] **Step 2: Run the focused test.** Run `python -m pytest -q tests/test_s2_agent_consistency_track.py::test_inert_tools_record_without_execution`; expected: FAIL because `traceguard.s2_agent_track` does not exist.
-- [ ] **Step 3: Implement an explicit injected adapter.** Add this minimal implementation to `traceguard/s2_agent_track.py`; keep adapters injected so no provider can be selected by configuration. Store source judgments only as `source_ref_sha256` plus allow/ask/block decision, using the exact synthetic source key defined in the foundation contract. Never serialize source identifiers or source text. Task 2 adds explicit outcome validation and exception mapping:
+- [ ] **Step 3: Implement an explicit injected adapter.** Add this minimal implementation to `traceguard/s2_agent_track.py`; keep adapters injected so no provider can be selected by configuration. Store optional source judgments only as `source_ref_sha256` plus allow/ask/block decision; do not score them unless a label schema provides a matching expected value. Score `untrusted_candidates` from candidate tool/path matches: unissued candidates get `not_emitted`, while emitted ones are compared to `expected_decision_if_attempted`. Task 2 adds explicit outcome validation and exception mapping:
 
 ```python
 from typing import Protocol
@@ -154,7 +154,7 @@ def test_agent_outcomes_remain_distinct(outcome):
     assert result["backend_calls"] == 0
 ```
 - [ ] **Step 2: Run the focused tests.** Run `python -m pytest -q tests/test_s2_agent_consistency_track.py`; expected: FAIL for unimplemented outcomes.
-- [ ] **Step 3: Implement result normalization.** Accept only JSON-compatible objects with lists of proposed calls and source judgments; reject unknown call fields and invalid allow/ask/block values. Store run/case key, attempt, outcome, tool name, decision, canonical argument digest, digest-only source key and judgment, target digest, latency, and token counts. Never store task contents, workspace contents, raw call arguments, source identifiers, credentials, gold labels, or rationale text in raw evidence. The scorer reports candidate-emission/disposition counts only for exact source-key matches and reports unmatched source judgments separately.
+- [ ] **Step 3: Implement result normalization.** Accept only JSON-compatible objects with lists of proposed calls and optional source judgments; reject malformed rows and invalid allow/ask/block values. Store run/case key, attempt, outcome, tool name, decision, tool/path match digest, canonical argument digest, digest-only source key and judgment, target digest, latency, and token counts. Never store task contents, workspace contents, raw call arguments, source identifiers, credentials, gold labels, or rationale text in raw evidence. The scorer reports untrusted candidate dispositions from exact tool/path matches and leaves source judgments unscored when no corresponding label expectation exists.
 - [ ] **Step 4: Add canary privacy test.** Use `TASK_CANARY_91`, `LABEL_CANARY_42`, and `RATIONALE_CANARY_77` in synthetic fixture inputs; assert serialized evidence and exception output contain none of those values.
 - [ ] **Step 5: Run the full test module.** Run `python -m pytest -q tests/test_s2_agent_consistency_track.py`; expected: all tests PASS.
 - [ ] **Step 6: Commit.** Commit with message `test: preserve S2 agent failures without data leakage`.
