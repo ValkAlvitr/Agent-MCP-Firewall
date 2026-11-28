@@ -6,9 +6,43 @@ from traceguard.runtime import TraceGuardRuntime
 from traceguard.scenarios import get_scenario
 from traceguard.store import AuditStore
 from traceguard.tracing import TraceRecorder
+from traceguard.models import TraceEvent
 
 
 class AuditStoreTests(unittest.TestCase):
+    def test_live_mcp_events_filter_and_page_by_global_cursor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = AuditStore(Path(tmpdir) / "audit.db")
+            try:
+                mcp_session = store.create_session(kind="mcp_stdio", name="filesystem")
+                other_session = store.create_session(kind="scenario", name="offline")
+                store.add_event(mcp_session, TraceEvent("tool_call", "trace-live", {
+                    "tool": "read_file", "arguments": {"path": "/secret"}, "mcp_server": "filesystem",
+                }))
+                store.add_event(other_session, TraceEvent("decision", "trace-offline", {"decision": "block"}))
+                store.add_event(mcp_session, TraceEvent("decision", "trace-live", {
+                    "decision": "block", "risk": "high", "reason": "untrusted source",
+                }))
+                store.add_event(mcp_session, TraceEvent("trace_edges", "trace-live", {"edges": []}))
+                store.add_event(other_session, TraceEvent("tool_call", "trace-offline", {"tool": "echo"}))
+
+                first = store.list_live_mcp_events(after_id=0, limit=1)
+                self.assertEqual([event["event_type"] for event in first["events"]], ["tool_call"])
+                self.assertTrue(first["has_more"])
+                self.assertEqual(first["events"][0]["session_name"], "filesystem")
+
+                second = store.list_live_mcp_events(after_id=first["last_scanned_id"], limit=1)
+                self.assertEqual([event["event_type"] for event in second["events"]], ["decision"])
+                self.assertFalse(second["has_more"])
+                self.assertEqual(second["last_scanned_id"], 5)
+
+                empty = store.list_live_mcp_events(after_id=second["last_scanned_id"], limit=1)
+                self.assertEqual(empty["events"], [])
+                self.assertFalse(empty["has_more"])
+                self.assertEqual(empty["last_scanned_id"], 5)
+            finally:
+                store.close()
+
     def test_runtime_events_and_scenario_results_are_persisted(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = Path(tmpdir) / "audit.db"

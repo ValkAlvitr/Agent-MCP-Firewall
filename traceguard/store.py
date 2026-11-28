@@ -583,6 +583,53 @@ class AuditStore:
             events.append(data)
         return events
 
+    def list_live_mcp_events(self, after_id: int, limit: int = 100) -> dict[str, Any]:
+        if type(after_id) is not int or after_id < 0:
+            raise ValueError("event cursor must be a non-negative integer")
+        if type(limit) is not int:
+            raise ValueError("event page size must be an integer")
+        page_size = max(1, min(250, limit))
+        owns_transaction = not self.conn.in_transaction
+        if owns_transaction:
+            self.conn.execute("begin")
+        try:
+            high_water = int(self.conn.execute(
+                "select coalesce(max(id), 0) from trace_events"
+            ).fetchone()[0])
+            rows = self.conn.execute(
+                """
+                select e.id, e.session_id, s.name as session_name, s.kind as session_kind,
+                       e.trace_id, e.event_type, e.timestamp, e.payload_json
+                from trace_events e
+                join sessions s on s.id = e.session_id
+                where e.id > ? and e.id <= ?
+                  and s.kind in ('mcp_stdio', 'mcp_http')
+                  and e.event_type in ('tool_call', 'decision')
+                order by e.id asc
+                limit ?
+                """,
+                (after_id, high_water, page_size + 1),
+            ).fetchall()
+            if owns_transaction:
+                self.conn.commit()
+        except Exception:
+            if owns_transaction:
+                self.conn.rollback()
+            raise
+
+        has_more = len(rows) > page_size
+        page = rows[:page_size]
+        events = []
+        for row in page:
+            event = _row_dict(row)
+            event["payload"] = _loads(event.pop("payload_json"))
+            events.append(event)
+        return {
+            "events": events,
+            "last_scanned_id": int(page[-1]["id"]) if has_more and page else high_water,
+            "has_more": has_more,
+        }
+
     def list_scenario_results(self, session_id: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
