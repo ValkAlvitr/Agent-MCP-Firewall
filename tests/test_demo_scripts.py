@@ -89,6 +89,33 @@ process.stdout.write(html);
         self.assertNotIn("pickEventTemplate", source)
         self.assertNotIn("appendStreamEvent", source)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for live MCP KPI test")
+    def test_live_mcp_kpis_count_proxy_decisions_not_demo_snapshot(self):
+        program = r'''const fs = require("fs");
+const source = fs.readFileSync("demo/traceguard-demo.js", "utf8");
+const start = source.indexOf("function mcpDecisionStats(rows)");
+const end = source.indexOf("\n  function renderMcpDefensePanel()", start);
+const updaterStart = source.indexOf("function updateKpis()");
+const updaterEnd = source.indexOf("\n  function renderLiveRows", updaterStart);
+const updaterUsesMcp = updaterStart >= 0 && updaterEnd > updaterStart
+  && source.slice(updaterStart, updaterEnd).includes("mcpDecisionStats");
+let stats = null;
+if (start >= 0 && end > start) {
+  const helper = source.slice(start, end);
+  stats = new Function(`${helper}; return mcpDecisionStats;`)()([
+    {decision:"allow"}, {decision:"block"}, {decision:"ask_user"}, {decision:"allow"}
+  ]);
+}
+process.stdout.write(JSON.stringify({helper_found:start>=0&&end>start,updater_uses_mcp:updaterUsesMcp,stats}));
+'''
+        result = subprocess.run(["node", "-e", program], capture_output=True, text=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(report, {
+            "helper_found": True,
+            "updater_uses_mcp": True,
+            "stats": {"requests": 4, "allowed": 2, "blocked": 1, "confirm": 1},
+        })
+
     def test_authenticated_demo_launcher_does_not_start_the_unauthenticated_cve_service(self):
         source = Path("demo/run_authenticated_demo.sh").read_text(encoding="utf-8")
         self.assertNotIn("8899", source)

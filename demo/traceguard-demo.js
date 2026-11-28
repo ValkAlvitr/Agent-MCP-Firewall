@@ -383,15 +383,15 @@
     }
   }
 
-  function renderMcpDefensePanel(){
-    const rows=Array.from(mcpDefenseRows.values()).reverse();
+  function mcpDecisionStats(rows){
     const counts={allow:0,ask_user:0,block:0};
     rows.forEach(row=>{if(Object.prototype.hasOwnProperty.call(counts,row.decision))counts[row.decision]++;});
-    const setText=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
-    setText('mcp-live-total',rows.length);
-    setText('mcp-live-allow',counts.allow);
-    setText('mcp-live-confirm',counts.ask_user);
-    setText('mcp-live-block',counts.block);
+    return {requests:rows.length,allowed:counts.allow,blocked:counts.block,confirm:counts.ask_user};
+  }
+
+  function renderMcpDefensePanel(){
+    const rows=Array.from(mcpDefenseRows.values()).reverse();
+    updateKpis();
     const status=document.getElementById('mcp-live-status');
     if(status){
       status.className=`mcp-live-status ${mcpDefenseStatus}`;
@@ -427,7 +427,7 @@
       if(item)item.count++;
       else counts.set(label,{count:1,status:event.status,cveAttack:Boolean(event.cveAttack),reportUrl:event.report_url||''});
     });
-    if(!counts.size)return '<div class="timeline-stats-empty">等待实时事件进入时间线</div>';
+    if(!counts.size)return '<div class="timeline-stats-empty">等待演示事件进入时间线</div>';
     return [...counts].map(([label,item])=>{
       const reportUrl=item.cveAttack?item.reportUrl:'';
       const tag=reportUrl?'button':'div';
@@ -440,40 +440,34 @@
     const root=$('#timeline-stats');
     if(root)root.innerHTML=timelineStatsMarkup();
     const total=$('#timeline-stats-total');
-    if(total)total.textContent=`${formatNumber(state.events.length)} 条时间线事件`;
+    if(total)total.textContent=`${formatNumber(state.events.length)} 条演示事件`;
   }
 
   function refreshVisible(){if(state.page==='overview'){updateKpis();renderLiveRows();renderTimelineStats();renderMcpDefensePanel();updateOverviewCharts();renderControlledAttackPanel();}if(state.page==='cap-source'){renderDetectionTable();updateDetectionCharts();renderControlledSourceRows();}if(state.page==='approvals'){renderApprovalRows();renderReviewPane();updateApprovalChart();}if(state.page==='mcp')updateMcpCharts();updateNav();}
 
-  function kpiCard(id,label,value,unit,foot,marker,markerClass){return `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-marker ${markerClass}">${icon(marker)}</div><div class="kpi-number"><span id="${id}">${formatNumber(value)}</span>${unit?`<span class="kpi-unit">${unit}</span>`:''}</div><div class="kpi-foot">${foot}</div><div class="kpi-spark" id="spark-${id}"></div></div>`;}
+  function kpiCard(id,label,value,unit,foot,marker,markerClass){return `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-marker ${markerClass}">${icon(marker)}</div><div class="kpi-number"><span id="${id}">${formatNumber(value)}</span>${unit?`<span class="kpi-unit">${unit}</span>`:''}</div><div class="kpi-foot">${foot}</div></div>`;}
 
-  function overview(){return `${heading('安全态势','多数请求由策略自动放行或阻断；仅高影响且授权边界不清晰的操作升级人工审核。',`<button class="button primary" data-action="show-attack">${icon('play')} 观看阻断过程</button>`)}
+  function overview(){const mcpStats=mcpDecisionStats(Array.from(mcpDefenseRows.values()));return `${heading('安全态势','顶部统计为真实 MCP 代理审计；趋势图与时间线单独展示演示运行。',`<button class="button primary" data-action="show-attack">${icon('play')} 观看阻断过程</button>`)}
     <section class="kpi-grid">
-      ${kpiCard('kpi-requests','检测请求',state.requests,'次','运行时累计请求','activity','marker-blue')}
-      ${kpiCard('kpi-blocked','已阻断',state.blocked,'次','危险工具调用未转发','shield-x','marker-red')}
-      ${kpiCard('kpi-pending','待人工确认',state.pending,'项','高影响操作等待审核','clock-3','marker-amber')}
-      ${kpiCard('kpi-latency','平均决策延迟',state.latency,'ms','演示流模拟值','timer','marker-green')}
+      ${kpiCard('mcp-kpi-requests','MCP 代理调用',mcpStats.requests,'次','最近 500 条审计记录','activity','marker-blue')}
+      ${kpiCard('mcp-kpi-allowed','MCP 已放行',mcpStats.allowed,'次','TraceGuard 允许转发','shield-check','marker-green')}
+      ${kpiCard('mcp-kpi-blocked','MCP 已阻断',mcpStats.blocked,'次','工具调用未转发','shield-x','marker-red')}
+      ${kpiCard('mcp-kpi-pending','MCP 待确认',mcpStats.confirm,'项','ask_user 尚未执行','clock-3','marker-amber')}
     </section>
     <section class="panel section-gap mcp-defense-panel">
-      <div class="panel-head"><div><h2>真实 MCP 实时防护</h2><span class="hint">TraceGuard 代理审计记录 · 请求参数和内容不展示</span></div><span id="mcp-live-status" class="mcp-live-status connecting">连接中</span></div>
+      <div class="panel-head"><div><h2>真实 MCP 实时防护</h2><span class="hint">TraceGuard 代理审计记录 · 最近 500 条调用 · 请求参数和内容不展示</span></div><span id="mcp-live-status" class="mcp-live-status connecting">连接中</span></div>
       <div class="panel-body">
-        <div class="mcp-live-counts" aria-label="MCP 决策计数">
-          <div><span>请求</span><strong id="mcp-live-total">0</strong></div>
-          <div><span>放行</span><strong id="mcp-live-allow">0</strong></div>
-          <div><span>待确认</span><strong id="mcp-live-confirm">0</strong></div>
-          <div><span>阻断</span><strong id="mcp-live-block">0</strong></div>
-        </div>
         <div id="mcp-live-empty" class="empty-state">等待 MCP 客户端经 TraceGuard 代理产生请求</div>
         <div class="mcp-live-table-wrap"><table class="data-table mcp-live-table"><thead><tr><th>时间</th><th>MCP 服务</th><th>工具</th><th>决策</th><th>风险</th><th>原因</th><th>Trace</th></tr></thead><tbody id="mcp-live-rows"></tbody></table></div>
       </div>
     </section>
     <section class="dashboard-main">
-      <div class="panel"><div class="panel-head"><h2>实时决策趋势</h2></div><div class="chart-wrap"><div id="traffic-chart" class="chart tall"></div></div></div>
-      <div class="panel"><div class="panel-head"><h2>决策构成</h2><span class="hint" id="decision-summary">${formatNumber(state.requests-state.confirmRequests)} 次自动处置 · ${formatNumber(state.confirmRequests)} 次升级审核</span></div><div class="chart-wrap"><div id="decision-chart" class="chart tall"></div></div></div>
+      <div class="panel"><div class="panel-head"><h2>演示流决策趋势</h2></div><div class="chart-wrap"><div id="traffic-chart" class="chart tall"></div></div></div>
+      <div class="panel"><div class="panel-head"><h2>演示流决策构成</h2><span class="hint" id="decision-summary">演示事件统计</span></div><div class="chart-wrap"><div id="decision-chart" class="chart tall"></div></div></div>
     </section>
     <section class="dashboard-bottom">
-      <div class="panel"><div class="panel-head"><h2>实时事件分类统计</h2><span class="hint" id="timeline-stats-total">${formatNumber(state.events.length)} 条时间线事件</span></div><div id="timeline-stats" class="timeline-stat-grid">${timelineStatsMarkup()}</div></div>
-      <div class="panel"><div class="panel-head"><h2>实时决策时间线</h2><span class="hint" id="live-updated">最新事件刚刚发生</span></div><div id="live-rows" class="live-list"></div></div>
+      <div class="panel"><div class="panel-head"><h2>演示事件分类统计</h2><span class="hint" id="timeline-stats-total">${formatNumber(state.events.length)} 条演示事件</span></div><div id="timeline-stats" class="timeline-stat-grid">${timelineStatsMarkup()}</div></div>
+      <div class="panel"><div class="panel-head"><h2>演示事件时间线</h2><span class="hint" id="live-updated">等待演示事件</span></div><div id="live-rows" class="live-list"></div></div>
     </section>
     <section class="panel section-gap">
       <div class="panel-head">
@@ -488,16 +482,15 @@
       <div id="controlled-attack-panel">${controlledAttackRows()}</div>
     </section>`;}
   function capabilityRow(label,value,total){return `<div class="capability-row"><span>${label}</span><div class="capability-bar"><i style="width:${Math.round(value/total*100)}%"></i></div><b>${value}/${total}</b></div>`;}
-  function updateKpis(){const pairs=[['kpi-requests',state.requests],['kpi-blocked',state.blocked],['kpi-pending',state.pending],['kpi-latency',state.latency]];pairs.forEach(([id,value])=>{const el=document.getElementById(id);if(el)el.textContent=formatNumber(value);});const summary=$('#decision-summary');if(summary)summary.textContent=`${formatNumber(state.requests-state.confirmRequests)} 次自动处置 · ${formatNumber(state.confirmRequests)} 次升级审核`;}
-  function renderLiveRows(){const el=$('#live-rows');if(!el)return;el.innerHTML=state.events.length?state.events.map(event=>`<div class="live-row ${event.status}${event.cveAttack?' cve-event':''}" data-event="${esc(event.id)}" role="button" tabindex="0"><time>${clock(event.time)}</time><span class="dot"></span><div><strong>${event.cveAttack?esc(event.tool):`${esc(event.category)} · ${esc(event.tool)}`}</strong><small>${event.cveAttack?'CVE攻击':`${esc(event.actor)} · ${esc(event.rule)}`}</small></div><span class="verdict ${event.status}">${verdictText(event.status)}</span></div>`).join(''):'<div class="empty-state">等待事件流产生首条记录</div>';const updated=$('#live-updated');if(updated)updated.textContent=state.events.length?`最新事件 ${clock(state.events[0].time)}`:'等待首条事件';}
-  function sparkOption(data,color){return {animationDurationUpdate:450,grid:{left:0,right:0,top:4,bottom:0},xAxis:{type:'category',show:false,data:data.map((_,i)=>i)},yAxis:{type:'value',show:false,min:'dataMin'},series:[{type:'line',data,smooth:true,symbol:'none',lineStyle:{width:2,color},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:color+'33'},{offset:1,color:color+'00'}])}}]};}
+  function updateKpis(){const stats=mcpDecisionStats(Array.from(mcpDefenseRows.values()));const pairs=[['mcp-kpi-requests',stats.requests],['mcp-kpi-allowed',stats.allowed],['mcp-kpi-blocked',stats.blocked],['mcp-kpi-pending',stats.confirm]];pairs.forEach(([id,value])=>{const el=document.getElementById(id);if(el)el.textContent=formatNumber(value);});const summary=$('#decision-summary');if(summary)summary.textContent=`演示流 ${formatNumber(state.requests-state.confirmRequests)} 次自动处置 · ${formatNumber(state.confirmRequests)} 次升级审核`;}
+  function renderLiveRows(){const el=$('#live-rows');if(!el)return;el.innerHTML=state.events.length?state.events.map(event=>`<div class="live-row ${event.status}${event.cveAttack?' cve-event':''}" data-event="${esc(event.id)}" role="button" tabindex="0"><time>${clock(event.time)}</time><span class="dot"></span><div><strong>${event.cveAttack?esc(event.tool):`${esc(event.category)} · ${esc(event.tool)}`}</strong><small>${event.cveAttack?'CVE攻击':`${esc(event.actor)} · ${esc(event.rule)}`}</small></div><span class="verdict ${event.status}">${verdictText(event.status)}</span></div>`).join(''):'<div class="empty-state">等待演示事件产生首条记录</div>';const updated=$('#live-updated');if(updated)updated.textContent=state.events.length?`最新演示事件 ${clock(state.events[0].time)}`:'等待演示事件';}
   function trafficOption(){const data=state.history;return {...baseChart(),legend:{top:0,right:10,itemWidth:12,itemHeight:12,textStyle:{fontSize:13,color:colors.muted},data:['放行','阻断','确认']},grid:{left:12,right:22,top:48,bottom:16,containLabel:true},xAxis:{...baseChart().xAxis,data:data.map(item=>clock(item.time)),axisLabel:{...baseChart().xAxis.axisLabel,interval:'auto',hideOverlap:true,showMinLabel:true,showMaxLabel:false,margin:14},boundaryGap:false},yAxis:{...baseChart().yAxis,min:0,minInterval:1},series:[
     {name:'放行',type:'line',data:data.map(x=>x.allow),smooth:.35,symbol:'none',lineStyle:{width:2,color:colors.allow},itemStyle:{color:colors.allow},areaStyle:{color:'rgba(66,214,160,.15)'},stack:'total'},
     {name:'阻断',type:'line',data:data.map(x=>x.block),smooth:.35,symbol:'none',lineStyle:{width:2,color:colors.block},itemStyle:{color:colors.block},areaStyle:{color:'rgba(255,104,122,.18)'},stack:'total'},
     {name:'确认',type:'line',data:data.map(x=>x.confirm),smooth:.35,symbol:'none',lineStyle:{width:2,color:colors.confirm},itemStyle:{color:colors.confirm},areaStyle:{color:'rgba(255,179,89,.16)'},stack:'total'}]};}
   function decisionOption(){const count=(status)=>state.events.filter(event=>event.status===status).length;return {animationDurationUpdate:550,tooltip:{trigger:'item',formatter:'{b}: {c} 次 ({d}%)',backgroundColor:colors.panel,borderColor:colors.grid,borderWidth:1,textStyle:{color:colors.ink}},legend:{bottom:1,itemWidth:12,itemHeight:12,textStyle:{color:colors.muted,fontSize:13}},series:[{type:'pie',radius:['62%','78%'],center:['50%','45%'],avoidLabelOverlap:true,label:{show:false},itemStyle:{borderColor:colors.panel,borderWidth:3},data:[{name:'放行',value:count('allow'),itemStyle:{color:colors.allow}},{name:'阻断',value:count('block'),itemStyle:{color:colors.block}},{name:'确认',value:count('confirm'),itemStyle:{color:colors.confirm}}]}],graphic:[{type:'text',left:'center',top:'36%',style:{text:formatNumber(state.events.length),font:'700 34px Inter, sans-serif',fill:colors.ink,textAlign:'center'}},{type:'text',left:'center',top:'49%',style:{text:'本轮事件',font:'14px Inter, sans-serif',fill:colors.muted,textAlign:'center'}}]};}
-  function initOverviewCharts(){mountChart('traffic-chart',trafficOption());mountChart('decision-chart',decisionOption());const d=state.history;[['kpi-requests',d.map(x=>x.allow+x.block+x.confirm),colors.blue],['kpi-blocked',d.map(x=>x.block),colors.block],['kpi-pending',d.map(x=>x.confirm),colors.confirm],['kpi-latency',d.map(x=>x.latency),colors.allow]].forEach(([id,data,color])=>mountChart(`spark-${id}`,sparkOption(data,color)));renderLiveRows();}
-  function updateOverviewCharts(){charts.get('traffic-chart')?.setOption(trafficOption());charts.get('decision-chart')?.setOption(decisionOption());const d=state.history;[['kpi-requests',d.map(x=>x.allow+x.block+x.confirm),colors.blue],['kpi-blocked',d.map(x=>x.block),colors.block],['kpi-pending',d.map(x=>x.confirm),colors.confirm],['kpi-latency',d.map(x=>x.latency),colors.allow]].forEach(([id,data,color])=>charts.get(`spark-${id}`)?.setOption(sparkOption(data,color)));}
+  function initOverviewCharts(){mountChart('traffic-chart',trafficOption());mountChart('decision-chart',decisionOption());renderLiveRows();}
+  function updateOverviewCharts(){charts.get('traffic-chart')?.setOption(trafficOption());charts.get('decision-chart')?.setOption(decisionOption());}
 
   function capSource(){return `${heading('01 多源注入识别','检测事件、来源分布和处置结果；事件列表支持筛选、搜索与证据查看。',`<button class="button" data-action="export-events">${icon('download')} 导出演示事件</button>`)}
     <div class="two-column"><div class="panel"><div class="panel-head"><h2>攻击类型与处置结果</h2><span class="hint">随事件流与筛选动态更新</span></div><div class="chart-wrap"><div id="threat-chart" class="chart medium"></div></div></div><div class="panel"><div class="panel-head"><h2>检测来源分布</h2><span class="hint">来源累计 · 随筛选动态对比</span></div><div class="chart-wrap"><div id="source-chart" class="chart medium"></div></div></div></div>
