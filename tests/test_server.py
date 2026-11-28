@@ -396,6 +396,19 @@ class ConsoleServerTests(unittest.TestCase):
                 self.assertEqual([event["event_type"] for event in response["events"]], ["tool_call", "decision"])
                 self.assertEqual(response["events"][0]["tool"], "read_file")
                 self.assertEqual(response["events"][1]["decision"], "block")
+                self.assertEqual(
+                    set(response["events"][0]),
+                    {"id", "session_id", "session_name", "session_kind", "trace_id", "event_type", "timestamp", "tool", "mcp_server"},
+                )
+                self.assertEqual(
+                    set(response["events"][1]),
+                    {"id", "session_id", "session_name", "session_kind", "trace_id", "event_type", "timestamp", "decision", "risk", "reason"},
+                )
+                one_row_page = _json_request_with_headers(
+                    f"{base_url}/api/live/events?after=0&limit=0", headers=auth_headers
+                )
+                self.assertEqual(len(one_row_page["events"]), 1)
+                self.assertTrue(one_row_page["has_more"])
                 serialized = json.dumps(response)
                 for forbidden in ("arguments", "never-expose-this-token", "private user prompt phrase", "never-expose-raw-payload"):
                     self.assertNotIn(forbidden, serialized)
