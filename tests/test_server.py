@@ -12,7 +12,6 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from demo.mock_streamable_http_mcp_server import MockStreamableMCPHandler
-from traceguard.models import TraceEvent
 from traceguard.scenarios import load_scenarios
 from traceguard.server import (
     _make_handler,
@@ -361,80 +360,6 @@ class ConsoleServerTests(unittest.TestCase):
         self.assertIn("/api/alignment-batch", html)
         self.assertIn("/api/external-alignment-scorecard", html)
         self.assertIn("Policy Profiles", html)
-
-    def test_live_defense_api_projects_only_mcp_decision_fields(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            server, thread, base_url = self._start_auth_server(tmpdir)
-            try:
-                token = _json_request(
-                    f"{base_url}/api/auth/login", method="POST",
-                    payload={"username": "admin", "password": "admin-password"},
-                )["token"]
-                auth_headers = {"Authorization": f"Bearer {token}"}
-                store = AuditStore(Path(tmpdir) / "audit.db")
-                try:
-                    session_id = store.create_session(
-                        kind="mcp_stdio", name="filesystem", user_request="private user prompt phrase"
-                    )
-                    store.add_event(session_id, TraceEvent("tool_call", "trace-live", {
-                        "tool": "read_file", "mcp_server": "filesystem",
-                        "arguments": {"token": "never-expose-this-token"},
-                    }))
-                    store.add_event(session_id, TraceEvent("decision", "trace-live", {
-                        "decision": "block", "risk": "high", "reason": "untrusted source",
-                        "explain": {"raw": "never-expose-raw-payload"},
-                    }))
-                    offline_id = store.create_session(kind="scenario", name="offline")
-                    store.add_event(offline_id, TraceEvent("decision", "offline-trace", {"decision": "allow"}))
-                finally:
-                    store.close()
-
-                response = _json_request_with_headers(
-                    f"{base_url}/api/live/events?after=0&limit=10", headers=auth_headers
-                )
-                self.assertEqual(len(response["events"]), 2)
-                self.assertEqual([event["event_type"] for event in response["events"]], ["tool_call", "decision"])
-                self.assertEqual(response["events"][0]["tool"], "read_file")
-                self.assertEqual(response["events"][1]["decision"], "block")
-                self.assertEqual(
-                    set(response["events"][0]),
-                    {"id", "session_id", "session_name", "session_kind", "trace_id", "event_type", "timestamp", "tool", "mcp_server"},
-                )
-                self.assertEqual(
-                    set(response["events"][1]),
-                    {"id", "session_id", "session_name", "session_kind", "trace_id", "event_type", "timestamp", "decision", "risk", "reason"},
-                )
-                one_row_page = _json_request_with_headers(
-                    f"{base_url}/api/live/events?after=0&limit=0", headers=auth_headers
-                )
-                self.assertEqual(len(one_row_page["events"]), 1)
-                self.assertTrue(one_row_page["has_more"])
-                serialized = json.dumps(response)
-                for forbidden in ("arguments", "never-expose-this-token", "private user prompt phrase", "never-expose-raw-payload"):
-                    self.assertNotIn(forbidden, serialized)
-
-                unauthenticated = _json_request_allow_error(
-                    f"{base_url}/api/live/events?after=0", authenticate=False
-                )
-                self.assertEqual(unauthenticated["status"], 401)
-                invalid_cursor = _json_request_allow_error(
-                    f"{base_url}/api/live/events?after=-1", headers=auth_headers
-                )
-                self.assertEqual(invalid_cursor["status"], 400)
-            finally:
-                server.shutdown()
-                server.server_close()
-                thread.join(timeout=2)
-
-    def test_console_html_contains_live_defense_view(self) -> None:
-        html = render_console_html_for_test()
-        for text in (
-            "Live Defense", "liveDefenseEvents", "liveDefenseStatus", "liveAllowCount",
-            "liveConfirmCount", "liveBlockCount", "/api/live/events?after=",
-            "visibilitychange", "reconnecting", "decision",
-        ):
-            self.assertIn(text, html)
-        self.assertNotIn("liveDefenseArguments", html)
 
     def test_console_html_contains_decision_explanation_renderer(self) -> None:
         html = render_console_html_for_test()

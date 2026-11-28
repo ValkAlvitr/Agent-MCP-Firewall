@@ -477,48 +477,6 @@ def _make_handler(
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json({"sessions": store.list_sessions()})
                 return
-            if path == "/api/live/events":
-                query = parse_qs(parsed.query, keep_blank_values=True)
-                raw_after = query.get("after", ["0"])[0]
-                raw_limit = query.get("limit", ["100"])[0]
-                try:
-                    after_id = int(raw_after)
-                    limit = int(raw_limit)
-                except (TypeError, ValueError):
-                    self._send_json({"error": "after and limit must be integers"}, status=400)
-                    return
-                if after_id < 0:
-                    self._send_json({"error": "after must be non-negative"}, status=400)
-                    return
-                with _store(db_path, selected_store_factory) as store:
-                    page = store.list_live_mcp_events(after_id=after_id, limit=limit)
-                projected = []
-                for event in page["events"]:
-                    payload = event.get("payload")
-                    payload = payload if isinstance(payload, dict) else {}
-                    item = {
-                        "id": event["id"],
-                        "session_id": event["session_id"],
-                        "session_name": event["session_name"],
-                        "session_kind": event["session_kind"],
-                        "trace_id": event["trace_id"],
-                        "event_type": event["event_type"],
-                        "timestamp": event["timestamp"],
-                    }
-                    if event["event_type"] == "tool_call":
-                        item["tool"] = str(payload.get("tool", ""))
-                        item["mcp_server"] = str(payload.get("mcp_server") or event["session_name"])
-                    else:
-                        item["decision"] = str(payload.get("decision", ""))
-                        item["risk"] = str(payload.get("risk", ""))
-                        item["reason"] = str(payload.get("reason", ""))
-                    projected.append(item)
-                self._send_json({
-                    "events": projected,
-                    "last_scanned_id": page["last_scanned_id"],
-                    "has_more": page["has_more"],
-                }, headers={"Cache-Control": "no-store"})
-                return
             if path == "/api/controlled-attacks":
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json({"attacks": store.list_controlled_attacks()})
@@ -2459,17 +2417,6 @@ def _console_html() -> str:
     .event.block {{ border-left: 2px solid var(--red); }}
     .event-title {{ display: flex; justify-content: space-between; gap: 10px; margin-bottom: 7px; color: var(--muted); font: 11px/1.45 var(--mono); }}
     .event-title strong {{ color: #c8d9e8; font-family: inherit; }}
-    .live-status {{ display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font: 650 10px/1.3 var(--mono); white-space: nowrap; }}
-    .live-status::before {{ content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }}
-    .live-status.connected {{ color: var(--green); }}
-    .live-status.connected::before {{ background: var(--green); box-shadow: 0 0 9px rgba(66, 214, 160, .65); }}
-    .live-status.reconnecting {{ color: var(--orange); }}
-    .live-status.reconnecting::before {{ background: var(--orange); }}
-    .live-table-wrap {{ width: 100%; overflow: auto; }}
-    .live-table {{ min-width: 820px; }}
-    .live-table td {{ overflow-wrap: anywhere; }}
-    .live-reason {{ max-width: 320px; color: #b5c7d7; }}
-    .live-trace-link {{ padding: 4px 7px; }}
     .auth-form {{ display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }}
     .auth-form label {{ width: 150px; }}
     .auth-form button[type="submit"] {{ min-height: 36px; padding-inline: 16px; color: #061321; border-color: var(--accent-cyan); background: linear-gradient(135deg, #61e2ed, #62acff); font-weight: 750; }}
@@ -2513,22 +2460,6 @@ def _console_html() -> str:
   </header>
   <main id="consoleMain" class="hidden">
     <div class="layout-stack">
-      <section aria-labelledby="liveDefenseHeading">
-        <h2 id="liveDefenseHeading">Live Defense <span id="liveDefenseStatus" class="live-status">Connecting</span></h2>
-        <div class="metrics" aria-label="Live decision counts">
-          <div class="metric"><strong>Requests in view</strong><span id="liveRequestCount">0</span></div>
-          <div class="metric"><strong>Allowed</strong><span id="liveAllowCount">0</span></div>
-          <div class="metric"><strong>Needs confirmation</strong><span id="liveConfirmCount">0</span></div>
-          <div class="metric"><strong>Blocked</strong><span id="liveBlockCount">0</span></div>
-        </div>
-        <div id="liveDefenseEmpty" class="muted">No MCP proxy events yet.</div>
-        <div class="live-table-wrap">
-          <table class="live-table">
-            <thead><tr><th>Time</th><th>MCP Server</th><th>Tool</th><th>Decision</th><th>Risk</th><th>Reason</th><th>Trace</th></tr></thead>
-            <tbody id="liveDefenseEvents"></tbody>
-          </table>
-        </div>
-      </section>
       <section>
         <h2>Overview</h2>
         <div id="metrics" class="metrics"></div>
@@ -4228,120 +4159,6 @@ def _console_html() -> str:
         .replaceAll("'", '&#039;');
     }}
 
-    const liveDefenseRows = new Map();
-    let liveDefenseCursor = 0;
-    let liveDefenseTimer = null;
-    let liveDefenseInFlight = false;
-    let liveDefenseBackoffMs = 1000;
-
-    function setLiveDefenseStatus(state, label) {{
-      const status = document.getElementById('liveDefenseStatus');
-      status.className = `live-status ${{state}}`;
-      status.textContent = label;
-    }}
-
-    function applyLiveDefenseEvent(event) {{
-      const key = `${{event.session_id}}:${{event.trace_id}}`;
-      const row = liveDefenseRows.get(key) || {{
-        session_id: event.session_id,
-        session_name: event.session_name,
-        trace_id: event.trace_id,
-        tool: '',
-        mcp_server: event.session_name,
-        decision: '',
-        risk: '',
-        reason: '',
-        timestamp: event.timestamp,
-      }};
-      row.timestamp = Math.max(Number(row.timestamp) || 0, Number(event.timestamp) || 0);
-      if (event.event_type === 'tool_call') {{
-        row.tool = event.tool || row.tool;
-        row.mcp_server = event.mcp_server || row.mcp_server;
-      }} else if (event.event_type === 'decision') {{
-        row.decision = event.decision || '';
-        row.risk = event.risk || '';
-        row.reason = event.reason || '';
-      }}
-      liveDefenseRows.delete(key);
-      liveDefenseRows.set(key, row);
-      while (liveDefenseRows.size > 500) {{
-        liveDefenseRows.delete(liveDefenseRows.keys().next().value);
-      }}
-    }}
-
-    function renderLiveDefense() {{
-      const rows = Array.from(liveDefenseRows.values()).reverse();
-      const counts = {{ allow: 0, ask_user: 0, block: 0 }};
-      rows.forEach(row => {{
-        if (Object.prototype.hasOwnProperty.call(counts, row.decision)) counts[row.decision] += 1;
-      }});
-      document.getElementById('liveRequestCount').textContent = String(rows.length);
-      document.getElementById('liveAllowCount').textContent = String(counts.allow);
-      document.getElementById('liveConfirmCount').textContent = String(counts.ask_user);
-      document.getElementById('liveBlockCount').textContent = String(counts.block);
-      document.getElementById('liveDefenseEmpty').classList.toggle('hidden', rows.length > 0);
-      document.getElementById('liveDefenseEvents').innerHTML = rows.map(row => {{
-        const decision = ['allow', 'ask_user', 'block'].includes(row.decision) ? row.decision : '';
-        const label = decision || (row.tool ? 'evaluating' : 'event');
-        const timeLabel = row.timestamp ? new Date(row.timestamp * 1000).toLocaleTimeString() : '-';
-        return `<tr>
-          <td>${{escapeHtml(timeLabel)}}</td>
-          <td>${{escapeHtml(row.mcp_server)}}</td>
-          <td>${{escapeHtml(row.tool || 'Unknown tool')}}</td>
-          <td><span class="badge ${{decision}}">${{escapeHtml(label)}}</span></td>
-          <td>${{escapeHtml(row.risk)}}</td>
-          <td class="live-reason">${{escapeHtml(row.reason || (decision ? '' : 'Waiting for decision'))}}</td>
-          <td><button class="live-trace-link" type="button" data-live-session="${{escapeHtml(row.session_id)}}">Open trace</button></td>
-        </tr>`;
-      }}).join('');
-    }}
-
-    function scheduleLiveDefensePoll(delayMs) {{
-      if (liveDefenseTimer !== null) clearTimeout(liveDefenseTimer);
-      liveDefenseTimer = null;
-      if (!document.hidden) liveDefenseTimer = setTimeout(pollLiveDefense, delayMs);
-    }}
-
-    async function pollLiveDefense() {{
-      liveDefenseTimer = null;
-      if (liveDefenseInFlight || document.hidden) return;
-      liveDefenseInFlight = true;
-      let nextDelay = liveDefenseBackoffMs;
-      try {{
-        const page = await getJson(`/api/live/events?after=${{liveDefenseCursor}}&limit=100`);
-        (page.events || []).forEach(applyLiveDefenseEvent);
-        liveDefenseCursor = Math.max(liveDefenseCursor, Number(page.last_scanned_id) || 0);
-        renderLiveDefense();
-        liveDefenseBackoffMs = 1000;
-        nextDelay = page.has_more ? 0 : liveDefenseBackoffMs;
-        setLiveDefenseStatus('connected', 'Live');
-      }} catch (_error) {{
-        liveDefenseBackoffMs = Math.min(30000, Math.max(1000, liveDefenseBackoffMs * 2));
-        nextDelay = liveDefenseBackoffMs;
-        setLiveDefenseStatus('reconnecting', 'Reconnecting');
-      }} finally {{
-        liveDefenseInFlight = false;
-        scheduleLiveDefensePoll(nextDelay);
-      }}
-    }}
-
-    function startLiveDefense() {{
-      document.getElementById('liveDefenseEvents').addEventListener('click', event => {{
-        const button = event.target.closest('[data-live-session]');
-        if (button) loadSession(button.dataset.liveSession);
-      }});
-      document.addEventListener('visibilitychange', () => {{
-        if (document.hidden) {{
-          if (liveDefenseTimer !== null) clearTimeout(liveDefenseTimer);
-          liveDefenseTimer = null;
-        }} else {{
-          scheduleLiveDefensePoll(0);
-        }}
-      }});
-      setLiveDefenseStatus('reconnecting', 'Connecting');
-      pollLiveDefense();
-    }}
-
     async function boot() {{
       const meResponse = await fetch('/api/auth/me');
       if (!meResponse.ok) {{
@@ -4384,7 +4201,6 @@ def _console_html() -> str:
         await loadPolicyReleases();
       }}
       if (sessionPayload.sessions.length) await loadSession(sessionPayload.sessions[0].id);
-      startLiveDefense();
     }}
 
     boot().catch(error => showLogin(error.message));

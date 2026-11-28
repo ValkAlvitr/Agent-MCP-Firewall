@@ -96,9 +96,9 @@ class AuthPrimitiveTests(unittest.TestCase):
 
     def test_role_permissions_cover_representative_routes(self) -> None:
         allowed = {
-            "developer": [("GET", "/api/summary"), ("GET", "/api/live/events"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],
-            "security_reviewer": [("GET", "/api/live/events"), ("GET", "/api/approvals"), ("POST", "/api/approvals/a1"), ("GET", "/api/memory-recovery")],
-            "admin": [("GET", "/api/live/events"), ("POST", "/api/users"), ("POST", "/api/policy"), ("POST", "/api/setup/install"), ("POST", "/api/mcp-servers/import"), ("GET", "/api/approvals"), ("GET", "/api/memory-recovery")],
+            "developer": [("GET", "/api/summary"), ("POST", "/api/simulate"), ("GET", "/api/sessions")],
+            "security_reviewer": [("GET", "/api/approvals"), ("POST", "/api/approvals/a1"), ("GET", "/api/memory-recovery")],
+            "admin": [("POST", "/api/users"), ("POST", "/api/policy"), ("POST", "/api/setup/install"), ("POST", "/api/mcp-servers/import"), ("GET", "/api/approvals"), ("GET", "/api/memory-recovery")],
         }
         forbidden = {
             "developer": [("POST", "/api/policy"), ("POST", "/api/mcp-servers"), ("POST", "/api/setup/install")],
@@ -111,8 +111,6 @@ class AuthPrimitiveTests(unittest.TestCase):
         for role, routes in forbidden.items():
             for method, path in routes:
                 self.assertFalse(role_allows(role, method, path), (role, method, path))
-        self.assertFalse(role_allows("unknown", "GET", "/api/live/events"))
-        self.assertFalse(role_allows("developer", "POST", "/api/live/events"))
         self.assertTrue(role_allows("developer", "POST", "/api/policy-releases/r1/submit"))
         self.assertFalse(role_allows("developer", "POST", "/api/policy-releases/r1/publish"))
         self.assertTrue(role_allows("security_reviewer", "POST", "/api/policy-releases/r1/review"))

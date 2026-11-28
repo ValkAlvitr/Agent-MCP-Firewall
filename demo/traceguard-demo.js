@@ -60,6 +60,12 @@
   let controlledAttacks = [];
   let controlledAttackBusy = false;
   let controlledAttackError = '';
+  const mcpDefenseRows = new Map();
+  let mcpDefenseCursor = 0;
+  let mcpDefenseBusy = false;
+  let mcpDefenseStatus = 'connecting';
+  let mcpDefenseUpdatedAt = 0;
+  let mcpDefensePollDelay = 1000;
   function controlledAttackCategory(attack){
     const evidence=attack.evidence||{};
     const controlledReplay=evidence.evidence_type==='controlled_fixture_replay'||evidence.controlled_attack_submitted;
@@ -336,6 +342,83 @@
     finally{eventPollBusy=false;eventPollTimer=window.setTimeout(pollDemoEvents,1000);}
   }
 
+  async function pollMcpDefenseEvents(){
+    if(mcpDefenseBusy)return;
+    mcpDefenseBusy=true;
+    let delay=mcpDefensePollDelay;
+    try{
+      const page=await fetchDemoJson(`/api/demo/mcp-events?after=${encodeURIComponent(mcpDefenseCursor)}&limit=100`);
+      (page.events||[]).forEach(event=>{
+        const key=`${event.session_id}:${event.trace_id}`;
+        const row=mcpDefenseRows.get(key)||{
+          session_id:event.session_id,trace_id:event.trace_id,session_name:event.session_name,
+          mcp_server:event.session_name,tool:'',decision:'',risk:'',reason:'',timestamp:event.timestamp,
+        };
+        row.timestamp=Math.max(Number(row.timestamp)||0,Number(event.timestamp)||0);
+        if(event.event_type==='tool_call'){
+          row.tool=event.tool||row.tool;
+          row.mcp_server=event.mcp_server||row.mcp_server;
+        }else if(event.event_type==='decision'){
+          row.decision=event.decision||'';
+          row.risk=event.risk||'';
+          row.reason=event.reason||'';
+        }
+        mcpDefenseRows.delete(key);
+        mcpDefenseRows.set(key,row);
+        while(mcpDefenseRows.size>500)mcpDefenseRows.delete(mcpDefenseRows.keys().next().value);
+      });
+      mcpDefenseCursor=Math.max(mcpDefenseCursor,Number(page.last_scanned_id)||0);
+      mcpDefenseStatus='live';
+      mcpDefenseUpdatedAt=Date.now();
+      mcpDefensePollDelay=1000;
+      delay=page.has_more?0:mcpDefensePollDelay;
+    }catch(_error){
+      mcpDefenseStatus='reconnecting';
+      mcpDefensePollDelay=Math.min(30000,Math.max(1000,mcpDefensePollDelay*2));
+      delay=mcpDefensePollDelay;
+    }finally{
+      mcpDefenseBusy=false;
+      if(state.page==='overview')renderMcpDefensePanel();
+      window.setTimeout(pollMcpDefenseEvents,delay);
+    }
+  }
+
+  function renderMcpDefensePanel(){
+    const rows=Array.from(mcpDefenseRows.values()).reverse();
+    const counts={allow:0,ask_user:0,block:0};
+    rows.forEach(row=>{if(Object.prototype.hasOwnProperty.call(counts,row.decision))counts[row.decision]++;});
+    const setText=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=String(value);};
+    setText('mcp-live-total',rows.length);
+    setText('mcp-live-allow',counts.allow);
+    setText('mcp-live-confirm',counts.ask_user);
+    setText('mcp-live-block',counts.block);
+    const status=document.getElementById('mcp-live-status');
+    if(status){
+      status.className=`mcp-live-status ${mcpDefenseStatus}`;
+      status.textContent=mcpDefenseStatus==='live'
+        ? `实时 · ${clock(mcpDefenseUpdatedAt)}`
+        : mcpDefenseStatus==='reconnecting'?'重连中':'连接中';
+    }
+    const empty=document.getElementById('mcp-live-empty');
+    if(empty)empty.classList.toggle('hidden',rows.length>0);
+    const body=document.getElementById('mcp-live-rows');
+    if(!body)return;
+    body.innerHTML=rows.map(row=>{
+      const decision=['allow','ask_user','block'].includes(row.decision)?row.decision:'';
+      const statusClass=decision==='ask_user'?'confirm':decision;
+      const decisionText={allow:'放行',ask_user:'待确认',block:'阻断'}[decision]||'处理中';
+      return `<tr>
+        <td>${esc(row.timestamp?clock(Number(row.timestamp)*1000):'—')}</td>
+        <td>${esc(row.mcp_server||row.session_name)}</td>
+        <td class="mono">${esc(row.tool||'待识别')}</td>
+        <td><span class="status-pill ${statusClass||'info'}">${decisionText}</span></td>
+        <td>${esc(row.risk||'—')}</td>
+        <td>${esc(row.reason||(decision?'':'等待决策'))}</td>
+        <td class="mono">${esc(row.trace_id?row.trace_id.slice(-8):'—')}</td>
+      </tr>`;
+    }).join('');
+  }
+
   function timelineStatsMarkup(){
     const counts=new Map();
     state.events.forEach(event=>{
@@ -360,7 +443,7 @@
     if(total)total.textContent=`${formatNumber(state.events.length)} 条时间线事件`;
   }
 
-  function refreshVisible(){if(state.page==='overview'){updateKpis();renderLiveRows();renderTimelineStats();updateOverviewCharts();renderControlledAttackPanel();}if(state.page==='cap-source'){renderDetectionTable();updateDetectionCharts();renderControlledSourceRows();}if(state.page==='approvals'){renderApprovalRows();renderReviewPane();updateApprovalChart();}if(state.page==='mcp')updateMcpCharts();updateNav();}
+  function refreshVisible(){if(state.page==='overview'){updateKpis();renderLiveRows();renderTimelineStats();renderMcpDefensePanel();updateOverviewCharts();renderControlledAttackPanel();}if(state.page==='cap-source'){renderDetectionTable();updateDetectionCharts();renderControlledSourceRows();}if(state.page==='approvals'){renderApprovalRows();renderReviewPane();updateApprovalChart();}if(state.page==='mcp')updateMcpCharts();updateNav();}
 
   function kpiCard(id,label,value,unit,foot,marker,markerClass){return `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-marker ${markerClass}">${icon(marker)}</div><div class="kpi-number"><span id="${id}">${formatNumber(value)}</span>${unit?`<span class="kpi-unit">${unit}</span>`:''}</div><div class="kpi-foot">${foot}</div><div class="kpi-spark" id="spark-${id}"></div></div>`;}
 
@@ -370,6 +453,19 @@
       ${kpiCard('kpi-blocked','已阻断',state.blocked,'次','危险工具调用未转发','shield-x','marker-red')}
       ${kpiCard('kpi-pending','待人工确认',state.pending,'项','高影响操作等待审核','clock-3','marker-amber')}
       ${kpiCard('kpi-latency','平均决策延迟',state.latency,'ms','演示流模拟值','timer','marker-green')}
+    </section>
+    <section class="panel section-gap mcp-defense-panel">
+      <div class="panel-head"><div><h2>真实 MCP 实时防护</h2><span class="hint">TraceGuard 代理审计记录 · 请求参数和内容不展示</span></div><span id="mcp-live-status" class="mcp-live-status connecting">连接中</span></div>
+      <div class="panel-body">
+        <div class="mcp-live-counts" aria-label="MCP 决策计数">
+          <div><span>请求</span><strong id="mcp-live-total">0</strong></div>
+          <div><span>放行</span><strong id="mcp-live-allow">0</strong></div>
+          <div><span>待确认</span><strong id="mcp-live-confirm">0</strong></div>
+          <div><span>阻断</span><strong id="mcp-live-block">0</strong></div>
+        </div>
+        <div id="mcp-live-empty" class="empty-state">等待 MCP 客户端经 TraceGuard 代理产生请求</div>
+        <div class="mcp-live-table-wrap"><table class="data-table mcp-live-table"><thead><tr><th>时间</th><th>MCP 服务</th><th>工具</th><th>决策</th><th>风险</th><th>原因</th><th>Trace</th></tr></thead><tbody id="mcp-live-rows"></tbody></table></div>
+      </div>
     </section>
     <section class="dashboard-main">
       <div class="panel"><div class="panel-head"><h2>实时决策趋势</h2></div><div class="chart-wrap"><div id="traffic-chart" class="chart tall"></div></div></div>
@@ -1262,4 +1358,5 @@
   // Keep CLI-triggered controlled attacks visible with a one-second refresh.
   setInterval(()=>{fetchControlledAttacks();},1000);
   pollDemoEvents();
+  pollMcpDefenseEvents();
 })();

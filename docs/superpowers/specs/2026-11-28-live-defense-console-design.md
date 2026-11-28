@@ -1,43 +1,36 @@
-# Live Defense Console Design
+# Live MCP Defense in the Existing Console
 
 ## Goal
 
-Show operators the decisions made for real MCP requests passing through TraceGuard, with a short update delay and a trace link for investigation. The existing S2 offline evaluation data is out of scope.
+Show real MCP proxy decisions in the existing authenticated TraceGuard command center so operators can see allow, confirmation, and block activity as it happens. Keep offline S2 evaluation data out of the live feed.
 
 ## Current Context
 
-The console is rendered by `traceguard/server.py` and reads sessions and trace events from the SQLite audit store. MCP stdio and Streamable HTTP proxy commands can write traces to that store when started with `--audit-db`. The browser currently loads the session list during boot and has no periodic refresh or push connection. `trace_events.id` is an auto-incrementing database cursor. Runtime traces record `tool_call` and `decision` nodes with a shared `trace_id`.
+The existing product UI is `demo/traceguard-demo.html` with its data/rendering in `demo/traceguard-demo.js` and authentication/API in `demo/auth_server.py`. The page already polls its per-user demo event store through `/api/demo/events`; actual MCP proxy audit records live in the project AuditStore database, normally `data/traceguard.db`. The separate `traceguard/server.py` Console is not the product UI requested here.
 
 ## Design
 
-Add a read-only Live Defense view to the existing console. The browser polls an authenticated incremental-events endpoint once per second. The endpoint accepts the last scanned event ID and a bounded page size, queries later records from the audit store, and returns the last scanned ID separately from any display events. This lets the cursor advance across non-MCP and internal trace rows without rescanning them. Polling uses the existing threaded HTTP server and same-origin authentication, and naturally resumes after a temporary disconnect.
+Add an authenticated `GET /api/demo/mcp-events?after=<id>&limit=<n>` route to the existing demo auth server. It reads only MCP session `tool_call` and `decision` events from the AuditStore and returns an explicit display-field allowlist plus a resumable database cursor. It must not return request arguments, user request text, source contents, credentials, or full event payloads.
 
-Only sessions representing MCP proxy traffic are included. The endpoint returns an allowlisted projection of `tool_call` and `decision` records, with session metadata, grouped by the browser using session ID and `trace_id`. A decision can arrive after its tool call, so the browser updates an existing incomplete row when the decision arrives. A row shows timestamp, server, tool, decision (`allow`, `ask_user`, or `block`), risk, reason, and trace/session links. Summary counts are computed from the visible live window. The interface indicates connected, reconnecting, and error states and makes clear when no MCP proxy events are arriving.
-
-The endpoint uses an explicit field allowlist. It never returns tool arguments, user request text, source contents, credentials, or raw event payloads. Existing audit redaction remains defense in depth; it is not the display policy. Existing authentication and role checks apply to this endpoint.
+Add a distinct “真实 MCP 实时防护” panel to the existing Safety Overview page. Poll the new same-origin endpoint every second, merge tool and decision records by session and trace ID, retain at most 500 rows, and show counts, timestamp, MCP server, tool, decision, risk, reason, and a short trace ID. Keep these rows and counts separate from the page's existing demo-generated event stream so users can distinguish real proxy activity from local demo runs.
 
 ## Data Flow
 
-1. An MCP proxy evaluates a call and writes its trace nodes to the configured audit database.
-2. The browser requests events after its last scanned database event ID.
-3. The server scans a bounded batch, advances the cursor to the last scanned database ID, filters to MCP sessions, and returns only approved fields from relevant nodes.
-4. The browser appends or updates a trace row keyed by session and `trace_id`, then advances its cursor to the returned last-scanned ID.
-5. On network failure, the browser retains the cursor and resumes polling when the request succeeds.
-
-## Failure Behavior
-
-An unavailable or unauthorized endpoint must not affect MCP request enforcement. The console shows stale/disconnected status and retries with bounded backoff. Malformed cursors are rejected. A large backlog is paged in bounded batches without skipping IDs. Missing decision nodes remain visible as an incomplete trace state rather than being presented as an allow.
+1. A configured MCP proxy writes its trace nodes to `data/traceguard.db`.
+2. The authenticated overview requests MCP events after its last scanned database event ID.
+3. The auth server scans a bounded page, filters to MCP proxy sessions, and projects only the approved fields.
+4. The page merges records by session and trace ID; a later decision updates the row created by its tool-call record.
+5. On an API failure, the page retains its cursor, shows reconnecting state, and resumes with bounded backoff.
 
 ## Validation
 
-- API tests cover cursor paging, MCP-session filtering, event grouping, bounded results, auth/RBAC, and malformed cursors.
-- Privacy tests assert arguments, user text, source content, raw payloads, and credential values do not appear in the response or rendered HTML.
-- Browser-level or focused UI tests confirm live rows/counters update, trace links resolve, reconnect resumes from the last cursor, and an empty stream is clearly represented.
-- Existing MCP enforcement behavior and existing console/session APIs remain unchanged.
+- API tests cover authentication, MCP-session filtering, cursor paging, invalid cursors, page bounds, and omission of arguments, user text, source contents, and raw payloads.
+- Frontend checks confirm the panel and endpoint are part of the existing page, decisions are escaped, rows merge by trace, and existing navigation and demo event behavior remain intact.
+- Existing AuditStore proxy persistence tests confirm that configured MCP proxies produce the event records consumed by this API.
 
 ## Explicit Non-Goals
 
-- Connecting the completed 1290-case offline evaluation to the console as live traffic.
-- Capturing MCP requests that bypass TraceGuard or are not configured to write to the audit database.
-- Changing policy decisions, approvals, or enforcement behavior.
-- Displaying request arguments, source text, or full trace payloads in the live list.
+- Connecting the completed 1290-case offline evaluation to the live dashboard.
+- Displaying requests that bypass TraceGuard or are not configured to write to the same AuditStore database.
+- Changing MCP policy, approval, or enforcement behavior.
+- Mixing local demo events and real MCP proxy records into a single count.

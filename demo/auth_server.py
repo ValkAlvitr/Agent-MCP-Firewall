@@ -1137,6 +1137,50 @@ class AuthRequestHandler(SimpleHTTPRequestHandler):
                 return
             self._send_json(200, {"events": self.server.event_store.events_after(username, after)})
             return
+        if path == "/api/demo/mcp-events":
+            query = parse_qs(parsed.query)
+            try:
+                after = int(query.get("after", ["0"])[0])
+                limit = int(query.get("limit", ["100"])[0])
+            except ValueError:
+                self._send_json(400, {"error": "invalid_cursor", "message": "MCP 事件游标或页大小格式无效。"})
+                return
+            if after < 0:
+                self._send_json(400, {"error": "invalid_cursor", "message": "MCP 事件游标不能为负数。"})
+                return
+            from traceguard.store import AuditStore, DEFAULT_DB_PATH
+            store = AuditStore(str(DEFAULT_DB_PATH))
+            try:
+                page = store.list_live_mcp_events(after_id=after, limit=limit)
+            finally:
+                store.close()
+            events = []
+            for event in page["events"]:
+                payload = event.get("payload")
+                payload = payload if isinstance(payload, dict) else {}
+                item = {
+                    "id": event["id"],
+                    "session_id": event["session_id"],
+                    "session_name": event["session_name"],
+                    "session_kind": event["session_kind"],
+                    "trace_id": event["trace_id"],
+                    "event_type": event["event_type"],
+                    "timestamp": event["timestamp"],
+                }
+                if event["event_type"] == "tool_call":
+                    item["tool"] = str(payload.get("tool", ""))
+                    item["mcp_server"] = str(payload.get("mcp_server") or event["session_name"])
+                else:
+                    item["decision"] = str(payload.get("decision", ""))
+                    item["risk"] = str(payload.get("risk", ""))
+                    item["reason"] = str(payload.get("reason", ""))
+                events.append(item)
+            self._send_json(200, {
+                "events": events,
+                "last_scanned_id": page["last_scanned_id"],
+                "has_more": page["has_more"],
+            })
+            return
         report_prefix = "/api/demo/cve/reports/"
         if path.startswith(report_prefix):
             cve_id = unquote(path[len(report_prefix):])

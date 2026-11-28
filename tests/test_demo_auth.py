@@ -20,6 +20,8 @@ from demo.auth_server import (
     evaluate_attack_scenario,
     evaluate_robustness_scenario,
 )
+from traceguard.models import TraceEvent
+from traceguard.store import AuditStore
 
 
 class _FakeFilesystemMCPBackend:
@@ -118,6 +120,88 @@ class FileAuthStoreTests(unittest.TestCase):
 
 
 class AuthServerTests(unittest.TestCase):
+    def test_authenticated_mcp_live_events_are_projected_and_cursor_paged(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / "traceguard.db"
+            store = AuditStore(database)
+            try:
+                session_id = store.create_session(
+                    kind="mcp_stdio", name="filesystem", user_request="private request text"
+                )
+                store.add_event(session_id, TraceEvent("tool_call", "live-trace", {
+                    "tool": "read_file", "mcp_server": "filesystem",
+                    "arguments": {"token": "never-return-this-token"},
+                }))
+                store.add_event(session_id, TraceEvent("decision", "live-trace", {
+                    "decision": "block", "risk": "high", "reason": "untrusted source",
+                    "explain": {"raw": "never-return-raw-payload"},
+                }))
+                other_id = store.create_session(kind="scenario", name="offline")
+                store.add_event(other_id, TraceEvent("decision", "offline-trace", {"decision": "allow"}))
+            finally:
+                store.close()
+
+            server = create_server("127.0.0.1", 0, root / "users.json")
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+            try:
+                with patch("traceguard.store.DEFAULT_DB_PATH", database):
+                    connection.request("GET", "/api/demo/mcp-events?after=0")
+                    anonymous = connection.getresponse()
+                    self.assertEqual(anonymous.status, 401)
+                    anonymous.read()
+
+                    connection.request(
+                        "POST", "/api/auth/register",
+                        json.dumps({"username": "operator", "password": "a sufficiently long password"}),
+                        {"Content-Type": "application/json"},
+                    )
+                    registered = connection.getresponse()
+                    self.assertEqual(registered.status, 201)
+                    cookie = registered.getheader("Set-Cookie").split(";", 1)[0]
+                    registered.read()
+
+                    connection.request(
+                        "GET", "/api/demo/mcp-events?after=0&limit=0", headers={"Cookie": cookie}
+                    )
+                    first_response = connection.getresponse()
+                    self.assertEqual(first_response.status, 200)
+                    first = json.loads(first_response.read().decode("utf-8"))
+                    self.assertEqual([item["event_type"] for item in first["events"]], ["tool_call"])
+                    self.assertTrue(first["has_more"])
+
+                    connection.request(
+                        "GET",
+                        f"/api/demo/mcp-events?after={first['last_scanned_id']}&limit=10",
+                        headers={"Cookie": cookie},
+                    )
+                    second_response = connection.getresponse()
+                    self.assertEqual(second_response.status, 200)
+                    second = json.loads(second_response.read().decode("utf-8"))
+                    self.assertEqual([item["event_type"] for item in second["events"]], ["decision"])
+                    self.assertFalse(second["has_more"])
+                    self.assertEqual(second["events"][0]["decision"], "block")
+                    serialized = json.dumps([first, second])
+                    for forbidden in (
+                        "arguments", "never-return-this-token", "private request text",
+                        "never-return-raw-payload", "offline-trace",
+                    ):
+                        self.assertNotIn(forbidden, serialized)
+
+                    connection.request(
+                        "GET", "/api/demo/mcp-events?after=-1", headers={"Cookie": cookie}
+                    )
+                    invalid = connection.getresponse()
+                    self.assertEqual(invalid.status, 400)
+                    invalid.read()
+            finally:
+                connection.close()
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
     def test_mcp_returned_injection_blocks_induced_tool_call_before_safe_backend(self) -> None:
         with patch.object(
             auth_server,

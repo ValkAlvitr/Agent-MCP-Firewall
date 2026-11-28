@@ -81,6 +81,11 @@ process.stdout.write(html);
         self.assertIn("/api/demo/scenarios/run", source)
         self.assertIn("/api/demo/snapshot", source)
         self.assertIn("/api/demo/events?after=", source)
+        self.assertIn("/api/demo/mcp-events?after=", source)
+        self.assertIn("真实 MCP 实时防护", source)
+        self.assertIn("function renderMcpDefensePanel()", source)
+        self.assertIn("page.has_more?0:mcpDefensePollDelay", source)
+        self.assertIn("mcpDefenseRows.size>500", source)
         self.assertNotIn("pickEventTemplate", source)
         self.assertNotIn("appendStreamEvent", source)
 
