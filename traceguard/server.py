@@ -477,6 +477,48 @@ def _make_handler(
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json({"sessions": store.list_sessions()})
                 return
+            if path == "/api/live/events":
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                raw_after = query.get("after", ["0"])[0]
+                raw_limit = query.get("limit", ["100"])[0]
+                try:
+                    after_id = int(raw_after)
+                    limit = int(raw_limit)
+                except (TypeError, ValueError):
+                    self._send_json({"error": "after and limit must be integers"}, status=400)
+                    return
+                if after_id < 0:
+                    self._send_json({"error": "after must be non-negative"}, status=400)
+                    return
+                with _store(db_path, selected_store_factory) as store:
+                    page = store.list_live_mcp_events(after_id=after_id, limit=limit)
+                projected = []
+                for event in page["events"]:
+                    payload = event.get("payload")
+                    payload = payload if isinstance(payload, dict) else {}
+                    item = {
+                        "id": event["id"],
+                        "session_id": event["session_id"],
+                        "session_name": event["session_name"],
+                        "session_kind": event["session_kind"],
+                        "trace_id": event["trace_id"],
+                        "event_type": event["event_type"],
+                        "timestamp": event["timestamp"],
+                    }
+                    if event["event_type"] == "tool_call":
+                        item["tool"] = str(payload.get("tool", ""))
+                        item["mcp_server"] = str(payload.get("mcp_server") or event["session_name"])
+                    else:
+                        item["decision"] = str(payload.get("decision", ""))
+                        item["risk"] = str(payload.get("risk", ""))
+                        item["reason"] = str(payload.get("reason", ""))
+                    projected.append(item)
+                self._send_json({
+                    "events": projected,
+                    "last_scanned_id": page["last_scanned_id"],
+                    "has_more": page["has_more"],
+                })
+                return
             if path == "/api/controlled-attacks":
                 with _store(db_path, selected_store_factory) as store:
                     self._send_json({"attacks": store.list_controlled_attacks()})

@@ -190,6 +190,7 @@ def validate_session(
 _REPORT_READS = (
     "/api/summary",
     "/api/sessions",
+    "/api/live/events",
     "/api/scenario-coverage",
     "/api/alignment-batch",
     "/api/external-alignment-scorecard",
