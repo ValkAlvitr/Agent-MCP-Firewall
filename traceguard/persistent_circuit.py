@@ -9,7 +9,7 @@ import re
 import secrets
 import stat
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +27,15 @@ class PersistentCircuitStorageError(RuntimeError):
 
 def _safe_error() -> PersistentCircuitStorageError:
     return PersistentCircuitStorageError("persistent circuit state is unavailable")
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def _validated_identity(value: str, name: str) -> str:
@@ -79,7 +88,7 @@ def marker_key(database_identity: str, backend_identity: str) -> str:
 
 
 class PersistentCircuitStore:
-    """Single-host, filesystem-backed persistence for circuit-open markers."""
+    """Single-host persistence; implicit sidecars require a local path, not a URI."""
 
     _FIELDS = {
         "schema_version", "marker_key", "database_sha256", "backend_sha256",
@@ -155,7 +164,11 @@ class PersistentCircuitStore:
             os.close(fd)
 
     def mark_open(self, identity: CircuitIdentity, *, failure_category: str, trace_id: str):
-        if not isinstance(identity, CircuitIdentity) or not isinstance(failure_category, str) or not isinstance(trace_id, str):
+        if (not isinstance(identity, CircuitIdentity)
+                or not isinstance(failure_category, str) or not 1 <= len(failure_category) <= 128
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in failure_category)
+                or not isinstance(trace_id, str) or not 1 <= len(trace_id) <= 1024
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in trace_id)):
             raise _safe_error()
         key = hashlib.sha256(json.dumps(["traceguard-persistent-circuit-v1", identity.database_fingerprint,
                                         identity.backend_fingerprint], separators=(",", ":")).encode()).hexdigest()
@@ -167,6 +180,8 @@ class PersistentCircuitStore:
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         payload = json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if len(payload) > _MAX_MARKER_SIZE:
+            raise _safe_error()
         destination = self._marker_path(identity)
         temporary = self.directory / (".tmp-" + secrets.token_hex(16))
         fd = -1
@@ -209,15 +224,26 @@ class PersistentCircuitStore:
                     raw = os.read(fd, _MAX_MARKER_SIZE + 1)
                 finally:
                     os.close(fd)
-            data = json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
             expected_key = hashlib.sha256(json.dumps(["traceguard-persistent-circuit-v1", identity.database_fingerprint,
                                                        identity.backend_fingerprint], separators=(",", ":")).encode()).hexdigest()
-            if not isinstance(data, dict) or set(data) != self._FIELDS or data.get("schema_version") != _SCHEMA_VERSION:
+            if (not isinstance(data, dict) or set(data) != self._FIELDS
+                    or type(data.get("schema_version")) is not int
+                    or data["schema_version"] != _SCHEMA_VERSION):
                 raise _safe_error()
             if (data["marker_key"] != expected_key or data["database_sha256"] != identity.database_fingerprint
                     or data["backend_sha256"] != identity.backend_fingerprint):
                 raise _safe_error()
-            if any(not isinstance(data[k], str) for k in ("failure_category", "trace_id", "created_at")):
+            if (not isinstance(data["failure_category"], str)
+                    or not 1 <= len(data["failure_category"]) <= 128
+                    or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["failure_category"])
+                    or not isinstance(data["trace_id"], str)
+                    or not 1 <= len(data["trace_id"]) <= 1024
+                    or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["trace_id"])
+                    or not isinstance(data["created_at"], str)):
+                raise _safe_error()
+            created = datetime.fromisoformat(data["created_at"])
+            if created.utcoffset() != timedelta(0):
                 raise _safe_error()
             return True
         except FileNotFoundError:

@@ -155,9 +155,21 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         marker.write_text(json.dumps(data))
         with self.assertRaises(PersistentCircuitStorageError):
             self.store.is_open(self.identity)
+        data["schema_version"] = True
+        marker.write_text(json.dumps(data))
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
         data["schema_version"] = 1
         data["backend_sha256"] = "0" * 64
         marker.write_text(json.dumps(data))
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+
+    def test_rejects_duplicate_json_keys(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        valid = marker.read_text()
+        marker.write_text(valid[:-1] + ',"schema_version":1}')
         with self.assertRaises(PersistentCircuitStorageError):
             self.store.is_open(self.identity)
 
@@ -187,3 +199,11 @@ class PersistentCircuitStorageTests(unittest.TestCase):
                 self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
         self.assertNotIn("/secret", str(caught.exception))
         self.assertFalse(list(self.state.glob("*.json")))
+
+    def test_rejects_oversized_marker_values_before_publication(self):
+        for category, trace in (("x" * 20000, "trace-1"), ("timeout", "x" * 20000)):
+            with self.subTest(category_length=len(category), trace_length=len(trace)):
+                with self.assertRaises(PersistentCircuitStorageError):
+                    self.store.mark_open(self.identity, failure_category=category, trace_id=trace)
+        self.assertFalse(list(self.state.glob("*.json")))
+        self.assertFalse(list(self.state.glob(".tmp-*")))
