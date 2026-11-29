@@ -210,55 +210,73 @@ class PersistentCircuitStore:
                 pass
             raise _safe_error() from None
 
-    def is_open(self, identity: CircuitIdentity) -> bool:
-        if not isinstance(identity, CircuitIdentity):
-            raise _safe_error()
+    def _read_marker_locked(self, identity: CircuitIdentity):
         path = self._marker_path(identity)
         try:
-            with self._locked():
-                fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-                try:
-                    st = os.fstat(fd)
-                    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600 or st.st_size > _MAX_MARKER_SIZE:
-                        raise _safe_error()
-                    raw = os.read(fd, _MAX_MARKER_SIZE + 1)
-                finally:
-                    os.close(fd)
-            data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
-            expected_key = hashlib.sha256(json.dumps(["traceguard-persistent-circuit-v1", identity.database_fingerprint,
-                                                       identity.backend_fingerprint], separators=(",", ":")).encode()).hexdigest()
-            if (not isinstance(data, dict) or set(data) != self._FIELDS
-                    or type(data.get("schema_version")) is not int
-                    or data["schema_version"] != _SCHEMA_VERSION):
-                raise _safe_error()
-            if (data["marker_key"] != expected_key or data["database_sha256"] != identity.database_fingerprint
-                    or data["backend_sha256"] != identity.backend_fingerprint):
-                raise _safe_error()
-            if (not isinstance(data["failure_category"], str)
-                    or not 1 <= len(data["failure_category"]) <= 128
-                    or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["failure_category"])
-                    or not isinstance(data["trace_id"], str)
-                    or not 1 <= len(data["trace_id"]) <= 1024
-                    or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["trace_id"])
-                    or not isinstance(data["created_at"], str)):
-                raise _safe_error()
-            created = datetime.fromisoformat(data["created_at"])
-            if created.utcoffset() != timedelta(0):
-                raise _safe_error()
-            return True
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except FileNotFoundError:
-            return False
+            return None
+        try:
+            st = os.fstat(fd)
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                    or stat.S_IMODE(st.st_mode) != 0o600 or st.st_size > _MAX_MARKER_SIZE):
+                raise _safe_error()
+            raw = os.read(fd, _MAX_MARKER_SIZE + 1)
+        finally:
+            os.close(fd)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+        expected_key = hashlib.sha256(json.dumps(["traceguard-persistent-circuit-v1", identity.database_fingerprint,
+                                                   identity.backend_fingerprint], separators=(",", ":")).encode()).hexdigest()
+        if (not isinstance(data, dict) or set(data) != self._FIELDS
+                or type(data.get("schema_version")) is not int
+                or data["schema_version"] != _SCHEMA_VERSION):
+            raise _safe_error()
+        if (data["marker_key"] != expected_key or data["database_sha256"] != identity.database_fingerprint
+                or data["backend_sha256"] != identity.backend_fingerprint):
+            raise _safe_error()
+        if (not isinstance(data["failure_category"], str)
+                or not 1 <= len(data["failure_category"]) <= 128
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["failure_category"])
+                or not isinstance(data["trace_id"], str)
+                or not 1 <= len(data["trace_id"]) <= 1024
+                or any(ord(char) < 0x20 or ord(char) == 0x7f for char in data["trace_id"])
+                or not isinstance(data["created_at"], str)):
+            raise _safe_error()
+        created = datetime.fromisoformat(data["created_at"])
+        if created.utcoffset() != timedelta(0):
+            raise _safe_error()
+        return {key: data[key] for key in (
+            "marker_key", "database_sha256", "backend_sha256", "failure_category", "trace_id", "created_at",
+        )}
+
+    def inspect(self, identity: CircuitIdentity):
+        """Return validated, non-secret marker metadata, or None when no marker exists."""
+        if not isinstance(identity, CircuitIdentity):
+            raise _safe_error()
+        try:
+            with self._locked():
+                return self._read_marker_locked(identity)
         except Exception:
             raise _safe_error() from None
 
-    def clear(self, identity: CircuitIdentity):
+    def is_open(self, identity: CircuitIdentity) -> bool:
+        if not isinstance(identity, CircuitIdentity):
+            raise _safe_error()
+        return self.inspect(identity) is not None
+
+    def clear(self, identity: CircuitIdentity, *, expected_marker_key: str):
+        if not isinstance(identity, CircuitIdentity) or not isinstance(expected_marker_key, str):
+            raise _safe_error()
         try:
             with self._locked():
+                metadata = self._read_marker_locked(identity)
+                if metadata is None:
+                    return None
+                if not secrets.compare_digest(metadata["marker_key"], expected_marker_key):
+                    raise _safe_error()
                 path = self._marker_path(identity)
-                try:
-                    os.unlink(path)
-                except FileNotFoundError:
-                    return
+                os.unlink(path)
                 self._fsync_directory()
+                return metadata
         except Exception:
             raise _safe_error() from None

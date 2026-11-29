@@ -11,8 +11,10 @@ import sys
 import tempfile
 import threading
 import signal
+import hashlib
 from uuid import uuid4
 from time import perf_counter
+from urllib.parse import quote, urlsplit
 
 from traceguard.agent_hook import build_agent_hook_event, evaluate_agent_hook
 from traceguard.agent_frameworks import SUPPORTED_FRAMEWORKS, evaluate_agent_framework_hook
@@ -66,6 +68,7 @@ from traceguard.mcp_config import (
 from traceguard.mcp_proxy import MCPGuardProxy
 from traceguard.mcp_stdio import EchoBackend, MCPStdioProxy, ProcessBackend
 from traceguard.policy_provenance import sha256_text
+from traceguard.persistent_circuit import CircuitIdentity, PersistentCircuitStore
 from traceguard.runtime import TraceGuardRuntime
 from traceguard.tool_bindings import load_tool_bindings, ToolBindingRegistry, verify_tool_bindings
 from traceguard.scenarios import get_scenario, load_scenarios
@@ -257,6 +260,18 @@ def main() -> None:
     )
     stdio_parser.add_argument("--audit-db", default="", help="Optional SQLite audit database path")
     stdio_parser.set_defaults(func=_mcp_stdio)
+
+    circuit_parser = subparsers.add_parser("mcp-circuit", help="Inspect or clear one persistent MCP audit-failure circuit")
+    circuit_actions = circuit_parser.add_subparsers(dest="circuit_action", required=True)
+    circuit_inspect_parser = circuit_actions.add_parser("inspect", help="Show safe metadata for one circuit marker")
+    circuit_inspect_parser.add_argument("--audit-db", required=True, help="SQLite audit database path")
+    circuit_inspect_parser.add_argument("--backend-id", required=True, help="Exact canonical MCP backend identity URI")
+    circuit_inspect_parser.set_defaults(func=_mcp_circuit_inspect)
+    circuit_clear_parser = circuit_actions.add_parser("clear", help="Clear one circuit marker after explicit confirmation")
+    circuit_clear_parser.add_argument("--audit-db", required=True, help="SQLite audit database path")
+    circuit_clear_parser.add_argument("--backend-id", required=True, help="Exact canonical MCP backend identity URI")
+    circuit_clear_parser.add_argument("--confirm", default="", help="Type clear:<first 12 characters of marker key>")
+    circuit_clear_parser.set_defaults(func=_mcp_circuit_clear)
 
     http_parser = subparsers.add_parser(
         "mcp-http",
@@ -965,7 +980,65 @@ def _endpoint_origin(endpoint: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
 
 
+def _persistent_circuit_settings(audit_db: str, backend_identity: str):
+    if not audit_db:
+        return None, None
+    database_path = Path(audit_db).expanduser().resolve()
+    database_identity = "sqlite://" + database_path.as_posix()
+    return PersistentCircuitStore(database_path), CircuitIdentity.from_identities(database_identity, backend_identity)
+
+
+def _stdio_backend_identity(server_id: str, server_name: str, argv: list[str], env: dict[str, str] | None) -> str:
+    descriptor = json.dumps({"argv": argv, "env": env}, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(descriptor.encode("utf-8")).hexdigest()
+    return f"mcp+stdio://{quote(server_id, safe='')}/{quote(server_name, safe='')}/sha256={fingerprint}"
+
+
+def _http_backend_identity(endpoint: str, server_name: str) -> str:
+    parsed = urlsplit(endpoint)
+    if not parsed.scheme or not parsed.hostname:
+        raise ValueError("invalid MCP HTTP endpoint")
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    if parsed.port:
+        host += f":{parsed.port}"
+    fingerprint = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()
+    scheme = "mcp+https" if parsed.scheme.lower() == "https" else "mcp+http"
+    return f"{scheme}://{host}/{quote(server_name, safe='')}/sha256={fingerprint}"
+
+
+def _circuit_store_for_cli(audit_db: str) -> PersistentCircuitStore:
+    return PersistentCircuitStore(Path(audit_db).expanduser().resolve())
+
+
+def _mcp_circuit_inspect(args: argparse.Namespace) -> None:
+    identity = CircuitIdentity.from_identities(
+        "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix(), args.backend_id,
+    )
+    metadata = _circuit_store_for_cli(args.audit_db).inspect(identity)
+    print(json.dumps({"open": metadata is not None, "marker": metadata}, ensure_ascii=True, sort_keys=True))
+
+
+def _mcp_circuit_clear(args: argparse.Namespace) -> None:
+    identity = CircuitIdentity.from_identities(
+        "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix(), args.backend_id,
+    )
+    store = _circuit_store_for_cli(args.audit_db)
+    metadata = store.inspect(identity)
+    if metadata is None:
+        raise SystemExit("persistent circuit marker is unavailable")
+    token = "clear:" + metadata["marker_key"][:12]
+    print(json.dumps({"open": True, "marker": metadata, "required_confirmation": token}, ensure_ascii=True, sort_keys=True))
+    if args.confirm != token:
+        raise SystemExit("confirmation token did not match")
+    store.clear(identity, expected_marker_key=metadata["marker_key"])
+
+
 def _mcp_stdio(args: argparse.Namespace) -> None:
+    backend_argv = shlex.split(args.backend_cmd) if args.backend_cmd else ["traceguard-echo-backend"]
+    backend_identity = _stdio_backend_identity(args.mcp_server, args.mcp_server, backend_argv, None)
+    circuit_store, _ = _persistent_circuit_settings(args.audit_db, backend_identity)
     bindings = _tool_bindings_for_cli(args)
     store, session_id = _audit_session(
         args.audit_db,
@@ -994,6 +1067,9 @@ def _mcp_stdio(args: argparse.Namespace) -> None:
         mcp_server=args.mcp_server,
         audit_store=store,
         session_id=session_id,
+        persistent_circuit_store=circuit_store,
+        database_identity=("sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix()) if circuit_store else None,
+        backend_identity=backend_identity,
     )
     try:
         proxy.serve(sys.stdin, sys.stdout)
@@ -1004,6 +1080,8 @@ def _mcp_stdio(args: argparse.Namespace) -> None:
 
 
 def _mcp_http(args: argparse.Namespace) -> None:
+    backend_identity = _http_backend_identity(args.endpoint, args.mcp_server)
+    circuit_store, _ = _persistent_circuit_settings(args.audit_db, backend_identity)
     bindings = _tool_bindings_for_cli(args)
     store, session_id = _audit_session(
         args.audit_db,
@@ -1031,6 +1109,9 @@ def _mcp_http(args: argparse.Namespace) -> None:
         mcp_server=args.mcp_server,
         audit_store=store,
         session_id=session_id,
+        persistent_circuit_store=circuit_store,
+        database_identity=("sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix()) if circuit_store else None,
+        backend_identity=backend_identity,
     )
     try:
         proxy.serve(sys.stdin, sys.stdout)
@@ -1296,6 +1377,10 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
         raise SystemExit(f"MCP server config is disabled: {server['name']}")
 
     command = [server["command"], *list(server["args"])]
+    backend_env = dict(server["env"])
+    backend_identity = _stdio_backend_identity(server["id"], server["name"], command, backend_env)
+    database_identity = "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix()
+    circuit_store, _ = _persistent_circuit_settings(args.audit_db, backend_identity)
     session_id = store.create_session(
         kind="mcp_stdio",
         name=server["name"],
@@ -1322,7 +1407,7 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
         },
     )
     guard = MCPGuardProxy(runtime=runtime)
-    backend = ProcessBackend(command, env=dict(server["env"]))
+    backend = ProcessBackend(command, env=backend_env)
     proxy = MCPStdioProxy(
         guard=guard,
         backend=backend,
@@ -1330,6 +1415,9 @@ def _mcp_stdio_config(args: argparse.Namespace) -> None:
         mcp_server=server["name"],
         audit_store=store,
         session_id=session_id,
+        persistent_circuit_store=circuit_store,
+        database_identity=database_identity if circuit_store else None,
+        backend_identity=backend_identity,
     )
     try:
         proxy.serve(sys.stdin, sys.stdout)

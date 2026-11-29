@@ -94,6 +94,34 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         })
         self.assertFalse(list(self.state.glob("*.tmp")))
 
+    def test_inspect_returns_only_validated_safe_metadata(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        metadata = self.store.inspect(self.identity)
+        self.assertEqual(metadata["failure_category"], "timeout")
+        self.assertEqual(metadata["trace_id"], "trace-1")
+        self.assertEqual(metadata["database_sha256"], self.identity.database_fingerprint)
+        self.assertEqual(metadata["backend_sha256"], self.identity.backend_fingerprint)
+        self.assertEqual(len(metadata["marker_key"]), 64)
+        self.assertNotIn("schema_version", metadata)
+        self.assertIsNone(self.store.inspect(CircuitIdentity.from_identities("sqlite:///other", "stdio://weather")))
+
+    def test_clear_requires_exact_marker_key_and_refuses_corruption(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        metadata = self.store.inspect(self.identity)
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"][:12])
+        self.assertTrue(self.store.is_open(self.identity))
+        result = self.store.clear(self.identity, expected_marker_key=metadata["marker_key"])
+        self.assertEqual(result, metadata)
+        self.assertFalse(self.store.is_open(self.identity))
+
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-2")
+        marker = next(self.state.glob("*.json"))
+        marker.write_text("malformed")
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"])
+        self.assertTrue(marker.exists())
+
     def test_marker_must_be_regular_owned_private_and_bounded(self):
         self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
         marker = next(self.state.glob("*.json"))
@@ -147,7 +175,7 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         marker.write_text("{")
         with self.assertRaises(PersistentCircuitStorageError):
             self.store.is_open(self.identity)
-        self.store.clear(self.identity)
+        marker.unlink()
         self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
         marker = next(self.state.glob("*.json"))
         data = json.loads(marker.read_text())
