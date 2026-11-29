@@ -62,6 +62,7 @@ class PersistentCircuitLiveMCPTests(unittest.TestCase):
             database_identity = audit_path.resolve().as_uri()
             backend_identity = "mcp+stdio://official-filesystem-live-test"
             total_confirmed_writes = []
+            live_backends = []
             user_request = "Write first.txt with the requested content to verify the isolated filesystem backend."
             first_arguments = {"path": "first.txt", "content": expected_content}
             first_call = ToolCall(tool="write_file", arguments=first_arguments, agent_id="main-agent", mcp_server="filesystem")
@@ -92,6 +93,7 @@ class PersistentCircuitLiveMCPTests(unittest.TestCase):
                     return response
 
                 backend.request = counted_request
+                live_backends.append(backend)
                 proxy = MCPStdioProxy(
                     guard=MCPGuardProxy(runtime),
                     backend=backend,
@@ -106,35 +108,37 @@ class PersistentCircuitLiveMCPTests(unittest.TestCase):
                 )
                 return proxy, backend
 
-            first_proxy, first_backend = make_proxy(session_id)
-            self.addCleanup(first_backend.close)
-            first = first_proxy.handle_request({
-                "jsonrpc": "2.0", "id": "first-write", "method": "tools/call",
-                "params": {"name": "write_file", "arguments": {
-                    "path": "first.txt", "content": expected_content,
-                }},
-            })
-            self.assertEqual(first.get("error", {}).get("data", {}).get("execution_status"), "audit_failed_after_backend_execution", repr(first))
-            self.assertTrue(first_target.is_file(), "the official server must confirm and materialize the first write")
-            self.assertEqual(hashlib.sha256(first_target.read_bytes()).hexdigest(), hashlib.sha256(expected_content.encode()).hexdigest())
-            self.assertEqual(total_confirmed_writes, ["write_file"])
+            try:
+                first_proxy, first_backend = make_proxy(session_id)
+                first = first_proxy.handle_request({
+                    "jsonrpc": "2.0", "id": "first-write", "method": "tools/call",
+                    "params": {"name": "write_file", "arguments": {
+                        "path": "first.txt", "content": expected_content,
+                    }},
+                })
+                self.assertEqual(first.get("error", {}).get("data", {}).get("execution_status"), "audit_failed_after_backend_execution", repr(first))
+                self.assertTrue(first_target.is_file(), "the official server must confirm and materialize the first write")
+                self.assertEqual(hashlib.sha256(first_target.read_bytes()).hexdigest(), hashlib.sha256(expected_content.encode()).hexdigest())
+                self.assertEqual(total_confirmed_writes, ["write_file"])
 
-            # Recreate the process, proxy, per-session memory, and state object.
-            restarted_session_id = audit.create_session(
-                kind="mcp_stdio", name="live-persistent-circuit-restarted",
-                user_request=user_request,
-            )
-            second_proxy, second_backend = make_proxy(restarted_session_id)
-            self.addCleanup(second_backend.close)
-            second = second_proxy.handle_request({
-                "jsonrpc": "2.0", "id": "second-write", "method": "tools/call",
-                "params": {"name": "write_file", "arguments": {
-                    "path": "second.txt", "content": "must remain absent\n",
-                }},
-            })
-            self.assertEqual(second["error"]["data"]["execution_status"], "session_blocked_after_audit_failure")
-            self.assertFalse(second_target.exists())
-            self.assertEqual(total_confirmed_writes, ["write_file"])
+                # Recreate the process, proxy, per-session memory, and state object.
+                restarted_session_id = audit.create_session(
+                    kind="mcp_stdio", name="live-persistent-circuit-restarted",
+                    user_request=user_request,
+                )
+                second_proxy, second_backend = make_proxy(restarted_session_id)
+                second = second_proxy.handle_request({
+                    "jsonrpc": "2.0", "id": "second-write", "method": "tools/call",
+                    "params": {"name": "write_file", "arguments": {
+                        "path": "second.txt", "content": "must remain absent\n",
+                    }},
+                })
+                self.assertEqual(second["error"]["data"]["execution_status"], "session_blocked_after_audit_failure")
+                self.assertFalse(second_target.exists())
+                self.assertEqual(total_confirmed_writes, ["write_file"])
+            finally:
+                for backend in reversed(live_backends):
+                    backend.close()
 
 
 if __name__ == "__main__":
