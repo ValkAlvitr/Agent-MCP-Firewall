@@ -97,8 +97,10 @@ class PersistentCircuitCliTests(unittest.TestCase):
         self.assertEqual(args["backend_identity"].split("://", 1)[0], "mcp+stdio")
         self.assertIn("weather", args["backend_identity"])
         self.assertNotIn("command-secret", args["backend_identity"])
-        descriptor = json.dumps({"argv": ["private-command", "--token", "command-secret"], "env": None},
-                                sort_keys=True, separators=(",", ":"))
+        effective_env = os.environ.copy()
+        effective_env["TRACEGUARD_CIRCUIT_DIR"] = str(self.state)
+        descriptor = json.dumps({"argv": ["private-command", "--token", "command-secret"],
+                                 "env": sorted(effective_env.items())}, sort_keys=True, separators=(",", ":"))
         self.assertTrue(args["backend_identity"].endswith("sha256=" + hashlib.sha256(descriptor.encode()).hexdigest()))
         captured.clear()
         with patch.object(cli, "MCPStdioProxy", FakeProxy), patch.object(cli, "StreamableHTTPBackend"):
@@ -125,9 +127,58 @@ class PersistentCircuitCliTests(unittest.TestCase):
         self.assertIn("private-weather", backend_id)
         self.assertNotIn("arg-secret", backend_id)
         self.assertNotIn("env-secret", backend_id)
+        effective_env = os.environ.copy()
+        effective_env["TRACEGUARD_CIRCUIT_DIR"] = str(self.state)
+        effective_env["TOKEN"] = "env-secret"
         descriptor = json.dumps({"argv": ["private-command", "--key", "arg-secret"],
-                                 "env": {"TOKEN": "env-secret"}}, sort_keys=True, separators=(",", ":"))
+                                 "env": sorted(effective_env.items())}, sort_keys=True, separators=(",", ":"))
         self.assertTrue(backend_id.endswith("sha256=" + hashlib.sha256(descriptor.encode()).hexdigest()))
+
+    def test_stdio_identity_tracks_inherited_environment_changes(self):
+        with patch.dict(os.environ, {"TRACEGUARD_IDENTITY_TEST": "first-secret"}):
+            first = cli._stdio_backend_identity("server", "server", ["backend", "--key"], None)
+        with patch.dict(os.environ, {"TRACEGUARD_IDENTITY_TEST": "second-secret"}):
+            second = cli._stdio_backend_identity("server", "server", ["backend", "--key"], None)
+        self.assertNotEqual(first, second)
+        self.assertNotIn("first-secret", first)
+        self.assertNotIn("second-secret", second)
+
+    def test_launcher_marker_and_inspect_output_do_not_expose_inherited_env(self):
+        secret = "ambient-env-secret-value"
+        captured = []
+
+        class MarkerProxy:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                captured.append(kwargs)
+
+            def serve(self, *_):
+                identity = CircuitIdentity.from_identities(
+                    self.kwargs["database_identity"], self.kwargs["backend_identity"],
+                )
+                self.kwargs["persistent_circuit_store"].mark_open(
+                    identity, failure_category="timeout", trace_id="trace-safe",
+                )
+
+            def close(self):
+                pass
+
+        with patch.dict(os.environ, {"TRACEGUARD_TEST_SECRET": secret}), \
+                patch.object(cli, "MCPStdioProxy", MarkerProxy), patch.object(cli, "ProcessBackend"):
+            launcher_output, _ = self.call_cli(
+                "mcp-stdio", "--audit-db", self.audit, "--mcp-server", "weather",
+                "--backend-cmd", "private-command --token command-secret",
+            )
+            marker = next(self.state.glob("*.json"))
+            marker_text = marker.read_text()
+            self.assertNotIn(secret, marker_text)
+            self.assertNotIn("command-secret", marker_text)
+            inspect_output, _ = self.call_cli(
+                "mcp-circuit", "inspect", "--audit-db", self.audit,
+                "--backend-id", captured[-1]["backend_identity"],
+            )
+        self.assertNotIn(secret, launcher_output + inspect_output)
+        self.assertNotIn("command-secret", launcher_output + inspect_output)
 
 
 if __name__ == "__main__":

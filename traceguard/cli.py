@@ -989,7 +989,16 @@ def _persistent_circuit_settings(audit_db: str, backend_identity: str):
 
 
 def _stdio_backend_identity(server_id: str, server_name: str, argv: list[str], env: dict[str, str] | None) -> str:
-    descriptor = json.dumps({"argv": argv, "env": env}, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    # ProcessBackend inherits the current environment and overlays explicit config values.
+    effective_env = {str(key): str(value) for key, value in os.environ.items()}
+    if env:
+        effective_env.update({str(key): str(value) for key, value in env.items()})
+    descriptor = json.dumps(
+        {"argv": argv, "env": sorted(effective_env.items())},
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     fingerprint = hashlib.sha256(descriptor.encode("utf-8")).hexdigest()
     return f"mcp+stdio://{quote(server_id, safe='')}/{quote(server_name, safe='')}/sha256={fingerprint}"
 
