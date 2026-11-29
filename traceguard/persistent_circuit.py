@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 
 _IDENTITY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s\x00-\x1f\x7f]+$")
+_FINGERPRINT_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _validated_identity(value: str, name: str) -> str:
@@ -27,6 +28,16 @@ class CircuitIdentity:
 
     database_fingerprint: str
     backend_fingerprint: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.database_fingerprint, str) or not _FINGERPRINT_PATTERN.fullmatch(
+            self.database_fingerprint
+        ):
+            raise ValueError("database_fingerprint must be a lowercase SHA-256 hex digest")
+        if not isinstance(self.backend_fingerprint, str) or not _FINGERPRINT_PATTERN.fullmatch(
+            self.backend_fingerprint
+        ):
+            raise ValueError("backend_fingerprint must be a lowercase SHA-256 hex digest")
 
     @classmethod
     def from_identities(

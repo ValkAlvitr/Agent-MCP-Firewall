@@ -42,6 +42,20 @@ class PersistentCircuitIdentityTests(unittest.TestCase):
         self.assertNotIn("postgresql://", repr(identity))
         self.assertNotIn("stdio://", repr(identity))
 
+    def test_direct_construction_rejects_raw_or_invalid_fingerprints(self):
+        invalid_pairs = (
+            ("postgresql://audit-db/traceguard", "0" * 64),
+            ("0" * 64, "NOT-A-FINGERPRINT"),
+            ("0" * 63, "f" * 64),
+        )
+        for database_fingerprint, backend_fingerprint in invalid_pairs:
+            with self.subTest(
+                database_fingerprint=database_fingerprint,
+                backend_fingerprint=backend_fingerprint,
+            ):
+                with self.assertRaises(ValueError):
+                    CircuitIdentity(database_fingerprint, backend_fingerprint)
+
 
 if __name__ == "__main__":
     unittest.main()
