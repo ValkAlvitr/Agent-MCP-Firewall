@@ -1537,7 +1537,7 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 expected = 'circuit_persistence_failed'
             self.assertEqual(first['error']['data']['execution_status'], expected)
             if fail_marker:
-                return backend, first
+                return backend, first, ''
 
             retry_backend = Backend(ToggleAuditStore())
             second_db = ('sqlite:///different.db' if changed_database else database_identity)
@@ -1548,23 +1548,29 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 user_request='Create report.txt with content "hello".', state=StdioProxyState(),
                 persistent_circuit_store=circuit_store, backend_identity=second_backend_id,
                 database_identity=second_db)
-            response = fresh.handle_request({'jsonrpc':'2.0','id':'second','method':'tools/call',
-                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
-            return retry_backend, response
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                response = fresh.handle_request({'jsonrpc':'2.0','id':'second','method':'tools/call',
+                    'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
+            return retry_backend, response, stderr.getvalue()
 
     def test_durable_marker_blocks_fresh_proxy_after_backend_success(self):
-        backend, response = self._exercise_recovery(unknown=False)
+        backend, response, alert = self._exercise_recovery(unknown=False)
         self.assertEqual(backend.calls, 0)
         self.assertEqual(response['error']['data']['execution_status'], 'session_blocked_after_audit_failure')
+        self.assertIn('persistent_circuit_open', alert)
+        self.assertNotIn('report.txt', alert)
 
     def test_durable_marker_blocks_fresh_proxy_after_unknown_execution(self):
-        backend, response = self._exercise_recovery(unknown=True)
+        backend, response, alert = self._exercise_recovery(unknown=True)
         self.assertEqual(backend.calls, 0)
         self.assertEqual(response['error']['data']['execution_status'], 'session_blocked_after_audit_failure')
+        self.assertIn('persistent_circuit_open', alert)
+        self.assertNotIn('report.txt', alert)
 
     def test_different_backend_or_database_identity_is_not_blocked(self):
         for kwargs in ({'changed_backend':True}, {'changed_database':True}):
-            backend, response = self._exercise_recovery(unknown=False, **kwargs)
+            backend, response, _ = self._exercise_recovery(unknown=False, **kwargs)
             self.assertEqual(backend.calls, 1)
             self.assertNotIn('error', response)
 
@@ -1586,23 +1592,27 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 user_request='Create report.txt.', state=StdioProxyState(),
                 persistent_circuit_store=store, database_identity='sqlite:///audit.db',
                 backend_identity='mcp+stdio://server-a')
-            response = proxy.handle_request({'jsonrpc':'2.0','id':'call','method':'tools/call',
-                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'x'}}})
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                response = proxy.handle_request({'jsonrpc':'2.0','id':'call','method':'tools/call',
+                    'params':{'name':'write_file','arguments':{'path':'report.txt','content':'x'}}})
             self.assertEqual(backend.calls, 0)
             self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
             self.assertIs(response['error']['data']['backend_executed'], False)
+            self.assertIn('circuit_persistence_failed', stderr.getvalue())
+            self.assertNotIn('report.txt', stderr.getvalue())
 
     def test_failed_marker_trip_returns_safe_status_for_both_execution_outcomes(self):
         for unknown in (False, True):
             with self.subTest(unknown=unknown):
-                backend, response = self._exercise_recovery(unknown=unknown, fail_marker=True)
+                backend, response, _ = self._exercise_recovery(unknown=unknown, fail_marker=True)
                 self.assertEqual(backend.calls, 1)
                 self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
                 self.assertEqual(response['error']['data']['backend_executed'], None if unknown else True)
                 self.assertNotIn('private path', json.dumps(response))
 
     def test_failed_marker_trip_makes_serve_terminal(self):
-        backend, response = self._exercise_recovery(unknown=False, fail_marker=True, serve_terminal=True)
+        backend, response, _ = self._exercise_recovery(unknown=False, fail_marker=True, serve_terminal=True)
         self.assertEqual(backend.calls, 1)
         self.assertEqual(response['id'], 'first')
         self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')

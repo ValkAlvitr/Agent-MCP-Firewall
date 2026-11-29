@@ -239,10 +239,12 @@ class MCPStdioProxy:
                     identity = self._persistent_circuit_identity()
                     if self.persistent_circuit_store.is_open(identity):
                         self.state.audit_failure = True
+                        self._write_audit_failure_alert("persistent_circuit_open", "")
                         return self._session_blocked_after_audit_failure_response(request)
                 except Exception:
                     self.state.audit_failure = True
                     self._circuit_terminal = True
+                    self._write_audit_failure_alert("circuit_persistence_failed", "")
                     return self._circuit_persistence_failed_response(request, backend_executed=False)
             if self.tool_allowlist is not None:
                 requested = str(request.get("params", {}).get("name", ""))
