@@ -90,7 +90,8 @@ class PersistentCircuitStore:
         configured = state_dir if state_dir is not None else os.environ.get("TRACEGUARD_CIRCUIT_DIR")
         db_path = os.fspath(audit_database_path) if audit_database_path is not None else ""
         if configured is None:
-            if not db_path or db_path == ":memory:" or db_path.startswith(("file:", "postgresql:", "mysql:")):
+            if (not isinstance(db_path, str) or not db_path or db_path == ":memory:"
+                    or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", db_path)):
                 raise _safe_error()
             configured = Path(db_path).expanduser().resolve().parent / ".traceguard-circuits"
         self.directory = Path(configured).expanduser()

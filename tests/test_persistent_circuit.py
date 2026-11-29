@@ -101,8 +101,9 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         with self.assertRaises(PersistentCircuitStorageError):
             self.store.is_open(self.identity)
         marker.chmod(0o600)
-        with patch("traceguard.persistent_circuit.os.fstat") as mocked:
-            mocked.return_value = os.stat_result((stat.S_IFREG | 0o600, 0, 0, 1, os.getuid()+1, 0, 0, 0, 0, 0))
+        real_fstat = os.fstat
+        bad_owner = os.stat_result((stat.S_IFREG | 0o600, 0, 0, 1, os.getuid()+1, 0, 0, 0, 0, 0))
+        with patch("traceguard.persistent_circuit.os.fstat", side_effect=lambda fd: bad_owner if real_fstat(fd).st_ino == marker.stat().st_ino else real_fstat(fd)):
             with self.assertRaises(PersistentCircuitStorageError):
                 self.store.is_open(self.identity)
         marker.write_bytes(b" " * 20000)
@@ -167,6 +168,10 @@ class PersistentCircuitStorageTests(unittest.TestCase):
             store = PersistentCircuitStore(":memory:")
             self.assertIsNotNone(store)
 
+    def test_rejects_non_filesystem_database_identity_without_explicit_directory(self):
+        with self.assertRaises(PersistentCircuitStorageError):
+            PersistentCircuitStore("redis://host/db")
+
     def test_write_replace_and_fsync_failures_raise_safe_error(self):
         for target in ("_write_all", "_publish", "_fsync_directory"):
             with self.subTest(target=target):
@@ -175,3 +180,10 @@ class PersistentCircuitStorageTests(unittest.TestCase):
                         self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
                 self.assertNotIn("/secret", str(caught.exception))
                 self.assertFalse(self.state.exists() and list(self.state.glob("*.json")))
+
+    def test_marker_file_fsync_failure_raises_safe_error(self):
+        with patch("traceguard.persistent_circuit.os.fsync", side_effect=OSError("sensitive path /secret")):
+            with self.assertRaises(PersistentCircuitStorageError) as caught:
+                self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        self.assertNotIn("/secret", str(caught.exception))
+        self.assertFalse(list(self.state.glob("*.json")))
