@@ -1606,3 +1606,40 @@ class PersistentCircuitProxyTests(unittest.TestCase):
         self.assertEqual(backend.calls, 1)
         self.assertEqual(response['id'], 'first')
         self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
+
+    def test_none_backend_reply_with_audit_failure_remains_execution_unknown(self):
+        from traceguard.persistent_circuit import PersistentCircuitStore
+        from traceguard.tracing import TraceRecorder
+
+        class FailingAudit:
+            fail = False
+            def get_current_policy_version(self, policy_path): return None
+            def add_event(self, session_id, event):
+                if self.fail: raise OSError('private audit path')
+
+        class NoReplyBackend(BackendTransport):
+            def __init__(self): self.calls = 0
+            def request(self, request):
+                if request.get('method') == 'tools/call':
+                    self.calls += 1
+                    audit.fail = True
+                    return None
+                return {'jsonrpc':'2.0','id':request.get('id'),'result':{}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = FailingAudit()
+            circuit_store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
+            backend = NoReplyBackend()
+            runtime = TraceGuardRuntime(recorder=TraceRecorder(audit_store=audit, session_id='none'),
+                                        policy_path='policies/default.yaml')
+            proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime), backend=backend,
+                user_request='Read README.md.', audit_store=audit, session_id='none',
+                persistent_circuit_store=circuit_store, database_identity='sqlite:///audit.db',
+                backend_identity='mcp+stdio://no-reply')
+            with redirect_stderr(io.StringIO()):
+                response = proxy.handle_request({'jsonrpc':'2.0','id':'none','method':'tools/call',
+                    'params':{'name':'read_text_file','arguments':{'path':'README.md'}}})
+            self.assertEqual(backend.calls, 1)
+            self.assertEqual(response['error']['data']['execution_status'], 'execution_unknown_audit_failed')
+            self.assertIsNone(response['error']['data']['backend_executed'])
+            self.assertEqual(proxy.state.tool_history[-1]['execution_status'], 'execution_unknown_audit_failed')

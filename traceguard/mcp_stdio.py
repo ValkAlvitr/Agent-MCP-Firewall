@@ -359,6 +359,7 @@ class MCPStdioProxy:
                 )
                 else "completed"
             )
+            backend_execution_status = history_entry["execution_status"]
             try:
                 return self._finish_forwarded_call(
                     request=request, guarded_call=guarded_call,
@@ -367,6 +368,21 @@ class MCPStdioProxy:
                 )
             except _AuditPersistenceError:
                 self.state.audit_failure = True
+                if backend_execution_status == "execution_unknown":
+                    history_entry["execution_status"] = "execution_unknown_audit_failed"
+                    circuit_saved = self._trip_persistent_circuit(
+                        "execution_unknown_audit_failed", str(guard_response["trace_id"])
+                    )
+                    self._write_audit_failure_alert(
+                        "execution_unknown_audit_failed", str(guard_response["trace_id"])
+                    )
+                    self.state.active_taints = merge_taints(self.state.active_taints, (Taint(
+                        kind="unscanned_tool_output", source=str(guard_response["trace_id"]),
+                        detail="audit_persistence_failed_after_unknown_backend_execution", risk=Risk.CRITICAL,
+                    ),))
+                    if not circuit_saved:
+                        return self._circuit_persistence_failed_response(request, backend_executed=None)
+                    return self._audit_failed_unknown_execution_response(request, guard_response)
                 history_entry["execution_status"] = "audit_failed_after_backend_execution"
                 circuit_saved = self._trip_persistent_circuit("audit_failed_after_backend_execution", str(guard_response["trace_id"]))
                 self._write_audit_failure_alert(
