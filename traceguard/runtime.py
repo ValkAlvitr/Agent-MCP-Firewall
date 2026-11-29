@@ -494,10 +494,107 @@ class TraceGuardRuntime:
         source_map: dict[str, ContextSource],
     ) -> None:
         audit_context = event.to_dict()
+        display_credential_context = {
+            "user_intent": event.user_intent,
+            "agent_plan": event.agent_plan,
+            "arguments": event.tool_call.arguments,
+            "runtime_context": event.runtime_context,
+            "source_metadata": [source.metadata for source in event.sources],
+        }
+        display_mode = os.environ.get("TRACEGUARD_AUDIT_EVIDENCE_MODE", "redacted").strip().lower()
+        if display_mode not in {"redacted", "credential_filtered"}:
+            raise ValueError("invalid TRACEGUARD_AUDIT_EVIDENCE_MODE")
+        keep_readable_evidence = display_mode == "credential_filtered"
+
+        def display_text(value: str) -> str:
+            return redact_audit(value, context=display_credential_context, preserve_plans=True)
+
+        def display_source_text(source: ContextSource, value: str) -> str:
+            # Cross-turn conversation fragments are used for analysis, but
+            # their raw text is intentionally absent from persisted traces.
+            if source.trust_level in {
+                "untrusted_conversation", "untrusted_sequence", "untrusted_tool_output",
+            }:
+                return "[REDACTED]"
+            return display_text(value)
+
+        def structural_paths(payload: dict) -> frozenset[tuple]:
+            fields = {
+                "id", "call_id", "trace_id", "source_id", "tool", "agent_id",
+                "mcp_server", "decision", "control_action", "risk", "action",
+                "attack_type", "rule_id", "execution_status", "schema_version",
+                "event_id", "entrypoint", "trust_level", "source_type",
+                "display_request", "display_agent_plan", "display_content",
+                "display_content_preview", "display_evidence", "display_storage_mode",
+                "display_text_changed",
+            }
+            opaque = {"arguments", "metadata", "content", "display_content", "evidence"}
+            paths: set[tuple] = set()
+
+            def visit(value, path=()):
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        child_path = path + (str(key),)
+                        if key in fields and isinstance(child, (str, int, float, bool)):
+                            paths.add(child_path)
+                        elif key not in opaque:
+                            visit(child, child_path)
+                elif isinstance(value, list):
+                    for index, child in enumerate(value):
+                        visit(child, path + (index,))
+
+            visit(payload)
+            return frozenset(paths)
 
         def add(event_type, trace_id, payload, **kwargs):
+            payload = dict(payload)
+            if keep_readable_evidence:
+                if event_type == "user_intent":
+                    payload.update({
+                        "display_request": display_text(event.user_intent),
+                        "display_agent_plan": display_text(event.agent_plan),
+                        "display_storage_mode": "credential_filtered",
+                        "display_text_changed": (
+                            display_text(event.user_intent) != event.user_intent
+                            or display_text(event.agent_plan) != event.agent_plan
+                        ),
+                    })
+                elif event_type == "context_source":
+                    source_id = str(payload.get("source_id", ""))
+                    source = source_map.get(source_id)
+                    if source is not None:
+                        filtered = display_source_text(source, source.content)
+                        payload.update({
+                            "display_content": filtered,
+                            "display_storage_mode": "credential_filtered",
+                            "display_text_changed": filtered != source.content,
+                        })
+                elif event_type == "source_provenance":
+                    source_id = str(payload.get("source_id", ""))
+                    source = source_map.get(source_id)
+                    if source is not None:
+                        filtered = display_source_text(source, source.content[:200])
+                        payload.update({
+                            "display_content_preview": filtered,
+                            "display_storage_mode": "credential_filtered",
+                            "display_text_changed": filtered != source.content[:200],
+                        })
+                elif event_type == "detection":
+                    source_id = str(payload.get("source_id", ""))
+                    source = source_map.get(source_id)
+                    if source is not None:
+                        payload["display_evidence"] = display_source_text(
+                            source, str(payload.get("evidence", ""))
+                        )
+                        payload["display_storage_mode"] = "credential_filtered"
             return self.recorder.add(
-                event_type, trace_id, redact_audit(payload, context=audit_context), **kwargs
+                event_type, trace_id,
+                redact_audit(
+                    payload, context=audit_context,
+                    preserve_plans=keep_readable_evidence,
+                    protected_paths=structural_paths(payload) if keep_readable_evidence else frozenset(),
+                ),
+                **kwargs,
             )
 
         trace_nodes: dict[str, str] = {}
@@ -515,8 +612,12 @@ class TraceGuardRuntime:
                     event.user_intent,
                     source_map["user_request"].storage_mode,
                 ),
+                "display_request": display_text(event.user_intent) if keep_readable_evidence else "",
+                "display_agent_plan": display_text(event.agent_plan) if keep_readable_evidence else "",
+                "display_storage_mode": "credential_filtered" if keep_readable_evidence else "",
+                "display_text_changed": False,
                 "task_type": task_type,
-                "agent_plan": event.agent_plan,
+                "agent_plan": "[REDACTED]" if keep_readable_evidence else event.agent_plan,
                 "entrypoint": event.entrypoint,
                 "artifact": serialize_source_artifact(
                     source_artifact(source_map["user_request"])
@@ -571,6 +672,9 @@ class TraceGuardRuntime:
                     "source_id": source.source_id,
                     "trust_level": source.trust_level,
                     "content": redact_evidence(source.content, source.storage_mode),
+                    "display_content": display_source_text(source, source.content) if keep_readable_evidence else "",
+                    "display_storage_mode": "credential_filtered" if keep_readable_evidence else "",
+                    "display_text_changed": False,
                     "content_preview": redact_evidence(
                         source.content[:200], source.storage_mode
                     ),
@@ -618,6 +722,11 @@ class TraceGuardRuntime:
                         provenance.content_preview,
                         provenance.storage_mode,
                     ),
+                    "display_content_preview": display_source_text(
+                        source_map[provenance.source_id], provenance.content_preview
+                    ) if keep_readable_evidence and provenance.source_id in source_map else "",
+                    "display_storage_mode": "credential_filtered" if keep_readable_evidence else "",
+                    "display_text_changed": False,
                     "origin": provenance.origin,
                     "metadata": redact_metadata(
                         provenance.metadata,
@@ -651,6 +760,8 @@ class TraceGuardRuntime:
                             detection.evidence,
                             storage_mode,
                         ),
+                        "display_evidence": display_text(detection.evidence) if keep_readable_evidence else "",
+                        "display_storage_mode": "credential_filtered" if keep_readable_evidence else "",
                         "span": serialize_evidence_span(detection.span),
                         "reason": detection.reason,
                     },

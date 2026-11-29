@@ -31,6 +31,8 @@ def redact_demo_evidence(value: dict[str, Any], *, context: Any = None) -> dict[
         'sha256', 'config_sha256', 'content_sha256', 'evidence_sha256',
         'tokenizer', 'match_type', 'span_status', 'storage_mode',
         'display_storage_mode', 'offset_basis', 'mode',
+        'display_agent_plan', 'display_request', 'display_content',
+        'display_content_preview', 'display_evidence', 'display_text_changed',
         'guarded_decision', 'guarded_risk', 'trace_sha256',
     }
     containers = {
@@ -122,7 +124,11 @@ def readable_attack_result(result: dict[str, Any], payload: dict[str, Any]) -> d
                    and d.get("reason") == content.get("reason")]
         texts = {d.get("evidence") for d in matches if isinstance(d.get("evidence"), str)}
         if len(texts) == 1:
-            content["evidence"] = texts.pop()
+            display_evidence = redact_audit(
+                {"text": texts.pop()}, context=[payload, result], preserve_plans=True
+            )["text"]
+            content["evidence"] = display_evidence
+            content["display_evidence"] = display_evidence
             content["display_storage_mode"] = "credential_filtered"
 
     def explanation_text(explain: Any) -> None:
