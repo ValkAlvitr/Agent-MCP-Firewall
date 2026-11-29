@@ -1479,7 +1479,8 @@ class TestAuditFailureAfterBackendExecution(unittest.TestCase):
 
 class PersistentCircuitProxyTests(unittest.TestCase):
     def _exercise_recovery(self, *, unknown: bool, changed_database: bool = False,
-                           changed_backend: bool = False):
+                           changed_backend: bool = False, fail_marker: bool = False,
+                           serve_terminal: bool = False):
         from traceguard.persistent_circuit import PersistentCircuitStore
         from traceguard.tracing import TraceRecorder
 
@@ -1506,6 +1507,8 @@ class PersistentCircuitProxyTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             circuit_store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
+            if fail_marker:
+                circuit_store.mark_open = lambda *args, **kwargs: (_ for _ in ()).throw(OSError('private path'))
             audit = ToggleAuditStore()
             database_identity = 'sqlite:///audit.db'
             backend_identity = 'mcp+stdio://server-a'
@@ -1516,11 +1519,25 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 user_request='Create report.txt with content "hello".', audit_store=audit,
                 session_id='first', persistent_circuit_store=circuit_store,
                 backend_identity=backend_identity, database_identity=database_identity)
-            with redirect_stderr(io.StringIO()):
-                first = proxy.handle_request({'jsonrpc':'2.0','id':'first','method':'tools/call',
-                    'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
+            first_request = {'jsonrpc':'2.0','id':'first','method':'tools/call',
+                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}}
+            if serve_terminal:
+                second_request = {**first_request, 'id':'second'}
+                output = io.StringIO()
+                with redirect_stderr(io.StringIO()):
+                    proxy.serve(io.StringIO(json.dumps(first_request) + '\n' + json.dumps(second_request) + '\n'), output)
+                outputs = [json.loads(line) for line in output.getvalue().splitlines()]
+                first = outputs[0]
+                self.assertEqual(len(outputs), 1)
+            else:
+                with redirect_stderr(io.StringIO()):
+                    first = proxy.handle_request(first_request)
             expected = ('execution_unknown_audit_failed' if unknown else 'audit_failed_after_backend_execution')
+            if fail_marker:
+                expected = 'circuit_persistence_failed'
             self.assertEqual(first['error']['data']['execution_status'], expected)
+            if fail_marker:
+                return backend, first
 
             retry_backend = Backend(ToggleAuditStore())
             second_db = ('sqlite:///different.db' if changed_database else database_identity)
@@ -1573,3 +1590,17 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 'params':{'name':'write_file','arguments':{'path':'report.txt','content':'x'}}})
             self.assertEqual(backend.calls, 0)
             self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
+
+    def test_failed_marker_trip_returns_safe_status_for_both_execution_outcomes(self):
+        for unknown in (False, True):
+            with self.subTest(unknown=unknown):
+                backend, response = self._exercise_recovery(unknown=unknown, fail_marker=True)
+                self.assertEqual(backend.calls, 1)
+                self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
+                self.assertNotIn('private path', json.dumps(response))
+
+    def test_failed_marker_trip_makes_serve_terminal(self):
+        backend, response = self._exercise_recovery(unknown=False, fail_marker=True, serve_terminal=True)
+        self.assertEqual(backend.calls, 1)
+        self.assertEqual(response['id'], 'first')
+        self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')

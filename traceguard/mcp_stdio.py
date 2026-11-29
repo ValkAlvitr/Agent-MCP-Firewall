@@ -340,7 +340,7 @@ class MCPStdioProxy:
                 except _AuditPersistenceError:
                     self.state.audit_failure = True
                     history_entry["execution_status"] = "execution_unknown_audit_failed"
-                    self._trip_persistent_circuit("execution_unknown_audit_failed", str(guard_response["trace_id"]))
+                    circuit_saved = self._trip_persistent_circuit("execution_unknown_audit_failed", str(guard_response["trace_id"]))
                     self._write_audit_failure_alert(
                         "execution_unknown_audit_failed", str(guard_response["trace_id"])
                     )
@@ -348,6 +348,8 @@ class MCPStdioProxy:
                         kind="unscanned_tool_output", source=str(guard_response["trace_id"]),
                         detail="audit_persistence_failed_after_unknown_backend_execution", risk=Risk.CRITICAL,
                     ),))
+                    if not circuit_saved:
+                        return self._circuit_persistence_failed_response(request)
                     return self._audit_failed_unknown_execution_response(request, guard_response)
                 raise
             response_result = response.get("result") if isinstance(response, dict) else None
@@ -366,7 +368,7 @@ class MCPStdioProxy:
             except _AuditPersistenceError:
                 self.state.audit_failure = True
                 history_entry["execution_status"] = "audit_failed_after_backend_execution"
-                self._trip_persistent_circuit("audit_failed_after_backend_execution", str(guard_response["trace_id"]))
+                circuit_saved = self._trip_persistent_circuit("audit_failed_after_backend_execution", str(guard_response["trace_id"]))
                 self._write_audit_failure_alert(
                     "audit_failed_after_backend_execution", str(guard_response["trace_id"])
                 )
@@ -374,6 +376,8 @@ class MCPStdioProxy:
                     kind="unscanned_tool_output", source=str(guard_response["trace_id"]),
                     detail="audit_persistence_failed_after_backend_execution", risk=Risk.CRITICAL,
                 ),))
+                if not circuit_saved:
+                    return self._circuit_persistence_failed_response(request)
                 return self._audit_failed_after_execution_response(request, guard_response)
 
         if _is_notification(request):
@@ -619,16 +623,18 @@ class MCPStdioProxy:
             raise ValueError("persistent circuit identity unavailable")
         return CircuitIdentity.from_identities(self.database_identity, self.backend_identity)
 
-    def _trip_persistent_circuit(self, failure_category: str, trace_id: str) -> None:
+    def _trip_persistent_circuit(self, failure_category: str, trace_id: str) -> bool:
         if self.persistent_circuit_store is None:
-            return
+            return True
         try:
             self.persistent_circuit_store.mark_open(
                 self._persistent_circuit_identity(), failure_category=failure_category, trace_id=trace_id,
             )
+            return True
         except Exception:
             self._circuit_terminal = True
             self._write_audit_failure_alert("circuit_persistence_failed", trace_id)
+            return False
 
     def _circuit_persistence_failed_response(self, request: dict[str, Any]) -> dict[str, Any]:
         return {
