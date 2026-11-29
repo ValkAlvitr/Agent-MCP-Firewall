@@ -1,10 +1,14 @@
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from traceguard.persistent_circuit import (
     CircuitIdentity, PersistentCircuitStorageError, PersistentCircuitStore, marker_key,
@@ -63,10 +67,6 @@ class PersistentCircuitIdentityTests(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     CircuitIdentity(database_fingerprint, backend_fingerprint)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PersistentCircuitStorageTests(unittest.TestCase):
@@ -173,6 +173,18 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         with self.assertRaises(PersistentCircuitStorageError):
             self.store.is_open(self.identity)
 
+    def test_rejects_malformed_non_string_and_naive_timestamps(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        valid = json.loads(marker.read_text())
+        for created_at in ("not-a-timestamp", 123, "2026-11-29T12:00:00"):
+            with self.subTest(created_at=created_at):
+                data = dict(valid)
+                data["created_at"] = created_at
+                marker.write_text(json.dumps(data))
+                with self.assertRaises(PersistentCircuitStorageError):
+                    self.store.is_open(self.identity)
+
     def test_explicit_directory_allows_memory_audit_store_only(self):
         with self.assertRaises(PersistentCircuitStorageError):
             PersistentCircuitStore(":memory:")
@@ -207,3 +219,7 @@ class PersistentCircuitStorageTests(unittest.TestCase):
                     self.store.mark_open(self.identity, failure_category=category, trace_id=trace)
         self.assertFalse(list(self.state.glob("*.json")))
         self.assertFalse(list(self.state.glob(".tmp-*")))
+
+
+if __name__ == "__main__":
+    unittest.main()
