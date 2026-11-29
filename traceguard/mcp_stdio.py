@@ -231,7 +231,7 @@ class MCPStdioProxy:
         method = request.get("method")
         if method == "tools/call":
             if self._circuit_terminal:
-                return self._circuit_persistence_failed_response(request)
+                return self._circuit_persistence_failed_response(request, backend_executed=False)
             if self.state.audit_failure:
                 return self._session_blocked_after_audit_failure_response(request)
             if self.persistent_circuit_store is not None:
@@ -243,7 +243,7 @@ class MCPStdioProxy:
                 except Exception:
                     self.state.audit_failure = True
                     self._circuit_terminal = True
-                    return self._circuit_persistence_failed_response(request)
+                    return self._circuit_persistence_failed_response(request, backend_executed=False)
             if self.tool_allowlist is not None:
                 requested = str(request.get("params", {}).get("name", ""))
                 if self.tool_allowlist.get(requested) is None:
@@ -349,7 +349,7 @@ class MCPStdioProxy:
                         detail="audit_persistence_failed_after_unknown_backend_execution", risk=Risk.CRITICAL,
                     ),))
                     if not circuit_saved:
-                        return self._circuit_persistence_failed_response(request)
+                        return self._circuit_persistence_failed_response(request, backend_executed=None)
                     return self._audit_failed_unknown_execution_response(request, guard_response)
                 raise
             response_result = response.get("result") if isinstance(response, dict) else None
@@ -377,7 +377,7 @@ class MCPStdioProxy:
                     detail="audit_persistence_failed_after_backend_execution", risk=Risk.CRITICAL,
                 ),))
                 if not circuit_saved:
-                    return self._circuit_persistence_failed_response(request)
+                    return self._circuit_persistence_failed_response(request, backend_executed=True)
                 return self._audit_failed_after_execution_response(request, guard_response)
 
         if _is_notification(request):
@@ -636,7 +636,9 @@ class MCPStdioProxy:
             self._write_audit_failure_alert("circuit_persistence_failed", trace_id)
             return False
 
-    def _circuit_persistence_failed_response(self, request: dict[str, Any]) -> dict[str, Any]:
+    def _circuit_persistence_failed_response(
+        self, request: dict[str, Any], *, backend_executed: bool | None = False,
+    ) -> dict[str, Any]:
         return {
             "jsonrpc": request.get("jsonrpc", "2.0"), "id": request.get("id"),
             "error": {
@@ -645,7 +647,7 @@ class MCPStdioProxy:
                 "data": {
                     "decision": Decision.BLOCK.value,
                     "execution_status": "circuit_persistence_failed",
-                    "backend_executed": False,
+                    "backend_executed": backend_executed,
                     "retry_safe": False,
                     "reason": "Circuit state could not be verified durably. Do not retry through this proxy.",
                 },

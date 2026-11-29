@@ -1590,6 +1590,7 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 'params':{'name':'write_file','arguments':{'path':'report.txt','content':'x'}}})
             self.assertEqual(backend.calls, 0)
             self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
+            self.assertIs(response['error']['data']['backend_executed'], False)
 
     def test_failed_marker_trip_returns_safe_status_for_both_execution_outcomes(self):
         for unknown in (False, True):
@@ -1597,6 +1598,7 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                 backend, response = self._exercise_recovery(unknown=unknown, fail_marker=True)
                 self.assertEqual(backend.calls, 1)
                 self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
+                self.assertEqual(response['error']['data']['backend_executed'], None if unknown else True)
                 self.assertNotIn('private path', json.dumps(response))
 
     def test_failed_marker_trip_makes_serve_terminal(self):
