@@ -263,14 +263,23 @@ def main() -> None:
 
     circuit_parser = subparsers.add_parser("mcp-circuit", help="Inspect or clear one persistent MCP audit-failure circuit")
     circuit_actions = circuit_parser.add_subparsers(dest="circuit_action", required=True)
+    circuit_list_parser = circuit_actions.add_parser("list", help="List validated circuit markers for one audit database")
+    circuit_list_parser.add_argument("--audit-db", required=True, help="SQLite audit database path")
+    circuit_list_parser.set_defaults(func=_mcp_circuit_list)
     circuit_inspect_parser = circuit_actions.add_parser("inspect", help="Show safe metadata for one circuit marker")
     circuit_inspect_parser.add_argument("--audit-db", required=True, help="SQLite audit database path")
-    circuit_inspect_parser.add_argument("--backend-id", required=True, help="Exact canonical MCP backend identity URI")
+    inspect_identity = circuit_inspect_parser.add_mutually_exclusive_group(required=True)
+    inspect_identity.add_argument("--backend-id", help="Exact canonical MCP backend identity URI")
+    inspect_identity.add_argument("--backend-sha256", help="Backend fingerprint reported by mcp-circuit list")
     circuit_inspect_parser.set_defaults(func=_mcp_circuit_inspect)
     circuit_clear_parser = circuit_actions.add_parser("clear", help="Clear one circuit marker after explicit confirmation")
     circuit_clear_parser.add_argument("--audit-db", required=True, help="SQLite audit database path")
-    circuit_clear_parser.add_argument("--backend-id", required=True, help="Exact canonical MCP backend identity URI")
-    circuit_clear_parser.add_argument("--confirm", default="", help="Type clear:<first 12 characters of marker key>")
+    clear_identity = circuit_clear_parser.add_mutually_exclusive_group(required=True)
+    clear_identity.add_argument("--backend-id", help="Exact canonical MCP backend identity URI")
+    clear_identity.add_argument("--backend-sha256", help="Backend fingerprint reported by mcp-circuit list")
+    circuit_clear_parser.add_argument(
+        "--confirm", default="", help="Type clear:<first 12 marker-key characters>:<full generation SHA-256>",
+    )
     circuit_clear_parser.set_defaults(func=_mcp_circuit_clear)
 
     http_parser = subparsers.add_parser(
@@ -1013,35 +1022,51 @@ def _http_backend_identity(endpoint: str, server_name: str) -> str:
     if parsed.port:
         host += f":{parsed.port}"
     fingerprint = hashlib.sha256(parsed.path.encode("utf-8")).hexdigest()
+    query_fingerprint = hashlib.sha256(parsed.query.encode("utf-8")).hexdigest()
     scheme = "mcp+https" if parsed.scheme.lower() == "https" else "mcp+http"
-    return f"{scheme}://{host}/{quote(server_name, safe='')}/sha256={fingerprint}"
+    return f"{scheme}://{host}/{quote(server_name, safe='')}/sha256={fingerprint}?query_sha256={query_fingerprint}"
 
 
 def _circuit_store_for_cli(audit_db: str) -> PersistentCircuitStore:
     return PersistentCircuitStore(Path(audit_db).expanduser().resolve())
 
 
+def _circuit_identity_from_args(args: argparse.Namespace) -> CircuitIdentity:
+    database_identity = "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix()
+    if args.backend_sha256:
+        database = CircuitIdentity.from_identities(database_identity, "mcp+backend://fingerprint-placeholder")
+        return CircuitIdentity(database.database_fingerprint, args.backend_sha256)
+    return CircuitIdentity.from_identities(database_identity, args.backend_id)
+
+
+def _mcp_circuit_list(args: argparse.Namespace) -> None:
+    database_identity = "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix()
+    database_fingerprint = CircuitIdentity.from_identities(
+        database_identity, "mcp+backend://fingerprint-placeholder",
+    ).database_fingerprint
+    markers = [item for item in _circuit_store_for_cli(args.audit_db).list_markers()
+               if item["database_sha256"] == database_fingerprint]
+    print(json.dumps({"markers": markers}, ensure_ascii=True, sort_keys=True))
+
+
 def _mcp_circuit_inspect(args: argparse.Namespace) -> None:
-    identity = CircuitIdentity.from_identities(
-        "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix(), args.backend_id,
-    )
+    identity = _circuit_identity_from_args(args)
     metadata = _circuit_store_for_cli(args.audit_db).inspect(identity)
     print(json.dumps({"open": metadata is not None, "marker": metadata}, ensure_ascii=True, sort_keys=True))
 
 
 def _mcp_circuit_clear(args: argparse.Namespace) -> None:
-    identity = CircuitIdentity.from_identities(
-        "sqlite://" + Path(args.audit_db).expanduser().resolve().as_posix(), args.backend_id,
-    )
+    identity = _circuit_identity_from_args(args)
     store = _circuit_store_for_cli(args.audit_db)
     metadata = store.inspect(identity)
     if metadata is None:
         raise SystemExit("persistent circuit marker is unavailable")
-    token = "clear:" + metadata["marker_key"][:12]
+    token = "clear:" + metadata["marker_key"][:12] + ":" + metadata["generation_sha256"]
     print(json.dumps({"open": True, "marker": metadata, "required_confirmation": token}, ensure_ascii=True, sort_keys=True))
     if args.confirm != token:
         raise SystemExit("confirmation token did not match")
-    store.clear(identity, expected_marker_key=metadata["marker_key"])
+    store.clear(identity, expected_marker_key=metadata["marker_key"],
+                expected_generation_sha256=metadata["generation_sha256"])
 
 
 def _mcp_stdio(args: argparse.Namespace) -> None:

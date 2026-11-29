@@ -102,16 +102,21 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         self.assertEqual(metadata["database_sha256"], self.identity.database_fingerprint)
         self.assertEqual(metadata["backend_sha256"], self.identity.backend_fingerprint)
         self.assertEqual(len(metadata["marker_key"]), 64)
+        self.assertEqual(metadata["generation_sha256"], __import__("hashlib").sha256(
+            next(self.state.glob("*.json")).read_bytes()).hexdigest())
         self.assertNotIn("schema_version", metadata)
         self.assertIsNone(self.store.inspect(CircuitIdentity.from_identities("sqlite:///other", "stdio://weather")))
+        self.assertEqual(self.store.list_markers(), [metadata])
 
     def test_clear_requires_exact_marker_key_and_refuses_corruption(self):
         self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
         metadata = self.store.inspect(self.identity)
         with self.assertRaises(PersistentCircuitStorageError):
-            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"][:12])
+            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"][:12],
+                             expected_generation_sha256=metadata["generation_sha256"])
         self.assertTrue(self.store.is_open(self.identity))
-        result = self.store.clear(self.identity, expected_marker_key=metadata["marker_key"])
+        result = self.store.clear(self.identity, expected_marker_key=metadata["marker_key"],
+                                  expected_generation_sha256=metadata["generation_sha256"])
         self.assertEqual(result, metadata)
         self.assertFalse(self.store.is_open(self.identity))
 
@@ -119,7 +124,20 @@ class PersistentCircuitStorageTests(unittest.TestCase):
         marker = next(self.state.glob("*.json"))
         marker.write_text("malformed")
         with self.assertRaises(PersistentCircuitStorageError):
-            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"])
+            self.store.clear(self.identity, expected_marker_key=metadata["marker_key"],
+                             expected_generation_sha256=metadata["generation_sha256"])
+        self.assertTrue(marker.exists())
+
+    def test_clear_rejects_marker_generation_changed_after_inspection(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        inspected = self.store.inspect(self.identity)
+        marker = next(self.state.glob("*.json"))
+        data = json.loads(marker.read_text())
+        data["trace_id"] = "trace-new-generation"
+        marker.write_text(json.dumps(data, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.clear(self.identity, expected_marker_key=inspected["marker_key"],
+                             expected_generation_sha256=inspected["generation_sha256"])
         self.assertTrue(marker.exists())
 
     def test_marker_must_be_regular_owned_private_and_bounded(self):

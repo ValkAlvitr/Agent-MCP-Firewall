@@ -49,13 +49,16 @@ class PersistentCircuitCliTests(unittest.TestCase):
 
     def test_clear_requires_exact_confirmation_and_removes_only_selected_marker(self):
         identity, marker = self.marker()
-        key = json.loads(marker.read_text())["marker_key"]
+        marker_data = json.loads(marker.read_text())
+        key = marker_data["marker_key"]
+        generation = hashlib.sha256(marker.read_bytes()).hexdigest()
         with self.assertRaises(SystemExit):
             self.call_cli("mcp-circuit", "clear", "--audit-db", self.audit,
                           "--backend-id", "mcp+stdio://server-a")
         self.assertTrue(marker.exists())
         out, _ = self.call_cli("mcp-circuit", "clear", "--audit-db", self.audit,
-                               "--backend-id", "mcp+stdio://server-a", "--confirm", "clear:" + key[:12])
+                               "--backend-id", "mcp+stdio://server-a", "--confirm",
+                               "clear:" + key[:12] + ":" + generation)
         self.assertIn(key[:12], out)
         self.assertFalse(marker.exists())
         self.assertEqual(list(self.state.glob("*.json")), [])
@@ -68,6 +71,10 @@ class PersistentCircuitCliTests(unittest.TestCase):
                     self.call_cli("mcp-circuit", "clear", "--audit-db", self.audit,
                                   "--backend-id", backend, "--confirm", "anything")
                 self.assertTrue(marker.exists())
+        with self.assertRaises(SystemExit):
+            self.call_cli("mcp-circuit", "clear", "--audit-db", self.audit,
+                          "--backend-sha256", "0" * 64, "--confirm", "clear:anything")
+        self.assertTrue(marker.exists())
         marker.unlink()
         marker.symlink_to(self.root / "target")
         with self.assertRaises((SystemExit, RuntimeError)):
@@ -108,7 +115,10 @@ class PersistentCircuitCliTests(unittest.TestCase):
         backend_id = captured[-1]["backend_identity"]
         self.assertIn("https://", backend_id)
         self.assertNotIn("query-secret", backend_id)
-        self.assertNotIn("?", backend_id)
+        self.assertNotEqual(
+            backend_id,
+            cli._http_backend_identity("https://host.example/mcp?token=other-secret", "http-backend"),
+        )
 
     def test_config_launcher_identity_binds_server_id_name_args_and_env_digest(self):
         db = AuditStore(self.audit)
@@ -143,14 +153,12 @@ class PersistentCircuitCliTests(unittest.TestCase):
         self.assertNotIn("first-secret", first)
         self.assertNotIn("second-secret", second)
 
-    def test_launcher_marker_and_inspect_output_do_not_expose_inherited_env(self):
+    def test_launcher_list_inspect_clear_workflow_uses_only_safe_metadata(self):
         secret = "ambient-env-secret-value"
-        captured = []
 
         class MarkerProxy:
             def __init__(self, **kwargs):
                 self.kwargs = kwargs
-                captured.append(kwargs)
 
             def serve(self, *_):
                 identity = CircuitIdentity.from_identities(
@@ -173,12 +181,23 @@ class PersistentCircuitCliTests(unittest.TestCase):
             marker_text = marker.read_text()
             self.assertNotIn(secret, marker_text)
             self.assertNotIn("command-secret", marker_text)
+            list_output, _ = self.call_cli("mcp-circuit", "list", "--audit-db", self.audit)
+            listed = json.loads(list_output)["markers"]
+            self.assertEqual(len(listed), 1)
+            backend_sha = listed[0]["backend_sha256"]
             inspect_output, _ = self.call_cli(
                 "mcp-circuit", "inspect", "--audit-db", self.audit,
-                "--backend-id", captured[-1]["backend_identity"],
+                "--backend-sha256", backend_sha,
             )
-        self.assertNotIn(secret, launcher_output + inspect_output)
-        self.assertNotIn("command-secret", launcher_output + inspect_output)
+            inspected = json.loads(inspect_output)["marker"]
+            confirmation = "clear:" + inspected["marker_key"][:12] + ":" + inspected["generation_sha256"]
+            clear_output, _ = self.call_cli(
+                "mcp-circuit", "clear", "--audit-db", self.audit,
+                "--backend-sha256", backend_sha, "--confirm", confirmation,
+            )
+            self.assertFalse(marker.exists())
+        self.assertNotIn(secret, launcher_output + list_output + inspect_output + clear_output)
+        self.assertNotIn("command-secret", launcher_output + list_output + inspect_output + clear_output)
 
 
 if __name__ == "__main__":

@@ -247,7 +247,7 @@ class PersistentCircuitStore:
             raise _safe_error()
         return {key: data[key] for key in (
             "marker_key", "database_sha256", "backend_sha256", "failure_category", "trace_id", "created_at",
-        )}
+        )} | {"generation_sha256": hashlib.sha256(raw).hexdigest()}
 
     def inspect(self, identity: CircuitIdentity):
         """Return validated, non-secret marker metadata, or None when no marker exists."""
@@ -259,13 +259,35 @@ class PersistentCircuitStore:
         except Exception:
             raise _safe_error() from None
 
+    def list_markers(self):
+        """Return validated marker metadata only; malformed entries are omitted."""
+        pattern = re.compile(r"^([0-9a-f]{64})-([0-9a-f]{64})\.json$")
+        try:
+            with self._locked():
+                markers = []
+                for entry in self.directory.iterdir():
+                    match = pattern.fullmatch(entry.name)
+                    if match is None:
+                        continue
+                    identity = CircuitIdentity(match.group(1), match.group(2))
+                    try:
+                        metadata = self._read_marker_locked(identity)
+                    except Exception:
+                        continue
+                    if metadata is not None:
+                        markers.append(metadata)
+                return sorted(markers, key=lambda item: (item["database_sha256"], item["backend_sha256"]))
+        except Exception:
+            raise _safe_error() from None
+
     def is_open(self, identity: CircuitIdentity) -> bool:
         if not isinstance(identity, CircuitIdentity):
             raise _safe_error()
         return self.inspect(identity) is not None
 
-    def clear(self, identity: CircuitIdentity, *, expected_marker_key: str):
-        if not isinstance(identity, CircuitIdentity) or not isinstance(expected_marker_key, str):
+    def clear(self, identity: CircuitIdentity, *, expected_marker_key: str, expected_generation_sha256: str):
+        if (not isinstance(identity, CircuitIdentity) or not isinstance(expected_marker_key, str)
+                or not isinstance(expected_generation_sha256, str)):
             raise _safe_error()
         try:
             with self._locked():
@@ -273,6 +295,8 @@ class PersistentCircuitStore:
                 if metadata is None:
                     return None
                 if not secrets.compare_digest(metadata["marker_key"], expected_marker_key):
+                    raise _safe_error()
+                if not secrets.compare_digest(metadata["generation_sha256"], expected_generation_sha256):
                     raise _safe_error()
                 path = self._marker_path(identity)
                 os.unlink(path)
