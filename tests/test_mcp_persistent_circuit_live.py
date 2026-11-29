@@ -22,6 +22,32 @@ from traceguard.store import AuditStore
 from traceguard.tracing import TraceRecorder
 
 
+def _close_backends(backends):
+    for backend in reversed(backends):
+        try:
+            backend.close()
+        except Exception:
+            pass
+
+
+class BackendCleanupTests(unittest.TestCase):
+    def test_close_failure_does_not_skip_remaining_backends(self):
+        closed = []
+
+        class Backend:
+            def __init__(self, name, fail=False):
+                self.name = name
+                self.fail = fail
+
+            def close(self):
+                closed.append(self.name)
+                if self.fail:
+                    raise OSError("synthetic close failure")
+
+        _close_backends([Backend("first"), Backend("second", fail=True)])
+        self.assertEqual(closed, ["second", "first"])
+
+
 class FaultStore(AuditStore):
     """Audit DB test double that fails only after a real backend write succeeds."""
 
@@ -137,8 +163,7 @@ class PersistentCircuitLiveMCPTests(unittest.TestCase):
                 self.assertFalse(second_target.exists())
                 self.assertEqual(total_confirmed_writes, ["write_file"])
             finally:
-                for backend in reversed(live_backends):
-                    backend.close()
+                _close_backends(live_backends)
 
 
 if __name__ == "__main__":
