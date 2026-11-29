@@ -1,6 +1,14 @@
+import json
+import os
+import stat
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from traceguard.persistent_circuit import CircuitIdentity, marker_key
+from traceguard.persistent_circuit import (
+    CircuitIdentity, PersistentCircuitStorageError, PersistentCircuitStore, marker_key,
+)
 
 
 class PersistentCircuitIdentityTests(unittest.TestCase):
@@ -59,3 +67,111 @@ class PersistentCircuitIdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PersistentCircuitStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.audit = self.root / "audit.sqlite3"
+        self.state = self.root / "circuits"
+        self.store = PersistentCircuitStore(self.audit, state_dir=self.state)
+        self.identity = CircuitIdentity.from_identities("sqlite:///audit", "stdio://weather")
+
+    def test_atomic_marker_creation_and_round_trip(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        self.assertTrue(self.store.is_open(self.identity))
+        marker = next(self.state.glob("*.json"))
+        original = marker.read_bytes()
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.mark_open(self.identity, failure_category="other", trace_id="trace-2")
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(marker.stat().st_mode), 0o600)
+        self.assertEqual(set(json.loads(marker.read_text())), {
+            "schema_version", "marker_key", "database_sha256", "backend_sha256",
+            "failure_category", "trace_id", "created_at",
+        })
+        self.assertFalse(list(self.state.glob("*.tmp")))
+
+    def test_marker_must_be_regular_owned_private_and_bounded(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        marker.chmod(0o644)
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+        marker.chmod(0o600)
+        with patch("traceguard.persistent_circuit.os.fstat") as mocked:
+            mocked.return_value = os.stat_result((stat.S_IFREG | 0o600, 0, 0, 1, os.getuid()+1, 0, 0, 0, 0, 0))
+            with self.assertRaises(PersistentCircuitStorageError):
+                self.store.is_open(self.identity)
+        marker.write_bytes(b" " * 20000)
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+        marker.unlink()
+        marker.mkdir(mode=0o700)
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+
+    def test_rejects_bad_directory_owner_or_permissions(self):
+        insecure = self.root / "insecure"
+        insecure.mkdir(mode=0o755)
+        with self.assertRaises(PersistentCircuitStorageError):
+            PersistentCircuitStore(self.audit, state_dir=insecure)
+        insecure.chmod(0o700)
+        with patch("traceguard.persistent_circuit.os.lstat") as mocked:
+            mocked.return_value = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 1, os.getuid()+1, 0, 0, 0, 0, 0))
+            with self.assertRaises(PersistentCircuitStorageError):
+                PersistentCircuitStore(self.audit, state_dir=insecure)
+
+    def test_rejects_symlink_directory_and_marker(self):
+        real = self.root / "real"
+        real.mkdir(mode=0o700)
+        link = self.root / "link"
+        link.symlink_to(real, target_is_directory=True)
+        with self.assertRaises(PersistentCircuitStorageError):
+            PersistentCircuitStore(self.audit, state_dir=link)
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        target = self.root / "target"
+        target.write_text(marker.read_text())
+        marker.unlink()
+        marker.symlink_to(target)
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+
+    def test_rejects_malformed_json_schema_and_identity_mismatch(self):
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        marker.write_text("{")
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+        self.store.clear(self.identity)
+        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+        marker = next(self.state.glob("*.json"))
+        data = json.loads(marker.read_text())
+        data["schema_version"] = 999
+        marker.write_text(json.dumps(data))
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+        data["schema_version"] = 1
+        data["backend_sha256"] = "0" * 64
+        marker.write_text(json.dumps(data))
+        with self.assertRaises(PersistentCircuitStorageError):
+            self.store.is_open(self.identity)
+
+    def test_explicit_directory_allows_memory_audit_store_only(self):
+        with self.assertRaises(PersistentCircuitStorageError):
+            PersistentCircuitStore(":memory:")
+        with patch.dict(os.environ, {"TRACEGUARD_CIRCUIT_DIR": str(self.state)}):
+            store = PersistentCircuitStore(":memory:")
+            self.assertIsNotNone(store)
+
+    def test_write_replace_and_fsync_failures_raise_safe_error(self):
+        for target in ("_write_all", "_publish", "_fsync_directory"):
+            with self.subTest(target=target):
+                with patch.object(PersistentCircuitStore, target, side_effect=OSError("sensitive path /secret")):
+                    with self.assertRaises(PersistentCircuitStorageError) as caught:
+                        self.store.mark_open(self.identity, failure_category="timeout", trace_id="trace-1")
+                self.assertNotIn("/secret", str(caught.exception))
+                self.assertFalse(self.state.exists() and list(self.state.glob("*.json")))
