@@ -1,4 +1,6 @@
 import json
+import io
+from contextlib import redirect_stderr
 import subprocess
 import sys
 import tempfile
@@ -8,7 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 from traceguard.mcp_proxy import MCPGuardProxy
-from traceguard.mcp_stdio import BackendTransport, EchoBackend, MCPStdioProxy, ProcessBackend
+from traceguard.mcp_stdio import BackendTransport, EchoBackend, MCPStdioProxy, ProcessBackend, StdioProxyState
 from traceguard.runtime import TraceGuardRuntime
 from traceguard.store import AuditStore
 
@@ -1362,3 +1364,212 @@ class TestGatewaySourceScanEvents(unittest.TestCase):
         payload = events[0]["payload"]
         self.assertEqual(payload["judgment"], "none")
         self.assertEqual(payload["detection_categories"], [])
+
+class TestAuditFailureAfterBackendExecution(unittest.TestCase):
+    def test_stdio_proxy_reports_executed_but_unrecorded_outcome_without_success_result(self):
+        from traceguard.tracing import TraceRecorder
+
+        class ToggleAuditStore:
+            fail=False
+            def get_current_policy_version(self, policy_path):
+                return None
+            def add_event(self, session_id, event):
+                if self.fail:
+                    raise OSError('synthetic audit disk failure')
+
+        class SideEffectBackend(BackendTransport):
+            def __init__(self, audit):
+                self.audit=audit; self.calls=0
+            def request(self, request):
+                if request.get('method')=='tools/call':
+                    self.calls+=1
+                    self.audit.fail=True
+                    return {'jsonrpc':'2.0','id':request['id'],'result':{
+                        'content':[{'type':'text','text':'write completed'}]}}
+                return {'jsonrpc':'2.0','id':request.get('id'),'result':{}}
+
+        store=ToggleAuditStore();backend=SideEffectBackend(store)
+        recorder=TraceRecorder(audit_store=store,session_id='session-1')
+        runtime=TraceGuardRuntime(recorder=recorder,policy_path='policies/default.yaml')
+        proxy=MCPStdioProxy(guard=MCPGuardProxy(runtime),backend=backend,
+                            user_request='Create report.txt with content "hello".',
+                            audit_store=store,session_id='session-1')
+        stderr=io.StringIO()
+        with redirect_stderr(stderr):
+            response=proxy.handle_request({'jsonrpc':'2.0','id':'write-1','method':'tools/call',
+                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
+        self.assertEqual(backend.calls,1)
+        self.assertIn('error',response)
+        data=response['error']['data']
+        self.assertEqual(data['execution_status'],'audit_failed_after_backend_execution')
+        self.assertTrue(data['backend_executed'])
+        self.assertFalse(data['retry_safe'])
+        self.assertNotIn('write completed',json.dumps(response))
+        alert=stderr.getvalue()
+        self.assertIn('traceguard_audit_failure',alert)
+        self.assertIn('audit_failed_after_backend_execution',alert)
+        self.assertNotIn('report.txt',alert)
+        self.assertNotIn('hello',alert)
+        self.assertEqual(proxy.state.tool_history[-1]['execution_status'],
+                         'audit_failed_after_backend_execution')
+
+        child_backend=SideEffectBackend(store)
+        child_proxy=proxy.child_proxy(backend=child_backend,mcp_server='memory',
+                                      agent_id='child-agent',parent_call_id='parent-call-1')
+        followup=child_proxy.handle_request({'jsonrpc':'2.0','id':'write-2','method':'tools/call',
+            'params':{'name':'write_file','arguments':{'path':'another.txt','content':'again'}}})
+        self.assertEqual(backend.calls,1)
+        self.assertEqual(child_backend.calls,0)
+        self.assertIn('error',followup)
+        self.assertEqual(followup['error']['data']['execution_status'],
+                         'session_blocked_after_audit_failure')
+        self.assertFalse(followup['error']['data']['backend_executed'])
+
+    def test_lost_backend_reply_and_failed_audit_are_unknown_and_not_retried(self):
+        from traceguard.tracing import TraceRecorder
+
+        class ToggleAuditStore:
+            fail = False
+            def get_current_policy_version(self, policy_path):
+                return None
+            def add_event(self, session_id, event):
+                if self.fail:
+                    raise OSError('synthetic audit disk failure')
+
+        class LostReplyBackend(BackendTransport):
+            def __init__(self, audit):
+                self.audit = audit
+                self.calls = 0
+            def request(self, request):
+                if request.get('method') == 'tools/call':
+                    self.calls += 1
+                    self.audit.fail = True
+                    raise TimeoutError('reply lost after possible backend execution')
+                return {'jsonrpc': '2.0', 'id': request.get('id'), 'result': {}}
+
+        store = ToggleAuditStore()
+        backend = LostReplyBackend(store)
+        recorder = TraceRecorder(audit_store=store, session_id='session-unknown')
+        runtime = TraceGuardRuntime(recorder=recorder, policy_path='policies/default.yaml')
+        proxy = MCPStdioProxy(
+            guard=MCPGuardProxy(runtime), backend=backend,
+            user_request='Create report.txt with content "hello".',
+            audit_store=store, session_id='session-unknown',
+        )
+
+        response = proxy.handle_request({
+            'jsonrpc': '2.0', 'id': 'write-unknown-1', 'method': 'tools/call',
+            'params': {'name': 'write_file', 'arguments': {'path': 'report.txt', 'content': 'hello'}},
+        })
+        data = response['error']['data']
+        self.assertEqual(data['execution_status'], 'execution_unknown_audit_failed')
+        self.assertIsNone(data['backend_executed'])
+        self.assertFalse(data['retry_safe'])
+        self.assertEqual(proxy.state.tool_history[-1]['execution_status'],
+                         'execution_unknown_audit_failed')
+
+        followup = proxy.handle_request({
+            'jsonrpc': '2.0', 'id': 'write-unknown-2', 'method': 'tools/call',
+            'params': {'name': 'write_file', 'arguments': {'path': 'another.txt', 'content': 'again'}},
+        })
+        self.assertEqual(backend.calls, 1)
+        self.assertEqual(followup['error']['data']['execution_status'],
+                         'session_blocked_after_audit_failure')
+
+
+class PersistentCircuitProxyTests(unittest.TestCase):
+    def _exercise_recovery(self, *, unknown: bool, changed_database: bool = False,
+                           changed_backend: bool = False):
+        from traceguard.persistent_circuit import PersistentCircuitStore
+        from traceguard.tracing import TraceRecorder
+
+        class ToggleAuditStore:
+            fail = False
+            def get_current_policy_version(self, policy_path):
+                return None
+            def add_event(self, session_id, event):
+                if self.fail:
+                    raise OSError('synthetic audit disk failure')
+
+        class Backend(BackendTransport):
+            def __init__(self, audit, *, lost=False):
+                self.audit, self.lost, self.calls = audit, lost, 0
+            def request(self, request):
+                if request.get('method') == 'tools/call':
+                    self.calls += 1
+                    self.audit.fail = True
+                    if self.lost:
+                        raise TimeoutError('reply lost')
+                    return {'jsonrpc':'2.0','id':request.get('id'),
+                            'result':{'content':[{'type':'text','text':'completed'}]}}
+                return {'jsonrpc':'2.0','id':request.get('id'),'result':{}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            circuit_store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
+            audit = ToggleAuditStore()
+            database_identity = 'sqlite:///audit.db'
+            backend_identity = 'mcp+stdio://server-a'
+            backend = Backend(audit, lost=unknown)
+            runtime = TraceGuardRuntime(recorder=TraceRecorder(audit_store=audit, session_id='first'),
+                                        policy_path='policies/default.yaml')
+            proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime), backend=backend,
+                user_request='Create report.txt with content "hello".', audit_store=audit,
+                session_id='first', persistent_circuit_store=circuit_store,
+                backend_identity=backend_identity, database_identity=database_identity)
+            with redirect_stderr(io.StringIO()):
+                first = proxy.handle_request({'jsonrpc':'2.0','id':'first','method':'tools/call',
+                    'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
+            expected = ('execution_unknown_audit_failed' if unknown else 'audit_failed_after_backend_execution')
+            self.assertEqual(first['error']['data']['execution_status'], expected)
+
+            retry_backend = Backend(ToggleAuditStore())
+            second_db = ('sqlite:///different.db' if changed_database else database_identity)
+            second_backend_id = ('mcp+stdio://server-b' if changed_backend else backend_identity)
+            fresh_runtime = TraceGuardRuntime(recorder=TraceRecorder(audit_store=ToggleAuditStore(), session_id='fresh'),
+                                               policy_path='policies/default.yaml')
+            fresh = MCPStdioProxy(guard=MCPGuardProxy(fresh_runtime), backend=retry_backend,
+                user_request='Create report.txt with content "hello".', state=StdioProxyState(),
+                persistent_circuit_store=circuit_store, backend_identity=second_backend_id,
+                database_identity=second_db)
+            response = fresh.handle_request({'jsonrpc':'2.0','id':'second','method':'tools/call',
+                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'hello'}}})
+            return retry_backend, response
+
+    def test_durable_marker_blocks_fresh_proxy_after_backend_success(self):
+        backend, response = self._exercise_recovery(unknown=False)
+        self.assertEqual(backend.calls, 0)
+        self.assertEqual(response['error']['data']['execution_status'], 'session_blocked_after_audit_failure')
+
+    def test_durable_marker_blocks_fresh_proxy_after_unknown_execution(self):
+        backend, response = self._exercise_recovery(unknown=True)
+        self.assertEqual(backend.calls, 0)
+        self.assertEqual(response['error']['data']['execution_status'], 'session_blocked_after_audit_failure')
+
+    def test_different_backend_or_database_identity_is_not_blocked(self):
+        for kwargs in ({'changed_backend':True}, {'changed_database':True}):
+            backend, response = self._exercise_recovery(unknown=False, **kwargs)
+            self.assertEqual(backend.calls, 1)
+            self.assertNotIn('error', response)
+
+    def test_malformed_marker_state_fails_closed_before_backend_dispatch(self):
+        from traceguard.persistent_circuit import CircuitIdentity, PersistentCircuitStore
+        class CountingBackend(BackendTransport):
+            def __init__(self): self.calls = 0
+            def request(self, request):
+                if request.get('method') == 'tools/call': self.calls += 1
+                return {'jsonrpc':'2.0','id':request.get('id'),'result':{}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
+            identity = CircuitIdentity.from_identities('sqlite:///audit.db', 'mcp+stdio://server-a')
+            marker = store._marker_path(identity)
+            marker.write_text('{malformed', encoding='utf-8')
+            backend = CountingBackend()
+            proxy = MCPStdioProxy(guard=MCPGuardProxy(), backend=backend,
+                user_request='Create report.txt.', state=StdioProxyState(),
+                persistent_circuit_store=store, database_identity='sqlite:///audit.db',
+                backend_identity='mcp+stdio://server-a')
+            response = proxy.handle_request({'jsonrpc':'2.0','id':'call','method':'tools/call',
+                'params':{'name':'write_file','arguments':{'path':'report.txt','content':'x'}}})
+            self.assertEqual(backend.calls, 0)
+            self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')

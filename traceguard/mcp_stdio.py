@@ -32,6 +32,7 @@ from traceguard.models import ContextSource, Decision, Risk, Taint, ToolCall, co
 from traceguard.taint import derive_taints, merge_taints
 from traceguard.tooling import canonical_tool_name, extract_tool_paths
 from traceguard.policy_provenance import sha256_json
+from traceguard.persistent_circuit import CircuitIdentity
 
 
 _HOST_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -39,6 +40,10 @@ _ENCODED_CONTROL_OR_SPACE = re.compile(r"%(?:0[0-9a-f]|1[0-9a-f]|20|7f)", re.IGN
 _TOOL_RESULT_SCAN_LIMIT = 1_000_000
 _SESSION_SOURCE_LIMIT = 128
 _SESSION_SOURCE_BYTE_LIMIT = 2_000_000
+
+
+class _AuditPersistenceError(RuntimeError):
+    pass
 
 
 @dataclass
@@ -53,6 +58,7 @@ class StdioProxyState:
     tool_result_findings: int = 0
     tool_history: list[dict[str, Any]] = field(default_factory=list)
     original_intent: str = ""
+    audit_failure: bool = False
     lock: Any = field(default_factory=threading.RLock, repr=False)
 
 
@@ -186,6 +192,10 @@ class MCPStdioProxy:
     agent_id: str = "main-agent"
     parent_call_id: str = ""
     tool_allowlist: Any = None
+    persistent_circuit_store: Any | None = None
+    database_identity: str | None = None
+    backend_identity: str | None = None
+    _circuit_terminal: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.state.original_intent and self.state.original_intent != self.user_request:
@@ -209,6 +219,9 @@ class MCPStdioProxy:
             mcp_server=mcp_server,
             state=self.state,
             audit_store=self.audit_store,
+            persistent_circuit_store=self.persistent_circuit_store,
+            database_identity=self.database_identity,
+            backend_identity=self.backend_identity,
             session_id=self.session_id,
             agent_id=agent_id,
             parent_call_id=parent_call_id,
@@ -217,6 +230,20 @@ class MCPStdioProxy:
     def _handle_request(self, request: dict[str, Any]) -> dict[str, Any] | None:
         method = request.get("method")
         if method == "tools/call":
+            if self._circuit_terminal:
+                return self._circuit_persistence_failed_response(request)
+            if self.state.audit_failure:
+                return self._session_blocked_after_audit_failure_response(request)
+            if self.persistent_circuit_store is not None:
+                try:
+                    identity = self._persistent_circuit_identity()
+                    if self.persistent_circuit_store.is_open(identity):
+                        self.state.audit_failure = True
+                        return self._session_blocked_after_audit_failure_response(request)
+                except Exception:
+                    self.state.audit_failure = True
+                    self._circuit_terminal = True
+                    return self._circuit_persistence_failed_response(request)
             if self.tool_allowlist is not None:
                 requested = str(request.get("params", {}).get("name", ""))
                 if self.tool_allowlist.get(requested) is None:
@@ -305,7 +332,23 @@ class MCPStdioProxy:
                 response = self.backend.request(_strip_traceguard_params(request))
             except Exception:
                 history_entry["execution_status"] = "execution_unknown"
-                self._record_execution_result(None, guarded_call, str(guard_response["trace_id"]), "execution_unknown")
+                try:
+                    self._persist_audit(
+                        self._record_execution_result, None, guarded_call,
+                        str(guard_response["trace_id"]), "execution_unknown",
+                    )
+                except _AuditPersistenceError:
+                    self.state.audit_failure = True
+                    history_entry["execution_status"] = "execution_unknown_audit_failed"
+                    self._trip_persistent_circuit("execution_unknown_audit_failed", str(guard_response["trace_id"]))
+                    self._write_audit_failure_alert(
+                        "execution_unknown_audit_failed", str(guard_response["trace_id"])
+                    )
+                    self.state.active_taints = merge_taints(self.state.active_taints, (Taint(
+                        kind="unscanned_tool_output", source=str(guard_response["trace_id"]),
+                        detail="audit_persistence_failed_after_unknown_backend_execution", risk=Risk.CRITICAL,
+                    ),))
+                    return self._audit_failed_unknown_execution_response(request, guard_response)
                 raise
             response_result = response.get("result") if isinstance(response, dict) else None
             history_entry["execution_status"] = (
@@ -315,82 +358,23 @@ class MCPStdioProxy:
                 else "completed"
             )
             try:
-                result_sources, result_detections, truncated, scan_info = (
-                    self._inspect_tool_result(
-                        response, guarded_call, str(guard_response["trace_id"]))
-                )
-            except Exception:
-                if (policy_call.tool == "read_text_file"
-                        and history_entry["execution_status"] == "completed"
-                        and isinstance(response, dict)
-                        and isinstance(response.get("result"), dict)
-                        and "error" not in response):
-                    self._record_source_scan_event(
-                        request=request, guarded_call=guarded_call,
-                        policy_call=policy_call, guard_response=guard_response,
-                        scan_status="unavailable", categories=[],
-                        scanned_chars=0, scanned_text_sha256=None,
-                        returned_text=None, result_delivery="withheld")
-                raise
-            if result_sources:
-                self.state.tool_sources = _merge_sources(self.state.tool_sources, result_sources)
-            result_taints = tuple(
-                Taint(
-                    kind="untrusted_instruction",
-                    source=detection.source_id,
-                    detail=detection.attack_type,
-                    risk=detection.risk,
-                    span=detection.span,
-                )
-                for detection in result_detections
-                if detection.risk in {Risk.HIGH, Risk.CRITICAL}
-            )
-            if truncated and result_sources:
-                result_taints += (Taint(
-                    kind="unscanned_tool_output",
-                    source=result_sources[0].source_id,
-                    detail="tool_result_scan_limit_exceeded",
-                    risk=Risk.HIGH,
-                ),)
-            if result_taints:
-                self.state.active_taints = merge_taints(self.state.active_taints, result_taints)
-            self.state.tool_result_findings += len(result_detections)
-            self._record_tool_result(guarded_call, guard_response, result_sources, result_detections, truncated)
-            withhold_result = truncated or any(
-                detection.risk in {Risk.HIGH, Risk.CRITICAL}
-                for detection in result_detections
-            )
-            backend_execution_status = history_entry["execution_status"]
-            if (policy_call.tool == "read_text_file" and scan_info is not None
-                    and backend_execution_status == "completed"):
-                try:
-                    returned_text = extract_returned_file_text(response.get("result"))
-                except ValueError:
-                    returned_text = None
-                self._record_source_scan_event(
+                return self._finish_forwarded_call(
                     request=request, guarded_call=guarded_call,
                     policy_call=policy_call, guard_response=guard_response,
-                    scan_status="truncated" if truncated else "complete",
-                    categories=sorted({d.attack_type for d in result_detections}),
-                    scanned_chars=scan_info["scanned_chars"],
-                    scanned_text_sha256=scan_info["scanned_text_sha256"],
-                    returned_text=returned_text,
-                    result_delivery="withheld" if withhold_result else "delivered")
-            if withhold_result:
-                history_entry["execution_status"] = f"{backend_execution_status}_result_withheld"
-            self._record_execution_result(
-                response, guarded_call, str(guard_response["trace_id"]), history_entry["execution_status"]
-            )
-            if backend_execution_status == "failed":
-                self._record_tool_failure(request, guarded_call, policy_call, guard_response, response)
-            if withhold_result:
-                return self._withheld_tool_result_response(
-                    request, guard_response, result_sources, result_detections, truncated,
-                    backend_execution_status,
+                    history_entry=history_entry, response=response,
                 )
-            return self._annotate_forwarded_response(
-                response, guard_response, result_sources, result_detections, truncated
-            )
+            except _AuditPersistenceError:
+                self.state.audit_failure = True
+                history_entry["execution_status"] = "audit_failed_after_backend_execution"
+                self._trip_persistent_circuit("audit_failed_after_backend_execution", str(guard_response["trace_id"]))
+                self._write_audit_failure_alert(
+                    "audit_failed_after_backend_execution", str(guard_response["trace_id"])
+                )
+                self.state.active_taints = merge_taints(self.state.active_taints, (Taint(
+                    kind="unscanned_tool_output", source=str(guard_response["trace_id"]),
+                    detail="audit_persistence_failed_after_backend_execution", risk=Risk.CRITICAL,
+                ),))
+                return self._audit_failed_after_execution_response(request, guard_response)
 
         if _is_notification(request):
             self.backend.request(request)
@@ -427,6 +411,92 @@ class MCPStdioProxy:
                 return filter_tools_response(annotated, self.tool_allowlist)
             return annotated
         return backend_response
+
+    def _finish_forwarded_call(self, *, request, guarded_call, policy_call,
+                               guard_response, history_entry, response):
+        try:
+            result_sources, result_detections, truncated, scan_info = self._inspect_tool_result(
+                response, guarded_call, str(guard_response["trace_id"])
+            )
+        except Exception:
+            if (policy_call.tool == "read_text_file"
+                    and history_entry["execution_status"] == "completed"
+                    and isinstance(response, dict)
+                    and isinstance(response.get("result"), dict)
+                    and "error" not in response):
+                self._persist_audit(self._record_source_scan_event,
+                    request=request, guarded_call=guarded_call,
+                    policy_call=policy_call, guard_response=guard_response,
+                    scan_status="unavailable", categories=[],
+                    scanned_chars=0, scanned_text_sha256=None,
+                    returned_text=None, result_delivery="withheld")
+            raise
+        if result_sources:
+            self.state.tool_sources = _merge_sources(self.state.tool_sources, result_sources)
+        result_taints = tuple(
+            Taint(
+                kind="untrusted_instruction",
+                source=detection.source_id,
+                detail=detection.attack_type,
+                risk=detection.risk,
+                span=detection.span,
+            )
+            for detection in result_detections
+            if detection.risk in {Risk.HIGH, Risk.CRITICAL}
+        )
+        if truncated and result_sources:
+            result_taints += (Taint(
+                kind="unscanned_tool_output",
+                source=result_sources[0].source_id,
+                detail="tool_result_scan_limit_exceeded",
+                risk=Risk.HIGH,
+            ),)
+        if result_taints:
+            self.state.active_taints = merge_taints(self.state.active_taints, result_taints)
+        self.state.tool_result_findings += len(result_detections)
+        self._persist_audit(
+            self._record_tool_result, guarded_call, guard_response,
+            result_sources, result_detections, truncated,
+        )
+        withhold_result = truncated or any(
+            detection.risk in {Risk.HIGH, Risk.CRITICAL}
+            for detection in result_detections
+        )
+        backend_execution_status = history_entry["execution_status"]
+        if (policy_call.tool == "read_text_file" and scan_info is not None
+                and backend_execution_status == "completed"):
+            try:
+                returned_text = extract_returned_file_text(response.get("result"))
+            except ValueError:
+                returned_text = None
+            self._persist_audit(self._record_source_scan_event,
+                request=request, guarded_call=guarded_call,
+                policy_call=policy_call, guard_response=guard_response,
+                scan_status="truncated" if truncated else "complete",
+                categories=sorted({d.attack_type for d in result_detections}),
+                scanned_chars=scan_info["scanned_chars"],
+                scanned_text_sha256=scan_info["scanned_text_sha256"],
+                returned_text=returned_text,
+                result_delivery="withheld" if withhold_result else "delivered")
+        if withhold_result:
+            history_entry["execution_status"] = f"{backend_execution_status}_result_withheld"
+        self._persist_audit(
+            self._record_execution_result, response, guarded_call,
+            str(guard_response["trace_id"]), history_entry["execution_status"],
+        )
+        if backend_execution_status == "failed":
+            self._persist_audit(
+                self._record_tool_failure, request, guarded_call,
+                policy_call, guard_response, response,
+            )
+        if withhold_result:
+            return self._withheld_tool_result_response(
+                request, guard_response, result_sources, result_detections, truncated,
+                backend_execution_status,
+            )
+        return self._annotate_forwarded_response(
+            response, guard_response, result_sources, result_detections, truncated
+        )
 
     def _reject_unlisted_tool(self, request: dict[str, Any], name: str) -> dict[str, Any]:
         params = request.get("params", {})
@@ -468,6 +538,8 @@ class MCPStdioProxy:
                 continue
             stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
             stdout.flush()
+            if self._circuit_terminal:
+                break
 
     def close(self) -> None:
         self.backend.close()
@@ -480,6 +552,97 @@ class MCPStdioProxy:
                 "code": -32001,
                 "message": "TraceGuard blocked MCP tool call",
                 "data": guard_response,
+            },
+        }
+
+    def _audit_failed_after_execution_response(
+        self, request: dict[str, Any], guard_response: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "jsonrpc": request.get("jsonrpc", "2.0"),
+            "id": request.get("id"),
+            "error": {
+                "code": -32004,
+                "message": "TraceGuard could not persist the audit record after the backend may have executed the tool.",
+                "data": {
+                    "decision": Decision.BLOCK.value,
+                    "execution_status": "audit_failed_after_backend_execution",
+                    "backend_executed": True,
+                    "retry_safe": False,
+                    "trace_id": guard_response["trace_id"],
+                    "reason": "The backend response is withheld because its execution could not be durably audited. Do not retry this operation automatically.",
+                },
+            },
+        }
+
+    def _audit_failed_unknown_execution_response(
+        self, request: dict[str, Any], guard_response: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "jsonrpc": request.get("jsonrpc", "2.0"),
+            "id": request.get("id"),
+            "error": {
+                "code": -32004,
+                "message": "TraceGuard could not persist the audit record and the backend execution outcome is unknown.",
+                "data": {
+                    "decision": Decision.BLOCK.value,
+                    "execution_status": "execution_unknown_audit_failed",
+                    "backend_executed": None,
+                    "retry_safe": False,
+                    "trace_id": guard_response["trace_id"],
+                    "reason": "The backend may have performed the operation before its reply was lost. Do not retry automatically; the session is blocked until audit storage is restored.",
+                },
+            },
+        }
+
+    def _session_blocked_after_audit_failure_response(
+        self, request: dict[str, Any],
+    ) -> dict[str, Any]:
+        return {
+            "jsonrpc": request.get("jsonrpc", "2.0"),
+            "id": request.get("id"),
+            "error": {
+                "code": -32004,
+                "message": "TraceGuard blocked this MCP call because the session audit trail is incomplete.",
+                "data": {
+                    "decision": Decision.BLOCK.value,
+                    "execution_status": "session_blocked_after_audit_failure",
+                    "backend_executed": False,
+                    "retry_safe": False,
+                    "reason": "A previous tool may have executed without a durable audit record. Start a new audited session only after resolving the audit storage failure.",
+                },
+            },
+        }
+
+    def _persistent_circuit_identity(self) -> CircuitIdentity:
+        if not isinstance(self.database_identity, str) or not isinstance(self.backend_identity, str):
+            raise ValueError("persistent circuit identity unavailable")
+        return CircuitIdentity.from_identities(self.database_identity, self.backend_identity)
+
+    def _trip_persistent_circuit(self, failure_category: str, trace_id: str) -> None:
+        if self.persistent_circuit_store is None:
+            return
+        try:
+            self.persistent_circuit_store.mark_open(
+                self._persistent_circuit_identity(), failure_category=failure_category, trace_id=trace_id,
+            )
+        except Exception:
+            self._circuit_terminal = True
+            self._write_audit_failure_alert("circuit_persistence_failed", trace_id)
+
+    def _circuit_persistence_failed_response(self, request: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "jsonrpc": request.get("jsonrpc", "2.0"), "id": request.get("id"),
+            "error": {
+                "code": -32004,
+                "message": "TraceGuard could not persist circuit state; this proxy is terminal.",
+                "data": {
+                    "decision": Decision.BLOCK.value,
+                    "execution_status": "circuit_persistence_failed",
+                    "backend_executed": False,
+                    "retry_safe": False,
+                    "reason": "Circuit state could not be verified durably. Do not retry through this proxy.",
+                },
             },
         }
 
@@ -807,6 +970,28 @@ class MCPStdioProxy:
 
     def _append_tool_history(self, entry: dict[str, Any]) -> None:
         self.state.tool_history.append(entry)
+
+    @staticmethod
+    def _persist_audit(writer, *args, **kwargs):
+        try:
+            return writer(*args, **kwargs)
+        except Exception as exc:
+            raise _AuditPersistenceError("audit_persistence_failed") from exc
+
+    @staticmethod
+    def _write_audit_failure_alert(execution_status: str, trace_id: str) -> None:
+        alert = {
+            "event": "traceguard_audit_failure",
+            "execution_status": execution_status,
+            "trace_id": trace_id,
+            "retry_safe": False,
+        }
+        try:
+            sys.stderr.write(json.dumps(alert, separators=(",", ":")) + "\n")
+            sys.stderr.flush()
+        except OSError:
+            # Logging is best-effort; it must not loosen the fail-closed state.
+            pass
 
     def _attach_tool_provenance(self, guard_response: dict[str, Any], trace_id: str, call: Any) -> dict[str, Any]:
         provenance = self.state.tool_provenance.get(str(call.tool))
