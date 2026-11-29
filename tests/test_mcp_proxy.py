@@ -1608,7 +1608,7 @@ class PersistentCircuitProxyTests(unittest.TestCase):
         self.assertEqual(response['error']['data']['execution_status'], 'circuit_persistence_failed')
 
     def test_none_backend_reply_with_audit_failure_remains_execution_unknown(self):
-        from traceguard.persistent_circuit import PersistentCircuitStore
+        from traceguard.persistent_circuit import CircuitIdentity, PersistentCircuitStore
         from traceguard.tracing import TraceRecorder
 
         class FailingAudit:
@@ -1626,20 +1626,30 @@ class PersistentCircuitProxyTests(unittest.TestCase):
                     return None
                 return {'jsonrpc':'2.0','id':request.get('id'),'result':{}}
 
-        with tempfile.TemporaryDirectory() as tmp:
-            audit = FailingAudit()
-            circuit_store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
-            backend = NoReplyBackend()
-            runtime = TraceGuardRuntime(recorder=TraceRecorder(audit_store=audit, session_id='none'),
-                                        policy_path='policies/default.yaml')
-            proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime), backend=backend,
-                user_request='Read README.md.', audit_store=audit, session_id='none',
-                persistent_circuit_store=circuit_store, database_identity='sqlite:///audit.db',
-                backend_identity='mcp+stdio://no-reply')
-            with redirect_stderr(io.StringIO()):
-                response = proxy.handle_request({'jsonrpc':'2.0','id':'none','method':'tools/call',
-                    'params':{'name':'read_text_file','arguments':{'path':'README.md'}}})
-            self.assertEqual(backend.calls, 1)
-            self.assertEqual(response['error']['data']['execution_status'], 'execution_unknown_audit_failed')
-            self.assertIsNone(response['error']['data']['backend_executed'])
-            self.assertEqual(proxy.state.tool_history[-1]['execution_status'], 'execution_unknown_audit_failed')
+        for fail_marker in (False, True):
+            with self.subTest(fail_marker=fail_marker), tempfile.TemporaryDirectory() as tmp:
+                audit = FailingAudit()
+                circuit_store = PersistentCircuitStore(Path(tmp) / 'audit.db', state_dir=Path(tmp) / 'circuits')
+                if fail_marker:
+                    circuit_store.mark_open = lambda *args, **kwargs: (_ for _ in ()).throw(OSError('private path'))
+                backend = NoReplyBackend()
+                runtime = TraceGuardRuntime(recorder=TraceRecorder(audit_store=audit, session_id='none'),
+                                            policy_path='policies/default.yaml')
+                proxy = MCPStdioProxy(guard=MCPGuardProxy(runtime), backend=backend,
+                    user_request='Read README.md.', audit_store=audit, session_id='none',
+                    persistent_circuit_store=circuit_store, database_identity='sqlite:///audit.db',
+                    backend_identity='mcp+stdio://no-reply')
+                with redirect_stderr(io.StringIO()):
+                    response = proxy.handle_request({'jsonrpc':'2.0','id':'none','method':'tools/call',
+                        'params':{'name':'read_text_file','arguments':{'path':'README.md'}}})
+                self.assertEqual(backend.calls, 1)
+                expected = 'circuit_persistence_failed' if fail_marker else 'execution_unknown_audit_failed'
+                self.assertEqual(response['error']['data']['execution_status'], expected)
+                self.assertIsNone(response['error']['data']['backend_executed'])
+                self.assertEqual(proxy.state.tool_history[-1]['execution_status'], 'execution_unknown_audit_failed')
+                if fail_marker:
+                    self.assertNotIn('private path', json.dumps(response))
+                else:
+                    identity = CircuitIdentity.from_identities('sqlite:///audit.db', 'mcp+stdio://no-reply')
+                    marker = json.loads(circuit_store._marker_path(identity).read_text(encoding='utf-8'))
+                    self.assertEqual(marker['failure_category'], 'execution_unknown_audit_failed')
