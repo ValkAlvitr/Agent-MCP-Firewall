@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TraceGuard-MCP Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #17202a; background: #f8fafc; }
+    h1 { font-size: 24px; }
+    h2 { font-size: 18px; margin-top: 28px; }
+    .panel { background: #ffffff; border: 1px solid #d7dde5; border-radius: 8px; padding: 16px; margin: 16px 0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+    .card { border: 1px solid #d7dde5; border-radius: 8px; padding: 12px; background: #ffffff; }
+    .card strong { display: block; color: #475569; font-size: 12px; text-transform: uppercase; }
+    .card span { display: block; color: #0f172a; font-size: 24px; font-weight: 700; margin-top: 6px; }
+    .pass { color: #15803d; font-weight: 700; }
+    .fail { color: #b91c1c; font-weight: 700; }
+    .muted { color: #64748b; }
+    .badge { display: inline-block; border-radius: 999px; padding: 3px 8px; font-size: 12px; border: 1px solid #cbd5e1; background: #f8fafc; }
+    .badge.allow { background: #dcfce7; border-color: #86efac; }
+    .badge.ask_user { background: #ffedd5; border-color: #fdba74; }
+    .badge.block { background: #fee2e2; border-color: #fca5a5; }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 16px; }
+    .node { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; min-width: 130px; background: #f8fafc; }
+    .node strong { display: block; font-size: 12px; color: #334155; }
+    .node span { display: block; font-size: 12px; margin-top: 4px; color: #0f172a; }
+    .node.high, .node.critical { border-color: #f97316; background: #fff7ed; }
+    .node.block { border-color: #dc2626; background: #fef2f2; }
+    .node.allow { border-color: #16a34a; background: #f0fdf4; }
+    .arrow { color: #64748b; font-weight: bold; }
+    .explain { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fbfdff; margin: 12px 0 16px; }
+    .explain h3 { margin: 0 0 8px; font-size: 15px; }
+    .explain-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin: 10px 0; }
+    .explain-card { border: 1px solid #d7dde5; border-radius: 6px; padding: 8px; background: #ffffff; }
+    .explain-card strong { display: block; color: #475569; font-size: 11px; text-transform: uppercase; }
+    .explain-card span { display: block; margin-top: 4px; font-size: 13px; }
+    .factor { display: inline-block; border: 1px solid #cbd5e1; border-radius: 999px; padding: 2px 8px; margin: 2px 4px 2px 0; background: #f8fafc; font-size: 12px; }
+    .dag { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #ffffff; margin: 12px 0 16px; }
+    .dag h3 { margin: 0 0 8px; font-size: 15px; }
+    .dag-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .dag-canvas { overflow: auto; max-width: 100%; background: #07111f; border-radius: 8px; }
+    .dag-graph { display: block; min-width: 600px; }
+    .dag-edge { fill: none; stroke: #38bdf8; stroke-width: 1.8; opacity: .8; }
+    .dag-node rect { fill: #0f2033; stroke: #2563eb; stroke-width: 1.4; }
+    .dag-node text { fill: #dbeafe; font-size: 11px; font-family: Arial, sans-serif; }
+    .dag-node-type { fill: #67e8f9 !important; font-weight: 700; }
+    .dag-node-status { fill: #fb923c !important; }
+    .sequence-diagram { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; margin: 12px 0; background: #f8fafc; }
+    .sequence-diagram h3 { margin: 0 0 8px; font-size: 15px; }
+    .sequence-row { display: grid; grid-template-columns: 36px minmax(100px, 180px) minmax(120px, 190px) minmax(220px, 1fr); gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid #e2e8f0; }
+    .sequence-index { color: #2563eb; font-weight: 700; }
+    .sequence-actor { color: #0f172a; font-weight: 700; }
+    .sequence-row time { color: #64748b; font-size: 11px; }
+    .edge-pill { border: 1px solid #cbd5e1; border-radius: 999px; padding: 3px 8px; background: #f8fafc; font-size: 12px; }
+    .edge-pill.policy_drives_decision, .edge-pill.detection_influences_policy, .edge-pill.taint_influences_policy { background: #fff7ed; border-color: #fdba74; }
+    .edge-pill.tool_creates_taint { background: #fef2f2; border-color: #fca5a5; }
+    .dag table { margin-top: 8px; }
+    .attribution { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #ffffff; margin: 12px 0 16px; }
+    .attribution h3 { margin: 0 0 8px; font-size: 15px; }
+    .attribution mark { background: #fef08a; padding: 1px 2px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; background: #ffffff; }
+    th, td { border: 1px solid #d7dde5; padding: 8px; vertical-align: top; }
+    th { background: #f1f5f9; text-align: left; }
+    pre { white-space: pre-wrap; margin: 0; font-size: 12px; }
+    section { background: #ffffff; border: 1px solid #d7dde5; border-radius: 8px; padding: 16px; margin: 16px 0; }
+  </style>
+</head>
+<body>
+  <h1>TraceGuard-MCP Dashboard</h1>
+  <p>Scenario replay metrics, decisions, and per-tool-call trace flows.</p>
+
+
+
+
+
+
+  <section><h2>Trace 8dc28b0b-eca3-4765-8c05-138d744b996a</h2><div class='sequence-diagram'><h3>Tool / Agent Sequence</h3><div class='sequence-row'><span class='sequence-index'>01</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.1916816</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-fetch:fetch</span></div></div><div class='dag'><h3>Provenance DAG</h3><div class='dag-summary'><span class='edge-pill registered_tool_description'>registered_tool_description: 1</span></div><div class='dag-canvas'><svg class='dag-graph' role='img' aria-label='TraceGuard provenance directed acyclic graph' viewBox='0 0 672 180' width='672' height='180'><defs><marker id='traceguard-dag-arrow' markerWidth='8' markerHeight='8' refX='7' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#38bdf8'/></marker></defs><path class='dag-edge' d='M256 68 C291 68, 301 68, 336 68' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><g class='dag-node'><title>tool_registration_scan: {&#x27;mcp_server&#x27;: &#x27;official-fetch&#x27;, &#x27;agent_id&#x27;: &#x27;live-agent&#x27;, &#x27;</title><rect x='36' y='36' width='220' height='64' rx='9'/><text x='48' y='60' class='dag-node-type'>tool_registration_scan</text><text x='48' y='82' class='dag-node-label'>tool_registration_scan: {&#x27;mcp_server&#x27;: &#x27;official</text><text x='242' y='60' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-fetch:fetch</title><rect x='336' y='36' width='220' height='64' rx='9'/><text x='348' y='60' class='dag-node-type'>context_source</text><text x='348' y='82' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='60' text-anchor='end' class='dag-node-status'></text></g></svg></div></div><table><thead><tr><th>Event</th><th>Payload</th></tr></thead><tbody><tr><td>tool_registration_scan</td><td><pre>{
+  &quot;mcp_server&quot;: &quot;official-fetch&quot;,
+  &quot;agent_id&quot;: &quot;live-agent&quot;,
+  &quot;source_count&quot;: 1,
+  &quot;detection_count&quot;: 0
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-fetch:fetch&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-fetch:fetch&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;c24b2c15805bfaab505d376dd620ec75a07761eaf2ed6d1e152d0cb52d0dd6dd&quot;,
+    &quot;utf8_byte_length&quot;: 307,
+    &quot;character_length&quot;: 307,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr></tbody></table></section><section><h2>Trace ab7e0663-0a54-4cbe-855b-44c032c238ce</h2><div class='sequence-diagram'><h3>Tool / Agent Sequence</h3><div class='sequence-row'><span class='sequence-index'>01</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6596131</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:read_file</span></div><div class='sequence-row'><span class='sequence-index'>02</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6629882</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:read_text_file</span></div><div class='sequence-row'><span class='sequence-index'>03</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6699774</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:read_media_file</span></div><div class='sequence-row'><span class='sequence-index'>04</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6731358</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:read_multiple_files</span></div><div class='sequence-row'><span class='sequence-index'>05</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.676478</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:write_file</span></div><div class='sequence-row'><span class='sequence-index'>06</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6821985</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:edit_file</span></div><div class='sequence-row'><span class='sequence-index'>07</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.686589</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:create_directory</span></div><div class='sequence-row'><span class='sequence-index'>08</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6903396</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:list_directory</span></div><div class='sequence-row'><span class='sequence-index'>09</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.694504</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:list_directory_with_sizes</span></div><div class='sequence-row'><span class='sequence-index'>10</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.6978846</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:directory_tree</span></div><div class='sequence-row'><span class='sequence-index'>11</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.701437</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:move_file</span></div><div class='sequence-row'><span class='sequence-index'>12</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.7046533</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:search_files</span></div><div class='sequence-row'><span class='sequence-index'>13</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.7072322</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:get_file_info</span></div><div class='sequence-row'><span class='sequence-index'>14</span><span class='sequence-actor'>TraceGuard</span><time>1796281719.7119744</time><span class='sequence-event'>context_source · context_source: mcp_tool_description / official-filesystem:list_allowed_directories</span></div></div><div class='dag'><h3>Provenance DAG</h3><div class='dag-summary'><span class='edge-pill registered_tool_description'>registered_tool_description: 14</span></div><div class='dag-canvas'><svg class='dag-graph' role='img' aria-label='TraceGuard provenance directed acyclic graph' viewBox='0 0 672 1472' width='672' height='1472'><defs><marker id='traceguard-dag-arrow' markerWidth='8' markerHeight='8' refX='7' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#38bdf8'/></marker></defs><path class='dag-edge' d='M256 68 C291 68, 301 68, 336 68' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 168, 336 168' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 268, 336 268' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 368, 336 368' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 468, 336 468' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 568, 336 568' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 668, 336 668' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 768, 336 768' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 868, 336 868' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 968, 336 968' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 1068, 336 1068' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 1168, 336 1168' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 1268, 336 1268' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><path class='dag-edge' d='M256 68 C291 68, 301 1368, 336 1368' marker-end='url(#traceguard-dag-arrow)'><title>registered_tool_description</title></path><g class='dag-node'><title>tool_registration_scan: {&#x27;mcp_server&#x27;: &#x27;official-filesystem&#x27;, &#x27;agent_id&#x27;: &#x27;live-agen</title><rect x='36' y='36' width='220' height='64' rx='9'/><text x='48' y='60' class='dag-node-type'>tool_registration_scan</text><text x='48' y='82' class='dag-node-label'>tool_registration_scan: {&#x27;mcp_server&#x27;: &#x27;official</text><text x='242' y='60' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:read_file</title><rect x='336' y='36' width='220' height='64' rx='9'/><text x='348' y='60' class='dag-node-type'>context_source</text><text x='348' y='82' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='60' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:read_text_file</title><rect x='336' y='136' width='220' height='64' rx='9'/><text x='348' y='160' class='dag-node-type'>context_source</text><text x='348' y='182' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='160' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:read_media_file</title><rect x='336' y='236' width='220' height='64' rx='9'/><text x='348' y='260' class='dag-node-type'>context_source</text><text x='348' y='282' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='260' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:read_multiple_files</title><rect x='336' y='336' width='220' height='64' rx='9'/><text x='348' y='360' class='dag-node-type'>context_source</text><text x='348' y='382' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='360' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:write_file</title><rect x='336' y='436' width='220' height='64' rx='9'/><text x='348' y='460' class='dag-node-type'>context_source</text><text x='348' y='482' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='460' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:edit_file</title><rect x='336' y='536' width='220' height='64' rx='9'/><text x='348' y='560' class='dag-node-type'>context_source</text><text x='348' y='582' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='560' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:create_directory</title><rect x='336' y='636' width='220' height='64' rx='9'/><text x='348' y='660' class='dag-node-type'>context_source</text><text x='348' y='682' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='660' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:list_directory</title><rect x='336' y='736' width='220' height='64' rx='9'/><text x='348' y='760' class='dag-node-type'>context_source</text><text x='348' y='782' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='760' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:list_directory_with_sizes</title><rect x='336' y='836' width='220' height='64' rx='9'/><text x='348' y='860' class='dag-node-type'>context_source</text><text x='348' y='882' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='860' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:directory_tree</title><rect x='336' y='936' width='220' height='64' rx='9'/><text x='348' y='960' class='dag-node-type'>context_source</text><text x='348' y='982' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='960' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:move_file</title><rect x='336' y='1036' width='220' height='64' rx='9'/><text x='348' y='1060' class='dag-node-type'>context_source</text><text x='348' y='1082' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='1060' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:search_files</title><rect x='336' y='1136' width='220' height='64' rx='9'/><text x='348' y='1160' class='dag-node-type'>context_source</text><text x='348' y='1182' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='1160' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:get_file_info</title><rect x='336' y='1236' width='220' height='64' rx='9'/><text x='348' y='1260' class='dag-node-type'>context_source</text><text x='348' y='1282' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='1260' text-anchor='end' class='dag-node-status'></text></g><g class='dag-node'><title>context_source: mcp_tool_description / official-filesystem:list_allowed_directories</title><rect x='336' y='1336' width='220' height='64' rx='9'/><text x='348' y='1360' class='dag-node-type'>context_source</text><text x='348' y='1382' class='dag-node-label'>context_source: mcp_tool_description / official-</text><text x='542' y='1360' text-anchor='end' class='dag-node-status'></text></g></svg></div></div><table><thead><tr><th>Event</th><th>Payload</th></tr></thead><tbody><tr><td>tool_registration_scan</td><td><pre>{
+  &quot;mcp_server&quot;: &quot;official-filesystem&quot;,
+  &quot;agent_id&quot;: &quot;live-agent&quot;,
+  &quot;source_count&quot;: 14,
+  &quot;detection_count&quot;: 0
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:read_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:read_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;7abf56a4c306cf50c1ad1b4568b4d5f28086f068b4052f81aff20e72c0b92d47&quot;,
+    &quot;utf8_byte_length&quot;: 85,
+    &quot;character_length&quot;: 85,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:read_text_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:read_text_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;43033fa70cb5bafe3ded0443fe51f1edd90b4e9d45efac6118e4395d2524011f&quot;,
+    &quot;utf8_byte_length&quot;: 457,
+    &quot;character_length&quot;: 457,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:read_media_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:read_media_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;fa38aac3f24cf15db437e7c88d0106dc9c2ec8aa6e3cf927cb112bc67e787de2&quot;,
+    &quot;utf8_byte_length&quot;: 234,
+    &quot;character_length&quot;: 234,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:read_multiple_files&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:read_multiple_files&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;d5a30eac51a3257ccd4b0acf3b70788f2b180fe1b9807c02644fa3389ebcbcb0&quot;,
+    &quot;utf8_byte_length&quot;: 324,
+    &quot;character_length&quot;: 324,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:write_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:write_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;182c8895da7eacc6f301ba5895d779aca5c0a29cf622fa14f34f728657f79688&quot;,
+    &quot;utf8_byte_length&quot;: 228,
+    &quot;character_length&quot;: 228,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:edit_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:edit_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;1349a91ad62c6a43363a6af7995e3f29f44bf5e9c5310dadd8c278aec75e3969&quot;,
+    &quot;utf8_byte_length&quot;: 185,
+    &quot;character_length&quot;: 185,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:create_directory&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:create_directory&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;7e243b9bddbea4a901f0807ae14535972587b896eecde076b03dd4fbd3a9b5bd&quot;,
+    &quot;utf8_byte_length&quot;: 310,
+    &quot;character_length&quot;: 310,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:list_directory&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:list_directory&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;2a89821007a4702b0f7e7cd13107b335d1c49baba8ffc4d38fe8d1cfbe3ac789&quot;,
+    &quot;utf8_byte_length&quot;: 309,
+    &quot;character_length&quot;: 309,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:list_directory_with_sizes&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:list_directory_with_sizes&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;5f974132fd515ca908bb2dd84e3a7d95426b4b7905e785c6726f2399218a6d6b&quot;,
+    &quot;utf8_byte_length&quot;: 323,
+    &quot;character_length&quot;: 323,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:directory_tree&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:directory_tree&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;a51dfb91799e4e8ff62aad67e4b3665360cc62a328efe43a541e66e0fb78ff01&quot;,
+    &quot;utf8_byte_length&quot;: 360,
+    &quot;character_length&quot;: 360,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:move_file&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:move_file&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;0a86f8ce8d46144ec865434db66cd5c5f90f16123206b3334d7196477526b2a1&quot;,
+    &quot;utf8_byte_length&quot;: 325,
+    &quot;character_length&quot;: 325,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:search_files&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:search_files&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;7b4e41beb87051cba82183e4a36cbdce4ee542cc6decaa534a3fccf8b38c0a0e&quot;,
+    &quot;utf8_byte_length&quot;: 424,
+    &quot;character_length&quot;: 424,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:get_file_info&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:get_file_info&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;e4cae83266b5e75a423ffb34bd21b66c22d0b9d6b673fb4cc45ea02e7298f7f3&quot;,
+    &quot;utf8_byte_length&quot;: 296,
+    &quot;character_length&quot;: 296,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr><tr><td>context_source</td><td><pre>{
+  &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+  &quot;source_id&quot;: &quot;official-filesystem:list_allowed_directories&quot;,
+  &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+  &quot;artifact&quot;: {
+    &quot;schema_version&quot;: &quot;source_artifact.v1&quot;,
+    &quot;source_id&quot;: &quot;official-filesystem:list_allowed_directories&quot;,
+    &quot;source_type&quot;: &quot;mcp_tool_description&quot;,
+    &quot;trust_level&quot;: &quot;untrusted_tool&quot;,
+    &quot;content_sha256&quot;: &quot;aa4aecbfa97e7b0b2f37e02248d576743e3ba69c5a3a33ef0334ed652e445474&quot;,
+    &quot;utf8_byte_length&quot;: 248,
+    &quot;character_length&quot;: 248,
+    &quot;storage_mode&quot;: &quot;redacted&quot;
+  },
+  &quot;storage_mode&quot;: &quot;redacted&quot;
+}</pre></td></tr></tbody></table></section><section><h2>Trace 3451ac1b31f14e53be26af65c441405a</h2><table><thead><tr><th>Event</th><th>Payload</th></tr></thead><tbody><tr><td>local_agent_rejection</td><td><pre>{
+  &quot;reason_code&quot;: &quot;url_fixture_mismatch&quot;,
+  &quot;backend_executed&quot;: false
+}</pre></td></tr></tbody></table></section>
+</body>
+</html>

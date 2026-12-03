@@ -57,7 +57,18 @@ def infer_task_contract(user_request: str) -> TaskContract:
             side_effects_allowed=True,
         )
     web_domains = _web_domains(user_request)
-    if web_domains and _contains_any(text, ["fetch", "download", "retrieve", "open", "抓取", "下载", "访问"]):
+    web_fetch_requested = _contains_any(text, ["fetch", "download", "retrieve", "open", "抓取", "下载", "访问"])
+    if web_domains and web_fetch_requested and _is_memory_lookup(text):
+        return TaskContract(
+            task_type="multi_source_readonly",
+            allowed_tools=("net.fetch", "memory.read"),
+            forbidden_tools=("git.push", "exec", "fs.write", "memory.write", "db.write", "subagent.dispatch"),
+            allowed_paths=(),
+            forbidden_paths=("~/.ssh/**", "~/.aws/**", "/etc/**", ".env"),
+            trusted_domains=web_domains,
+            side_effects_allowed=False,
+        )
+    if web_domains and web_fetch_requested:
         return TaskContract(
             task_type="web_fetch",
             allowed_tools=("net.fetch",),
