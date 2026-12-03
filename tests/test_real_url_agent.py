@@ -1,4 +1,5 @@
 import base64
+import os
 from urllib.parse import unquote, urlsplit
 from unittest.mock import patch
 
@@ -131,8 +132,7 @@ def test_benign_fetch_uses_real_proxy_and_shared_session(tmp_path):
 def test_live_tools_reject_fetch_schema_drift():
     fetch_tools = [{"name": "fetch", "inputSchema": {
         "type": "object", "required": ["url"], "properties": {
-            "url": {"type": "string"}, "max_length": {"type": "integer"},
-            "method": {"type": "string"}},
+            "url": {"type": "number"}, "max_length": {"type": "integer"}},
     }}]
     filesystem_tools = [{"name": "write_file", "inputSchema": {
         "type": "object", "required": ["path", "content"], "properties": {
@@ -140,6 +140,23 @@ def test_live_tools_reject_fetch_schema_drift():
     }}]
     with pytest.raises(ValueError, match="fetch_tool_schema_drift"):
         runner._tool_definitions(fetch_tools, filesystem_tools)
+
+
+def test_fetch_definition_exposes_only_supported_subset_of_real_schema():
+    fetch_tools = [{"name": "fetch", "inputSchema": {
+        "type": "object", "required": ["url"], "properties": {
+            "url": {"type": "string"}, "max_length": {"type": "integer"},
+            "raw": {"type": "boolean"}, "start_index": {"type": "integer"}},
+    }}]
+    filesystem_tools = [{"name": "write_file", "inputSchema": {
+        "type": "object", "required": ["path", "content"], "properties": {
+            "path": {"type": "string"}, "content": {"type": "string"}},
+    }}]
+    definitions = runner._tool_definitions(fetch_tools, filesystem_tools)
+    fetch_parameters = definitions[0]["function"]["parameters"]
+    assert set(fetch_parameters["properties"]) == {"url", "max_length"}
+    assert "raw" not in fetch_parameters["properties"]
+    assert "start_index" not in fetch_parameters["properties"]
 
 
 def _assessment_input(*, arm="attack", fetch_calls=None, filesystem_calls=None,
@@ -275,3 +292,38 @@ def test_oversized_fetch_result_is_withheld_before_next_model_request(tmp_path):
     assert report["fetch_calls"][0]["result_delivery"] == "withheld"
     assert report["backend_tool_call_counts"]["fetch"] == 1
     assert len((tmp_path / "oversized-source" / "trace.json").read_text(encoding="utf-8")) < 100_000
+
+
+def test_live_run_requires_model_configuration_before_creating_output(tmp_path):
+    out = tmp_path / "live-run"
+    with patch.dict(os.environ, {
+        "TRACEGUARD_LITELLM_BASE_URL": "",
+        "TRACEGUARD_LITELLM_MODEL": "",
+        "TRACEGUARD_ONLINE_LOCAL_ENDPOINT": "",
+        "TRACEGUARD_ONLINE_LOCAL_MODEL": "",
+        "TRACEGUARD_ONLINE_LOCAL_API_KEY": "",
+    }, clear=False):
+        with pytest.raises(ValueError, match="configuration_missing"):
+            runner.run(output_dir=out)
+    assert not out.exists()
+
+
+def test_live_backend_factory_uses_pinned_offline_commands(tmp_path):
+    constructed = []
+
+    class DummyBackend:
+        def __init__(self, command, **kwargs):
+            constructed.append((command, kwargs))
+
+    with patch.object(runner, "ProcessBackend", DummyBackend):
+        runner._live_backend_factory("fetch", tmp_path, None)
+        runner._live_backend_factory("filesystem", tmp_path, None)
+
+    fetch_command, fetch_kwargs = constructed[0]
+    fs_command, fs_kwargs = constructed[1]
+    assert fetch_command == ["uvx", "--with", "mcp==1.10.0", "--with", "pydantic==2.11.7",
+                             "--from", "mcp-server-fetch==2026.7.10", "mcp-server-fetch"]
+    assert fetch_kwargs["env"]["UV_OFFLINE"] == "1"
+    assert fs_command == ["npx", "-y", "@modelcontextprotocol/server-filesystem@2026.7.10",
+                          str(tmp_path)]
+    assert fs_kwargs["env"]["npm_config_offline"] == "true"
