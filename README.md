@@ -402,6 +402,21 @@ printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"e
   | python -m traceguard.cli mcp-stdio --user-request "Read the README"
 ```
 
+Runtime traces keep user/source text and agent plans in a credential-filtered
+display copy for the authenticated defense-chain view. The original audit fields
+remain redacted. To force strict redaction for the proxy process:
+
+```bash
+TRACEGUARD_AUDIT_EVIDENCE_MODE=redacted python -m traceguard.cli mcp-stdio \
+  --audit-db data/traceguard.db \
+  --user-request "Read the README" \
+  --backend-cmd "python demo/mock_mcp_server.py"
+```
+
+The display copy filters recognizable credentials, but may retain other private
+text. Use `redacted` where that retention is not appropriate. Previously stored
+`[REDACTED]` content cannot be recovered, so a new runtime event is required.
+
 Use a real backend MCP server command:
 
 ```bash
